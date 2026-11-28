@@ -8,7 +8,6 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
-import { configurePool, listPoolOptions, PR_POOLS, PrPool } from './pr-eligibility';
 import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
@@ -896,18 +895,6 @@ export class ProcurementService {
         FROM pr_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
         WHERE n.pr_id = $1 ORDER BY n.round DESC, n.step`, [id]),
       notes: notes.items, notesCursor: notes.nextCursor };
-  }
-
-  configurePrRoute(pool: PrPool, userIds: number[]) {
-    return this.ds.transaction(m => configurePool(m, pool, userIds));
-  }
-
-  listPrRoutes() {
-    return this.ds.query('SELECT pool, user_id AS "userId" FROM pr_candidate_pool_members ORDER BY pool, user_id');
-  }
-
-  listPrAssignmentCandidates() {
-    return Promise.all(PR_POOLS.map(async pool => ({ pool, users: await listPoolOptions(this.ds.manager, pool) })));
   }
 
   async listPrCandidates(id: number, user: CurrentUser, version: number, page: CandidatePage) {

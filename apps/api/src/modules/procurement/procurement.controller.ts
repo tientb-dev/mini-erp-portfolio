@@ -1,11 +1,10 @@
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseEnumPipe, ParseFilePipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { OptionalReasonDto, ReasonDto, SourceLineDto, SubmitDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { ProcurementService, PR_SORT } from './procurement.service';
-import { PR_POOLS, PrPool } from './pr-eligibility';
 import { PrRoute } from './pr-candidates';
 import { WORKFLOW_STEPS, WorkflowStep } from '../workflow/action-context';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -47,9 +46,6 @@ class PrRequestListQuery extends PrListQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) salesContractId?: number;
 }
 
-class WorkflowRouteDto {
-  @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true }) userIds!: number[];
-}
 class PrNoteDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
@@ -70,9 +66,6 @@ class PrReassignDto extends PrRejectDto {
 }
 class PrCancelDto extends PrDecisionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
-}
-class PrPoolParams {
-  @ApiProperty({ enum: PR_POOLS }) @IsIn(PR_POOLS) route!: PrPool;
 }
 class CandidatePageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
@@ -347,25 +340,6 @@ export class ProcurementController {
   @RequirePermissions('PO.VIEW')
   poLines(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.svc.poLines(req.user, id);
-  }
-
-  @Put('pr-workflow/routes/:route')
-  @HttpCode(204)
-  @RequirePermissions('PR.CONFIGURE')
-  configureRoute(@Param() params: PrPoolParams, @Body() dto: WorkflowRouteDto) {
-    return this.svc.configurePrRoute(params.route, dto.userIds);
-  }
-
-  @Get('pr-workflow/routes')
-  @RequirePermissions('PR.CONFIGURE')
-  listRoutes() {
-    return this.svc.listPrRoutes();
-  }
-
-  @Get('pr-workflow/candidates')
-  @RequirePermissions('PR.CONFIGURE')
-  listCandidates() {
-    return this.svc.listPrAssignmentCandidates();
   }
 
   @Post('purchase-requisitions/:id/notes')

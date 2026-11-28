@@ -14,7 +14,7 @@ Tại Dev, trỏ `DATABASE_URL` đến Dev đã xác minh hoặc dùng cấu hì
 
 Tại Test, trỏ `DATABASE_URL` và `TEST_DATABASE_URL` đến Test đã xác minh. Chạy fresh migration, kiểm down/up OA3 trên schema Test biệt lập, rồi seed và regression PostgreSQL. Các suite reset schema ở bootstrap. Giữ riêng storage Test khi chạy API.
 
-Browser smoke chạy sau regression. Nếu cần dựng lại fixture, khởi tạo Test sạch và chạy `pnpm --filter api seed --fixture-users` với `DATABASE_URL` là Test. Áp cấu hình pool thử nghiệm có eligibility hợp lệ. `pnpm seed:demo` chỉ chạy trên `mini_erp_test`. Dùng API/Web cổng riêng, storage riêng và viewport 1366×768. Ghi evidence vào `docs/screenshots/<phase>/`.
+Browser smoke chạy sau regression. Nếu cần dựng lại fixture, khởi tạo Test sạch và chạy `pnpm --filter api seed --fixture-users` với `DATABASE_URL` là Test. Cấu hình nhóm ứng viên thử nghiệm qua `/admin/workflow-groups` theo hướng dẫn README. `pnpm seed:demo` chỉ chạy trên `mini_erp_test`. Dùng API/Web cổng riêng, storage riêng và viewport 1366×768. Ghi evidence vào `docs/screenshots/<phase>/`.
 
 ## Rollback và kiểm sau reset
 

@@ -570,7 +570,7 @@ interface AuthorizationService {
 
 - Entity quản trị có `version`. PUT nhận `version`, không khớp thì trả 409 `VERSION_CONFLICT`.
 - Lưu User tập trung (BA-UI-04) là một transaction gồm hồ sơ, membership, roles, kho. Lấy admin-guard nếu có đổi Role hoặc trạng thái.
-- OA4.1 cập nhật nhóm dùng grants exclusive trước khóa dòng và kiểm lại configure permission. Preview đọc một snapshot. Consumer HĐ/PR ở OA4.2–OA4.3 dùng grants shared trước khóa chứng từ rồi kiểm lại eligibility. Pool cũ giữ khóa hiện hành đến cutover OA4.5.
+- OA4.1 cập nhật nhóm dùng grants exclusive trước khóa dòng và kiểm lại configure permission. Preview đọc một snapshot. Consumer HĐ/PR ở OA4.2–OA4.3 dùng grants shared trước khóa chứng từ rồi kiểm lại eligibility. OA4.5 gỡ pool cũ và khóa riêng của pool.
 
 ## 6. API [ĐX]
 
@@ -601,7 +601,7 @@ Mọi `/admin/*` yêu cầu permission `admin_only` tương ứng (chỉ ADMIN).
 | `GET /admin/workflow-groups/:id/member-options`, `…/candidates`, `…/history` | `configure_permission` của nhóm | Picker và preview phân trang theo bộ lọc; History Common theo cursor |
 | `GET /…/:id/history` | quyền VIEW của target | Common Activity History |
 
-[HT] Các picker ứng viên được chuyển bên dưới sang nhóm ứng viên. `PUT /pr-workflow/routes/:route` bị gỡ khi chức năng thay thế hoàn chỉnh tại OA4 (BA-N-12).
+[HT] Các picker HĐ và PR dùng nhóm ứng viên. OA4.5 đã gỡ các API quản trị pool (BA-N-12).
 
 **Permission mới** (đều `admin_only`, không scope):
 
@@ -1298,7 +1298,9 @@ Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Không còn câu hỏi
 | Script dọn Activity History Dev/Test (BA-N-14) | Khi dọn dữ liệu, có duyệt |
 | Scope và đơn vị cho PO, kho; bỏ đọc ngầm kho; `SN_HISTORY.VIEW` | Phase nghiệp vụ tương ứng |
 
-## 15. Handover OA4.4 và các checkpoint trước
+## 15. Handover OA4 và các checkpoint trước
+
+- **OA4.5 · Cutover.** Migration gỡ pool PR legacy, giữ nhóm Vai trò/Người dùng và cấu hình hiện hành. [Runbook và kiểm chứng OA4.5](../runbooks/oa4.5-cutover.md)
 
 - **OA4.4 · BA Accepted.** Candidate API tạo PR chuyển sang `/purchase-requisitions/assignment-candidates`. Cấu hình nhóm dùng preview read-only và giữ diff khi xung đột. HĐ/PR dùng picker phân trang theo ngữ cảnh, cảnh báo người đã lưu mất eligibility và dùng capability từ server. OA4.5 giữ cutover pool legacy và Clean Reset theo phê duyệt BA. [Bàn giao OA4.4](../runbooks/oa4.4-ui-revision-ba-review.md)
 

@@ -34,6 +34,19 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
   }, 120_000);
   afterAll(async () => app?.close());
 
+  it('rehearses OA4.5 rollback and drops legacy memberships without seeding candidate groups', async () => {
+    expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
+    const groupsBefore = await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id');
+    const membersBefore = await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id');
+    await ds.undoLastMigration();
+    expect(await ds.query('SELECT * FROM pr_candidate_pool_members')).toEqual([]);
+    await ds.query("INSERT INTO pr_candidate_pool_members (pool, user_id) SELECT 'SALES', min(id) FROM users");
+    expect((await ds.runMigrations()).map(migration => migration.name)).toEqual(['RetirePrCandidatePools1734220800000']);
+    expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
+    expect(await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id')).toEqual(groupsBefore);
+    expect(await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id')).toEqual(membersBefore);
+  });
+
   it('bootstraps the fixed registry, empty groups and canonical grants with no ADMIN membership bypass', async () => {
     const { body } = await get(base).expect(200);
     expect(body).toHaveLength(5);

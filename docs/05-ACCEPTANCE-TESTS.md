@@ -263,3 +263,10 @@
 
 ## Quy ước thuật ngữ và tên bảng
 PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purchase_orders`); GRR = Goods Receipt Request (`goods_receipt_requests`); GR = Goods Receipt (`goods_receipts`); GIR = Goods Issue Request (`goods_issue_requests`); GI = Goods Issue (`goods_issues`). Các bảng dòng dùng hậu tố `_lines`. Tham chiếu chi tiết xem `01-MVP-SCOPE.md`.
+
+## OA4.5 · Workflow Eligibility Cutover
+
+- **OA4.5-01**. Migration fresh/up, down trên Test và up lại. Hai bảng pool/route legacy vắng mặt ở schema đích. Cấu hình nhóm giữ nguyên sau khi gỡ membership pool legacy.
+- **OA4.5-02**. API quản trị pool cũ trả 404, cấu hình nhóm và các ứng viên theo chứng từ dùng entry point đích.
+- **OA4.5-03**. Clean Reset chỉ tác động tới database và storage Dev/Test đã xác minh, seed Dev chỉ có dữ liệu nền. Kiểm regression và concurrency trên PostgreSQL Test biệt lập.
+- **OA4.5-04**. Chromium kiểm 409 khi phân công PM, giữ lý do và lựa chọn, tải lại được phiên bản mới và chỉ ghi sau xác nhận lại.

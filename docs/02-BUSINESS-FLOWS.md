@@ -10,7 +10,7 @@
 
 ## A. HĐ → PR → PO → GRR → GR
 
-**OA4.0 BA Accepted.** Creator Route PR giữ SALES và PM của HĐ nguồn theo quyền và scope OA3. Purchasing tiếp nhận PR theo phân công, không tạo hoặc sửa PR thay creator. Nhóm Sales/PM phụ trách kiểm ở thao tác phân công HĐ và kiểm lại Sales khi chốt. Khi Approve, PR chuyển bước tiếp nhận kể cả receiver vừa mất eligibility; giữ assignment và task, cảnh báo và xử lý qua Recall/Reassign hiện hành. Áp vào consumer tại OA4.2–OA4.3. [D01–D07](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+**OA4.0 BA Accepted.** Creator Route PR giữ SALES và PM của HĐ nguồn theo quyền và scope OA3. Purchasing tiếp nhận PR theo phân công, không tạo hoặc sửa PR thay creator. Nhóm Sales/PM phụ trách kiểm ở thao tác phân công HĐ và kiểm lại Sales khi chốt. Khi Approve, PR chuyển bước tiếp nhận kể cả receiver vừa mất eligibility; giữ assignment và task, cảnh báo và xử lý qua Recall/Reassign hiện hành. Từ OA4.5, nhóm ứng viên tại Hệ thống → Cấu hình quy trình là nguồn membership cho phân công HĐ và workflow PR. Scope của chứng từ tiếp tục do module sở hữu kiểm tra. [D01–D07](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
 
 1. HĐ `ACTIVE` là nguồn của PR (xem §0). Sales hoặc PM phụ trách HĐ tạo PR; người được giao từ nhóm duyệt tương ứng và từ nhóm tiếp nhận xử lý hai bước để PR hoàn tất (ADR-0015).
 2. Khi lập PR, chọn một HĐ `ACTIVE` và một phân loại Hàng bán hoặc Vật tư. Cả hai chọn hàng từ toàn bộ danh mục. Trước Gửi duyệt, từng dòng Hàng bán phải liên kết một dòng HĐ; Vật tư có thể để trống. Một dòng HĐ có thể phục vụ nhiều dòng PR. Xem DEC-19-02.

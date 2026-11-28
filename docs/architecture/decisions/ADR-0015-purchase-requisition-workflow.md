@@ -2,7 +2,7 @@
 
 > **Sửa đổi bởi [ADR-0018](ADR-0018-organization-authorization.md)** (đã chấp nhận): pool chuyển sang nhóm ứng viên Role + User (OA4); bỏ đọc PR ngầm theo `PR.CREATE/APPROVE/RECEIVE` (OA3). Quy tắc workflow và Reassign giữ nguyên.
 
-> **OA4.0 BA Accepted.** Giữ hai Creator Route SALES/PM. Purchasing tiếp nhận PR theo phân công và không tạo/sửa PR thay người tạo. Kiểm nhóm duyệt/tiếp nhận live khi xử lý, giữ lựa chọn nháp hết eligibility kèm cảnh báo, kiểm lựa chọn mới lúc lưu và cả hai lúc submit/resubmit. Nếu receiver mất eligibility trước Approve, chuyển bước như hiện hành, giữ assignment/task và quy tắc badge, phục hồi bằng Recall/Reassign hiện có. Các API pool bên dưới mô tả baseline, gỡ tại OA4.5. OA4.2 đã chuyển phân công PM sang `PUT /sales-contracts/:id/responsible-pm`. [Quyết định OA4.0](../../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt) · [OA4.2](../../runbooks/oa4.2-ba-review.md)
+> **OA4.0 BA Accepted.** Giữ hai Creator Route SALES/PM. Purchasing tiếp nhận PR theo phân công và không tạo/sửa PR thay người tạo. Kiểm nhóm duyệt/tiếp nhận live khi xử lý, giữ lựa chọn nháp hết eligibility kèm cảnh báo, kiểm lựa chọn mới lúc lưu và cả hai lúc submit/resubmit. Nếu receiver mất eligibility trước Approve, chuyển bước như hiện hành, giữ assignment/task và quy tắc badge, phục hồi bằng Recall/Reassign hiện có. OA4.5 gỡ API quản trị pool và bảng legacy theo D05. OA4.2 đã chuyển phân công PM sang `PUT /sales-contracts/:id/responsible-pm`. [Quyết định OA4.0](../../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt) · [OA4.2](../../runbooks/oa4.2-ba-review.md)
 
 - **Trạng thái:** Đã chốt trong PR #18.
 - **Phạm vi:** PR hàng bán và PR vật tư. Thay thế workflow một cấp của PR trong ADR-0007 và bổ sung phạm vi xem của ADR-0014.
@@ -28,11 +28,11 @@
 
 Cấu hình qua OpenAPI bằng người dùng có `PR.CONFIGURE` (seed cấp cho ADMIN):
 
-- `PUT /pr-workflow/routes/{SALES|PM|RECEIPT}` nhận `{ "userIds": [...] }` và thay toàn bộ tập tương ứng. Danh sách rỗng thu hồi toàn bộ ứng viên của tập đó. `GET /pr-workflow/routes` trả thành viên theo tập.
-- `PUT /pr-workflow/contracts/:id/responsible-pm` nhận `userId` của một PM đang hoạt động.
-- `GET /pr-workflow/candidates` trả danh sách người có quyền cho Admin cấu hình từng tập. Creator có `PR.CREATE` dùng `GET /purchase-requisitions/assignment-candidates?salesContractId=…&route=…` khi tạo hoặc `GET /purchase-requisitions/:id/candidates` khi sửa/gửi PR. Backend giới hạn theo hợp đồng/creator, trả người còn hoạt động và bỏ chính creator.
+- Quản trị cấu hình ba nhóm PR qua Hệ thống → Cấu hình quy trình hoặc `/admin/workflow-groups`, với quyền `PR.CONFIGURE`.
+- `PUT /sales-contracts/:id/responsible-pm` nhận `version, userId, reason` theo D02 và quyền `SALES_CONTRACT.ASSIGN_PM`.
+- Creator có `PR.CREATE` dùng `GET /purchase-requisitions/assignment-candidates?salesContractId=…&route=…` khi tạo hoặc `GET /purchase-requisitions/:id/candidates` khi sửa/gửi PR. Backend giới hạn theo hợp đồng/creator, trả người còn hoạt động và bỏ chính creator.
 - Gửi duyệt cần `approverId`, `receiverId` và ngữ cảnh `version`, `round`, `step`. `approve` xử lý bước `APPROVAL`, `receive` xử lý bước `RECEIPT`. Reject/Recall/Cancel cũng yêu cầu ngữ cảnh. Trạng thái Nháp/Bị từ chối dùng `CREATE`, Hoàn tất/Hủy dùng `CLOSED`. Khi ngữ cảnh cũ, API trả `409 STALE_WORKFLOW_CONTEXT`.
-- Migration Phase 2 chuyển approver cũ vào tập Sales/PM tương ứng và hợp nhất receiver cũ vào tập tiếp nhận chung. Snapshot cũ giữ nguyên. Không hỗ trợ downgrade làm mất dữ liệu từ tập nhiều người về một cặp. Demo seed dùng các tập Sales và Receipt đã cấu hình.
+- Migration Phase 2 chuyển approver cũ vào tập Sales/PM tương ứng và hợp nhất receiver cũ vào tập tiếp nhận chung. Snapshot cũ giữ nguyên. Không hỗ trợ downgrade làm mất dữ liệu từ tập nhiều người về một cặp. Demo seed trên Test dùng nhóm Sales phụ trách HĐ, duyệt PR luồng Sales và tiếp nhận PR đã cấu hình.
 - Phase 3 thêm `GET /purchase-requisitions/:id/reassignment-candidates` và `POST /purchase-requisitions/:id/reassign`. Body Reassign gồm `version`, `round`, `step`, `assigneeId`, `reason`. Danh sách người thay thế loại creator và người hiện tại. `PR.REASSIGN` dùng cùng phạm vi đọc PR hiện có, không tự mở rộng phạm vi chứng từ.
 - Migration thông báo chuyển các bản ghi giao việc cũ thành task đúng bước và giữ tối đa task mới nhất khớp người xử lý/bước/vòng hiện tại. Bản ghi cũ được giữ lại.
 

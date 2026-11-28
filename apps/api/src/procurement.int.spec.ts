@@ -449,7 +449,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const candidates = (await get(pm, await prPickerPath(ds, path)).expect(200)).body;
     expect(candidates.approvers.map((user: { id: number }) => user.id)).toEqual([approverId]);
     await get(receiver, await prPickerPath(ds, path)).expect(403);
-    await get(pm, '/pr-workflow/candidates').expect(403);
+    await get(admin, '/pr-workflow/candidates').expect(404);
+    await get(admin, '/pr-workflow/routes').expect(404);
+    await request(app.getHttpServer()).put('/pr-workflow/routes/SALES').set('Authorization', `Bearer ${admin}`).send({ userIds: [] }).expect(404);
     const outside = await login(app, 'sales', 'role-users-test');
     await get(outside, await prPickerPath(ds, path)).expect(404); // PR.VIEW scope does not cover it (OA3.3b)
     await get(outside, `/purchase-requisitions/assignment-candidates?salesContractId=${sc}&route=PM`).expect(404);

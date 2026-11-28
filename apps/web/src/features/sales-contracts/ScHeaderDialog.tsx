@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MenuItem, TextField } from '@mui/material';
 import { api, ApiError, catalogSelectionPath } from '../../services/api-client';
+import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { FormDialog } from '../../shared/components';
 
 import { defaultOwnerOrgUnit, OwnerOrgUnitField, useMe } from '../identity';
@@ -19,12 +20,11 @@ export function ScHeaderDialog({ edit, onClose, onSaved }: { edit?: Header; onCl
   const ownerOrgUnitId = owner ?? defaultOwnerOrgUnit(units);
   const [customerId, setCustomerId] = useState(initial.customerId);
   const [sales, setSales] = useState(initial.sales);
+  const [salesName, setSalesName] = useState(edit?.responsibleSalesName);
   const customers = useQuery({ queryKey: ['customers', 'selection', edit?.customerId], queryFn: () => api<{ id: number; code: string; name: string }[]>(catalogSelectionPath('/customers', edit?.customerId)) });
   const candidatePath = edit ? `/sales-contracts/${edit.id}/assignment-candidates?slot=SALES&version=${edit.version}`
     : `/sales-contracts/assignment-candidates${ownerOrgUnitId == null ? '' : `?ownerOrgUnitId=${ownerOrgUnitId}`}`;
-  const salesUsers = useQuery({ queryKey: ['sc-assignment-candidates', candidatePath],
-    queryFn: () => api<{ items: { id: number; fullName: string }[] }>(candidatePath) });
-  const salesOptions = salesUsers.data?.items ?? [];
+  const selected = useSelectedPerson(candidatePath, sales, true);
   const save = useMutation({
     mutationFn: async () => {
       const body = { customerId: Number(customerId),
@@ -34,7 +34,7 @@ export function ScHeaderDialog({ edit, onClose, onSaved }: { edit?: Header; onCl
       return { id: edit.id };
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.code === 'RESPONSIBLE_SALES_INVALID') void salesUsers.refetch();
+      if (error instanceof ApiError && error.code === 'RESPONSIBLE_SALES_INVALID') void selected.refetch();
     },
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['scs'] });
@@ -45,19 +45,17 @@ export function ScHeaderDialog({ edit, onClose, onSaved }: { edit?: Header; onCl
   });
   return (
     <FormDialog title={edit ? t('sc.editHeaderTitle', { number: edit.documentNumber }) : t('sc.create')} submitLabel={t(edit ? 'doc.saveEdit' : 'sc.create')} submitAction={edit ? 'save' : 'add'}
-      error={save.error ?? salesUsers.error} pending={save.isPending}
-      canSubmit={Boolean(customerId) && (!sales || (Boolean(edit) && sales === initial.sales) || salesOptions.some(u => String(u.id) === sales))}
+      error={save.error ?? selected.error} pending={save.isPending}
+      canSubmit={Boolean(customerId) && (!sales || (Boolean(edit) && sales === initial.sales) || Boolean(selected.data) && !selected.isFetching)}
       onSubmit={() => save.mutate()} onClose={onClose}
       dirty={customerId !== initial.customerId || sales !== initial.sales || ownerOrgUnitId !== defaultOwnerOrgUnit(units)} description={edit ? undefined : t('sc.createHint')}>
       <TextField select label={t('sc.customer')} value={customerId} onChange={(e) => setCustomerId(e.target.value)} required autoFocus
         helperText={customers.data?.length === 0 ? t('sc.noCustomer') : undefined}>
         {(customers.data ?? []).map((c) => <MenuItem key={c.id} value={c.id}>{c.code}: {c.name}</MenuItem>)}
       </TextField>
-      <TextField select label={t('sc.responsibleSales')} value={sales} onChange={(e) => setSales(String(e.target.value))} helperText={t('sc.responsibleSalesHint')}>
-        <MenuItem value="">{t('sc.noResponsibleSales')}</MenuItem>
-        {sales && !salesOptions.some(u => String(u.id) === sales) && <MenuItem value={sales} disabled>{sales === initial.sales ? edit?.responsibleSalesName ?? sales : sales}</MenuItem>}
-        {salesOptions.map((u) => <MenuItem key={u.id} value={String(u.id)}>{u.fullName}</MenuItem>)}
-      </TextField>
+      <PersonPickerField label={t('sc.responsibleSales')} path={candidatePath} id={sales} name={salesName}
+        warning={(selected.isSuccess && !selected.isFetching && selected.data === null) ? 'Sales phụ trách không còn đủ điều kiện trong ngữ cảnh này.' : undefined}
+        onChange={(id, name) => { setSales(id); setSalesName(name); }} />
       <OwnerOrgUnitField invalid={save.error instanceof ApiError && save.error.code === 'OWNER_ORG_UNIT_INVALID'} name={edit?.ownerOrgUnitName} units={edit ? [] : units} value={ownerOrgUnitId} onChange={edit ? undefined : setOwner} />
     </FormDialog>
   );

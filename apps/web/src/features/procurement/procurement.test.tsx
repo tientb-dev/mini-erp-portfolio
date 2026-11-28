@@ -43,7 +43,7 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   const candidate = { id: 2, username: 'candidate', fullName: 'Candidate', role: 'Configured workflow role' };
   const posts = mockApi({
     '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
-    '/purchase-requisitions/5/candidates': { approvers: [candidate], receivers: [candidate] },
+    '/purchase-requisitions/5/candidates': { approvers: [candidate], receivers: [candidate], approverTotal: 1, receiverTotal: 1 },
     '/purchase-requisitions/5/dossier': { rows: [], canManage: false },
   });
   function TestPage() {
@@ -58,7 +58,7 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   fireEvent.click(await screen.findByRole('tab', { name: 'Hồ sơ' }));
   expect(await within(screen.getByRole('tabpanel')).findByText('Chưa có hồ sơ')).toBeTruthy();
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Người duyệt' }).textContent).toContain('Candidate'));
+  await waitFor(() => expect((screen.getByRole('textbox', { name: 'Người duyệt' }) as HTMLInputElement).value).toBe('Candidate'));
   expect(screen.getAllByText('Configured workflow role')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
   fireEvent.click(refresh);
@@ -187,7 +187,7 @@ it('shows Reassign only on the pending card and requires a replacement and a rea
   };
   const posts = mockApi({
     '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
-    '/purchase-requisitions/5/reassignment-candidates': { candidates: [{ id: 3, fullName: 'New Assignee', employeeCode: 'new' }] },
+    '/purchase-requisitions/5/reassignment-candidates': { candidates: [{ id: 3, fullName: 'New Assignee', employeeCode: 'new' }], total: 1 },
   });
   wrap(<PurchaseRequisitionsPage initialId={5} />);
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
@@ -199,10 +199,13 @@ it('shows Reassign only on the pending card and requires a replacement and a rea
   expect([current.value, current.readOnly]).toEqual(['Original', true]);
   const confirm = dialog.getByRole('button', { name: 'Phân công lại' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  fireEvent.mouseDown(dialog.getByRole('combobox', { name: /Người xử lý mới/ }));
-  fireEvent.click(await screen.findByRole('option', { name: 'New Assignee (new)' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Chọn Người xử lý mới' }));
+  const picker = within(await screen.findByRole('dialog', { name: /Người xử lý mới/ }));
+  fireEvent.click(await picker.findByRole('radio', { name: 'New Assignee' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Xác nhận' }));
   expect(confirm.disabled).toBe(true);
   fireEvent.change(dialog.getByRole('textbox', { name: /Lý do/ }), { target: { value: 'Bàn giao' } });
+  await waitFor(() => expect(confirm.disabled).toBe(false));
   fireEvent.click(confirm);
   await waitFor(() => expect(posts).toEqual([{
     url: '/purchase-requisitions/5/reassign', body: { version: 2, round: 1, step: 'APPROVAL', assigneeId: 3, reason: 'Bàn giao' },

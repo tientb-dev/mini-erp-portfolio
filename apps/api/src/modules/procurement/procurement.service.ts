@@ -749,6 +749,8 @@ export class ProcurementService {
     const [pr] = await m.query(
       `SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.sales_contract_id AS "salesContractId", s.responsible_pm_user_id AS "responsiblePmUserId",
         d.creator_route AS "creatorRoute", d.draft_approver_id AS "draftApproverId", d.draft_receiver_id AS "draftReceiverId",
+        (SELECT full_name FROM users WHERE id = d.draft_approver_id) AS "draftApproverName",
+        (SELECT full_name FROM users WHERE id = d.draft_receiver_id) AS "draftReceiverName",
         s.responsible_sales_user_id AS "responsibleSalesUserId", s.status AS "contractStatus", d.category, ${PR_DETAILS},
         s.document_number AS "salesContractNumber", c.name AS "customerName", d.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = d.owner_org_unit_id) AS "ownerOrgUnitName"
          FROM purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id JOIN customers c ON c.id = s.customer_id
@@ -886,7 +888,7 @@ export class ProcurementService {
     const canCancel = header.createdBy === user.id && scoped.includes(CREATE)
       && (['DRAFT', 'REJECTED'].includes(header.approvalStatus)
         || (header.approvalStatus === 'DONE' && children.every((po: { approvalStatus: string }) => po.approvalStatus === 'CANCELED')));
-    return { ...header, actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
+    return { ...header, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
       children: canViewPo ? children : [], history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
       nodes: await m.query(`SELECT n.step, n.round, n.department, n.result, n.assignee_id AS "assigneeId",
@@ -950,8 +952,8 @@ export class ProcurementService {
   }
 
   private async creatorCandidatesIn(m: EntityManager, context: PrCandidateContext, page: CandidatePage) {
-    const approvers = await prCandidates(m, context, 'APPROVAL', page);
-    const receivers = await prCandidates(m, context, 'RECEIPT', page);
+    const approvers = page.slot === 'RECEIPT' ? { items: [], total: 0 } : await prCandidates(m, context, 'APPROVAL', page);
+    const receivers = page.slot === 'APPROVAL' ? { items: [], total: 0 } : await prCandidates(m, context, 'RECEIPT', page);
     return { approvers: approvers.items, receivers: receivers.items, approverTotal: approvers.total, receiverTotal: receivers.total };
   }
 

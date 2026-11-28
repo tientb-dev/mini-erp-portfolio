@@ -39,7 +39,7 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     expect(body).toHaveLength(5);
     for (const [code, group] of Object.entries(CANDIDATE_GROUPS)) {
       expect(body).toContainEqual({ id: groups[code as CandidateGroupCode], version: 1, code, ...group });
-      expect((await get(`${base}/${groups[code as CandidateGroupCode]}/candidates`).expect(200)).body).toEqual({ items: [], total: 0 });
+      expect((await get(`${base}/${groups[code as CandidateGroupCode]}/candidates`).expect(200)).body).toMatchObject({ items: [], total: 0 });
     }
     const id = await userId(process.env.SEED_ADMIN_USERNAME!);
     await ds.transaction('REPEATABLE READ', async m => {
@@ -93,6 +93,26 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     }
   });
 
+  it('previews proposed members under the same version and permission without persisting changes', async () => {
+    const path = groupPath('SC_RESPONSIBLE_SALES');
+    const head = await userId('sales');
+    const inactive = await userId('warehouse');
+    const role = await roleId('SALES');
+    const preview = (version: number, roleIds: number[], userIds: number[], token = admin, query = '') =>
+      http().post(path + '/preview' + query).set(auth(token)).send({ version, roleIds, userIds });
+    await preview(1, [role], [head], sales).expect(403);
+    await preview(2, [role], [head]).expect(409);
+    const included = await preview(1, [role], [head], admin, '?status=ELIGIBLE').expect(200);
+    expect(included.body).toMatchObject({ total: 1, items: [{ id: head, sources: [
+      { kind: 'USER', id: head }, { kind: 'ROLE', id: role },
+    ] }] });
+    const excluded = await preview(1, [], [inactive], admin, '?status=INELIGIBLE').expect(200);
+    expect(excluded.body).toMatchObject({ total: 1, items: [{ id: inactive, reasonCodes: ['MISSING_PERMISSION'] }] });
+    expect((await preview(1, [], []).expect(200)).body).toMatchObject({ items: [], total: 0 });
+    expect((await get(path).expect(200)).body).toMatchObject({ version: 1, members: [] });
+    expect((await get(path + '/history').expect(200)).body.items).toEqual([]);
+  });
+
   it('deduplicates sources, explains ineligibility and loads OA3 scope across roles', async () => {
     const head = await userId('sales-head');
     const buyer = await userId('purchaser');
@@ -128,7 +148,7 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
       expect((await get(`${path}/candidates?status=INELIGIBLE&pageSize=1&page=2`).expect(200)).body).toMatchObject({
         total: 5, items: [expect.objectContaining({ eligible: false })],
       });
-      expect((await get(`${path}/candidates?page=10&pageSize=1`).expect(200)).body).toEqual({ total: 6, items: [] });
+      expect((await get(`${path}/candidates?page=10&pageSize=1`).expect(200)).body).toMatchObject({ total: 6, items: [], eligibleTotal: 1, ineligibleTotal: 5 });
       expect((await get(`${path}/member-options?kind=ROLE&q=OA41_NO_GRANTS&pageSize=1`).expect(200)).body).toMatchObject({
         total: 1, items: [{ id: activeRole, isLocked: true }],
       });
@@ -188,7 +208,7 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
       await ds.query('ALTER TABLE approval_histories DROP CONSTRAINT oa41_fail_audit');
     }
     expect((await put(path, 2, [], []).expect(200)).body).toMatchObject({ version: 3, members: [] });
-    expect((await get(`${path}/candidates`).expect(200)).body).toEqual({ total: 0, items: [] });
+    expect((await get(`${path}/candidates`).expect(200)).body).toEqual({ total: 0, items: [], eligibleTotal: 0, ineligibleTotal: 0 });
   });
 
   it.each(['role', 'grant', 'account'])('waits on the exact exclusive grants gate behind a %s change', async kind => {

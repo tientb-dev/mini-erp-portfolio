@@ -452,7 +452,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     await get(pm, '/pr-workflow/candidates').expect(403);
     const outside = await login(app, 'sales', 'role-users-test');
     await get(outside, await prPickerPath(ds, path)).expect(404); // PR.VIEW scope does not cover it (OA3.3b)
-    await get(outside, `/pr-workflow/creator-candidates?salesContractId=${sc}&route=PM`).expect(404);
+    await get(outside, `/purchase-requisitions/assignment-candidates?salesContractId=${sc}&route=PM`).expect(404);
     await post(pm, `${path}/submit`, await prSubmission(ds, id, 'SALES')).expect(422);
     await setPrCandidateGroup(app, ds, admin, 'PM', []);
     expect((await post(pm, `${path}/submit`, await prSubmission(ds, id, 'PM')).expect(422)).body.code).toBe('PR_CANDIDATE_NOT_ELIGIBLE');

@@ -2,6 +2,15 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 const vi = {
+  assignmentUi: {
+    open: 'Chọn {{label}}', clear: 'Xóa lựa chọn {{label}}', openHint: 'Mở danh sách chọn', clearHint: 'Xóa lựa chọn',
+    roleCode: 'Mã vai trò', roleName: 'Tên vai trò', businessRole: 'Vai trò nghiệp vụ',
+    member: 'Thành viên', added: 'Đã thêm', enabled: 'Đang hoạt động', disabled: 'Ngừng hoạt động',
+    sameAssignee: 'Người được chọn đã là người xử lý hiện tại. Vui lòng chọn người khác.',
+    invalidReplacement: 'Chọn người đủ điều kiện để phân công lại.',
+    conflictTitle: 'Dữ liệu đã thay đổi', conflictReload: 'Tải lại dữ liệu',
+    conflictMessage: 'Người khác vừa cập nhật dữ liệu. Thay đổi của bạn vẫn được giữ lại. Hãy tải phiên bản mới để đối chiếu.',
+  },
   scope: {
     functional: "Quyền chức năng",
     effective: "Phạm vi hiệu lực",
@@ -370,7 +379,7 @@ const vi = {
   },
   nav: {
     temporaryProducts: "Mã tạm", brands: "Hãng", unitsOfMeasure: "Đơn vị tính", currencies: "Tiền tệ", taxRates: "Thuế suất",
-    dossierTypes: 'Loại hồ sơ', dossierConfigurations: 'Cấu hình hồ sơ chứng từ', system: 'Hệ thống', orgUnits: 'Cơ cấu tổ chức', users: 'Người dùng', jobTitles: 'Chức danh', roles: 'Vai trò & Phân quyền',
+    workflowConfiguration: 'Cấu hình quy trình', dossierTypes: 'Loại hồ sơ', dossierConfigurations: 'Cấu hình hồ sơ chứng từ', system: 'Hệ thống', orgUnits: 'Cơ cấu tổ chức', users: 'Người dùng', jobTitles: 'Chức danh', roles: 'Vai trò & Phân quyền',
     label: 'Điều hướng chính', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)',
     goodsReceiptRequests: 'Đề nghị nhập kho', customers: 'Khách hàng', suppliers: 'Nhà cung cấp',
@@ -641,6 +650,15 @@ const vi = {
 };
 
 const en: typeof vi = {
+  assignmentUi: {
+    open: 'Choose {{label}}', clear: 'Clear {{label}}', openHint: 'Open picker', clearHint: 'Clear selection',
+    roleCode: 'Role code', roleName: 'Role name', businessRole: 'Workflow role',
+    member: 'Member', added: 'Already added', enabled: 'Active', disabled: 'Inactive',
+    sameAssignee: 'The selected person is already assigned to this step. Please choose someone else.',
+    invalidReplacement: 'Choose an eligible person to reassign this step.',
+    conflictTitle: 'Data has changed', conflictReload: 'Reload data',
+    conflictMessage: 'Someone else updated the data. Your changes have been kept. Reload the latest version to review them.',
+  },
   scope: {
     functional: "Functional permission",
     effective: "Effective scope",
@@ -1009,7 +1027,7 @@ const en: typeof vi = {
   },
   nav: {
     temporaryProducts: "Temporary products", brands: "Brands", unitsOfMeasure: "Units of measure", currencies: "Currencies", taxRates: "Tax rates",
-    dossierTypes: 'Dossier types', dossierConfigurations: 'Document dossier configuration', system: 'System', orgUnits: 'Organization structure', users: 'Users', jobTitles: 'Job titles', roles: 'Roles & permissions',
+    workflowConfiguration: 'Workflow configuration', dossierTypes: 'Dossier types', dossierConfigurations: 'Document dossier configuration', system: 'System', orgUnits: 'Organization structure', users: 'Users', jobTitles: 'Job titles', roles: 'Roles & permissions',
     label: 'Main navigation', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders',
     goodsReceiptRequests: 'Receipt requests', customers: 'Customers', suppliers: 'Suppliers',

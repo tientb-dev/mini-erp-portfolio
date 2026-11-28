@@ -15,12 +15,19 @@ const pending = ['WAITING_FOR_APPROVE', 'WAITING_FOR_RECEIPT'];
 export type PrSubmission = ActionContext & { approverId: number; receiverId: number };
 export interface PrSelection { approverId?: number | null; receiverId?: number | null }
 
+class PrCandidateError extends wf.BusinessError {
+  constructor(readonly candidateSlots: PrPendingStep[]) {
+    super('PR_CANDIDATE_NOT_ELIGIBLE', 'Choose eligible candidates or contact Admin');
+  }
+}
+
 export async function validateSelection(m: EntityManager, context: PrCandidateContext, selection: PrSelection) {
   const approver = selection.approverId == null ? undefined : await prCandidate(m, context, 'APPROVAL', selection.approverId);
   const receiver = selection.receiverId == null ? undefined : await prCandidate(m, context, 'RECEIPT', selection.receiverId);
-  if ((selection.approverId != null && !approver) || (selection.receiverId != null && !receiver)) {
-    throw new wf.BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Choose eligible candidates or contact Admin');
-  }
+  const invalid: PrPendingStep[] = [];
+  if (selection.approverId != null && !approver) invalid.push('APPROVAL');
+  if (selection.receiverId != null && !receiver) invalid.push('RECEIPT');
+  if (invalid.length) throw new PrCandidateError(invalid);
   return { approver, receiver };
 }
 
@@ -131,6 +138,20 @@ export async function canReassign(m: EntityManager, doc: PrHeader,
   if (scoped.includes('PR.REASSIGN')) return true;
   if (step !== 'RECEIPT' || doc.assigned_approver_id !== user.id || !scoped.includes('PR.RECEIVE')) return false;
   return canDecide ?? canDecideCurrent(m, doc, user, scoped);
+}
+
+export async function pendingEligibility(m: EntityManager, doc: PrHeader) {
+  if (!pending.includes(doc.approval_status)) return { pendingAssigneeEligible: null, receiptAssigneeEligible: null };
+  const step = currentStep(doc.approval_status) as PrPendingStep;
+  const nodes: { step: PrPendingStep; assignee_id: number }[] = await m.query(`SELECT step, assignee_id FROM pr_workflow_nodes
+    WHERE pr_id = $1 AND round = $2 AND result IS NULL AND invalidated_at IS NULL`, [doc.id, doc.approval_round]);
+  const context = await savedCandidateContext(m, doc);
+  const check = async (slot: PrPendingStep) => {
+    const node = nodes.find(node => node.step === slot);
+    return node ? Boolean(await prCandidate(m, context, slot, node.assignee_id, false)) : null;
+  };
+  const pendingAssigneeEligible = await check(step);
+  return { pendingAssigneeEligible, receiptAssigneeEligible: step === 'RECEIPT' ? pendingAssigneeEligible : await check('RECEIPT') };
 }
 
 export async function canDecideCurrent(m: EntityManager, doc: PrHeader, user: CurrentUser, scoped: string[]) {

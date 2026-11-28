@@ -14,12 +14,12 @@ import { DataGrid, GridColDef, DataGridProps, GridValidRowModel } from '@mui/x-d
  * empty state, no layout jump) and pagination locked until the request settles.
  * `error`: the rows are cleared and the table says the data could not be loaded (the page shows the API detail).
  */
-export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error, maxHeight, columns, ...props }: DataGridProps<R> & {
-  emptyHint?: string; fill?: boolean; error?: unknown; maxHeight?: string;
+export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error, height, maxHeight, columns, ...props }: DataGridProps<R> & {
+  emptyHint?: string; fill?: boolean; error?: unknown; maxHeight?: string; height?: string;
 }) {
   const { t } = useTranslation();
   const filling = useMediaQuery(fillMedia.replace('@media ', '')) && Boolean(fill);
-  const bounded = filling || Boolean(maxHeight);
+  const bounded = filling || Boolean(height || maxHeight);
   const hasActions = columns.at(-1)?.field === 'actions';
   const displayColumns = useMemo(() => columns.map((column): GridColDef<R> => {
     if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions' };
@@ -45,7 +45,7 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   );
   return (
     <Paper data-fill-grow={fill ? '' : undefined}
-      sx={{ position: 'relative', overflow: 'hidden', '& .MuiDataGrid-root': { border: 0 }, ...(bounded && { display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, maxHeight }) }}>
+      sx={{ position: 'relative', overflow: 'hidden', ...(height && { width: '100%', minWidth: 0, height }), '& .MuiDataGrid-root': { border: 0 }, ...(bounded && { display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, maxHeight }) }}>
       <DataGrid
         autoHeight={!bounded}
         columns={displayColumns}

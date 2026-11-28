@@ -270,13 +270,17 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await get(receiver.token, path).expect(404);
       await get(creator.token, `${path}/candidates?version=${draft.version + 1}`).expect(409);
       await get(creator.token, `${path}/candidates?version=${draft.version}&ownerOrgUnitId=999`).expect(400);
-      await get(creator.token, `/pr-workflow/creator-candidates?salesContractId=${sc}&ownerOrgUnitId=999`).expect(422);
+      await get(creator.token, `/purchase-requisitions/assignment-candidates?salesContractId=${sc}&ownerOrgUnitId=999`).expect(422);
       expect((await get(creator.token, `${await prPickerPath(ds, path)}&page=2&pageSize=1`).expect(200)).body)
         .toMatchObject({ approvers: [], receivers: [], approverTotal: 1, receiverTotal: 1 });
+      const slots = await get(creator.token, `${path}/candidates?version=${draft.version}&slot=APPROVAL&candidateId=${approver.id}`).expect(200);
+      expect(slots.body).toMatchObject({ approvers: [{ id: approver.id }], approverTotal: 1, receivers: [], receiverTotal: 0 });
       await configure('SALES', []);
       await patch(creator.token, path, { ...await editBody(id), approverId: approver.id }).expect(204);
       expect((await get(creator.token, path).expect(200)).body.draftApproverId).toBe(approver.id);
-      expect((await submit(creator.token, id, approver.id, receiver.id)).body.code).toBe('PR_CANDIDATE_NOT_ELIGIBLE');
+      expect((await submit(creator.token, id, approver.id, receiver.id)).body).toMatchObject({
+        code: 'PR_CANDIDATE_NOT_ELIGIBLE', candidateSlots: ['APPROVAL'],
+      });
       await configure('SALES', [approver.id]);
       expect((await submit(creator.token, id, approver.id, receiver.id)).status).toBe(204);
       await configure('SALES', []);
@@ -286,7 +290,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await configure('RECEIPT', []);
       await post(approver.token, `${path}/approve`, await prContext(ds, id)).expect(204);
       expect((await get(receiver.token, path).expect(200)).body).toMatchObject({
-        canDecide: false, assignedApproverId: receiver.id, approvalStatus: 'WAITING_FOR_RECEIPT',
+        canDecide: false, pendingAssigneeEligible: false, receiptAssigneeEligible: false, assignedApproverId: receiver.id, approvalStatus: 'WAITING_FOR_RECEIPT',
       });
       await post(receiver.token, `${path}/receive`, await prContext(ds, id)).expect(403);
       await post(creator.token, `${path}/recall`, { ...await prContext(ds, id), reason: 'Recover without receiver eligibility' }).expect(204);
@@ -300,7 +304,8 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const { sc, lineId } = await contract(creator.id);
       await includeAssignmentCandidate(ds, 'PM', creator.id);
       await put(admin, `/sales-contracts/${sc}/responsible-pm`, await pmAssignment(ds, sc, creator.id)).expect(204);
-      const path = `/pr-workflow/creator-candidates?salesContractId=${sc}`;
+      const path = `/purchase-requisitions/assignment-candidates?salesContractId=${sc}`;
+      await get(creator.token, '/pr-workflow/creator-candidates').expect(404);
       expect((await get(creator.token, path).expect(422)).body.code).toBe('PR_ROUTE_REQUIRED');
       await post(creator.token, '/purchase-requisitions', prBody(sc, lineId)).expect(422);
       const membershipRole = await role([], {});

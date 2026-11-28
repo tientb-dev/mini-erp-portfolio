@@ -752,6 +752,8 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 
 ### 11.0 Trạng thái triển khai
 
+**OA4.4 · BA Accepted.** Giao diện cấu hình quy trình, Common Role/User Picker và tích hợp HĐ/PR trên nhánh `feat/workflow-eligibility`. Kiểm chứng trên PostgreSQL Test biệt lập và Chromium ở 1366×768, 1920×1080. [Báo cáo BA và visual evidence](../runbooks/oa4.4-ba-review.md).
+
 **OA3.5 Final Closure · BA Accepted.** Toàn bộ OA3 đã được BA nghiệm thu. Clean Reset Dev/Test, migration từ rỗng, kiểm seed, down/up, security, concurrency và regression. [Báo cáo Final Closure](../runbooks/oa3.5-ba-review.md) · [Runbook](../runbooks/oa3-migration-deployment.md)
 
 **OA4.0 · BA Accepted.** D01–D07 đã được duyệt trên baseline `285ea3f`. **OA4.1 · BA Accepted.** Migration `1734134400000`, hai permission HĐ, registry và seed năm nhóm rỗng, sáu Group API, evaluator và audit dùng chung. BA Review chuyển F01–F05 sang các checkpoint tiếp theo, gồm document eligibility, kiểm N+1 ở picker và gỡ pool legacy. [OA4.0](../runbooks/oa4.0-current-state-review.md) · [Báo cáo OA4.1](../runbooks/oa4.1-ba-review.md)
@@ -1296,7 +1298,9 @@ Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Không còn câu hỏi
 | Script dọn Activity History Dev/Test (BA-N-14) | Khi dọn dữ liệu, có duyệt |
 | Scope và đơn vị cho PO, kho; bỏ đọc ngầm kho; `SN_HISTORY.VIEW` | Phase nghiệp vụ tương ứng |
 
-## 15. Handover OA4.3 và các checkpoint trước
+## 15. Handover OA4.4 và các checkpoint trước
+
+- **OA4.4 · BA Accepted.** Candidate API tạo PR chuyển sang `/purchase-requisitions/assignment-candidates`. Cấu hình nhóm dùng preview read-only và giữ diff khi xung đột. HĐ/PR dùng picker phân trang theo ngữ cảnh, cảnh báo người đã lưu mất eligibility và dùng capability từ server. OA4.5 giữ cutover pool legacy và Clean Reset theo phê duyệt BA. [Bàn giao OA4.4](../runbooks/oa4.4-ui-revision-ba-review.md)
 
 - **OA4.3 · BA Accepted** trên `feat/workflow-eligibility` từ `a503b63`. Tầng PR eligibility ở `pr-candidates.ts`; workflow dùng cùng transaction và lock graph HĐ trước PR. OA4.4 chuyển creator-candidates về namespace `purchase-requisitions`, dùng Common User Picker phân trang server và tìm kiếm độc lập từng slot, bỏ trả toàn bộ ứng viên, phân biệt người không có quyền xử lý với current assignee đã mất eligibility. OA4.5 loại bỏ hoàn toàn pool legacy. [Bàn giao OA4.3](../runbooks/oa4.3-ba-review.md)
 

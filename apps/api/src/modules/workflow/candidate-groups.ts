@@ -1,5 +1,5 @@
 import {
-  Body, Controller, ForbiddenException, Get, HttpStatus, Injectable, Module, NotFoundException, Param, Put, Query, Req,
+  Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Injectable, Module, NotFoundException, Param, Post, Put, Query, Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -111,6 +111,17 @@ class CandidateGroupsService {
     return this.read(async m => listGroupCandidates(m, (await this.group(m, actor, id)).code, query));
   }
 
+  preview(actor: Actor, id: number, query: CandidatesQuery, input: UpdateGroup) {
+    return this.read(async m => {
+      const group = await this.group(m, actor, id);
+      if (input.version !== group.version) {
+        throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
+      }
+      await this.resolveMembers(m, input);
+      return listGroupCandidates(m, group.code, query, input);
+    });
+  }
+
   history(actor: Actor, id: number, before?: number) {
     return this.read(async m => {
       await this.group(m, actor, id);
@@ -128,11 +139,7 @@ class CandidateGroupsService {
         throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
       }
       const before = await this.members(m, id);
-      const after: Member[] = await m.query(`SELECT * FROM (${refs.ROLE}) role_ref WHERE id = ANY($1)
-        UNION ALL SELECT * FROM (${refs.USER}) user_ref WHERE id = ANY($2) ORDER BY kind, id`, [input.roleIds, input.userIds]);
-      if (after.length !== input.roleIds.length + input.userIds.length) {
-        throw new BusinessError('UNKNOWN_WORKFLOW_GROUP_MEMBER', 'Select existing roles and employees');
-      }
+      const after = await this.resolveMembers(m, input);
       const key = (item: Member) => `${item.kind}:${item.id}`;
       const beforeKeys = new Set(before.map(key));
       const afterKeys = new Set(after.map(key));
@@ -178,6 +185,15 @@ class CandidateGroupsService {
     return group;
   }
 
+  private async resolveMembers(m: EntityManager, input: UpdateGroup) {
+    const members: Member[] = await m.query(`SELECT * FROM (${refs.ROLE}) role_ref WHERE id = ANY($1)
+      UNION ALL SELECT * FROM (${refs.USER}) user_ref WHERE id = ANY($2) ORDER BY kind, id`, [input.roleIds, input.userIds]);
+    if (members.length !== input.roleIds.length + input.userIds.length) {
+      throw new BusinessError('UNKNOWN_WORKFLOW_GROUP_MEMBER', 'Select existing roles and employees');
+    }
+    return members;
+  }
+
   private members(m: EntityManager, id: number): Promise<Member[]> {
     return m.query(`SELECT role_ref.* FROM workflow_candidate_members member JOIN (${refs.ROLE}) role_ref ON role_ref.id = member.role_id
       WHERE member.group_id = $1 UNION ALL
@@ -208,6 +224,12 @@ class CandidateGroupsController {
   @Get(':id/candidates')
   candidates(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() query: CandidatesQuery) {
     return this.groups.candidates(actorOf(req), id, query);
+  }
+
+  @Post(':id/preview')
+  @HttpCode(HttpStatus.OK)
+  preview(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() query: CandidatesQuery, @Body() input: UpdateGroup) {
+    return this.groups.preview(actorOf(req), id, query, input);
   }
 
   @Get(':id/history')

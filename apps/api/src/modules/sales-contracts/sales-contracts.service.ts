@@ -160,7 +160,7 @@ export class SalesContractFacade {
 export class SalesContractsService {
   constructor(private readonly ds: DataSource) {}
 
-  assignmentCandidates(user: CurrentUser, query: { q?: string; page?: number; pageSize?: number },
+  assignmentCandidates(user: CurrentUser, query: { q?: string; candidateId?: number; page?: number; pageSize?: number },
     context: { ownerOrgUnitId?: number | null } | { id: number; slot: Slot; version: number }) {
     return readSnapshot(this.ds, async m => {
       const actor = await loadDataScope(m, user.id);
@@ -177,7 +177,7 @@ export class SalesContractsService {
         const owner = await ownerOrgUnit(m, user.id, context.ownerOrgUnitId);
         project = userId => ({ creatorId: user.id, orgUnitId: owner, responsibleIds: [userId] });
       }
-      const options = await eligibleGroupOptions(m, GROUP[slot], query.q);
+      const options = await eligibleGroupOptions(m, GROUP[slot], query.q, query.candidateId);
       const scopes = new Map((await loadDataScopes(m, options.map(option => option.id))).map(scope => [scope.userId, scope]));
       const eligible = options.filter(option => {
         const draft = project(option.id);
@@ -185,7 +185,7 @@ export class SalesContractsService {
       });
       const size = query.pageSize ?? 25;
       const start = ((query.page ?? 1) - 1) * size;
-      return { items: query.page ? eligible.slice(start, start + size) : eligible, total: eligible.length };
+      return { items: eligible.slice(start, start + size), total: eligible.length };
     });
   }
 
@@ -494,8 +494,8 @@ export class SalesContractsService {
 
   private actionPermissions(access: DataScope, sc: ScActionScope) {
     const draftOwner = sc.createdBy === access.userId || sc.responsibleSalesUserId === access.userId;
-    return [CREATE, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'].filter(permission =>
-      (permission !== CREATE || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
+    return [CREATE, ASSIGN_PM, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'].filter(permission =>
+      (permission !== ASSIGN_PM || sc.status !== 'CANCELED') && (![CREATE, ASSIGN_PM].includes(permission) || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
         creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
         responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId],
       }));
@@ -510,14 +510,24 @@ export class SalesContractsService {
                 c.code AS "customerCode", c.name AS "customerName",
                 s.created_by AS "createdBy", u.full_name AS "createdByName", s.created_at AS "createdAt",
                 s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
+                pm.full_name AS "responsiblePmName",
                 s.updated_at AS "updatedAt", (SELECT full_name FROM users WHERE id = s.updated_by) AS "updatedByName",
                 s.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = s.owner_org_unit_id) AS "ownerOrgUnitName"
            FROM sales_contracts s JOIN customers c ON c.id = s.customer_id JOIN users u ON u.id = s.created_by
-           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id WHERE s.id = $1`,
+           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id WHERE s.id = $1`,
         [id],
       );
       if (!sc) throw new NotFoundException();
-      return { ...sc, actionPermissions: this.actionPermissions(access, sc), lines: await this.linesIn(m, id) };
+      const draft = { creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
+        responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId] };
+      const eligible = async (slot: Slot, userId: number | null) => {
+        if (userId === null) return null;
+        const { access } = await loadCandidateAccess(m, GROUP[slot], userId);
+        return Boolean(access && eligibleOnContract(access, slot, draft));
+      };
+      const responsibleSalesEligible = await eligible('SALES', sc.responsibleSalesUserId);
+      const responsiblePmEligible = await eligible('PM', sc.responsiblePmUserId);
+      return { ...sc, responsibleSalesEligible, responsiblePmEligible, actionPermissions: this.actionPermissions(access, sc), lines: await this.linesIn(m, id) };
     });
   }
 

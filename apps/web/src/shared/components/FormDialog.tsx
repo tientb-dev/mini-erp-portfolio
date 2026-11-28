@@ -20,6 +20,8 @@ export function FormDialog(props: {
   compact?: boolean;
   pageGuardsNavigation?: boolean;
   /** Paper width in px for a compact form; still capped by the viewport on small screens. */ width?: number;
+  /** Optional stable height with scrolling limited to DialogContent. */
+  height?: string;
 }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
@@ -34,6 +36,7 @@ export function FormDialog(props: {
   }, [props.dirty, props.pending]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     if (!props.canSubmit || props.pending || submitting.current) return;
     submitting.current = true;
     try { props.onSubmit(); } finally { queueMicrotask(() => { submitting.current = false; }); }
@@ -45,7 +48,7 @@ export function FormDialog(props: {
   };
   return (
     <>
-      <Dialog open onClose={requestClose} aria-labelledby={titleId} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', onSubmit: submit, ...(props.width ? { sx: { maxWidth: props.width } } : {}) } }}>
+      <Dialog open onClose={requestClose} aria-labelledby={titleId} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', onSubmit: submit, sx: { ...(props.width && { maxWidth: props.width }), ...(props.height && { height: props.height }) } } }}>
         <DialogHeading id={titleId} onClose={requestClose} disabled={props.pending}>{props.title}</DialogHeading>
         <DialogContent data-compact={props.compact ? '' : undefined}>
           <Stack spacing={2}>

@@ -1,3 +1,4 @@
+import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { defaultOwnerOrgUnit, OwnerOrgUnitField, type Me } from '../identity';
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
@@ -28,7 +29,7 @@ interface ContractOption {
   id: number; documentNumber: string; status: string; customerName: string; responsibleSalesUserId?: number; responsiblePmUserId?: number;
 }
 const contractLabel = (option: ContractOption) => option.documentNumber + ' · ' + option.customerName;
-interface Candidate { id: number; fullName: string; role?: string }
+
 interface Currency { id: number; code: string; exchangeRate: string; decimalPlaces: number }
 const today = () => {
   const now = new Date();
@@ -74,6 +75,8 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
   const [purpose, setPurpose] = useState(String(detail?.purpose ?? ''));
   const [approver, setApprover] = useState(String(detail?.draftApproverId ?? ''));
   const [receiver, setReceiver] = useState(String(detail?.draftReceiverId ?? ''));
+  const [approverName, setApproverName] = useState(detail?.draftApproverName);
+  const [receiverName, setReceiverName] = useState(detail?.draftReceiverName);
   const [lines, setLines] = useState<PrLine[]>(() => (detail?.lines ?? []).map(fromSavedPrLine));
   const [selectedLines, setSelectedLines] = useState(new Set<string>());
   const [picker, setPicker] = useState(false);
@@ -106,15 +109,13 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
   const contractLines = useQuery({ queryKey: ['pr-contract-lines', contract], queryFn: () =>
     api<ContractLine[]>(`/sales-contracts/${contract}/lines`), enabled: Boolean(contract) });
   const dual = selected?.responsibleSalesUserId === user.id && selected.responsiblePmUserId === user.id;
-  const candidates = useQuery({
-    queryKey: ['pr-draft-candidates', detail?.id, detail?.version, contract, route, ownerOrgUnitId],
-    queryFn: () => api<{ approvers: Candidate[]; receivers: Candidate[] }>(detail
-      ? `/purchase-requisitions/${detail.id}/candidates?version=${detail.version}`
-      : `/pr-workflow/creator-candidates?salesContractId=${contract}${route ? `&route=${route}` : ''}${ownerOrgUnitId == null ? '' : `&ownerOrgUnitId=${ownerOrgUnitId}`}`),
-    enabled: Boolean(detail || (selected && (!dual || route))),
-  });
-  const validApprover = candidates.data?.approvers.some(person => String(person.id) === approver) ? approver : '';
-  const validReceiver = candidates.data?.receivers.some(person => String(person.id) === receiver) ? receiver : '';
+  const candidatePath = detail ? `/purchase-requisitions/${detail.id}/candidates?version=${detail.version}`
+    : `/purchase-requisitions/assignment-candidates?salesContractId=${contract}${route ? `&route=${route}` : ''}${ownerOrgUnitId == null ? '' : `&ownerOrgUnitId=${ownerOrgUnitId}`}`;
+  const canPick = Boolean(detail || (selected && (!dual || route)));
+  const approverCheck = useSelectedPerson(candidatePath, approver, canPick, 'approvers');
+  const receiverCheck = useSelectedPerson(candidatePath, receiver, canPick, 'receivers');
+  const validApprover = approverCheck.data && !approverCheck.isFetching;
+  const validReceiver = receiverCheck.data && !receiverCheck.isFetching;
   const save = useMutation({
     mutationFn: async (submit: boolean) => {
       const payload = {
@@ -169,7 +170,10 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           if (lineError) setEditing({ lines, strict: submit, backendMessage: error.message, fieldIssue: error.fieldIssue });
           setInvalid(target);
           setTab(target);
-          if (candidateError) void candidates.refetch();
+          if (candidateError && canPick) {
+            if (approver) void approverCheck.refetch();
+            if (receiver) void receiverCheck.refetch();
+          }
           return;
         }
       }
@@ -247,7 +251,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           setContractInput(value);
           if (reason === 'input' || reason === 'clear') setContractText(value);
         }}
-        onChange={(_, value) => change(() => { setSelected(value); setContract(String(value?.id ?? '')); setContractText(''); setApprover(''); setReceiver(''); setRoute(''); })}
+        onChange={(_, value) => change(() => { setSelected(value); setContract(String(value?.id ?? '')); setContractText(''); setRoute(''); })}
         renderInput={params => <SearchAutocompleteInput params={params} required label={t('gir.salesContract')} placeholder={t('searchFields.contract')}
           keyword={selected && contractInput === contractLabel(selected) ? '' : contractInput}
           onClear={() => { setContractInput(selected ? contractLabel(selected) : ''); setContractText(''); }}
@@ -276,37 +280,32 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
       onChange={detail ? undefined : value => change(() => setOwner(value))} /></DocumentFormCell>
     <DocumentFormCell span={6}><TextField label={t('prPhase.purpose')} multiline minRows={2} value={purpose} onChange={e => change(() => setPurpose(e.target.value))} /></DocumentFormCell>
     <DocumentFormCell span={6}><TextField label={t('prPhase.description')} multiline minRows={2} value={description} onChange={e => change(() => setDescription(e.target.value))} /></DocumentFormCell>
+    {!dual && (detail?.creatorRoute || selected) && <DocumentFormCell span={3}><TextField label={t('pr.route')}
+      value={(detail?.creatorRoute ? detail.creatorRoute === 'SALES' : selected?.responsibleSalesUserId === user.id) ? 'Sales' : 'PM'}
+      slotProps={{ input: { readOnly: true } }} /></DocumentFormCell>}
     {dual && <DocumentFormCell span={3}><TextField id="pr-route" select required label={t('pr.route')} value={route} error={invalid === 'general' && !route}
-      onChange={e => change(() => { setRoute(e.target.value); setApprover(''); setReceiver(''); })}>
+      onChange={e => change(() => { setRoute(e.target.value); })}>
       <MenuItem value="">{t('pr.noSelection')}</MenuItem><MenuItem value="SALES">Sales</MenuItem><MenuItem value="PM">PM</MenuItem>
     </TextField></DocumentFormCell>}
   </DocumentFormGrid>;
+  const rejectedSlots = save.error instanceof ApiError ? save.error.candidateSlots : undefined;
   const assignmentNotice = (
     <>
-      {candidates.error && <ErrorAlert error={candidates.error} />}
+      <ErrorAlert error={approverCheck.error ?? receiverCheck.error} />
       {save.error instanceof ApiError && save.error.code === 'PR_CANDIDATE_NOT_ELIGIBLE' && <ErrorAlert error={save.error} />}
-      {candidates.data && ((approver && !validApprover) || (receiver && !validReceiver))
-        && <Typography variant="body2" color="warning.main">{t('pr.staleCandidate')}</Typography>}
-      {candidates.data && (!candidates.data.approvers.length || !candidates.data.receivers.length)
-        && <Typography variant="body2" color="text.secondary">{t('pr.emptyPool')}</Typography>}
     </>
   );
-  function assignment(id: string, label: string, value: string, set: (value: string) => void, people?: Candidate[]) {
-    return { role: people?.find(person => String(person.id) === value)?.role,
-      control: <TextField id={id} select label={label} value={value} error={invalid === 'approvers' && !value}
-          sx={{ '& .MuiInputLabel-root': { fontWeight: 600 }, '& .MuiSelect-select': { textOverflow: 'ellipsis' } }}
-          onChange={e => change(() => set(e.target.value))}>
-          <MenuItem value="">{t('pr.noSelection')}</MenuItem>
-          {value && !people?.some(person => String(person.id) === value) &&
-            <MenuItem value={value} disabled>#{value}</MenuItem>}
-          {people?.map(person => <MenuItem key={person.id} value={String(person.id)} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{person.fullName}</MenuItem>)}
-        </TextField> };
-  }
   return <>
     {children({ general, assignmentNotice, tab, setTab, invalidTab: invalid, saving: save.isPending,
       templateConflict, onTemplateResolved: () => { setTemplateConflict(false); setInvalid(''); },
-      approver: assignment('pr-approver', t('gr.approver'), approver, setApprover, candidates.data?.approvers),
-      receiver: assignment('pr-receiver', t('pr.receiver'), receiver, setReceiver, candidates.data?.receivers),
+      approver: { role: approverCheck.data?.role, control: <PersonPickerField fieldId="pr-approver" label={t('gr.approver')}
+        path={candidatePath} pageType="approvers" id={approver} name={approverName ?? approverCheck.data?.fullName} disabled={!canPick}
+        warning={rejectedSlots?.includes('APPROVAL') || (approverCheck.isSuccess && !approverCheck.isFetching && approverCheck.data === null) || (invalid === 'approvers' && !approver) ? t('pr.staleCandidate') : undefined}
+        onChange={(id, name) => change(() => { setApprover(id); setApproverName(name); if (rejectedSlots) save.reset(); })} /> },
+      receiver: { role: receiverCheck.data?.role, control: <PersonPickerField fieldId="pr-receiver" label={t('pr.receiver')}
+        path={candidatePath} pageType="receivers" id={receiver} name={receiverName ?? receiverCheck.data?.fullName} disabled={!canPick}
+        warning={rejectedSlots?.includes('RECEIPT') || (receiverCheck.isSuccess && !receiverCheck.isFetching && receiverCheck.data === null) || (invalid === 'approvers' && !receiver) ? t('pr.staleCandidate') : undefined}
+        onChange={(id, name) => change(() => { setReceiver(id); setReceiverName(name); if (rejectedSlots) save.reset(); })} /> },
       onBack: () => { if (busy) return; dirty ? setDiscard(true) : onBack(); },
       grid: <><PrLineTable lines={lines} scale={scale} currency={currencyCode}
         official={detail && !dirty ? [detail.subtotal, detail.taxTotal, detail.total].map(value =>

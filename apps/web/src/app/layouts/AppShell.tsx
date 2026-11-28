@@ -30,7 +30,8 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
   const me = useMe();
   const navigate = useNavigate();
   const active = pageOf(useLocation().pathname.split('/')[1]);
-  const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1]));
+  const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
+    || (k === 'workflowConfiguration' && me.data?.permissions.includes('PR.CONFIGURE')));
   const [mobileOpen, setMobileOpen] = useState(false);
   const desktop = useMediaQuery('(min-width:900px)');
   const first = NAV.flatMap((g) => g.items).find(allowed);

@@ -75,12 +75,15 @@ describe('Sales contract list', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/Mã hàng/)).toBeNull(); // no item lines in the create dialog
     await pick(/Khách hàng/, 'C1: Customer 1');
-    await pick('Sales phụ trách', 'Sales A');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chọn Sales phụ trách' }));
+    const picker = within(await screen.findByRole('dialog', { name: /Sales phụ trách/ }));
+    fireEvent.click(await picker.findByRole('radio', { name: 'Sales A' }));
+    fireEvent.click(picker.getByRole('button', { name: 'Xác nhận' }));
     expect(within(dialog).getByRole('combobox', { name: 'Đơn vị chịu trách nhiệm' }).textContent).toBe('SALES · Sales');
     await pick('Đơn vị chịu trách nhiệm', 'OPS · Operations');
     const submit = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Tạo hợp đồng' });
     await waitFor(() => {
-      expect(fetched()).toContain('/sales-contracts/assignment-candidates?ownerOrgUnitId=12');
+      expect(fetched()).toContain('/sales-contracts/assignment-candidates?ownerOrgUnitId=12&candidateId=2&pageSize=1');
       expect(submit.disabled).toBe(false);
     });
     fireEvent.click(submit);

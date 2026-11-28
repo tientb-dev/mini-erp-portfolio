@@ -6,7 +6,7 @@ import { SalesContractFacade } from '../sales-contracts/sales-contracts.service'
 export type PrRoute = 'SALES' | 'PM';
 export type PrSlot = 'APPROVAL' | 'RECEIPT';
 export interface PrCandidateContext extends ScopeDraft { route: PrRoute; creatorId: number }
-export interface CandidatePage { q?: string; page?: number; pageSize?: number }
+export interface CandidatePage { q?: string; candidateId?: number; slot?: PrSlot; page?: number; pageSize?: number }
 
 const group = (route: PrRoute, step: PrSlot) => step === 'RECEIPT' ? 'PR_RECEIVE'
   : route === 'SALES' ? 'PR_APPROVE_SALES' : 'PR_APPROVE_PM';
@@ -49,7 +49,7 @@ export async function prCandidate(m: EntityManager, context: PrCandidateContext,
 }
 
 export async function prCandidates(m: EntityManager, context: PrCandidateContext, step: PrSlot, page: CandidatePage, exclude?: number) {
-  const options = (await eligibleGroupOptions(m, group(context.route, step), page.q)).filter(
+  const options = (await eligibleGroupOptions(m, group(context.route, step), page.q, page.candidateId)).filter(
     option => option.id !== context.creatorId && option.id !== exclude);
   const scopes = new Map((await loadDataScopes(m, options.map(option => option.id), true)).map(scope => [scope.userId, scope]));
   const items = options.flatMap(option => {
@@ -60,5 +60,5 @@ export async function prCandidates(m: EntityManager, context: PrCandidateContext
   });
   const size = page.pageSize ?? 25;
   const start = ((page.page ?? 1) - 1) * size;
-  return { items: page.page ? items.slice(start, start + size) : items, total: items.length };
+  return { items: items.slice(start, start + size), total: items.length };
 }

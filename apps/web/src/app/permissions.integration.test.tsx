@@ -42,6 +42,23 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); window.matchMedia = realMatchMedia; });
 
 describe('Effective permissions in the running app', () => {
+  it.each(['PR.CONFIGURE', 'SALES_CONTRACT.CONFIGURE'])('opens workflow configuration with %s', async permission => {
+    token.set('t1');
+    backend([permission]);
+    renderApp('/workflow-configuration');
+    expect(await screen.findByRole('heading', { name: 'Cấu hình quy trình' })).toBeTruthy();
+    expect(within(nav()).getByRole('link', { name: 'Cấu hình quy trình' })).toBeTruthy();
+  });
+
+  it('guards the direct workflow configuration route without either configure permission', async () => {
+    token.set('t1');
+    backend(['PR.VIEW', 'SALES_CONTRACT.VIEW']);
+    renderApp('/workflow-configuration');
+    expect(await screen.findByText(/Không tìm thấy/)).toBeTruthy();
+    expect(within(nav()).queryByRole('link', { name: 'Cấu hình quy trình' })).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/admin/workflow-groups'))).toBe(false);
+  });
+
   it('follows revoked permissions: focus refresh hides actions, a 403 hides the menu and the route, the session stays', async () => {
     token.set('t1');
     const state = backend(['ROLE.VIEW', 'ROLE.MANAGE']);

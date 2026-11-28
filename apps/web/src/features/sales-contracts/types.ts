@@ -16,6 +16,8 @@ export interface ScLine {
   temporaryProductId?: number | null;
   itemDescription?: string | null; id: number; itemCode: string; itemName: string; unitOfMeasureId: number; uomName: string; uomCode: string; quantity: string; products: Proposal[] }
 export interface ScDetail extends Omit<ScRow, 'lineCount'> {
+  responsibleSalesEligible?: boolean | null; responsiblePmEligible?: boolean | null;
+  responsiblePmUserId?: number | null; responsiblePmName?: string | null;
   customerCode: string; createdBy: number; lines: ScLine[]; updatedAt: string | null; updatedByName: string | null;
 }
 

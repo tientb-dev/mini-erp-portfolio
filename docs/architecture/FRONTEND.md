@@ -264,6 +264,10 @@ Danh mục Loại hồ sơ dùng Common Master Data với Search Input, filter t
 
 Theo Product Picker: `FormDialog` + `FilterToolbar` (Search, Làm mới) + `DataTable` phân trang/sort **phía server** + `pickerSelectionColumn`. Điều kiện **loại trừ** (ví dụ chính người thao tác) áp dụng ở server **trước COUNT và phân trang**, frontend không lọc bớt dòng của trang đã nhận; mục **hiển thị nhưng không chọn được** (đã gán) dùng `isLocked`, checkbox chọn trang chỉ áp dụng cho dòng chọn được. Lựa chọn giữ qua trang, tìm kiếm, sort và Làm mới; footer trái hiện "Đã chọn N"; mục đã gán hiển thị khóa (`isLocked`); Hủy bỏ không đổi dữ liệu; liên kết chỉ được lưu khi lưu đối tượng cha. Không có giới hạn cứng số kết quả.
 
+Common Role/User Picker dùng cùng FormDialog, Search Input, DataTable và lựa chọn theo ID. Picker đơn yêu cầu chọn tường minh kể cả khi API trả một người. Picker nhiều giữ lựa chọn qua trang, từ khóa và tải lại. Với ứng viên chứng từ, query key và tín hiệu hủy gắn ngữ cảnh của module sở hữu. Kiểm người đang lưu theo ID riêng để cảnh báo mất điều kiện mà vẫn giữ giá trị. FormDialog lồng nhau chỉ gửi thao tác của dialog đang xác nhận.
+
+**Common Picker Field và Conflict Alert.** Picker đơn dùng radio, nút tìm và xóa có nhãn truy cập trong input; trường chỉ đọc ẩn thao tác. Conflict Alert thay lỗi chung cùng nguyên nhân, giữ bản nhập và hiển thị nút tải lại trên một dòng. Khi thiếu chiều ngang, nút chuyển xuống dưới và căn phải. Dialog có bảng phân trang có thể cố định chiều cao trong giới hạn viewport để nội dung cuộn giữa header và footer.
+
 ## COMMON-ACTIVITY-001 — Lịch sử đối tượng quản trị
 
 `ActivityHistoryTable` (shared) cho Vai trò và các đối tượng quản trị sau (Người dùng OA2, Cấu hình quy trình OA4): cột Thời gian, Người thực hiện, Hành động, Nội dung thay đổi; mới nhất trước; đọc metadata theo quy ước `before`/`after` (giá trị trước → sau), mảng mục được thêm/gỡ, `copiedFrom`; giá trị dạng đối tượng hiện mã (tên); mục lồng (membership) qua `formatItem`. Không hiển thị JSON thô. Chứng từ có vòng duyệt tiếp tục dùng `DocumentHistoryTable`.

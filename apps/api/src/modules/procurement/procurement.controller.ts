@@ -75,6 +75,8 @@ class PrPoolParams {
   @ApiProperty({ enum: PR_POOLS }) @IsIn(PR_POOLS) route!: PrPool;
 }
 class CandidatePageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
+  @IsOptional() @IsIn(['APPROVAL', 'RECEIPT']) slot?: 'APPROVAL' | 'RECEIPT';
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
@@ -177,6 +179,12 @@ export class ProcurementController {
   ) {
     const { assignedToMe, salesContractId, ...filters } = query;
     return this.svc.listPrs(req.user, assignedToMe === 'true', salesContractId, filters);
+  }
+
+  @Get('purchase-requisitions/assignment-candidates')
+  @RequirePermissions('PR.CREATE')
+  creatorCandidates(@Req() req: AuthedRequest, @Query() query: CreatorCandidateQuery) {
+    return this.svc.listCreatorCandidates(req.user, query.salesContractId, query.route, query.ownerOrgUnitId, query);
   }
 
   /** PR.VIEW; outside its scope → 404 (BA-OA3-07). */
@@ -358,12 +366,6 @@ export class ProcurementController {
   @RequirePermissions('PR.CONFIGURE')
   listCandidates() {
     return this.svc.listPrAssignmentCandidates();
-  }
-
-  @Get('pr-workflow/creator-candidates')
-  @RequirePermissions('PR.CREATE')
-  creatorCandidates(@Req() req: AuthedRequest, @Query() query: CreatorCandidateQuery) {
-    return this.svc.listCreatorCandidates(req.user, query.salesContractId, query.route, query.ownerOrgUnitId, query);
   }
 
   @Post('purchase-requisitions/:id/notes')

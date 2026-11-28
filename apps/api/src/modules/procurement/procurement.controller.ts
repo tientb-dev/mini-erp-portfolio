@@ -1,11 +1,11 @@
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseEnumPipe, ParseFilePipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayNotEmpty, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { OptionalReasonDto, ReasonDto, SourceLineDto, SubmitDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { ProcurementService, PR_SORT } from './procurement.service';
-import { PR_POOLS, PrPool, PrRoute } from './pr-eligibility';
+import { PrRoute } from './pr-candidates';
 import { WORKFLOW_STEPS, WorkflowStep } from '../workflow/action-context';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
@@ -46,12 +46,6 @@ class PrRequestListQuery extends PrListQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) salesContractId?: number;
 }
 
-class WorkflowRouteDto {
-  @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true }) userIds!: number[];
-}
-class AssignPmDto {
-  @ApiProperty() @IsInt() @IsPositive() userId!: number;
-}
 class PrNoteDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
@@ -61,20 +55,37 @@ class PrDecisionDto {
   @ApiProperty({ enum: WORKFLOW_STEPS }) @IsIn(WORKFLOW_STEPS) step!: WorkflowStep;
 }
 class PrSubmitDto extends PrDecisionDto {
-  @ApiProperty() @IsInt() @IsPositive() approverId!: number;
-  @ApiProperty() @IsInt() @IsPositive() receiverId!: number;
+  @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
+  @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) receiverId!: number;
 }
 class PrRejectDto extends PrDecisionDto {
   @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
 }
 class PrReassignDto extends PrRejectDto {
-  @ApiProperty() @IsInt() @IsPositive() assigneeId!: number;
+  @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) assigneeId!: number;
 }
 class PrCancelDto extends PrDecisionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
 }
-class PrPoolParams {
-  @ApiProperty({ enum: PR_POOLS }) @IsIn(PR_POOLS) route!: PrPool;
+class CandidatePageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
+  @IsOptional() @IsIn(['APPROVAL', 'RECEIPT']) slot?: 'APPROVAL' | 'RECEIPT';
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+class CreatorCandidateQuery extends CandidatePageQuery {
+  @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) salesContractId!: number;
+  @IsOptional() @IsIn(['SALES', 'PM']) route?: PrRoute;
+  @Transform(({ value }) => value === 'null' ? null : Number(value))
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number | null;
+}
+class SavedCandidateQuery extends CandidatePageQuery {
+  @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) version!: number;
+}
+class ReassignCandidateQuery extends SavedCandidateQuery {
+  @Type(() => Number) @IsInt() @Min(0) @Max(2147483647) round!: number;
+  @IsIn(WORKFLOW_STEPS) step!: WorkflowStep;
 }
 
 class PrLineDto {
@@ -100,8 +111,8 @@ class PrDraftSelection {
   @ApiPropertyOptional({ enum: ['CATALOG', 'MANUAL'] }) @IsOptional() @IsIn(['CATALOG', 'MANUAL']) exchangeRateSource?: 'CATALOG' | 'MANUAL';
   @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() refreshCatalogExchangeRate?: boolean;
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() approverId?: number | null;
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() receiverId?: number | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() @Max(2147483647) approverId?: number | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() @Max(2147483647) receiverId?: number | null;
 }
 class CreatePrDto extends PrDraftSelection {
   @ApiPropertyOptional({ enum: ['SALES', 'PM'] }) @IsOptional() @IsIn(['SALES', 'PM']) route?: 'SALES' | 'PM';
@@ -161,6 +172,12 @@ export class ProcurementController {
   ) {
     const { assignedToMe, salesContractId, ...filters } = query;
     return this.svc.listPrs(req.user, assignedToMe === 'true', salesContractId, filters);
+  }
+
+  @Get('purchase-requisitions/assignment-candidates')
+  @RequirePermissions('PR.CREATE')
+  creatorCandidates(@Req() req: AuthedRequest, @Query() query: CreatorCandidateQuery) {
+    return this.svc.listCreatorCandidates(req.user, query.salesContractId, query.route, query.ownerOrgUnitId, query);
   }
 
   /** PR.VIEW; outside its scope → 404 (BA-OA3-07). */
@@ -325,39 +342,6 @@ export class ProcurementController {
     return this.svc.poLines(req.user, id);
   }
 
-  @Put('pr-workflow/routes/:route')
-  @HttpCode(204)
-  @RequirePermissions('PR.CONFIGURE')
-  configureRoute(@Param() params: PrPoolParams, @Body() dto: WorkflowRouteDto) {
-    return this.svc.configurePrRoute(params.route, dto.userIds);
-  }
-
-  @Get('pr-workflow/routes')
-  @RequirePermissions('PR.CONFIGURE')
-  listRoutes() {
-    return this.svc.listPrRoutes();
-  }
-
-  @Get('pr-workflow/candidates')
-  @RequirePermissions('PR.CONFIGURE')
-  listCandidates() {
-    return this.svc.listPrAssignmentCandidates();
-  }
-
-  @Get('pr-workflow/creator-candidates')
-  @RequirePermissions('PR.CREATE')
-  creatorCandidates(@Req() req: AuthedRequest, @Query('salesContractId', ParseIntPipe) contractId: number,
-    @Query('route', new ParseEnumPipe({ SALES: 'SALES', PM: 'PM' }, { optional: true })) route?: PrRoute) {
-    return this.svc.listCreatorCandidates(req.user, contractId, route);
-  }
-
-  @Put('pr-workflow/contracts/:id/responsible-pm')
-  @HttpCode(204)
-  @RequirePermissions('PR.CONFIGURE')
-  assignPm(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: AssignPmDto) {
-    return this.svc.assignResponsiblePm(req.user, id, dto.userId);
-  }
-
   @Post('purchase-requisitions/:id/notes')
   @HttpCode(204)
   @RequirePermissions('PR.VIEW')
@@ -404,14 +388,14 @@ export class ProcurementController {
 
   @Get('purchase-requisitions/:id/candidates')
   @RequirePermissions('PR.CREATE')
-  listPrCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.listPrCandidates(id, req.user);
+  listPrCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Query() query: SavedCandidateQuery) {
+    return this.svc.listPrCandidates(id, req.user, query.version, query);
   }
 
   @Get('purchase-requisitions/:id/reassignment-candidates')
   @RequirePermissions('PR.VIEW')
-  reassignmentCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.prReassignmentCandidates(id, req.user);
+  reassignmentCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Query() query: ReassignCandidateQuery) {
+    return this.svc.prReassignmentCandidates(id, req.user, query, query);
   }
 
   @Post('purchase-requisitions/:id/reassign')

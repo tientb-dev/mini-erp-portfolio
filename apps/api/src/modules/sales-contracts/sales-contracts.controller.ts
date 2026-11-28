@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength, Max, Min, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsArray, IsDefined, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { SalesContractsService } from './sales-contracts.service';
 
@@ -24,7 +24,7 @@ class SaveLineDto extends LineFieldsDto {
 class ScHeaderDto {
   @ApiProperty() @IsInt() customerId!: number;
   @ApiPropertyOptional({ nullable: true, description: 'Responsible sales; required before activation, editable only while DRAFT. On PATCH: omit to keep, null to clear' })
-  @IsOptional() @IsInt() responsibleSalesUserId?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) responsibleSalesUserId?: number | null;
   @ApiPropertyOptional({ type: [ScLineDto], description: 'Optional: a DRAFT may start without lines. On PATCH: omit to keep the lines' })
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ScLineDto) lines?: ScLineDto[];
 }
@@ -34,6 +34,30 @@ class CreateScDto extends ScHeaderDto {
 }
 class UpdateScDto extends ScHeaderDto {
   @ApiProperty() @IsInt() version!: number;
+}
+class AssignmentPageDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) page?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+class DraftAssignmentQuery extends AssignmentPageDto {
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @Transform(({ value }) => value === 'null' ? null : Number(value))
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number | null;
+}
+class SavedAssignmentQuery extends AssignmentPageDto {
+  @ApiProperty({ enum: ['SALES', 'PM'] }) @IsIn(['SALES', 'PM']) slot!: 'SALES' | 'PM';
+  @ApiProperty() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) version!: number;
+}
+class AssignmentParams {
+  @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id!: number;
+}
+class AssignPmDto {
+  @ApiProperty({ type: Number, nullable: true }) @ValidateIf((_obj, value) => value !== null)
+  @IsDefined() @IsInt() @Min(1) @Max(2147483647) userId!: number | null;
+  @ApiProperty() @IsInt() @Min(1) @Max(2147483647) version!: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(4000) reason?: string;
 }
 class ScListQueryDto {
   @ApiPropertyOptional({ description: 'Contract number or customer name contains' }) @IsOptional() @IsString() q?: string;
@@ -91,10 +115,26 @@ export class SalesContractsController {
     return this.svc.deleteLine(req.user, id, version);
   }
 
-  @Get('sales-contracts/responsible-sales-candidates')
-  @RequirePermissions('SALES_CONTRACT.CREATE')
-  responsibleSalesCandidates() {
-    return this.svc.responsibleSalesCandidates();
+  @Get('sales-contracts/responsible-sales-filter')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  responsibleSalesFilter(@Req() req: AuthedRequest) {
+    return this.svc.responsibleSalesFilter(req.user);
+  }
+
+  @Get('sales-contracts/assignment-candidates')
+  assignmentCandidates(@Req() req: AuthedRequest, @Query() query: DraftAssignmentQuery) {
+    return this.svc.assignmentCandidates(req.user, query, { ownerOrgUnitId: query.ownerOrgUnitId });
+  }
+
+  @Get('sales-contracts/:id/assignment-candidates')
+  savedAssignmentCandidates(@Req() req: AuthedRequest, @Param() { id }: AssignmentParams, @Query() query: SavedAssignmentQuery) {
+    return this.svc.assignmentCandidates(req.user, query, { id, slot: query.slot, version: query.version });
+  }
+
+  @Put('sales-contracts/:id/responsible-pm')
+  @HttpCode(204)
+  assignPm(@Req() req: AuthedRequest, @Param() { id }: AssignmentParams, @Body() dto: AssignPmDto) {
+    return this.svc.assignResponsiblePm(req.user, id, dto.version, dto.userId, dto.reason);
   }
 
   @Patch('sales-contracts/:id')

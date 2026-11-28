@@ -2,8 +2,9 @@ import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
 import { ProductUsage } from '../master-data/product-usage';
-import { grantRole } from '../identity/authorization';
-import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, matchesDraft, ownerOrgUnit, scopeFilter } from '../identity/data-scope';
+import { DataScope, ScopeDraft, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, loadDataScopes, matchesDraft, ownerOrgUnit, scopeFilter } from '../identity/data-scope';
+import { appendActivity } from '../document-records/document-records';
+import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
@@ -19,6 +20,32 @@ export interface ScListQuery {
 
 const VIEW = 'SALES_CONTRACT.VIEW';
 const CREATE = 'SALES_CONTRACT.CREATE';
+const ASSIGN_PM = 'SALES_CONTRACT.ASSIGN_PM';
+type Slot = 'SALES' | 'PM';
+const GROUP = { SALES: 'SC_RESPONSIBLE_SALES', PM: 'SC_RESPONSIBLE_PM' } as const;
+interface ScAssignmentRow {
+  status: string;
+  version: number;
+  customer_id: number;
+  created_by: number;
+  owner_org_unit_id: number | null;
+  responsible_sales_user_id: number | null;
+  responsible_pm_user_id: number | null;
+}
+const assignmentColumns = 'status, version, customer_id, created_by, responsible_sales_user_id, responsible_pm_user_id, owner_org_unit_id';
+
+function assignmentDraft(row: ScAssignmentRow, slot: Slot, userId: number | null): ScopeDraft {
+  return {
+    creatorId: row.created_by, orgUnitId: row.owner_org_unit_id,
+    responsibleIds: slot === 'SALES' ? [userId, row.responsible_pm_user_id] : [row.responsible_sales_user_id, userId],
+  };
+}
+
+function eligibleOnContract(scope: DataScope, slot: Slot, draft: ScopeDraft) {
+  if (slot === 'SALES') return canAccessDraft(scope, VIEW, CREATE, draft);
+  // D01: only the HĐ has a concrete scope context at assignment time.
+  return !!scope.grants['PR.CREATE']?.length && !!scope.grants['PR.VIEW']?.length && matchesDraft(scope, VIEW, draft);
+}
 
 interface ScActionScope {
   status: string;
@@ -106,16 +133,6 @@ export class SalesContractFacade {
     return r;
   }
 
-  static async assignResponsiblePm(m: EntityManager, scope: DataScope, contractId: number, userId: number) {
-    if (!hasPermission(scope, 'PR.CONFIGURE')) throw new ForbiddenException();
-    await m.query('SELECT id FROM sales_contracts WHERE id = $1 FOR UPDATE', [contractId]);
-    await this.assertReadable(m, scope, contractId);
-    if (!(await grantRole(m, userId, 'PR.CREATE'))) throw new BusinessError('PR_PM_NOT_ELIGIBLE', 'Select an active PM');
-    const [, updated] = await m.query(`UPDATE sales_contracts SET responsible_pm_user_id = $2,
-      version = version + 1, updated_at = now() WHERE id = $1`, [contractId, userId]);
-    if (!updated) throw new NotFoundException();
-  }
-
   /** Number and status of contracts, for pickers. */
   static async summaries(m: EntityManager, scope: DataScope, ids: number[]): Promise<Map<number, { documentNumber: string; status: string }>> {
     const filter = scopeFilter(scope, VIEW, SC_SOURCE.cols, 2);
@@ -143,15 +160,53 @@ export class SalesContractFacade {
 export class SalesContractsService {
   constructor(private readonly ds: DataSource) {}
 
-  /** Users who may be the responsible sales: active and allowed to manage HĐ (SALES_CONTRACT.CREATE, 04 §2). */
-  responsibleSalesCandidates(m: EntityManager = this.ds.manager): Promise<{ id: number; username: string; fullName: string }[]> {
-    return wf.usersWithPermission(m, 'SALES_CONTRACT.CREATE', 0);
+  assignmentCandidates(user: CurrentUser, query: { q?: string; candidateId?: number; page?: number; pageSize?: number },
+    context: { ownerOrgUnitId?: number | null } | { id: number; slot: Slot; version: number }) {
+    return readSnapshot(this.ds, async m => {
+      const actor = await loadDataScope(m, user.id);
+      const slot = 'id' in context ? context.slot : 'SALES';
+      const action = slot === 'SALES' ? CREATE : ASSIGN_PM;
+      let project: (userId: number) => ScopeDraft;
+      if ('id' in context) {
+        await assertCanAct(m, actor, VIEW, action, SC_SOURCE, context.id);
+        const [row]: ScAssignmentRow[] = await m.query(`SELECT ${assignmentColumns} FROM sales_contracts WHERE id = $1`, [context.id]);
+        this.assertAssignmentContext(user, row, slot, context.version);
+        project = userId => assignmentDraft(row, slot, userId);
+      } else {
+        if (!hasPermission(actor, VIEW) || !hasPermission(actor, action)) throw new ForbiddenException();
+        const owner = await ownerOrgUnit(m, user.id, context.ownerOrgUnitId);
+        project = userId => ({ creatorId: user.id, orgUnitId: owner, responsibleIds: [userId] });
+      }
+      const options = await eligibleGroupOptions(m, GROUP[slot], query.q, query.candidateId);
+      const scopes = new Map((await loadDataScopes(m, options.map(option => option.id))).map(scope => [scope.userId, scope]));
+      const eligible = options.filter(option => {
+        const draft = project(option.id);
+        return canAccessDraft(actor, VIEW, action, draft) && eligibleOnContract(scopes.get(option.id)!, slot, draft);
+      });
+      const size = query.pageSize ?? 25;
+      const start = ((query.page ?? 1) - 1) * size;
+      return { items: eligible.slice(start, start + size), total: eligible.length };
+    });
   }
 
-  private async assertResponsibleSales(m: EntityManager, userId: number | null) {
+  responsibleSalesFilter(user: CurrentUser) {
+    return readSnapshot(this.ds, async m => {
+      const actor = await loadDataScope(m, user.id);
+      if (!hasPermission(actor, VIEW)) throw new ForbiddenException();
+      const scope = scopeFilter(actor, VIEW, SC_SOURCE.cols);
+      if (!scope) return [];
+      return m.query(`SELECT DISTINCT u.id, u.full_name AS "fullName"
+        FROM sales_contracts s JOIN users u ON u.id = s.responsible_sales_user_id
+        WHERE ${scope.sql} ORDER BY "fullName", u.id`, scope.params);
+    });
+  }
+
+  private async assertCandidate(m: EntityManager, slot: Slot, userId: number | null, draft: ScopeDraft) {
     if (userId === null) return;
-    if (!(await this.responsibleSalesCandidates(m)).some((u) => u.id === userId)) {
-      throw new BusinessError('RESPONSIBLE_SALES_INVALID', 'The responsible sales must be an active user allowed to manage sales contracts');
+    const { access } = await loadCandidateAccess(m, GROUP[slot], userId);
+    if (!access || !eligibleOnContract(access, slot, draft)) {
+      throw new BusinessError(slot === 'SALES' ? 'RESPONSIBLE_SALES_INVALID' : 'PR_PM_NOT_ELIGIBLE',
+        'Select an eligible candidate for this contract');
     }
   }
 
@@ -160,11 +215,12 @@ export class SalesContractsService {
       const s = await loadDataScope(m, user.id, true);
       const owner = await ownerOrgUnit(m, user.id, ownerOrgUnitId);
       // F-OA0-03: CREATE and VIEW scope on the projected contract.
-      if (!canAccessDraft(s, VIEW, CREATE, { creatorId: user.id, responsibleIds: [responsibleSalesUserId], orgUnitId: owner })) {
+      const draft = { creatorId: user.id, responsibleIds: [responsibleSalesUserId], orgUnitId: owner };
+      if (!canAccessDraft(s, VIEW, CREATE, draft)) {
         throw new ForbiddenException(`Missing permission: ${CREATE}`);
       }
       await CatalogFacade.assertActive(m, 'customer', customerId);
-      await this.assertResponsibleSales(m, responsibleSalesUserId);
+      await this.assertCandidate(m, 'SALES', responsibleSalesUserId, draft);
       const number = await wf.nextDocumentNumber(m, 'SC');
       const [sc] = await m.query(
         `INSERT INTO sales_contracts (document_number, customer_id, responsible_sales_user_id, created_by, owner_org_unit_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -186,14 +242,12 @@ export class SalesContractsService {
     return this.ds.transaction(async (m) => {
       const { s, sc: current } = await this.lockDraft(m, user, id, version);
       if (current.customer_id !== customerId) await CatalogFacade.assertActive(m, 'customer', customerId);
-      if (responsibleSalesUserId !== undefined) {
+      const changesSales = responsibleSalesUserId !== undefined && responsibleSalesUserId !== current.responsible_sales_user_id;
+      if (changesSales) {
         // Prospective scope: changing the responsible Sales must not leave the actor without VIEW/CREATE scope.
-        const after = { creatorId: current.created_by, orgUnitId: current.owner_org_unit_id,
-          responsibleIds: [responsibleSalesUserId, current.responsible_pm_user_id] };
-        if (!canAccessDraft(s, VIEW, CREATE, after)) {
-          throw new BusinessError('SCOPE_WOULD_BE_LOST', 'After this change you would no longer have access to the contract', HttpStatus.FORBIDDEN);
-        }
-        await this.assertResponsibleSales(m, responsibleSalesUserId);
+        const after = assignmentDraft(current, 'SALES', responsibleSalesUserId);
+        this.assertProspectiveActor(s, CREATE, after);
+        await this.assertCandidate(m, 'SALES', responsibleSalesUserId, after);
       }
       if (lines) {
         await wf.deleteOmittedLines(m, 'sales_contract_lines', 'sales_contract_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
@@ -205,9 +259,42 @@ export class SalesContractsService {
       await m.query(
         `UPDATE sales_contracts SET customer_id = $2, responsible_sales_user_id = CASE WHEN $5 THEN $4::int ELSE responsible_sales_user_id END,
                 version = version + 1, updated_by = $3, updated_at = now() WHERE id = $1`,
-        [id, customerId, user.id, responsibleSalesUserId ?? null, responsibleSalesUserId !== undefined],
+        [id, customerId, user.id, responsibleSalesUserId ?? null, changesSales],
       );
     });
+  }
+
+  assignResponsiblePm(user: CurrentUser, id: number, version: number, userId: number | null, reason?: string | null) {
+    return this.ds.transaction(async m => {
+      const { s, sc } = await this.lockForAction(m, user, id, ASSIGN_PM);
+      this.assertAssignmentContext(user, sc, 'PM', version);
+      if (sc.responsible_pm_user_id === userId) return;
+      const after = assignmentDraft(sc, 'PM', userId);
+      this.assertProspectiveActor(s, ASSIGN_PM, after);
+      const note = reason?.trim();
+      if (sc.responsible_pm_user_id !== null && !note) throw new BusinessError('REASON_REQUIRED', 'Provide a reason for changing the assigned PM');
+      await this.assertCandidate(m, 'PM', userId, after);
+      await m.query(`UPDATE sales_contracts SET responsible_pm_user_id = $2, version = version + 1,
+        updated_by = $3, updated_at = now() WHERE id = $1`, [id, userId, user.id]);
+      await appendActivity(m, 'SALES_CONTRACT', id, 'ASSIGN_PM', user.id, note, { metadata: {
+        before: { responsiblePmUserId: sc.responsible_pm_user_id, version: sc.version },
+        after: { responsiblePmUserId: userId, version: sc.version + 1 },
+      } });
+    });
+  }
+
+  private assertProspectiveActor(scope: DataScope, action: string, draft: ScopeDraft) {
+    if (!canAccessDraft(scope, VIEW, action, draft)) {
+      throw new BusinessError('SCOPE_WOULD_BE_LOST', 'After this change you would no longer have access to the contract', HttpStatus.FORBIDDEN);
+    }
+  }
+
+  private assertAssignmentContext(user: CurrentUser, sc: ScAssignmentRow, slot: Slot, version: number) {
+    if (sc.status !== 'DRAFT' && (slot === 'SALES' || sc.status !== 'ACTIVE')) {
+      throw new BusinessError('INVALID_STATUS', 'Cannot assign this slot in the current contract status', HttpStatus.CONFLICT);
+    }
+    if (sc.status === 'DRAFT') this.assertDraftOwner(user, sc);
+    if (sc.version !== version) throw new BusinessError('STALE_VERSION', 'The document was changed by someone else; reload and retry', HttpStatus.CONFLICT);
   }
 
   /** Adds one line to a DRAFT contract (each line is saved on its own). */
@@ -250,11 +337,10 @@ export class SalesContractsService {
    * Action boundary (OA3.2 F02): `grants` gate shared before any row lock → contract FOR UPDATE (serializes with
    * activate/cancel and PR/GIR creation, FOR SHARE in lockActiveLines) → VIEW + CREATE scope on the locked row.
    */
-  private async lockForAction(m: EntityManager, user: CurrentUser, id: number) {
+  private async lockForAction(m: EntityManager, user: CurrentUser, id: number, action = CREATE) {
     const s = await loadDataScope(m, user.id, true);
-    const [sc] = await m.query(`SELECT status, version, customer_id, created_by, responsible_sales_user_id, responsible_pm_user_id, owner_org_unit_id
-      FROM sales_contracts WHERE id = $1 FOR UPDATE`, [id]);
-    await assertCanAct(m, s, VIEW, CREATE, SC_SOURCE, id);
+    const [sc]: ScAssignmentRow[] = await m.query(`SELECT ${assignmentColumns} FROM sales_contracts WHERE id = $1 FOR UPDATE`, [id]);
+    await assertCanAct(m, s, VIEW, action, SC_SOURCE, id);
     return { s, sc };
   }
 
@@ -340,6 +426,7 @@ export class SalesContractsService {
       // Assumption (OPEN-QUESTIONS §3, confirmed by the user for PR #16): activation needs at least one line.
       if (!hasLines) throw new BusinessError('SALES_CONTRACT_NO_LINES', 'Add at least one line before activating the contract');
       if (sc.responsible_sales_user_id === null) throw new BusinessError('RESPONSIBLE_SALES_REQUIRED', 'Assign a responsible sales before activating the contract');
+      await this.assertCandidate(m, 'SALES', sc.responsible_sales_user_id, assignmentDraft(sc, 'SALES', sc.responsible_sales_user_id));
       await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', version = version + 1 WHERE id = $1`, [id]);
     });
   }
@@ -407,8 +494,8 @@ export class SalesContractsService {
 
   private actionPermissions(access: DataScope, sc: ScActionScope) {
     const draftOwner = sc.createdBy === access.userId || sc.responsibleSalesUserId === access.userId;
-    return [CREATE, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'].filter(permission =>
-      (permission !== CREATE || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
+    return [CREATE, ASSIGN_PM, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'].filter(permission =>
+      (permission !== ASSIGN_PM || sc.status !== 'CANCELED') && (![CREATE, ASSIGN_PM].includes(permission) || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
         creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
         responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId],
       }));
@@ -423,14 +510,24 @@ export class SalesContractsService {
                 c.code AS "customerCode", c.name AS "customerName",
                 s.created_by AS "createdBy", u.full_name AS "createdByName", s.created_at AS "createdAt",
                 s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
+                pm.full_name AS "responsiblePmName",
                 s.updated_at AS "updatedAt", (SELECT full_name FROM users WHERE id = s.updated_by) AS "updatedByName",
                 s.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = s.owner_org_unit_id) AS "ownerOrgUnitName"
            FROM sales_contracts s JOIN customers c ON c.id = s.customer_id JOIN users u ON u.id = s.created_by
-           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id WHERE s.id = $1`,
+           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id WHERE s.id = $1`,
         [id],
       );
       if (!sc) throw new NotFoundException();
-      return { ...sc, actionPermissions: this.actionPermissions(access, sc), lines: await this.linesIn(m, id) };
+      const draft = { creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
+        responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId] };
+      const eligible = async (slot: Slot, userId: number | null) => {
+        if (userId === null) return null;
+        const { access } = await loadCandidateAccess(m, GROUP[slot], userId);
+        return Boolean(access && eligibleOnContract(access, slot, draft));
+      };
+      const responsibleSalesEligible = await eligible('SALES', sc.responsibleSalesUserId);
+      const responsiblePmEligible = await eligible('PM', sc.responsiblePmUserId);
+      return { ...sc, responsibleSalesEligible, responsiblePmEligible, actionPermissions: this.actionPermissions(access, sc), lines: await this.linesIn(m, id) };
     });
   }
 

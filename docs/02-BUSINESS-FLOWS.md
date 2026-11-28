@@ -3,13 +3,16 @@
 
 ## 0. HĐ bán
 1. Theo thiết kế Phase 5.2.3 đã chốt, Sales nhập thông tin chung và hàng hóa trên trang Tạo HĐ. Lưu nháp cấp mã khi lưu lần đầu và cho phép chưa có dòng. Có thể Chốt HĐ trực tiếp nếu đủ thông tin và có ít nhất một dòng. Mỗi dòng có ID riêng và lưu thông tin hàng hóa khách hàng ký theo SC-LINE-INPUT-001, gồm cả khi dùng danh mục để nhập nhanh. Xem [quy tắc HĐ](03-BUSINESS-RULES.md#9-hđ-bán).
-2. Sales chốt HĐ: `DRAFT` → `ACTIVE`. Không có workflow phê duyệt HĐ. HĐ `ACTIVE` khóa nội dung nghiệp vụ.
+2. Sales chốt HĐ: `DRAFT` → `ACTIVE`. Không có workflow phê duyệt HĐ. HĐ `ACTIVE` khóa nội dung nghiệp vụ. OA4.2 áp ngoại lệ phân công PM theo D02.
 3. Chỉ HĐ `ACTIVE` được tham chiếu khi tạo PR/GIR.
 4. HĐ ghi nhận nhu cầu theo hợp đồng thực tế. PR chọn mã nội bộ và liên kết dòng HĐ bằng ID. Chứng từ sau kế thừa liên kết nguồn. Định hướng ĐNXK là PM đối chiếu mã thực tế trong kho với mã theo HĐ, chi tiết thuộc phase downstream.
 5. Hủy HĐ từ `DRAFT` hoặc `ACTIVE` sang `CANCELED` khi có VIEW và CREATE khớp scope và không có PR/GIR chưa hủy tham chiếu. Với `DRAFT`, người thao tác phải là người tạo hoặc Sales phụ trách. Xem 03 §9.1 và OA3.3a F01.
 
 ## A. HĐ → PR → PO → GRR → GR
-1. HĐ `ACTIVE` là nguồn của PR (xem §0). Sales hoặc PM phụ trách HĐ tạo PR, trưởng bộ phận tương ứng phê duyệt và người tiếp nhận được phân công xác nhận để PR hoàn tất (ADR-0015).
+
+**OA4.0 BA Accepted.** Creator Route PR giữ SALES và PM của HĐ nguồn theo quyền và scope OA3. Purchasing tiếp nhận PR theo phân công, không tạo hoặc sửa PR thay creator. Nhóm Sales/PM phụ trách kiểm ở thao tác phân công HĐ và kiểm lại Sales khi chốt. Khi Approve, PR chuyển bước tiếp nhận kể cả receiver vừa mất eligibility; giữ assignment và task, cảnh báo và xử lý qua Recall/Reassign hiện hành. Từ OA4.5, nhóm ứng viên tại Hệ thống → Cấu hình quy trình là nguồn membership cho phân công HĐ và workflow PR. Scope của chứng từ tiếp tục do module sở hữu kiểm tra. [D01–D07](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
+1. HĐ `ACTIVE` là nguồn của PR (xem §0). Sales hoặc PM phụ trách HĐ tạo PR; người được giao từ nhóm duyệt tương ứng và từ nhóm tiếp nhận xử lý hai bước để PR hoàn tất (ADR-0015).
 2. Khi lập PR, chọn một HĐ `ACTIVE` và một phân loại Hàng bán hoặc Vật tư. Cả hai chọn hàng từ toàn bộ danh mục. Trước Gửi duyệt, từng dòng Hàng bán phải liên kết một dòng HĐ; Vật tư có thể để trống. Một dòng HĐ có thể phục vụ nhiều dòng PR. Xem DEC-19-02.
 2a. Dòng PR chọn **mã tạm** (`temporary_products`, kèm chọn UoM từ dropdown) hoặc **mã chính** (`products`, UoM lấy từ danh mục). Dòng PR lưu snapshot mã, tên, mô tả, UoM ban đầu.
 3. Chọn dòng từ nhiều PR Hoàn tất để lập PO của **một nhà cung cấp**. Mỗi dòng PO giữ liên kết đến đúng một dòng PR; có thể chia một dòng PR qua nhiều dòng/PO.

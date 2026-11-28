@@ -219,12 +219,15 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 
 Thiết kế Phase 5.2.3 đã được BA chốt và áp dụng khi Phase B triển khai. [Assessment Phase A](runbooks/pr19-phase-5.2.3a-sales-contract-assessment.md) ghi nhận các khác biệt với ứng dụng hiện tại.
 ### 9.1 Vòng đời
+
+**OA4.0 BA Accepted.** Nhóm Sales/PM phụ trách dùng khi phân công; chốt HĐ kiểm lại eligibility của Sales. PM ứng viên cần PR.CREATE và PR.VIEW có scope hiệu lực không rỗng, cùng HĐ.VIEW khớp HĐ dự kiến. Chỉ định PM dùng `SALES_CONTRACT.ASSIGN_PM` và HĐ.VIEW, kiểm scope trước/sau. DRAFT theo H-01, ACTIVE cho phép đổi PM, CANCELED cấm. Có thể gỡ PM; mọi thay đổi có version và audit, đổi/gỡ PM đã lưu cần lý do. Quy tắc này áp vào HĐ tại OA4.2. OA4.5 bỏ pool PR cũ, cấu hình ứng viên theo nhóm Vai trò và Người dùng. [D01, D02, D06](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
 - Trạng thái: `DRAFT`, `ACTIVE`, `CANCELED`. Không có workflow phê duyệt HĐ; không dùng `approval_status`.
 - Tên HĐ, khách hàng, Sales phụ trách và ngày HĐ bắt buộc khi lưu nháp/chốt. Ngày HĐ mặc định hôm nay khi tạo mới. Số hợp đồng thực tế, ngày giao dự kiến, diễn giải và một file hợp đồng tùy chọn. Hệ thống cấp mã HĐ bất biến khi lưu lần đầu và quản lý audit. HĐ legacy vẫn xem được; nháp legacy phải bổ sung trường bắt buộc khi ghi.
 - Lưu nháp chấp nhận grid trống, mọi dòng đã nhập phải hợp lệ. Chốt (`DRAFT` → `ACTIVE`) cần ít nhất một dòng hợp lệ, có xác nhận và lưu toàn bộ nội dung cùng chuyển trạng thái trong một transaction. Lưu nháp cũng ghi thông tin chung, dòng và liên kết file trong một transaction.
 - **Sales phụ trách HĐ** (đã chốt 2026-11-14, CT5/CT17): bắt buộc chỉ định; chỉnh được khi HĐ `DRAFT` theo phân quyền sửa HĐ; **khóa từ khi `ACTIVE`** (HĐ không có trạng thái `APPROVED` — mốc khóa là chốt HĐ). MVP không chuyển giao tồn giữa Sales.
 - Chỉ HĐ `ACTIVE` được tham chiếu khi tạo PR/GIR.
-- HĐ `ACTIVE` khóa nội dung nghiệp vụ. HĐ đã được PR/GIR tham chiếu khóa khách hàng, PN, UoM, số lượng và điều khoản liên quan, kể cả khi chưa chốt.
+- HĐ `ACTIVE` khóa nội dung nghiệp vụ. Từ OA4.2, phân công PM là ngoại lệ theo D02. HĐ đã được PR/GIR tham chiếu khóa khách hàng, PN, UoM, số lượng và điều khoản liên quan, kể cả khi chưa chốt.
 - HĐ không quay lại `DRAFT` sau khi `ACTIVE`.
 - Hủy chuyển `DRAFT` hoặc `ACTIVE` sang `CANCELED` khi người thao tác có VIEW và CREATE khớp scope và HĐ không còn PR/GIR chưa hủy tham chiếu. Với `DRAFT`, H-01 yêu cầu người tạo hoặc Sales phụ trách. HĐ đã hủy trả `INVALID_STATUS` khi yêu cầu hủy lại. `ACTIVE` và `CANCELED` khóa thông tin chung, hàng hóa và file. File tải theo quyền xem; PR không kế thừa file. Người có quyền xem được thêm ghi chú append-only ở mọi trạng thái.
 - Lý do và lịch sử hủy là yêu cầu tài liệu Phase 5.2.3. Endpoint hủy ở OA3 chỉ đổi trạng thái. BA chuyển việc bổ sung lý do và lịch sử sang OA6.

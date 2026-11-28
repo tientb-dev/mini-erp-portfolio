@@ -1,3 +1,4 @@
+import { WorkflowConfigurationPage } from '../features/workflow';
 import { ComponentType } from 'react';
 import { SvgIconComponent } from '@mui/icons-material';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
@@ -50,6 +51,7 @@ export const PAGES = {
   unitsOfMeasure: [UnitsOfMeasurePage, 'PRODUCT.VIEW', CategoryOutlined],
   currencies: [CurrenciesPage, 'PRODUCT.VIEW', ReceiptLongOutlined],
   dossierTypes: [DossierTypesPage, 'DOSSIER_TYPE.VIEW', FolderOutlined],
+  workflowConfiguration: [WorkflowConfigurationPage, 'SALES_CONTRACT.CONFIGURE', AccountTreeOutlined],
   dossierConfigurations: [DossierConfigurationsPage, 'DOSSIER_CONFIG.MANAGE', FolderOutlined],
   taxRates: [TaxRatesPage, 'PRODUCT.VIEW', ReceiptLongOutlined],
   warehouses: [WarehousesPage, 'WAREHOUSE.VIEW', WarehouseOutlined],
@@ -76,5 +78,5 @@ export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[] }[] 
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues', 'inventory', 'inventoryLots'] },
   { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'warehouses', 'customers', 'suppliers', 'currencies', 'taxRates', 'dossierTypes'] },
-  { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations'] },
+  { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'] },
 ];

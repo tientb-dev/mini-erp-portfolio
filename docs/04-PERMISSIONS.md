@@ -38,7 +38,9 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 
 ## 3. Người duyệt mặc định
 
-**PR sau UAT (ADR-0015).** Organization độc lập với Authorization. Cây tổ chức không cấp hoặc kế thừa quyền. Quyền nghiệp vụ dựa trên permission và cấu hình eligibility, không hardcode tên Role. `PR.CONFIGURE` quản lý cấu hình. `PR.REASSIGN` cho phép phân công lại PR trong phạm vi đọc được cấp. Creator có `PR.CREATE` được đổi bước hiện tại trên PR của mình. Người tiếp nhận hiện tại còn đủ eligibility được chuyển giao bước tiếp nhận. Vai trò người phê duyệt không tự cấp quyền chuyển giao. Thu hồi eligibility có hiệu lực ngay.
+**OA4.0 BA Accepted.** `SALES_CONTRACT.CONFIGURE` và `PR.CONFIGURE` chỉ quản lý nhóm của loại chứng từ tương ứng (admin-only, unscoped). `SALES_CONTRACT.ASSIGN_PM` là quyền nghiệp vụ riêng, hỗ trợ ALL/CREATOR/RESPONSIBLE/ORG_UNIT/ORG_UNIT_TREE; mặc định ADMIN ALL, SALES CREATOR/RESPONSIBLE. Tạo/sửa/gửi lại PR giữ điều kiện OA3 và hai Creator Route SALES/PM. Purchasing tiếp nhận theo phân công và không tạo hoặc sửa PR thay creator. Duyệt/tiếp nhận kiểm nhóm live cùng VIEW, action scope và node hiện tại. Eligibility mất giữa các bước giữ assignment/task và cách tính badge. OA4.1 thêm catalog/Group API, OA4.2–OA4.3 áp vào chứng từ. [Ma trận khởi tạo](architecture/ORGANIZATION-AUTHORIZATION.md#71-ma-trận-grant-khởi-tạo-ba-duyệt-oa30-và-oa40) · [D01–D07](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
+**PR sau UAT (ADR-0015).** Organization độc lập với Authorization. Cây tổ chức không cấp hoặc kế thừa quyền. Quyền nghiệp vụ dựa trên permission và cấu hình eligibility, không hardcode tên Role. `PR.CONFIGURE` quản lý ba nhóm ứng viên PR qua `/admin/workflow-groups`. `PR.REASSIGN` cho phép phân công lại PR trong phạm vi đọc được cấp. Creator có `PR.CREATE` được đổi bước hiện tại trên PR của mình. Người tiếp nhận hiện tại còn đủ eligibility được chuyển giao bước tiếp nhận. Vai trò người phê duyệt không tự cấp quyền chuyển giao. Thu hồi eligibility có hiệu lực ngay.
 
 Quyền xem PR cho phép đọc và thêm ghi chú ở mọi trạng thái, kể cả Hoàn tất (ADR-0016).
 

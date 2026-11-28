@@ -38,12 +38,19 @@ export interface DataScope {
  */
 export async function loadDataScope(m: EntityManager, userId: number, lock = false, describe = false): Promise<DataScope> {
   if (lock) await lockGrantsShared(m);
-  const [row] = await m.query(`WITH g AS (
+  return (await loadDataScopes(m, [userId], describe))[0];
+}
+
+/** Same OA3 grant and membership projection for single actors and candidate lists, in one round trip. */
+export async function loadDataScopes(m: EntityManager, userIds: number[], describe = false): Promise<DataScope[]> {
+  if (!userIds.length) return [];
+  const rows = await m.query(`SELECT subject.id AS "userId", scope.* FROM unnest($1::int[]) subject(id)
+    CROSS JOIN LATERAL (WITH g AS (
       SELECT g.permission, g.role_id, g.role_code, g.role_name, p.module, p.name, p.supported_scopes = '{}' AS unscoped, s.scope_type
         FROM v_user_grants g JOIN permissions p ON p.id = g.permission_id
         LEFT JOIN role_permission_scopes s ON s.role_id = g.role_id AND s.permission_id = g.permission_id
-       WHERE g.user_id = $1),
-    units AS (SELECT DISTINCT om.org_unit_id AS id FROM org_memberships om WHERE om.user_id = $1 AND om.status = 'ACTIVE'),
+       WHERE g.user_id = subject.id),
+    units AS (SELECT DISTINCT om.org_unit_id AS id FROM org_memberships om WHERE om.user_id = subject.id AND om.status = 'ACTIVE'),
     tree AS (WITH RECURSIVE t AS (SELECT id FROM units UNION SELECT o.id FROM org_units o JOIN t ON o.parent_id = t.id) SELECT id FROM t)
     SELECT
       (SELECT coalesce(json_object_agg(x.permission, x.scopes), '{}') FROM (
@@ -65,12 +72,12 @@ export async function loadDataScope(m: EntityManager, userId: number, lock = fal
       CASE WHEN $2 THEN (SELECT coalesce(json_agg(json_build_object('id', o.id, 'code', o.code, 'name', o.name, 'parentId', o.parent_id,
         'isPrimary', coalesce(om.is_primary, false)) ORDER BY o.code), '[]')
         FROM tree JOIN org_units o ON o.id = tree.id LEFT JOIN org_memberships om
-          ON om.org_unit_id = o.id AND om.user_id = $1 AND om.status = 'ACTIVE') END AS "orgUnits",
+          ON om.org_unit_id = o.id AND om.user_id = subject.id AND om.status = 'ACTIVE') END AS "orgUnits",
       ARRAY(SELECT id FROM units ORDER BY 1) AS "orgUnitIds",
       ARRAY(SELECT id FROM tree ORDER BY 1) AS "orgTreeIds",
-      ARRAY(SELECT uw.warehouse_id FROM user_warehouses uw WHERE uw.user_id = $1 ORDER BY 1) AS "warehouseIds"`, [userId, describe]);
-  const { sources, orgUnits, permissionModules, permissionNames, ...scope } = row;
-  return { userId, ...scope, ...(describe ? { sources, orgUnits, permissionModules, permissionNames } : {}) };
+      ARRAY(SELECT uw.warehouse_id FROM user_warehouses uw WHERE uw.user_id = subject.id ORDER BY 1) AS "warehouseIds") scope`, [userIds, describe]);
+  return rows.map(({ sources, orgUnits, permissionModules, permissionNames, ...scope }: DataScope) =>
+    ({ ...scope, ...(describe ? { sources, orgUnits, permissionModules, permissionNames } : {}) }));
 }
 
 export const hasPermission = (s: DataScope, permission: string) => permission in s.grants;

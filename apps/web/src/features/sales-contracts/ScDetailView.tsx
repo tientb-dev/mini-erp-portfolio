@@ -9,6 +9,7 @@ import { fmtDate } from '../../shared/utils/format';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useMe } from '../identity';
 import { DecideDialog, DeleteLineDialog, ProposeDialog, ScStatusDialog } from './ScDialogs';
+import { ScPmDialog } from './ScPmDialog';
 import { ScHeaderDialog } from './ScHeaderDialog';
 import { ScLineDialog } from './ScLineDialog';
 import { LineAction, ScLinesTab } from './ScLinesTab';
@@ -27,7 +28,7 @@ function InfoItem({ label, value, detail, muted }: { label: string; value: strin
   );
 }
 
-type Dialog = LineAction | { kind: 'activate' | 'cancel' | 'header' };
+type Dialog = LineAction | { kind: 'activate' | 'cancel' | 'header' | 'pm' };
 
 /**
  * HĐ detail: header always visible, tabs Hàng hóa (default) and Đề nghị mua hàng. Every save (header, one line, status)
@@ -60,16 +61,18 @@ export function ScDetailView({ id }: { id: number }) {
   // Same conditions the server checks on activate: at least one line and a responsible sales.
   const blocker = d && (!d.lines.length ? t('sc.activateNeedLines') : !d.responsibleSalesUserId ? t('sc.activateNeedSales') : null);
   const draft = d?.status === 'DRAFT';
-  const footer = d && manage && d.status !== 'CANCELED' && (
+  const assignPm = Boolean(d?.actionPermissions?.includes('SALES_CONTRACT.ASSIGN_PM'));
+  const footer = d && (manage || assignPm) && d.status !== 'CANCELED' && (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 2 }} sx={{ alignItems: { sm: 'center' }, justifyContent: 'flex-end' }}>
-      {draft && (
+      {draft && manage && (
         <Typography variant="body2" color={blocker ? 'warning.main' : 'text.secondary'}
           sx={{ textAlign: { sm: 'right' }, display: { xs: blocker ? 'block' : 'none', sm: 'block' } }}>{blocker ?? t('sc.activateBar')}</Typography>
       )}
       <Stack direction="row" spacing={1} sx={{ flexShrink: 0, justifyContent: 'flex-end', '& > *': { flex: { xs: 1, sm: 'none' } } }}>
-        <Button variant="outlined" color="error" onClick={() => setDialog({ kind: 'cancel' })}>{t('sc.cancel')}</Button>
+        {manage && <Button variant="outlined" color="error" onClick={() => setDialog({ kind: 'cancel' })}>{t('sc.cancel')}</Button>}
+        {assignPm && <Button variant="outlined" startIcon={<EditOutlined />} onClick={() => setDialog({ kind: 'pm' })}>Phân công PM</Button>}
         {actions}
-        {draft && <Button variant="contained" disabled={Boolean(blocker)} onClick={() => setDialog({ kind: 'activate' })}>{t('sc.activate')}</Button>}
+        {draft && manage && <Button variant="contained" disabled={Boolean(blocker)} onClick={() => setDialog({ kind: 'activate' })}>{t('sc.activate')}</Button>}
       </Stack>
     </Stack>
   );
@@ -82,7 +85,8 @@ export function ScDetailView({ id }: { id: number }) {
           <Paper sx={{ p: { xs: 2, md: 2.5 } }}>
             <Box sx={{ display: 'grid', gap: { xs: 2, md: 3 }, gridTemplateColumns: { xs: '1fr 1fr', lg: 'repeat(4, 1fr)' } }}>
               <InfoItem label={t('sc.customer')} value={d.customerName} detail={d.customerCode} />
-              <InfoItem label={t('sc.responsibleSales')} value={d.responsibleSalesName ?? t('sc.noResponsibleSales')} muted={!d.responsibleSalesName} />
+              <InfoItem label={t('sc.responsibleSales')} value={d.responsibleSalesName ?? t('sc.noResponsibleSales')} detail={d.responsibleSalesEligible === false ? 'Không còn đủ điều kiện phân công' : undefined} muted={!d.responsibleSalesName} />
+              <InfoItem label="PM phụ trách" value={d.responsiblePmName ?? 'Chưa phân công'} detail={d.responsiblePmEligible === false ? 'Không còn đủ điều kiện phân công' : undefined} muted={!d.responsiblePmName} />
               <InfoItem label={t('gr.createdBy')} value={d.createdByName} detail={fmtDate(d.createdAt)} />
               <InfoItem label={t('sc.updatedBy')} value={(d.updatedAt && d.updatedByName) || '—'} detail={d.updatedAt ? fmtDate(d.updatedAt) : undefined} />
               <InfoItem label={t('scope.owner')} value={d.ownerOrgUnitName ?? t('scope.noOwner')} />
@@ -94,6 +98,7 @@ export function ScDetailView({ id }: { id: number }) {
           ]} />
           {result && <ActionResultDialog result={result} onClose={closeResult} />}
           {(dialog?.kind === 'activate' || dialog?.kind === 'cancel') && <ScStatusDialog id={id} kind={dialog.kind} onClose={close} onDone={done} />}
+          {dialog?.kind === 'pm' && <ScPmDialog contract={d} onClose={close} onSaved={lineSaved} onReload={async () => (await sc.refetch({ throwOnError: true })).data} />}
           {dialog?.kind === 'header' && <ScHeaderDialog edit={d} onClose={close} onSaved={done} />}
           {dialog?.kind === 'add' && <ScLineDialog lines={d.lines} contractId={id} version={d.version} onClose={close} onSaved={lineSaved} />}
           {dialog?.kind === 'edit' && <ScLineDialog lines={d.lines} contractId={id} version={d.version} line={dialog.line} onClose={close} onSaved={lineSaved} />}

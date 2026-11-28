@@ -8,7 +8,7 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
-import { configurePool, listCandidates, PR_POOLS, PrPool } from './pr-eligibility';
+import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
 import * as wf from '../workflow/workflow';
@@ -35,9 +35,7 @@ export const PR_SOURCE: ScopeSource = {
   from: 'purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id', id: 'd.id',
   cols: {
     creator: 'd.created_by', responsible: ['s.responsible_sales_user_id', 's.responsible_pm_user_id'], orgUnit: 'd.owner_org_unit_id',
-    assigned: `EXISTS (SELECT 1 FROM pr_workflow_nodes n WHERE n.pr_id = d.id AND n.assignee_id = :uid)
-      OR EXISTS (SELECT 1 FROM approval_histories h WHERE h.document_type = 'PR' AND h.document_id = d.id
-        AND h.action = 'REASSIGN' AND (h.metadata->'from'->>'id')::int = :uid)`,
+    assigned: `:uid IN (${assignedUsers('d.id')})`,
   },
 };
 /** Scoped PR permissions that a detail or a reassignment may use, checked against one PR (`scopedOn`). */
@@ -261,7 +259,7 @@ export class ProcurementService {
     const creatorRoute = await prWorkflow.creatorRoute(m, user, salesContractId, route);
     assertPrLines(lines);
     await SalesContractFacade.lockActiveLines(m, salesContractId, scLineIds(lines));
-    await prWorkflow.validateSelection(m, creatorRoute, user.id, selection);
+    await prWorkflow.validateSelection(m, { ...draft, route: creatorRoute }, selection);
     const number = await wf.nextDocumentNumber(m, 'PR');
     const [pr] = await m.query(
       `INSERT INTO purchase_requisitions (document_number, sales_contract_id, category, purpose, created_by, creator_route, draft_approver_id, draft_receiver_id, owner_org_unit_id)
@@ -403,7 +401,13 @@ export class ProcurementService {
     wf.assertEditable(doc, user, version);
     await prWorkflow.creatorRoute(m, user, doc.sales_contract_id, doc.creator_route);
     assertPrLines(lines);
-    await prWorkflow.validateSelection(m, doc.creator_route, user.id, selection);
+    const changedSelection = {
+      approverId: selection.approverId === doc.draft_approver_id ? undefined : selection.approverId,
+      receiverId: selection.receiverId === doc.draft_receiver_id ? undefined : selection.receiverId,
+    };
+    if (changedSelection.approverId != null || changedSelection.receiverId != null) {
+      await prWorkflow.validateSelection(m, await savedCandidateContext(m, doc), changedSelection);
+    }
     await wf.deleteOmittedLines(m, 'purchase_requisition_lines', 'purchase_requisition_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
     await savePrCommercialHeader(m, id, selection);
     await this.writePrLines(m, id, lines);
@@ -447,7 +451,7 @@ export class ProcurementService {
       }
       const pr = await this.createPr(m, user, dto.salesContractId, dto.lines, dto.category ?? 'SALES_GOODS', dto.purpose, dto.route, dto,
         dto.dossier ? { ...dto.dossier, requestKey } : undefined);
-      if (dto.submit) await this.submitSavedPr(m, user, pr.id, dto);
+      if (dto.submit) await this.submitSavedPr(m, user, pr.id);
       await m.query('UPDATE purchase_requisitions SET create_request_key = $2, create_request_fingerprint = $3 WHERE id = $1',
         [pr.id, requestKey, fingerprint]);
       return pr;
@@ -457,15 +461,15 @@ export class ProcurementService {
   submitEditedPr(user: CurrentUser, id: number, dto: ActionContext & prWorkflow.PrSelection & PrCommercialHeader & { lines: PrLineInput[]; purpose?: string; dossier?: DossierUpdate }) {
     return this.ds.transaction(async m => {
       await this.updatePr(m, user, id, dto.version, dto.lines, dto, dto);
-      await this.submitSavedPr(m, user, id, dto);
+      await this.submitSavedPr(m, user, id);
     });
   }
 
-  private async submitSavedPr(m: EntityManager, user: CurrentUser, id: number, selection: prWorkflow.PrSelection) {
+  private async submitSavedPr(m: EntityManager, user: CurrentUser, id: number) {
     const { doc } = await this.lockPr(m, user, id, CREATE);
-    if (!selection.approverId || !selection.receiverId) throw new BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Select both workflow assignees');
-    await prWorkflow.submit(m, id, user, { version: doc.version, round: doc.approval_round, step: 'CREATE',
-      approverId: selection.approverId, receiverId: selection.receiverId });
+    if (!doc.draft_approver_id || !doc.draft_receiver_id) throw new BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Select both workflow assignees');
+    await prWorkflow.submit(m, doc, user, { version: doc.version, round: doc.approval_round, step: 'CREATE',
+      approverId: doc.draft_approver_id, receiverId: doc.draft_receiver_id });
   }
 
   /** PO from lines of DONE PRs, one supplier; each PO line inherits the PR line UoM (T7). */
@@ -583,8 +587,8 @@ export class ProcurementService {
 
   submitPr(id: number, user: CurrentUser, dto: prWorkflow.PrSubmission) {
     return this.ds.transaction(async m => {
-      await this.lockPr(m, user, id, CREATE);
-      await prWorkflow.submit(m, id, user, dto);
+      const { doc } = await this.lockPr(m, user, id, CREATE);
+      await prWorkflow.submit(m, doc, user, dto);
     });
   }
 
@@ -609,13 +613,13 @@ export class ProcurementService {
     });
   }
 
-  prReassignmentCandidates(id: number, user: CurrentUser) {
+  prReassignmentCandidates(id: number, user: CurrentUser, context: ActionContext, page: CandidatePage) {
     return readSnapshot(this.ds, async m => {
       const s = await loadDataScope(m, user.id);
       await assertCanRead(m, s, VIEW, PR_SOURCE, id);
       const [doc] = await m.query('SELECT * FROM purchase_requisitions WHERE id = $1', [id]);
       const scoped = await this.scopedOn(m, s, id);
-      return prWorkflow.reassignmentCandidates(m, doc, user, scoped);
+      return prWorkflow.reassignmentCandidates(m, doc, user, scoped, context, page);
     });
   }
 
@@ -744,6 +748,8 @@ export class ProcurementService {
     const [pr] = await m.query(
       `SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.sales_contract_id AS "salesContractId", s.responsible_pm_user_id AS "responsiblePmUserId",
         d.creator_route AS "creatorRoute", d.draft_approver_id AS "draftApproverId", d.draft_receiver_id AS "draftReceiverId",
+        (SELECT full_name FROM users WHERE id = d.draft_approver_id) AS "draftApproverName",
+        (SELECT full_name FROM users WHERE id = d.draft_receiver_id) AS "draftReceiverName",
         s.responsible_sales_user_id AS "responsibleSalesUserId", s.status AS "contractStatus", d.category, ${PR_DETAILS},
         s.document_number AS "salesContractNumber", c.name AS "customerName", d.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = d.owner_org_unit_id) AS "ownerOrgUnitName"
          FROM purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id JOIN customers c ON c.id = s.customer_id
@@ -872,16 +878,16 @@ export class ProcurementService {
       documentPage(m, 'PR', id, 'notes'),
       documentPage(m, 'PR', id, 'history'),
     ]);
-    const canReassign = await prWorkflow.canReassign(m, {
-      approval_status: header.approvalStatus, assigned_approver_id: header.assignedApproverId, created_by: header.createdBy,
-    }, user, false, scoped);
+    const [workflowDoc]: prWorkflow.PrHeader[] = await m.query('SELECT * FROM purchase_requisitions WHERE id = $1', [id]);
+    const canDecide = await prWorkflow.canDecideCurrent(m, workflowDoc, user, scoped);
+    const canReassign = await prWorkflow.canReassign(m, workflowDoc, user, scoped, canDecide);
     const creatorRole = await grantRole(m, header.createdBy, 'PR.CREATE');
     const rejection = header.approvalStatus === 'REJECTED'
       ? await latestRoundActivity(m, 'PR', id, header.approvalRound, 'REJECT') : null;
     const canCancel = header.createdBy === user.id && scoped.includes(CREATE)
       && (['DRAFT', 'REJECTED'].includes(header.approvalStatus)
         || (header.approvalStatus === 'DONE' && children.every((po: { approvalStatus: string }) => po.approvalStatus === 'CANCELED')));
-    return { ...header, actionPermissions: scoped, canCancel, canEdit, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
+    return { ...header, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
       children: canViewPo ? children : [], history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
       nodes: await m.query(`SELECT n.step, n.round, n.department, n.result, n.assignee_id AS "assigneeId",
@@ -891,25 +897,15 @@ export class ProcurementService {
       notes: notes.items, notesCursor: notes.nextCursor };
   }
 
-  configurePrRoute(pool: PrPool, userIds: number[]) {
-    return this.ds.transaction(m => configurePool(m, pool, userIds));
-  }
-
-  listPrRoutes() {
-    return this.ds.query('SELECT pool, user_id AS "userId" FROM pr_candidate_pool_members ORDER BY pool, user_id');
-  }
-
-  listPrAssignmentCandidates() {
-    return Promise.all(PR_POOLS.map(async pool => ({ pool, users: await listCandidates(this.ds.manager, pool, null, false) })));
-  }
-
-  async listPrCandidates(id: number, user: CurrentUser) {
+  async listPrCandidates(id: number, user: CurrentUser, version: number, page: CandidatePage) {
     return readSnapshot(this.ds, async m => {
       await assertCanAct(m, await loadDataScope(m, user.id), VIEW, CREATE, PR_SOURCE, id);
       const [doc] = await m.query('SELECT * FROM purchase_requisitions WHERE id = $1', [id]);
       if (doc.created_by !== user.id) throw new ForbiddenException('The PR is outside your creation scope');
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
-      return this.creatorCandidatesIn(m, user, doc.sales_contract_id, doc.creator_route);
+      wf.assertVersion(doc, version);
+      await prWorkflow.creatorRoute(m, user, doc.sales_contract_id, doc.creator_route, false);
+      return this.creatorCandidatesIn(m, await savedCandidateContext(m, doc), page);
     });
   }
 
@@ -928,24 +924,24 @@ export class ProcurementService {
     });
   }
 
-  listCreatorCandidates(user: CurrentUser, contractId: number, requestedRoute?: prWorkflow.PrRoute) {
+  listCreatorCandidates(user: CurrentUser, contractId: number, requestedRoute: prWorkflow.PrRoute | undefined,
+    requestedOwner: number | null | undefined, page: CandidatePage) {
     return readSnapshot(this.ds, async m => {
-      await SalesContractFacade.assertReadable(m, await loadDataScope(m, user.id), contractId);
-      return this.creatorCandidatesIn(m, user, contractId, requestedRoute);
+      const actor = await loadDataScope(m, user.id);
+      await SalesContractFacade.assertReadable(m, actor, contractId);
+      const route = await prWorkflow.creatorRoute(m, user, contractId, requestedRoute, false);
+      const source = await SalesContractFacade.sourceContract(m, contractId, false);
+      const draft = { route, creatorId: user.id, responsibleIds: [source?.responsibleSalesUserId ?? null, source?.responsiblePmUserId ?? null],
+        orgUnitId: await ownerOrgUnit(m, user.id, requestedOwner) };
+      if (!canAccessDraft(actor, VIEW, CREATE, draft)) throw new ForbiddenException(`Missing permission: ${CREATE}`);
+      return this.creatorCandidatesIn(m, draft, page);
     });
   }
 
-  private async creatorCandidatesIn(m: EntityManager, user: CurrentUser, contractId: number, requestedRoute?: prWorkflow.PrRoute) {
-    const route = await prWorkflow.creatorRoute(m, user, contractId, requestedRoute, false);
-    const [approvers, receivers] = await Promise.all([
-      listCandidates(m, route, user.id),
-      listCandidates(m, 'RECEIPT', user.id),
-    ]);
-    return { approvers, receivers };
-  }
-
-  assignResponsiblePm(user: CurrentUser, id: number, userId: number) {
-    return this.ds.transaction(async m => SalesContractFacade.assignResponsiblePm(m, await loadDataScope(m, user.id, true), id, userId));
+  private async creatorCandidatesIn(m: EntityManager, context: PrCandidateContext, page: CandidatePage) {
+    const approvers = page.slot === 'RECEIPT' ? { items: [], total: 0 } : await prCandidates(m, context, 'APPROVAL', page);
+    const receivers = page.slot === 'APPROVAL' ? { items: [], total: 0 } : await prCandidates(m, context, 'RECEIPT', page);
+    return { approvers: approvers.items, receivers: receivers.items, approverTotal: approvers.total, receiverTotal: receivers.total };
   }
 
   async addPrNote(user: CurrentUser, id: number, body: string) {

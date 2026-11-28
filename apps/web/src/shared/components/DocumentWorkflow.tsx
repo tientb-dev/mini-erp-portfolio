@@ -13,6 +13,7 @@ interface WorkflowStep {
   state: WorkflowStepState;
   details?: ReactNode;
   action?: ReactNode;
+  status?: ReactNode;
 }
 
 const marks = {
@@ -50,15 +51,19 @@ export function DocumentWorkflowStepper({ steps, caption }: { steps: Pick<Workfl
   );
 }
 
-export function DocumentWorkflowNodes({ steps }: { steps: WorkflowStep[] }) {
+export function DocumentWorkflowNodes({ steps, compact }: { steps: WorkflowStep[]; compact?: boolean }) {
   const hasActions = steps.some(step => step.action);
   return (
-    <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+    <Stack direction={{ xs: 'column', md: 'row' }} spacing={compact ? 1 : 2}>
       {steps.map(step => (
-        <Paper key={step.key} variant="outlined" sx={{ flex: 1, p: 2, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <Typography sx={{ fontSize: 16, fontWeight: 600, mb: 1.5 }}>{step.label}</Typography>
-          <Stack spacing={1.5} sx={{ flexGrow: 1 }}>{step.details}</Stack>
-          {hasActions && <Box sx={{ mt: 1, height: 32, display: 'flex', justifyContent: 'flex-end', '& .MuiButton-root': { height: 32 } }}>{step.action}</Box>}
+        <Paper key={step.key} variant="outlined" sx={{ flex: 1, p: compact ? 1.25 : 2, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <Typography sx={{ fontSize: 16, fontWeight: 600, mb: compact ? 0.75 : 1.5 }}>{step.label}</Typography>
+          <Stack spacing={compact ? 0.5 : 1.5} sx={{ flexGrow: 1 }}>{step.details}</Stack>
+          {(hasActions || step.status) && <Stack direction="row" useFlexGap spacing={0.5}
+            sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', minHeight: hasActions ? 36 : undefined }}>
+            {step.status}
+            {step.action && <Box sx={{ ml: 'auto', '& .MuiButton-root': { minHeight: 32 } }}>{step.action}</Box>}
+          </Stack>}
         </Paper>
       ))}
     </Stack>
@@ -80,7 +85,7 @@ export function WorkflowCardField({ label, value, control, badge, alignControl }
     observer.observe(el);
     return () => observer.disconnect();
   }, [value, control]);
-  return <Box sx={{ minWidth: 0, height: alignControl ? 64 : undefined }}>
+  return <Box sx={{ minWidth: 0, minHeight: alignControl ? 64 : undefined }}>
     {control ?? <>
     <Typography component="div" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: 'text.secondary' }}>{label}</Typography>
     {badge ?? <Tooltip title={truncated ? value : ''} describeChild>

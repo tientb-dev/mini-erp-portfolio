@@ -15,7 +15,8 @@ export const PASSWORD_CHANGE_REQUIRED = 'mini-erp:password-change-required';
 export const PERMISSION_DENIED = 'mini-erp:permission-denied';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, detail: string, readonly fieldIssue?: { index: number; field: string }) {
+  constructor(readonly status: number, readonly code: string, detail: string, readonly fieldIssue?: { index: number; field: string },
+    readonly candidateSlots?: ('APPROVAL' | 'RECEIPT')[]) {
     super(detail);
   }
 }
@@ -40,7 +41,7 @@ export async function apiResponse(path: string, init: RequestInit = {}) {
     if ((res.status === 403 || scopedWriteNotFound) && token.get() === accessToken) {
       window.dispatchEvent(new Event(problem.code === 'PASSWORD_CHANGE_REQUIRED' ? PASSWORD_CHANGE_REQUIRED : PERMISSION_DENIED));
     }
-    throw new ApiError(res.status, problem.code ?? 'HTTP_ERROR', String(problem.detail ?? res.statusText), problem.fieldIssue);
+    throw new ApiError(res.status, problem.code ?? 'HTTP_ERROR', String(problem.detail ?? res.statusText), problem.fieldIssue, problem.candidateSlots);
   }
   return res;
 }

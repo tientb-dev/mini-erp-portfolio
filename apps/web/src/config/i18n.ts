@@ -2,6 +2,15 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 const vi = {
+  assignmentUi: {
+    open: 'Chọn {{label}}', clear: 'Xóa lựa chọn {{label}}', openHint: 'Mở danh sách chọn', clearHint: 'Xóa lựa chọn',
+    roleCode: 'Mã vai trò', roleName: 'Tên vai trò', businessRole: 'Vai trò nghiệp vụ',
+    member: 'Thành viên', added: 'Đã thêm', enabled: 'Đang hoạt động', disabled: 'Ngừng hoạt động',
+    sameAssignee: 'Người được chọn đã là người xử lý hiện tại. Vui lòng chọn người khác.',
+    invalidReplacement: 'Chọn người đủ điều kiện để phân công lại.',
+    conflictTitle: 'Dữ liệu đã thay đổi', conflictReload: 'Tải lại dữ liệu',
+    conflictMessage: 'Người khác vừa cập nhật dữ liệu. Thay đổi của bạn vẫn được giữ lại. Hãy tải phiên bản mới để đối chiếu.',
+  },
   scope: {
     functional: "Quyền chức năng",
     effective: "Phạm vi hiệu lực",
@@ -370,7 +379,7 @@ const vi = {
   },
   nav: {
     temporaryProducts: "Mã tạm", brands: "Hãng", unitsOfMeasure: "Đơn vị tính", currencies: "Tiền tệ", taxRates: "Thuế suất",
-    dossierTypes: 'Loại hồ sơ', dossierConfigurations: 'Cấu hình hồ sơ chứng từ', system: 'Hệ thống', orgUnits: 'Cơ cấu tổ chức', users: 'Người dùng', jobTitles: 'Chức danh', roles: 'Vai trò & Phân quyền',
+    workflowConfiguration: 'Cấu hình quy trình', dossierTypes: 'Loại hồ sơ', dossierConfigurations: 'Cấu hình hồ sơ chứng từ', system: 'Hệ thống', orgUnits: 'Cơ cấu tổ chức', users: 'Người dùng', jobTitles: 'Chức danh', roles: 'Vai trò & Phân quyền',
     label: 'Điều hướng chính', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)',
     goodsReceiptRequests: 'Đề nghị nhập kho', customers: 'Khách hàng', suppliers: 'Nhà cung cấp',
@@ -505,7 +514,7 @@ const vi = {
     NOT_ASSIGNED_APPROVER: 'Bạn không phải người được giao duyệt chứng từ này.',
     INVALID_STATUS: 'Trạng thái chứng từ không cho phép thao tác này.',
     RESPONSIBLE_SALES_REQUIRED: 'Cần chỉ định Sales phụ trách trước khi chốt HĐ.',
-    RESPONSIBLE_SALES_INVALID: 'Người được chọn không phải Sales hợp lệ (đang hoạt động, có quyền quản lý HĐ).',
+    RESPONSIBLE_SALES_INVALID: 'Sales được chọn không còn hoặc chưa đủ điều kiện phụ trách hợp đồng này.',
     STALE_VERSION: 'Dữ liệu đã được người khác thay đổi. Tải lại rồi thử lần nữa.',
     DUPLICATE_SOURCE_LINE: 'Mỗi dòng nguồn chỉ được chọn một lần trong một chứng từ.',
     LINE_NOT_EDITABLE: 'Dòng không thuộc chứng từ này hoặc đang được chứng từ khác tham chiếu nên không đổi được hàng/nguồn.',
@@ -602,6 +611,7 @@ const vi = {
       REASSIGNED_AWAY: 'Công việc đã được chuyển cho người khác',
     },
     emptyPool: 'Chưa có người đủ điều kiện. Vui lòng liên hệ Admin.', reload: 'Tải lại chứng từ',
+    staleCandidate: 'Lựa chọn hiện tại không còn đủ điều kiện. Chọn người đủ điều kiện trước khi gửi duyệt.',
     invalidLines: 'Mỗi dòng đã nhập cần có mã hàng và số lượng lớn hơn 0.',
     title: 'Đề nghị mua hàng (PR)', number: 'Số PR', category: 'Phân loại', material: 'Vật tư {{n}}', addMaterial: 'Thêm vật tư',
     purposeHint: 'Tham khảo; đề nghị xuất vật tư theo PR sẽ kế thừa.', salesGoodsHint: 'Hàng bán: mỗi dòng theo đúng một dòng HĐ.', materialHint: 'Vật tư/phụ kiện triển khai: không bắt buộc dòng HĐ.', create: 'Tạo đề nghị mua hàng', product: 'Mã hàng mua', skipLine: 'Không mua dòng này',
@@ -640,6 +650,15 @@ const vi = {
 };
 
 const en: typeof vi = {
+  assignmentUi: {
+    open: 'Choose {{label}}', clear: 'Clear {{label}}', openHint: 'Open picker', clearHint: 'Clear selection',
+    roleCode: 'Role code', roleName: 'Role name', businessRole: 'Workflow role',
+    member: 'Member', added: 'Already added', enabled: 'Active', disabled: 'Inactive',
+    sameAssignee: 'The selected person is already assigned to this step. Please choose someone else.',
+    invalidReplacement: 'Choose an eligible person to reassign this step.',
+    conflictTitle: 'Data has changed', conflictReload: 'Reload data',
+    conflictMessage: 'Someone else updated the data. Your changes have been kept. Reload the latest version to review them.',
+  },
   scope: {
     functional: "Functional permission",
     effective: "Effective scope",
@@ -1008,7 +1027,7 @@ const en: typeof vi = {
   },
   nav: {
     temporaryProducts: "Temporary products", brands: "Brands", unitsOfMeasure: "Units of measure", currencies: "Currencies", taxRates: "Tax rates",
-    dossierTypes: 'Dossier types', dossierConfigurations: 'Document dossier configuration', system: 'System', orgUnits: 'Organization structure', users: 'Users', jobTitles: 'Job titles', roles: 'Roles & permissions',
+    workflowConfiguration: 'Workflow configuration', dossierTypes: 'Dossier types', dossierConfigurations: 'Document dossier configuration', system: 'System', orgUnits: 'Organization structure', users: 'Users', jobTitles: 'Job titles', roles: 'Roles & permissions',
     label: 'Main navigation', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders',
     goodsReceiptRequests: 'Receipt requests', customers: 'Customers', suppliers: 'Suppliers',
@@ -1143,7 +1162,7 @@ const en: typeof vi = {
     NOT_ASSIGNED_APPROVER: 'You are not the assigned approver of this document.',
     INVALID_STATUS: 'The document status does not allow this action.',
     RESPONSIBLE_SALES_REQUIRED: 'Assign a responsible sales before activating the contract.',
-    RESPONSIBLE_SALES_INVALID: 'The selected user is not a valid sales (active, allowed to manage contracts).',
+    RESPONSIBLE_SALES_INVALID: 'The selected sales user is ineligible for this contract.',
     STALE_VERSION: 'Someone else changed this data. Reload and try again.',
     DUPLICATE_SOURCE_LINE: 'Each source line can be used only once per document.',
     LINE_NOT_EDITABLE: 'The line is not on this document or is referenced elsewhere, so its product/source cannot change.',
@@ -1239,6 +1258,7 @@ const en: typeof vi = {
       REASSIGNED_AWAY: 'The task has been reassigned to someone else',
     },
     emptyPool: 'No eligible candidates. Contact your administrator.', reload: 'Reload document',
+    staleCandidate: 'The current selection is ineligible. Select an eligible person before submitting.',
     invalidLines: 'Each entered line needs a product and a quantity greater than zero.',
     title: 'Purchase requisitions', number: 'PR number', category: 'Kind', material: 'Material {{n}}', addMaterial: 'Add material',
     purposeHint: 'Reference; material issue requests from this PR inherit it.', salesGoodsHint: 'Sales goods: each line follows exactly one contract line.', materialHint: 'Materials/deployment accessories: no contract line required.', create: 'New requisition', product: 'Product to buy', skipLine: 'Do not buy this line',

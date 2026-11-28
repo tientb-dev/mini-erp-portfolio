@@ -2,7 +2,7 @@ import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext, pmAssignment, includeAssignmentCandidate, prPickerPath, setPrCandidateGroup } from './test-utils';
 import { inScope, loadDataScope, matchesDraft } from './modules/identity/data-scope';
 import { PR_SOURCE } from './modules/procurement/procurement.service';
 
@@ -52,9 +52,10 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
   };
   /** PR creator: may be responsible Sales (SALES_CONTRACT.CREATE) and create PRs; VIEW/CREATE scopes as given. */
   const creatorRole = (view: string[], create: string[] = ['CREATOR']) =>
-    role(['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], { 'SALES_CONTRACT.CREATE': ['CREATOR'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: view, [CREATE]: create });
+    role(['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], { 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: view, [CREATE]: create });
   /** ACTIVE HĐ (created by admin, owner NULL) with `salesId` as responsible Sales. */
   const contract = async (salesId: number) => {
+    await includeAssignmentCandidate(ds, 'SALES', salesId);
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 50 }] }).expect(201)).body.id as number;
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
@@ -75,9 +76,11 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     return { version: d.version, lines: d.lines.map((l: { id: number; productId: number; salesContractLineId: number }) =>
       ({ id: l.id, productId: l.productId, salesContractLineId: l.salesContractLineId, quantity: '1' })) };
   };
-  const configure = (pool: string, userIds: number[]) => put(admin, `/pr-workflow/routes/${pool}`, { userIds }).expect(204);
+  const configure = (pool: string, userIds: number[]) => setPrCandidateGroup(app, ds, admin, pool, userIds);
   const pools = async () => Object.fromEntries(['SALES', 'PM', 'RECEIPT'].map(p => [p, [] as number[]]).concat(
-    Object.entries((await ds.query('SELECT pool, array_agg(user_id ORDER BY user_id) AS ids FROM pr_candidate_pool_members GROUP BY pool'))
+    Object.entries((await ds.query(`SELECT CASE g.code WHEN 'PR_RECEIVE' THEN 'RECEIPT' ELSE replace(g.code, 'PR_APPROVE_', '') END AS pool,
+      array_agg(member.user_id ORDER BY member.user_id) AS ids FROM workflow_candidate_members member
+      JOIN workflow_candidate_groups g ON g.id = member.group_id WHERE g.document_type = 'PR' GROUP BY g.code`))
       .reduce((a: Record<string, number[]>, r: { pool: string; ids: number[] }) => ({ ...a, [r.pool]: r.ids }), {}))));
   const submit = async (t: string, id: number, approverId: number, receiverId: number) =>
     post(t, `/purchase-requisitions/${id}/submit`, { ...await prContext(ds, id), approverId, receiverId });
@@ -182,9 +185,11 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     const docs = { child: (await newPr(inChild)).id, other: (await newPr(inOther)), orphan: (await newPr(noUnit)).id };
     const all = [docs.child, docs.other.id, docs.orphan];
     // RESPONSIBLE: the responsible PM of the HĐ (assigned through the real endpoint; it needs a PR.CREATE grant).
+    const pmContractView = await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] });
     const respRole = await role([VIEW, CREATE], { [VIEW]: ['RESPONSIBLE'], [CREATE]: ['CREATOR'] });
-    const pmResp = await employee([respRole]);
-    await put(admin, `/pr-workflow/contracts/${docs.other.sc}/responsible-pm`, { userId: pmResp.id }).expect(204);
+    const pmResp = await employee([respRole, pmContractView]);
+    await includeAssignmentCandidate(ds, 'PM', pmResp.id);
+    await put(admin, `/sales-contracts/${docs.other.sc}/responsible-pm`, await pmAssignment(ds, docs.other.sc, pmResp.id)).expect(204);
     const viewer = async (scopes: string[], units: number[] = []) => employee([await role([VIEW], { [VIEW]: scopes })], units);
     const unionUser = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] }), await role([VIEW], { [VIEW]: ['ORG_UNIT_TREE'] })], [other, root]);
 
@@ -252,6 +257,76 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     beforeAll(async () => { original = await pools(); });
     afterEach(async () => { for (const [p, ids] of Object.entries(original)) await configure(p, ids); });
 
+    it('retains stale draft choices and preserves receiver handoff when eligibility is revoked', async () => {
+      const approver = await employee([await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] })]);
+      const receiver = await employee([await role([VIEW, RECEIVE], { [VIEW]: ['ASSIGNED'], [RECEIVE]: ['ASSIGNED'] })]);
+      const creator = await employee([await creatorRole(['CREATOR'])]);
+      await configure('SALES', [approver.id]);
+      await configure('RECEIPT', [receiver.id]);
+      const { id, sc } = await newPr(creator, { approverId: approver.id, receiverId: receiver.id });
+      const path = `/purchase-requisitions/${id}`;
+      const draft = await prContext(ds, id);
+      await get(approver.token, path).expect(404);
+      await get(receiver.token, path).expect(404);
+      await get(creator.token, `${path}/candidates?version=${draft.version + 1}`).expect(409);
+      await get(creator.token, `${path}/candidates?version=${draft.version}&ownerOrgUnitId=999`).expect(400);
+      await get(creator.token, `/purchase-requisitions/assignment-candidates?salesContractId=${sc}&ownerOrgUnitId=999`).expect(422);
+      expect((await get(creator.token, `${await prPickerPath(ds, path)}&page=2&pageSize=1`).expect(200)).body)
+        .toMatchObject({ approvers: [], receivers: [], approverTotal: 1, receiverTotal: 1 });
+      const slots = await get(creator.token, `${path}/candidates?version=${draft.version}&slot=APPROVAL&candidateId=${approver.id}`).expect(200);
+      expect(slots.body).toMatchObject({ approvers: [{ id: approver.id }], approverTotal: 1, receivers: [], receiverTotal: 0 });
+      await configure('SALES', []);
+      await patch(creator.token, path, { ...await editBody(id), approverId: approver.id }).expect(204);
+      expect((await get(creator.token, path).expect(200)).body.draftApproverId).toBe(approver.id);
+      expect((await submit(creator.token, id, approver.id, receiver.id)).body).toMatchObject({
+        code: 'PR_CANDIDATE_NOT_ELIGIBLE', candidateSlots: ['APPROVAL'],
+      });
+      await configure('SALES', [approver.id]);
+      expect((await submit(creator.token, id, approver.id, receiver.id)).status).toBe(204);
+      await configure('SALES', []);
+      await post(approver.token, `${path}/approve`, await prContext(ds, id)).expect(403);
+      expect((await get(approver.token, path).expect(200)).body.canDecide).toBe(false);
+      await configure('SALES', [approver.id]);
+      await configure('RECEIPT', []);
+      await post(approver.token, `${path}/approve`, await prContext(ds, id)).expect(204);
+      expect((await get(receiver.token, path).expect(200)).body).toMatchObject({
+        canDecide: false, pendingAssigneeEligible: false, receiptAssigneeEligible: false, assignedApproverId: receiver.id, approvalStatus: 'WAITING_FOR_RECEIPT',
+      });
+      await post(receiver.token, `${path}/receive`, await prContext(ds, id)).expect(403);
+      await post(creator.token, `${path}/recall`, { ...await prContext(ds, id), reason: 'Recover without receiver eligibility' }).expect(204);
+      expect((await submit(creator.token, id, approver.id, receiver.id)).status).toBe(422);
+      await configure('RECEIPT', [receiver.id]);
+      expect((await submit(creator.token, id, approver.id, receiver.id)).status).toBe(204);
+    });
+
+    it('requires a choice for dual creators and snapshots the matching grant Role independently of membership', async () => {
+      const creator = await employee([await creatorRole(['CREATOR'])]);
+      const { sc, lineId } = await contract(creator.id);
+      await includeAssignmentCandidate(ds, 'PM', creator.id);
+      await put(admin, `/sales-contracts/${sc}/responsible-pm`, await pmAssignment(ds, sc, creator.id)).expect(204);
+      const path = `/purchase-requisitions/assignment-candidates?salesContractId=${sc}`;
+      await get(creator.token, '/pr-workflow/creator-candidates').expect(404);
+      expect((await get(creator.token, path).expect(422)).body.code).toBe('PR_ROUTE_REQUIRED');
+      await post(creator.token, '/purchase-requisitions', prBody(sc, lineId)).expect(422);
+      const membershipRole = await role([], {});
+      const otherUnit = await unit();
+      const narrowRole = await role([APPROVE], { [APPROVE]: ['ORG_UNIT'] });
+      const matchingRole = await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] });
+      const approver = await employee([membershipRole, narrowRole, matchingRole], [otherUnit]);
+      const outsider = await employee([matchingRole]);
+      const [{ id, version }] = await ds.query("SELECT id, version FROM workflow_candidate_groups WHERE code = 'PR_APPROVE_PM'");
+      await put(admin, `/admin/workflow-groups/${id}`, { version, roleIds: [membershipRole], userIds: [approver.id, creator.id] }).expect(200);
+      const [{ name }] = await ds.query('SELECT name FROM roles WHERE id = $1', [matchingRole]);
+      const options = (await get(creator.token, `${path}&route=PM`).expect(200)).body;
+      expect(options.approvers).toEqual([expect.objectContaining({ id: approver.id, role: name })]);
+      await get(outsider.token, `${path}&route=PM`).expect(403);
+      const { body } = await post(creator.token, '/purchase-requisitions', prBody(sc, lineId, { route: 'PM' })).expect(201);
+      const [{ id: receiver }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
+      expect((await submit(creator.token, body.id, approver.id, receiver)).status).toBe(204);
+      expect(await ds.query("SELECT department FROM pr_workflow_nodes WHERE pr_id = $1 AND step = 'APPROVAL'", [body.id]))
+        .toEqual([{ department: name }]);
+    });
+
     it('ASSIGNED follows the real workflow: current, reassigned away, invalidated by recall, several rounds; reading never lets one act', async () => {
       const approverRole = await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] });
       const receiverRole = await role([VIEW, RECEIVE], { [VIEW]: ['ASSIGNED'], [RECEIVE]: ['ASSIGNED'] });
@@ -278,14 +353,17 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await post(a.token, `${path}/approve`, await ctx()).expect(403);
       const dispatcher = await employee([await role([VIEW, 'PR.REASSIGN'], {
         [VIEW]: ['ASSIGNED', 'RESPONSIBLE'], 'PR.REASSIGN': ['ALL'],
-      }), await role([CREATE], { [CREATE]: ['CREATOR'] })]);
-      await put(admin, `/pr-workflow/contracts/${(await get(admin, path)).body.salesContractId}/responsible-pm`, { userId: dispatcher.id }).expect(204);
+      }), await role([CREATE], { [CREATE]: ['CREATOR'] }), await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
+      const sourceId = (await get(admin, path)).body.salesContractId;
+      await includeAssignmentCandidate(ds, 'PM', dispatcher.id);
+      await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, dispatcher.id)).expect(204);
       await post(dispatcher.token, `${path}/reassign`, { ...await ctx(), assigneeId: c.id, reason: 'Second handover' }).expect(204);
       expect((await ds.query(`SELECT metadata->'from'->>'id' AS old FROM approval_histories
         WHERE document_type = 'PR' AND document_id = $1 AND action = 'REASSIGN' ORDER BY id`, [id])).map((row: { old: string }) => Number(row.old)))
         .toEqual([a.id, b.id]);
-      const nextPm = await employee([await role([CREATE], { [CREATE]: ['CREATOR'] })]);
-      await put(admin, `/pr-workflow/contracts/${(await get(admin, path)).body.salesContractId}/responsible-pm`, { userId: nextPm.id }).expect(204);
+      const nextPm = await employee([await role([CREATE, VIEW, 'SALES_CONTRACT.VIEW'], { [CREATE]: ['CREATOR'], [VIEW]: ['RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
+      await includeAssignmentCandidate(ds, 'PM', nextPm.id);
+      await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, nextPm.id)).expect(204);
       await reads(dispatcher.token, id, 404);
       await post(c.token, `${path}/approve`, await ctx()).expect(204);
 
@@ -320,7 +398,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const creatorGrant = await creatorRole(['CREATOR'], ['ORG_UNIT']);
       const creator = await employee([creatorGrant], [elsewhere, owner]);
       const approver = await employee([await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] })]);
-      const receiver = await employee([await role([VIEW, RECEIVE], { [VIEW]: ['ALL'], [RECEIVE]: ['ORG_UNIT'] })], [elsewhere]);
+      const receiver = await employee([await role([VIEW, RECEIVE], { [VIEW]: ['ALL'], [RECEIVE]: ['ORG_UNIT'] })], [elsewhere, owner]);
       const replacement = await employee([await role([VIEW, RECEIVE], { [VIEW]: ['ASSIGNED'], [RECEIVE]: ['ASSIGNED'] })]);
       const manager = await employee([await role([VIEW, 'PR.REASSIGN'], { [VIEW]: ['ALL'], 'PR.REASSIGN': ['ORG_UNIT'] })], [elsewhere]);
       const blindManager = await employee([await role([VIEW, 'PR.REASSIGN'], { [VIEW]: ['CREATOR'], 'PR.REASSIGN': ['ALL'] })]);
@@ -330,13 +408,16 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const path = `/purchase-requisitions/${id}`;
       expect((await submit(creator.token, id, approver.id, receiver.id)).status).toBe(204);
       await post(approver.token, `${path}/approve`, await prContext(ds, id)).expect(204);
-      await get(creator.token, `${path}/reassignment-candidates`).expect(200);
+      await get(creator.token, await prPickerPath(ds, path, true)).expect(200);
+      const [receiverMembership] = await ds.query('SELECT id, version FROM org_memberships WHERE user_id = $1 AND org_unit_id = $2',
+        [receiver.id, owner]);
+      await post(admin, `/admin/memberships/${receiverMembership.id}/end`, { version: receiverMembership.version }).expect(204);
       const [membership] = await ds.query('SELECT id, version FROM org_memberships WHERE user_id = $1 AND org_unit_id = $2',
         [creator.id, owner]);
       await post(admin, `/admin/memberships/${membership.id}/end`, { version: membership.version }).expect(204);
       const before = await prContext(ds, id);
       for (const [actor, status] of [[creator, 403], [receiver, 403], [manager, 403], [blindManager, 404]] as const) {
-        await get(actor.token, `${path}/reassignment-candidates`).expect(status);
+        await get(actor.token, await prPickerPath(ds, path, true)).expect(status);
         await post(actor.token, `${path}/reassign`, { ...before, assigneeId: replacement.id, reason: 'Handover' }).expect(status);
       }
       expect(await prContext(ds, id)).toEqual(before);
@@ -345,7 +426,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     it('action scope is independent from VIEW scope: permission without matching scope cannot act; ADMIN has no bypass', async () => {
       const u1 = await unit();
       const elsewhere = await unit();
-      // Assignable (eligibility = pool + grant, no scope: no circular condition) but PR.APPROVE scope ORG_UNIT elsewhere.
+      // VIEW matches, but PR.APPROVE ORG_UNIT only matches elsewhere.
       const wrongScope = await employee([await role([VIEW, APPROVE], { [VIEW]: ['ALL'], [APPROVE]: ['ORG_UNIT'] })], [elsewhere]);
       // Approve scope ALL but VIEW scope CREATOR only: cannot read, so cannot act.
       const blindApprover = await employee([await role([VIEW, APPROVE], { [VIEW]: ['CREATOR'], [APPROVE]: ['ALL'] })]);
@@ -358,22 +439,21 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const path = `/purchase-requisitions/${id}`;
       const reassign = async (to: number) => post(admin, `${path}/reassign`, { ...await prContext(ds, id), assigneeId: to, reason: 'Fixture' });
 
-      expect((await submit(creator.token, id, wrongScope.id, rcv.id)).status).toBe(204);
+      expect((await submit(creator.token, id, wrongScope.id, rcv.id)).status).toBe(422);
+      expect((await submit(creator.token, id, blindApprover.id, rcv.id)).status).toBe(422);
+      expect((await submit(creator.token, id, good.id, rcv.id)).status).toBe(204);
       await get(wrongScope.token, path).expect(200);
       const denied = await post(wrongScope.token, `${path}/approve`, await prContext(ds, id)).expect(403);
-      expect(denied.body.detail).toBe(`Missing permission: ${APPROVE}`);
       await post(wrongScope.token, `${path}/reject`, { ...await prContext(ds, id), reason: 'x' }).expect(403);
-      expect((await reassign(blindApprover.id)).status).toBe(204);
+      expect((await reassign(blindApprover.id)).status).toBe(422);
       await post(blindApprover.token, `${path}/approve`, await prContext(ds, id)).expect(404);
-      // Purchasing-like reader (VIEW ALL) with RECEIVE ASSIGNED, not assigned: no reassignment through the receiver path.
-      expect((await reassign(good.id)).status).toBe(204);
       await post(good.token, `${path}/approve`, await prContext(ds, id)).expect(204);
 
       // ADMIN: PR.CREATE C R O T does not cover a PR it neither created nor is responsible for, owned elsewhere.
       const other = await newPr(creator);
       await patch(admin, `/purchase-requisitions/${other.id}`, await editBody(other.id)).expect(403);
       await post(admin, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id) }).expect(403);
-      await get(admin, `/purchase-requisitions/${other.id}/candidates`).expect(403);
+      await get(admin, await prPickerPath(ds, `/purchase-requisitions/${other.id}`)).expect(403);
       // REASSIGN/DOSSIER ALL let ADMIN manage, Business Rules still apply (canceled dossier → 409).
       await post(creator.token, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id) }).expect(204);
       expect((await put(admin, `/purchase-requisitions/${other.id}/dossier`, { rows: [] })).status).toBe(409);
@@ -381,7 +461,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       expect(detail).toMatchObject({ canEdit: false, canCancel: false, canReassign: false });
       const covered = await newPr(creator);
       const [{ id: adminId }] = await ds.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]);
-      await put(admin, `/pr-workflow/contracts/${covered.sc}/responsible-pm`, { userId: adminId }).expect(204);
+      await put(admin, `/sales-contracts/${covered.sc}/responsible-pm`, await pmAssignment(ds, covered.sc, adminId)).expect(204);
       const coveredEdit = await patch(admin, `/purchase-requisitions/${covered.id}`, await editBody(covered.id)).expect(403);
       expect(coveredEdit.body.code).toBe('NOT_DOCUMENT_CREATOR');
 
@@ -402,11 +482,115 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     /** Real role writer (role-admin.update: gate exclusive before lockActor). VIEW ASSIGNED revokes: the actor is never assigned. */
     const setScope = async (roleId: number, userId: number, view: string) => put(admin, `/admin/roles/${roleId}`, {
       name: 'Scoped', permissions: ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], userIds: [userId], version: await roleVersion(roleId),
-      scopes: { 'SALES_CONTRACT.CREATE': ['CREATOR'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: [view], [CREATE]: ['ORG_UNIT'] } });
+      scopes: { 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: [view], [CREATE]: ['ORG_UNIT'] } });
     const version = async (id: number) => (await prContext(ds, id)).version;
     let original: Record<string, number[]>;
     beforeAll(async () => { original = await pools(); });
     afterEach(async () => { for (const [p, ids] of Object.entries(original)) await configure(p, ids); });
+
+    const pmRaces = (['create', 'submit', 'reassign'] as const).flatMap(operation =>
+      [true, false].map(pmFirst => ({ operation, pmFirst })));
+    it.each(pmRaces)('serializes PM replacement and $operation (PM first: $pmFirst)', async ({ operation, pmFirst }) => {
+      const [{ id: adminId }] = await ds.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]);
+      const { sc, lineId } = await contract(adminId);
+      const pm = await employee([await role([VIEW, CREATE, 'PR.REASSIGN', 'SALES_CONTRACT.VIEW'], {
+        [VIEW]: ['RESPONSIBLE'], [CREATE]: ['RESPONSIBLE'], 'PR.REASSIGN': ['RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'],
+      })]);
+      await includeAssignmentCandidate(ds, 'PM', pm.id);
+      await put(admin, `/sales-contracts/${sc}/responsible-pm`, await pmAssignment(ds, sc, pm.id)).expect(204);
+      const transfer = await pmAssignment(ds, sc, null);
+      const [{ id: head }] = await ds.query("SELECT id FROM users WHERE username = 'sales-head'");
+      const [{ id: receiver }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
+      await configure('SALES', [head, adminId]);
+      await configure('PM', [head]);
+      await configure('RECEIPT', [receiver]);
+      let id = 0;
+      if (operation !== 'create') {
+        const token = operation === 'submit' ? pm.token : admin;
+        id = (await post(token, '/purchase-requisitions', prBody(sc, lineId)).expect(201)).body.id;
+        if (operation === 'reassign') expect((await submit(admin, id, head, receiver)).status).toBe(204);
+      }
+      const before = id ? await prContext(ds, id) : undefined;
+      let reassignmentTarget = 0;
+      if (operation === 'reassign') {
+        const replacement = await employee([await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] })]);
+        await configure('SALES', [head, replacement.id]);
+        reassignmentTarget = replacement.id;
+      }
+      const change = () => put(admin, `/sales-contracts/${sc}/responsible-pm`, transfer).then(r => r);
+      const mutation = () => (operation === 'create'
+        ? post(pm.token, '/purchase-requisitions', prBody(sc, lineId))
+        : operation === 'submit'
+          ? post(pm.token, `/purchase-requisitions/${id}/submit`, { ...before, approverId: head, receiverId: receiver })
+          : post(pm.token, `/purchase-requisitions/${id}/reassign`, { ...before, assigneeId: reassignmentTarget, reason: 'PM handover' })).then(r => r);
+      const held = pmFirst ? await holdLock(ds, 'LOCK TABLE approval_histories IN SHARE MODE')
+        : operation === 'create' ? await holdLock(ds, 'SELECT id FROM sales_contract_lines WHERE id = $1 FOR UPDATE', [lineId])
+          : await holdLock(ds, 'SELECT id FROM purchase_requisitions WHERE id = $1 FOR UPDATE', [id]);
+      const first = pmFirst ? change() : mutation();
+      let second: Promise<request.Response> | undefined;
+      try {
+        let blocker: number | undefined;
+        if (!pmFirst && operation !== 'create') blocker = await waitForBlockedBackend(ds, held.pid, 'purchase_requisitions');
+        else {
+          for (let i = 0; i < 250 && blocker === undefined; i++) {
+            const [row] = await ds.query(`SELECT a.pid FROM pg_stat_activity a WHERE a.wait_event_type = 'Lock'
+              AND $1 = ANY(pg_blocking_pids(a.pid)) AND a.query LIKE $2`,
+            [held.pid, pmFirst ? 'INSERT INTO approval_histories%' : 'SELECT id, quantity FROM sales_contract_lines%FOR UPDATE%']);
+            blocker = row?.pid;
+            if (blocker === undefined) await new Promise(resolve => setTimeout(resolve, 20));
+          }
+        }
+        expect(blocker).toBeDefined();
+        second = pmFirst ? mutation() : change();
+        expect(await waitForBlockedBackend(ds, blocker!, 'sales_contracts')).not.toBe(blocker);
+      } finally {
+        await held.release();
+        await Promise.all([first, second]);
+      }
+      expect((await (pmFirst ? first : second!)).status).toBe(204);
+      expect((await (pmFirst ? second! : first)).status).toBe(pmFirst ? 404 : operation === 'create' ? 201 : 204);
+      if (pmFirst && id) expect(await prContext(ds, id)).toEqual(before);
+    }, 15_000);
+
+    it.each(['group', 'account'] as const)('%s writer and decision serialize in both orders', async kind => {
+      const roleId = await role([VIEW, APPROVE], { [VIEW]: ['ASSIGNED'], [APPROVE]: ['ASSIGNED'] });
+      const [{ id: receiver }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
+      const creator = await employee([await creatorRole(['CREATOR'])]);
+      for (const writerFirst of [true, false]) {
+        const actor = await employee([roleId]);
+        await configure('SALES', [actor.id]);
+        await configure('RECEIPT', [receiver]);
+        const { id } = await newPr(creator);
+        expect((await submit(creator.token, id, actor.id, receiver)).status).toBe(204);
+        const before = await prContext(ds, id);
+        const [{ version: userVersion }] = await ds.query('SELECT version FROM users WHERE id = $1', [actor.id]);
+        const mutate = () => post(actor.token, `/purchase-requisitions/${id}/approve`, before).then(r => r);
+        const write = () => kind === 'group' ? configure('SALES', [])
+          : http().patch(`/admin/users/${actor.id}/account-status`).set(as(admin)).send({ version: userVersion, isActive: false }).expect(204).then(() => undefined);
+        const held = writerFirst ? await holdLock(ds, "SELECT pg_advisory_xact_lock_shared(hashtext('grants'))")
+          : await holdLock(ds, 'SELECT id FROM purchase_requisitions WHERE id = $1 FOR UPDATE', [id]);
+        let decision: Promise<request.Response> | undefined;
+        let writer: Promise<void> | undefined;
+        try {
+          if (writerFirst) {
+            writer = write();
+            const writerPid = await waitForBlockedBackend(ds, held.pid, 'grant-write');
+            decision = mutate();
+            expect(await waitForBlockedBackend(ds, writerPid, 'grant-read')).not.toBe(writerPid);
+          } else {
+            decision = mutate();
+            const decisionPid = await waitForBlockedBackend(ds, held.pid, 'purchase_requisitions');
+            writer = write();
+            expect(await waitForBlockedBackend(ds, decisionPid, 'grant-write')).not.toBe(decisionPid);
+          }
+        } finally {
+          await held.release();
+          await Promise.all([decision, writer]);
+        }
+        expect((await decision)?.status).toBe(writerFirst ? 403 : 204);
+        expect((await prContext(ds, id)).version).toBe(before.version + (writerFirst ? 0 : 1));
+      }
+    }, 20_000);
 
     it('role revocation first: pending approval loses action scope after commit without changing the PR', async () => {
       const u = await unit();

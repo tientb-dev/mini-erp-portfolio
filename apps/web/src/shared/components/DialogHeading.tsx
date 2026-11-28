@@ -7,8 +7,8 @@ export function DialogHeading({ id, children, onClose, disabled }: {
   id?: string; children: ReactNode; onClose: () => void; disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  return <DialogTitle id={id}>
-    {children}
+  return <DialogTitle>
+    <span id={id}>{children}</span>
     <Tooltip title={t('common.close')}><span>
       <IconButton aria-label={t('common.close')} onClick={onClose} disabled={disabled}><Close /></IconButton>
     </span></Tooltip>

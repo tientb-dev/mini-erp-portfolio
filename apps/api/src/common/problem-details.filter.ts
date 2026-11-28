@@ -13,12 +13,14 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     let code = 'INTERNAL_ERROR';
     let detail: unknown = 'Unexpected error';
     let fieldIssue: unknown;
+    let candidateSlots: unknown;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       // BusinessError carries its own stable code; plain HttpExceptions use the status name.
       code = (exception as { code?: string }).code ?? HttpStatus[status] ?? 'HTTP_ERROR';
       const body = exception.getResponse();
+      candidateSlots = (exception as { candidateSlots?: unknown }).candidateSlots;
       fieldIssue = (exception as { fieldIssue?: unknown }).fieldIssue;
       detail = typeof body === 'object' && body && 'message' in body ? body.message : exception.message;
     } else if (exception instanceof QueryFailedError && (exception as { code?: string }).code === '23505') {
@@ -35,6 +37,6 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     }
 
     res.status(status).type('application/problem+json').json({ type: 'about:blank', title: HttpStatus[status], status, code, detail,
-      ...(fieldIssue === undefined ? {} : { fieldIssue }) });
+      ...(fieldIssue === undefined ? {} : { fieldIssue }), ...(candidateSlots === undefined ? {} : { candidateSlots }) });
   }
 }

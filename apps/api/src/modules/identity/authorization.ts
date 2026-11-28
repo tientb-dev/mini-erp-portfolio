@@ -1,5 +1,9 @@
 import { EntityManager } from 'typeorm';
 
+/** Configured role membership for previews, including inactive roles and roles without grants. */
+export const roleMembershipsSql = `SELECT ur.user_id, r.id AS role_id, r.code, r.name, r.is_active
+  FROM user_roles ur JOIN roles r ON r.id = ur.role_id`;
+
 /**
  * Single place that resolves grants (ADR-0018). Read paths use the view `v_user_grants` (active account + active role);
  * live checks inside a transaction use `grantRole(..., true)`, which locks the base rows. Business rules stay in modules.

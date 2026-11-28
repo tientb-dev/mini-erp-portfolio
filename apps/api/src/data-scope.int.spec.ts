@@ -7,6 +7,10 @@ import { OA3_DEFAULT_SCOPES } from './database/oa3-default-scopes';
 import { SUPPORTED_SCOPES } from './database/migrations/1734048000000-DataScope';
 import { seed } from './database/seed';
 
+const currentSupportedScopes: Record<string, string[]> = {
+  ...SUPPORTED_SCOPES, 'SALES_CONTRACT.ASSIGN_PM': ['ALL', 'CREATOR', 'RESPONSIBLE', 'ORG_UNIT', 'ORG_UNIT_TREE'],
+};
+
 /** OA3.1 Data Scope schema and Role API (ADR-0018 §4.1).  */
 describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
   let app: INestApplication;
@@ -34,13 +38,13 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
   it('declares supported scopes in the catalog; admin-only and unscoped keys have none', async () => {
     const catalog = (await http().get('/admin/permissions').set(bearer(admin)).expect(200)).body as
       { code: string; adminOnly: boolean; supportedScopes: string[] }[];
-    for (const p of catalog) expect(p.supportedScopes).toEqual(SUPPORTED_SCOPES[p.code] ?? []);
+    for (const p of catalog) expect(p.supportedScopes).toEqual(currentSupportedScopes[p.code] ?? []);
     expect(catalog.filter(p => p.adminOnly).every(p => !p.supportedScopes.length)).toBe(true);
     for (const key of ['PO.VIEW', 'GIR.VIEW', 'INVENTORY.VIEW', 'PRODUCT.VIEW']) expect(catalog.find(p => p.code === key)!.supportedScopes).toEqual([]);
   });
 
   it('gives the system role ALL when supported, otherwise every supported scope', async () => {
-    const expected = Object.fromEntries(Object.entries(SUPPORTED_SCOPES)
+    const expected = Object.fromEntries(Object.entries(currentSupportedScopes)
       .map(([code, list]) => [code, list.includes('ALL') ? ['ALL'] : [...list].sort()]));
     expect(await roleScopes('ADMIN')).toEqual(expected);
     expect((await roleScopes('ADMIN'))['PR.CREATE']).toEqual(['CREATOR', 'ORG_UNIT', 'ORG_UNIT_TREE', 'RESPONSIBLE']);
@@ -222,7 +226,10 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
 
     it('reverts to OA2 schema and reapplies with the same system role scopes', async () => {
       await ds.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE SCHEMA ${schema}`);
-      up = new DataSource({ ...dataSourceOptions(), extra: { options: `-c search_path=${schema}` } } as never);
+      const options = dataSourceOptions();
+      up = new DataSource({ ...options, migrations: (options.migrations as Function[])
+        .filter(migration => !['WorkflowCandidateGroups1734134400000', 'RetirePrCandidatePools1734220800000'].includes(migration.name)),
+      extra: { options: `-c search_path=${schema}` } } as never);
       await up.initialize();
       await up.runMigrations();
       const scopes = await up.query('SELECT role_id, permission_id, scope_type FROM role_permission_scopes ORDER BY 1, 2, 3');

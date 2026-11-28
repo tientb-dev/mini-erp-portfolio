@@ -4,6 +4,7 @@ import { env } from './env';
 import { hashPassword } from '../modules/identity/password';
 import { OA3_DEFAULT_SCOPES } from './oa3-default-scopes';
 import { lockGrantsExclusive } from '../modules/identity/authorization';
+import { CANDIDATE_GROUPS } from '../modules/workflow/candidate-group-registry';
 
 /**
  * Business roles for trying the flows per role (04 §2). Purchasing (PR/PO) is not named in 04 §2: assumption IM20.
@@ -62,6 +63,11 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false): P
       if (database !== 'mini_erp_test') throw new Error('Fixture users require mini_erp_test');
     }
     await lockGrantsExclusive(m);
+    const groups = Object.entries(CANDIDATE_GROUPS);
+    await m.query(`INSERT INTO workflow_candidate_groups (code, document_type, process_permission, configure_permission, name)
+      SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) ON CONFLICT (code) DO NOTHING`,
+    [groups.map(([code]) => code), groups.map(([, group]) => group.documentType), groups.map(([, group]) => group.processPermission),
+      groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name)]);
     await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
     await m.query(`INSERT INTO warehouses (code, name) VALUES ('HCM', 'Kho HCM') ON CONFLICT (code) DO NOTHING`);
     await upsertUser(m, process.env.SEED_ADMIN_EMPLOYEE_CODE || 'ADMIN', env('SEED_ADMIN_USERNAME'), env('SEED_ADMIN_PASSWORD'), 'Administrator');

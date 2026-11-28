@@ -1,6 +1,6 @@
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
-import { pricedPr, pmAssignment } from './test-utils';
+import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -446,17 +446,17 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { id } = (await post(pm, '/purchase-requisitions', requestBody).expect(201)).body;
     const path = `/purchase-requisitions/${id}`;
 
-    const candidates = (await get(pm, `${path}/candidates`).expect(200)).body;
+    const candidates = (await get(pm, await prPickerPath(ds, path)).expect(200)).body;
     expect(candidates.approvers.map((user: { id: number }) => user.id)).toEqual([approverId]);
-    await get(receiver, `${path}/candidates`).expect(403);
+    await get(receiver, await prPickerPath(ds, path)).expect(403);
     await get(pm, '/pr-workflow/candidates').expect(403);
     const outside = await login(app, 'sales', 'role-users-test');
-    await get(outside, `${path}/candidates`).expect(404); // PR.VIEW scope does not cover it (OA3.3b)
+    await get(outside, await prPickerPath(ds, path)).expect(404); // PR.VIEW scope does not cover it (OA3.3b)
     await get(outside, `/pr-workflow/creator-candidates?salesContractId=${sc}&route=PM`).expect(404);
     await post(pm, `${path}/submit`, await prSubmission(ds, id, 'SALES')).expect(422);
-    await ds.query("DELETE FROM pr_candidate_pool_members WHERE pool = 'PM'");
+    await setPrCandidateGroup(app, ds, admin, 'PM', []);
     expect((await post(pm, `${path}/submit`, await prSubmission(ds, id, 'PM')).expect(422)).body.code).toBe('PR_CANDIDATE_NOT_ELIGIBLE');
-    await http().put('/pr-workflow/routes/PM').set(as(admin)).send({ userIds: [approverId] }).expect(204);
+    await setPrCandidateGroup(app, ds, admin, 'PM', [approverId]);
     await post(pm, `${path}/submit`, await prSubmission(ds, id, 'PM')).expect(204);
     await post(receiver, `${path}/approve`, await prContext(ds, id)).expect(403);
     await post(pmHead, `${path}/approve`, await prContext(ds, id)).expect(204);
@@ -469,10 +469,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const head = await login(app, 'sales-head', 'role-users-test');
     const headId = (await get(head, '/auth/me')).body.id;
     const creatorId = (await get(admin, '/auth/me')).body.id;
-    const original = await ds.query(`SELECT user_id FROM pr_candidate_pool_members WHERE pool = 'RECEIPT'`);
+    const original = await ds.query(`SELECT member.user_id FROM workflow_candidate_members member JOIN workflow_candidate_groups g ON g.id = member.group_id WHERE g.code = 'PR_RECEIVE'`);
     const receiverIds = original.map((row: { user_id: number }) => row.user_id);
     await ds.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'PURCHASING'`, [headId]);
-    const configure = (pool: string, userIds: number[]) => http().put(`/pr-workflow/routes/${pool}`).set(as(admin)).send({ userIds }).expect(204);
+    const configure = (pool: string, userIds: number[]) => setPrCandidateGroup(app, ds, admin, pool, userIds);
     try {
       await configure('SALES', [headId, creatorId]);
       await configure('RECEIPT', [headId, creatorId]);
@@ -480,7 +480,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
         lines: [{ salesContractLineId: lineId, productId, quantity: 1 }], approverId: headId, receiverId: headId }).expect(201)).body;
       const path = `/purchase-requisitions/${id}`;
       expect((await get(admin, path)).body).toMatchObject({ draftApproverId: headId, draftReceiverId: headId });
-      expect((await get(admin, `${path}/candidates`)).body.approvers.map((u: { id: number }) => u.id)).toEqual([headId]);
+      expect((await get(admin, await prPickerPath(ds, path))).body.approvers.map((u: { id: number }) => u.id)).toEqual([headId]);
       const submitContext = { ...await prContext(ds, id), approverId: headId, receiverId: headId };
       await post(admin, `${path}/submit`, { ...submitContext, approverId: creatorId }).expect(422);
       await post(admin, `${path}/submit`, { ...submitContext, receiverId: creatorId }).expect(422);
@@ -561,7 +561,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const replacementId = (await get(replacement, '/auth/me')).body.id;
     const receiverId = (await get(receiver, '/auth/me')).body.id;
     const creatorId = (await get(admin, '/auth/me')).body.id;
-    const configure = (pool: string, userIds: number[]) => http().put(`/pr-workflow/routes/${pool}`).set(as(admin)).send({ userIds }).expect(204);
+    const configure = (pool: string, userIds: number[]) => setPrCandidateGroup(app, ds, admin, pool, userIds);
     await configure('SALES', [headId, replacementId]);
     await configure('RECEIPT', [receiverId, approverId]);
     try {
@@ -574,9 +574,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
       expect((await reassign(admin, replacementId)).status).toBe(409);
       await post(admin, `${path}/submit`, await prSubmission(ds, id)).expect(204);
       expect((await reassign(head, replacementId)).status).toBe(403);
-      await get(head, `${path}/reassignment-candidates`).expect(403);
+      await get(head, await prPickerPath(ds, path, true)).expect(403);
       expect((await reassign(receiver, replacementId)).status).toBe(403);
-      const options = (await get(admin, `${path}/reassignment-candidates`).expect(200)).body;
+      const options = (await get(admin, await prPickerPath(ds, path, true)).expect(200)).body;
       expect(options.current.id).toBe(headId);
       expect(options.candidates.map((user: { id: number }) => user.id)).toEqual([replacementId]);
       expect((await reassign(admin, headId)).body.code).toBe('PR_SAME_ASSIGNEE');
@@ -656,7 +656,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const receiver = await login(app, 'purchaser', 'role-users-test');
     const headId = (await get(head, '/auth/me')).body.id;
     const receiverId = (await get(receiver, '/auth/me')).body.id;
-    const configure = (pool: string, userIds: number[]) => http().put(`/pr-workflow/routes/${pool}`).set(as(admin)).send({ userIds }).expect(204);
+    const configure = (pool: string, userIds: number[]) => setPrCandidateGroup(app, ds, admin, pool, userIds);
     await configure('SALES', [headId, approverId]);
     await configure('RECEIPT', [receiverId, approverId]);
     try {
@@ -887,16 +887,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await revoker.connect();
       await revoker.startTransaction();
       try {
+        const [{ pid }] = await revoker.query('SELECT pg_backend_pid() AS pid');
+        await lockGrantsExclusive(revoker.manager);
         await revoker.query(revoke);
         // The guard still sees the committed grant; the live check inside the action transaction must wait on the lock.
         const approve = post(head, `/purchase-requisitions/${id}/approve`, await prContext(ds, id)).then(res => res.status);
-        let waiting = 0;
-        for (let i = 0; i < 50 && !waiting; i++) {
-          await new Promise(resolve => setTimeout(resolve, 50));
-          [{ waiting }] = await ds.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`);
-        }
-        expect(waiting).toBeGreaterThan(0);
+        expect(await waitForBlockedBackend(ds, pid, 'grant-read')).not.toBe(pid);
         await (commit ? revoker.commitTransaction() : revoker.rollbackTransaction());
         if (commit) {
           expect(await approve).toBe(403);

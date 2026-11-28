@@ -107,10 +107,10 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
     api<ContractLine[]>(`/sales-contracts/${contract}/lines`), enabled: Boolean(contract) });
   const dual = selected?.responsibleSalesUserId === user.id && selected.responsiblePmUserId === user.id;
   const candidates = useQuery({
-    queryKey: ['pr-draft-candidates', detail?.id, contract, route],
+    queryKey: ['pr-draft-candidates', detail?.id, detail?.version, contract, route, ownerOrgUnitId],
     queryFn: () => api<{ approvers: Candidate[]; receivers: Candidate[] }>(detail
-      ? `/purchase-requisitions/${detail.id}/candidates`
-      : `/pr-workflow/creator-candidates?salesContractId=${contract}${route ? `&route=${route}` : ''}`),
+      ? `/purchase-requisitions/${detail.id}/candidates?version=${detail.version}`
+      : `/pr-workflow/creator-candidates?salesContractId=${contract}${route ? `&route=${route}` : ''}${ownerOrgUnitId == null ? '' : `&ownerOrgUnitId=${ownerOrgUnitId}`}`),
     enabled: Boolean(detail || (selected && (!dual || route))),
   });
   const validApprover = candidates.data?.approvers.some(person => String(person.id) === approver) ? approver : '';
@@ -121,7 +121,8 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
         name, purpose, description, requisitionDate: requisitionDate || null, requiredDate: requiredDate || null,
         ...(currencyTouched && { currencyId: currency?.id, exchangeRateSource: manual ? 'MANUAL' : 'CATALOG',
           ...(manual && { exchangeRate: rate }), ...(refreshRate && { refreshCatalogExchangeRate: true }) }),
-        ...(candidates.data && { approverId: Number(validApprover) || null, receiverId: Number(validReceiver) || null }),
+        ...((submit || approver !== String(detail?.draftApproverId ?? '')) && { approverId: Number(approver) || null }),
+        ...((submit || receiver !== String(detail?.draftReceiverId ?? '')) && { receiverId: Number(receiver) || null }),
         lines: lines.map(line => ({ id: line.id, productId: line.productId, temporaryProductId: line.temporaryProductId,
           salesContractLineId: detail && line.id && !contract ? undefined : line.salesContractLineId ?? null, requirementDescription: line.requirementDescription,
           brandId: line.brandId, supplierId: line.supplierId, unitOfMeasureId: line.unitOfMeasureId,
@@ -284,6 +285,8 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
     <>
       {candidates.error && <ErrorAlert error={candidates.error} />}
       {save.error instanceof ApiError && save.error.code === 'PR_CANDIDATE_NOT_ELIGIBLE' && <ErrorAlert error={save.error} />}
+      {candidates.data && ((approver && !validApprover) || (receiver && !validReceiver))
+        && <Typography variant="body2" color="warning.main">{t('pr.staleCandidate')}</Typography>}
       {candidates.data && (!candidates.data.approvers.length || !candidates.data.receivers.length)
         && <Typography variant="body2" color="text.secondary">{t('pr.emptyPool')}</Typography>}
     </>
@@ -294,14 +297,16 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           sx={{ '& .MuiInputLabel-root': { fontWeight: 600 }, '& .MuiSelect-select': { textOverflow: 'ellipsis' } }}
           onChange={e => change(() => set(e.target.value))}>
           <MenuItem value="">{t('pr.noSelection')}</MenuItem>
+          {value && !people?.some(person => String(person.id) === value) &&
+            <MenuItem value={value} disabled>#{value}</MenuItem>}
           {people?.map(person => <MenuItem key={person.id} value={String(person.id)} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{person.fullName}</MenuItem>)}
         </TextField> };
   }
   return <>
     {children({ general, assignmentNotice, tab, setTab, invalidTab: invalid, saving: save.isPending,
       templateConflict, onTemplateResolved: () => { setTemplateConflict(false); setInvalid(''); },
-      approver: assignment('pr-approver', t('gr.approver'), validApprover, setApprover, candidates.data?.approvers),
-      receiver: assignment('pr-receiver', t('pr.receiver'), validReceiver, setReceiver, candidates.data?.receivers),
+      approver: assignment('pr-approver', t('gr.approver'), approver, setApprover, candidates.data?.approvers),
+      receiver: assignment('pr-receiver', t('pr.receiver'), receiver, setReceiver, candidates.data?.receivers),
       onBack: () => { if (busy) return; dirty ? setDiscard(true) : onBack(); },
       grid: <><PrLineTable lines={lines} scale={scale} currency={currencyCode}
         official={detail && !dirty ? [detail.subtotal, detail.taxTotal, detail.total].map(value =>

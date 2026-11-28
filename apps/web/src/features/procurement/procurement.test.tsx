@@ -6,7 +6,7 @@ import { PrNotifications, PurchaseOrdersPage, PurchaseRequisitionsPage } from '.
 
 it('PR18: the assigned receiver can receive, and goods stay visible across tabs', async () => {
   const pr = {
-    id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'WAITING_FOR_RECEIPT', actionPermissions: ['PR.RECEIVE'], version: 3, approvalRound: 1,
+    id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'WAITING_FOR_RECEIPT', actionPermissions: ['PR.RECEIVE'], canDecide: true, version: 3, approvalRound: 1,
     createdBy: 2, createdByName: 'Sales', assignedApproverId: 1, assignedApproverName: 'Purchaser',
     createdAt: '2026-11-13T00:00:00Z', category: 'SALES_GOODS', salesContractNumber: 'SC-5', customerName: 'Customer',
     children: [], history: [], notesCursor: 2,
@@ -187,7 +187,7 @@ it('shows Reassign only on the pending card and requires a replacement and a rea
   };
   const posts = mockApi({
     '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
-    '/purchase-requisitions/5/reassignment-candidates': { candidates: [{ id: 3, fullName: 'New Assignee', username: 'new' }] },
+    '/purchase-requisitions/5/reassignment-candidates': { candidates: [{ id: 3, fullName: 'New Assignee', employeeCode: 'new' }] },
   });
   wrap(<PurchaseRequisitionsPage initialId={5} />);
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));

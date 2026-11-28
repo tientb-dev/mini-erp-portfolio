@@ -11,7 +11,7 @@ import { env } from './env';
 
 /**
  * Demo data via the real services (same rules as the API). Requires `pnpm seed`, the demo Sales user in
- * SC_RESPONSIBLE_SALES, and eligible users in the PR SALES and RECEIPT pools. Each run creates:
+ * SC_RESPONSIBLE_SALES, and eligible users in PR_APPROVE_SALES and PR_RECEIVE. Each run creates:
  *  - HĐ (ACTIVE) with Sales-confirmed products per line,
  *  - PR → PO → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
@@ -54,8 +54,9 @@ async function main() {
     const salesUser = await identity.loadCurrentUser(await userId('sales'));
     if (!salesUser) throw new Error('Seed the active demo Sales user first');
     async function processPr(id: number) {
-      const { approvers, receivers } = await proc.listPrCandidates(id, salesUser!);
-      if (!approvers.length || !receivers.length) throw new Error('Configure the SALES and RECEIPT candidate pools before running demo seed');
+      const draft = await proc.getPr(salesUser!, id);
+      const { approvers, receivers } = await proc.listPrCandidates(id, salesUser!, draft.version, {});
+      if (!approvers.length || !receivers.length) throw new Error('Configure PR_APPROVE_SALES and PR_RECEIVE before running demo seed');
       const getContext = async (step: 'CREATE' | 'APPROVAL' | 'RECEIPT') => {
         const pr = await proc.getPr(salesUser!, id);
         return { version: pr.version, round: pr.approvalRound, step };

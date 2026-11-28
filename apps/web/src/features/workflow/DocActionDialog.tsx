@@ -7,6 +7,8 @@ import { FormDialog } from '../../shared/components';
 import { DocAction, Person, WorkflowActionContext } from './types';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 
+type PrPerson = { id: number; fullName: string; employeeCode: string };
+
 /**
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
@@ -28,14 +30,14 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const [replacementId, setReplacementId] = useState('');
   const reassign = action === 'reassign';
   const replacements = useQuery({
-    queryKey: ['pr-reassignment-candidates', basePath, context?.version],
-    queryFn: () => api<{ candidates: Person[] }>(`${basePath}/reassignment-candidates`),
+    queryKey: ['pr-reassignment-candidates', basePath, context?.version, context?.round, context?.step],
+    queryFn: () => api<{ candidates: PrPerson[] }>(`${basePath}/reassignment-candidates?version=${context?.version}&round=${context?.round}&step=${context?.step}`),
     enabled: reassign,
   });
   const selectPrCandidates = action === 'submit' && Boolean(context);
   const candidates = useQuery({
-    queryKey: ['pr-candidates', basePath],
-    queryFn: () => api<{ approvers: Person[]; receivers: Person[] }>(`${basePath}/candidates`),
+    queryKey: ['pr-candidates', basePath, context?.version],
+    queryFn: () => api<{ approvers: PrPerson[]; receivers: PrPerson[] }>(`${basePath}/candidates?version=${context?.version}`),
     enabled: selectPrCandidates,
   });
   const selectApprover = action === 'submit' && Boolean(approversPath);
@@ -89,19 +91,19 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
           onChange={e => setReplacementId(e.target.value)} required
           helperText={replacements.data?.candidates.length === 0 ? t('pr.emptyPool') : undefined}>
           <MenuItem value="" disabled>{t('pr.noSelection')}</MenuItem>
-          {replacements.data?.candidates.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.username})</MenuItem>)}
+          {replacements.data?.candidates.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.employeeCode})</MenuItem>)}
         </TextField>
       </>}
       {selectPrCandidates && <>
         <TextField select label={t('gr.approver')} value={candidates.data?.approvers.some(person => person.id === Number(approverId)) ? approverId : ''} onChange={e => setApproverId(e.target.value)} required
           helperText={candidates.data?.approvers.length === 0 ? t('pr.emptyPool') : undefined}>
           <MenuItem value="" disabled>{t('pr.noSelection')}</MenuItem>
-          {candidates.data?.approvers.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.username})</MenuItem>)}
+          {candidates.data?.approvers.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.employeeCode})</MenuItem>)}
         </TextField>
         <TextField select label={t('pr.receiver')} value={candidates.data?.receivers.some(person => person.id === Number(receiverId)) ? receiverId : ''} onChange={e => setReceiverId(e.target.value)} required
           helperText={candidates.data?.receivers.length === 0 ? t('pr.emptyPool') : undefined}>
           <MenuItem value="" disabled>{t('pr.noSelection')}</MenuItem>
-          {candidates.data?.receivers.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.username})</MenuItem>)}
+          {candidates.data?.receivers.map(person => <MenuItem key={person.id} value={person.id}>{person.fullName} ({person.employeeCode})</MenuItem>)}
         </TextField>
       </>}
       {selectApprover && (

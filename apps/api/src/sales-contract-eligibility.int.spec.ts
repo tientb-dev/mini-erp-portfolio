@@ -3,7 +3,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
-import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission, prPickerPath, setPrCandidateGroup } from './test-utils';
 
 const VIEW = 'SALES_CONTRACT.VIEW';
 const CREATE = 'SALES_CONTRACT.CREATE';
@@ -161,6 +161,10 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     const lineId = (await head(id)).lines[0].id;
     const prBody = pricedPr({ salesContractId: id, lines: [{ salesContractLineId: lineId, productId, quantity: 1 }] });
     await ds.query('DELETE FROM workflow_candidate_members WHERE user_id = ANY($1)', [[sales.id, pmUser.id]]);
+    for (const [pool, username] of [['SALES', 'sales-head'], ['PM', 'pm-head'], ['RECEIPT', 'purchaser']]) {
+      const [{ id: userId }] = await ds.query('SELECT id FROM users WHERE username = $1', [username]);
+      await setPrCandidateGroup(app, ds, admin, pool, [userId]);
+    }
     const salesPr = (await post(PR, prBody, sales.token).expect(201)).body.id;
     const pmPr = (await post(PR, prBody, pmUser.token).expect(201)).body.id;
     const fields = (prId: number) => ds.query('SELECT * FROM purchase_requisitions WHERE id = $1', [prId]);
@@ -173,11 +177,11 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     });
     await post(`${PR}/${salesPr}/submit`, await prSubmission(ds, salesPr), sales.token).expect(204);
     await post(`${PR}/${pmPr}/submit`, await prSubmission(ds, pmPr, 'PM'), pmUser.token).expect(204);
-    await get(`${PR}/${salesPr}/reassignment-candidates`, pmUser.token).expect(200);
+    await get(await prPickerPath(ds, `${PR}/${salesPr}`, true), pmUser.token).expect(200);
     const before = await Promise.all([workflow(salesPr), workflow(pmPr)]);
     await putPm(id, 3, null, 'Remove PM').expect(204);
     await get(`${PR}/${salesPr}`, pmUser.token).expect(404);
-    await get(`${PR}/${salesPr}/reassignment-candidates`, pmUser.token).expect(404);
+    await get(await prPickerPath(ds, `${PR}/${salesPr}`, true), pmUser.token).expect(404);
     expect(await Promise.all([workflow(salesPr), workflow(pmPr)])).toEqual(before);
   });
 

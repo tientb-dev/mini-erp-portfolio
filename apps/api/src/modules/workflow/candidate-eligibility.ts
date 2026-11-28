@@ -86,10 +86,10 @@ export async function listGroupCandidates(m: EntityManager, code: CandidateGroup
  * group check passes. Writes call this with the transaction manager after taking the shared grants gate and locking
  * the document. Previews use a repeatable-read snapshot. This helper does not take or upgrade locks.
  */
-export async function loadCandidateAccess(m: EntityManager, code: CandidateGroupCode, userId: number) {
+export async function loadCandidateAccess(m: EntityManager, code: CandidateGroupCode, userId: number, describe = false) {
   const [candidate]: GroupCandidate[] = await m.query(`${candidateRows} SELECT * FROM candidates`,
     [code, CANDIDATE_GROUPS[code].processPermission, userId]);
-  return { candidate: candidate ?? null, access: candidate?.eligible ? await loadDataScope(m, userId) : null };
+  return { candidate: candidate ?? null, access: candidate?.eligible ? await loadDataScope(m, userId, false, describe) : null };
 }
 
 /** Eligible group members before document filtering and pagination. Only picker fields leave this query. */

@@ -8,7 +8,7 @@ import { dataSourceOptions } from './database/data-source';
 import { ROLES, seed } from './database/seed';
 import { grantRole } from './modules/identity/authorization';
 import { hashPassword } from './modules/identity/password';
-import { listCandidates } from './modules/procurement/pr-eligibility';
+import { eligibleGroupOptions } from './modules/workflow/candidate-eligibility';
 
 const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
 const NEW_KEYS = ['ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
@@ -126,7 +126,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       restore.push(`UPDATE roles SET is_active = true WHERE code = 'PURCHASING'`);
       await prs().expect(403);
       expect((await http().get('/auth/me').auth(token, { type: 'bearer' }).expect(200)).body).toMatchObject({ roleCodes: [], permissions: [] });
-      expect((await ds.transaction(m => listCandidates(m, 'RECEIPT', null, false))).map(c => c.username)).not.toContain('purchaser');
+      const [{ id }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
+      expect((await eligibleGroupOptions(ds.manager, 'PR_RECEIVE')).map(candidate => candidate.id)).not.toContain(id);
       await ds.query(restore.pop()!);
       await prs().expect(200);
 

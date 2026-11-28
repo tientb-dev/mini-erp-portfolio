@@ -756,7 +756,9 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 
 **OA4.0 · BA Accepted.** D01–D07 đã được duyệt trên baseline `285ea3f`. **OA4.1 · BA Accepted.** Migration `1734134400000`, hai permission HĐ, registry và seed năm nhóm rỗng, sáu Group API, evaluator và audit dùng chung. BA Review chuyển F01–F05 sang các checkpoint tiếp theo, gồm document eligibility, kiểm N+1 ở picker và gỡ pool legacy. [OA4.0](../runbooks/oa4.0-current-state-review.md) · [Báo cáo OA4.1](../runbooks/oa4.1-ba-review.md)
 
-**OA4.2 · BA Accepted.** Tích hợp hai nhóm phụ trách HĐ, kiểm prospective VIEW/action scope theo OA3, tải scope ứng viên theo lô, chuyển điều phối PM về HĐ và giữ RESPONSIBLE của PR qua quan hệ nguồn. BA chuyển các ca concurrency bổ sung sang OA4.3, hoàn thiện picker và xác nhận tác động đổi/gỡ PM sang OA4.4, xử lý nguyên nhân gốc bootstrap timeout sang OA7. [Báo cáo OA4.2](../runbooks/oa4.2-ba-review.md)
+**OA4.2 · BA Accepted.** Tích hợp hai nhóm phụ trách HĐ, kiểm prospective VIEW/action scope theo OA3, tải scope ứng viên theo lô, chuyển điều phối PM về HĐ và giữ RESPONSIBLE của PR qua quan hệ nguồn. Các ca concurrency đổi PM với mutation PR đã đóng tại OA4.3. BA chuyển hoàn thiện picker và xác nhận tác động đổi/gỡ PM sang OA4.4, xử lý nguyên nhân gốc bootstrap timeout sang OA7. [Báo cáo OA4.2](../runbooks/oa4.2-ba-review.md)
+
+**OA4.3 · BA Accepted.** PR runtime dùng Candidate Group cho lựa chọn nháp, submit/resubmit, quyết định và reassign. Candidate API kiểm version/ngữ cảnh, dùng scope dự kiến và lịch sử assignment OA3. Giữ D04/D06/D07 và ba nhánh reassign. Carryover concurrency đổi PM với mutation PR từ OA4.2 đã đóng. [Báo cáo OA4.3](../runbooks/oa4.3-ba-review.md)
 
 | Phần | Trạng thái |
 |---|---|
@@ -1294,9 +1296,11 @@ Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Không còn câu hỏi
 | Script dọn Activity History Dev/Test (BA-N-14) | Khi dọn dữ liệu, có duyệt |
 | Scope và đơn vị cho PO, kho; bỏ đọc ngầm kho; `SN_HISTORY.VIEW` | Phase nghiệp vụ tương ứng |
 
-## 15. Handover OA4.2 và các checkpoint trước
+## 15. Handover OA4.3 và các checkpoint trước
 
-- **OA4.2 · BA Accepted** trên `feat/workflow-eligibility` từ `f6b5faa`. OA4.3 tiếp nhận `eligibleGroupOptions` và `loadDataScopes`, giữ lock graph HĐ trước PR và bổ sung concurrency đổi PM với tạo PR, submit và mutation workflow dùng RESPONSIBLE scope. OA4.4 dùng Common User Picker phân trang server, bỏ trả toàn bộ ứng viên, giữ Sales đã lưu mất eligibility kèm cảnh báo và xác nhận tác động khi đổi/gỡ PM. OA4.5 cắt pool PR legacy. OA7 xử lý nguyên nhân gốc bootstrap timeout. [Bàn giao OA4.2](../runbooks/oa4.2-ba-review.md)
+- **OA4.3 · BA Accepted** trên `feat/workflow-eligibility` từ `a503b63`. Tầng PR eligibility ở `pr-candidates.ts`; workflow dùng cùng transaction và lock graph HĐ trước PR. OA4.4 chuyển creator-candidates về namespace `purchase-requisitions`, dùng Common User Picker phân trang server và tìm kiếm độc lập từng slot, bỏ trả toàn bộ ứng viên, phân biệt người không có quyền xử lý với current assignee đã mất eligibility. OA4.5 loại bỏ hoàn toàn pool legacy. [Bàn giao OA4.3](../runbooks/oa4.3-ba-review.md)
+
+- **OA4.2 · BA Accepted** trên `feat/workflow-eligibility` từ `f6b5faa`. OA4.3 đã đóng carryover concurrency đổi PM với tạo PR, submit và reassign dùng RESPONSIBLE scope, theo lock graph HĐ trước PR. OA4.4 dùng Common User Picker phân trang server, bỏ trả toàn bộ ứng viên, giữ Sales đã lưu mất eligibility kèm cảnh báo và xác nhận tác động khi đổi/gỡ PM. OA4.5 cắt pool PR legacy. OA7 xử lý nguyên nhân gốc bootstrap timeout. [Bàn giao OA4.2](../runbooks/oa4.2-ba-review.md)
 
 - **OA4.0 và OA4.1 · BA Accepted** trên `feat/workflow-eligibility` từ `285ea3f`. Tiếp nhận qua `candidate-group-registry.ts`, `candidate-groups.ts` và `candidate-eligibility.ts`. Carryover F01–F05 gồm document eligibility và kiểm N+1 ở OA4.2–OA4.3, gỡ pool legacy khi cutover OA4.5. OA4.2 dùng interface nạp `DataScope` cùng transaction, giữ H-01 và các điều kiện D01/D02/D06. Dev/Test hiện có giữ nguyên trong đợt Foundation. [Quyết định BA](../runbooks/oa4.0-current-state-review.md) · [Handover Foundation](../runbooks/oa4.1-ba-review.md)
 

@@ -88,7 +88,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
   const waiting = status === 'WAITING_FOR_APPROVE' || receiving;
   const actionPermission = receiving ? 'PR.RECEIVE' : cfg.perm + '.APPROVE';
   const isApprover = waiting && !isCreator && d.assignedApproverId === me.data.id
-    && me.data.permissions.includes(actionPermission) && (!isPr || d.actionPermissions?.includes(actionPermission));
+    && me.data.permissions.includes(actionPermission) && (!isPr || d.canDecide);
   const createPermission = cfg.perm + '.CREATE';
   const canManage = isCreator && me.data.permissions.includes(createPermission) && (!isPr || d.actionPermissions?.includes(createPermission));
   const completed = status === (isPr ? 'DONE' : 'APPROVED');

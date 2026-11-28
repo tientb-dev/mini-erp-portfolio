@@ -39,7 +39,7 @@ Foundation hợp nguồn Role/User, trạng thái theo D03 và grant hiệu lự
 
 | Checkpoint | Carryover từ BA Review |
 |---|---|
-| OA4.3 | Bổ sung kiểm thử concurrency hai chiều giữa đổi PM và tạo PR, submit PR hoặc mutation workflow dùng RESPONSIBLE scope. Kiểm kết quả theo thứ tự commit và lock graph HĐ trước PR. |
+| OA4.3 | **Đã đóng tại OA4.3.** Sáu ca hai chiều giữa đổi PM và tạo PR, submit hoặc reassign dùng RESPONSIBLE scope, kiểm theo thứ tự commit và lock graph HĐ trước PR. [Kết quả OA4.3](oa4.3-ba-review.md#kiểm-thử-postgresql-và-hồi-quy) |
 | OA4.4 | Dùng Common User Picker phân trang phía server và bỏ contract trả toàn bộ ứng viên. Giữ Sales đã lưu khi mất eligibility và hiển thị cảnh báo. Khi đổi hoặc gỡ PM, hiển thị tác động lên quyền RESPONSIBLE của PR nguồn để người thao tác xác nhận. |
 | OA7 | Điều tra và xử lý nguyên nhân gốc của bootstrap timeout. |
 

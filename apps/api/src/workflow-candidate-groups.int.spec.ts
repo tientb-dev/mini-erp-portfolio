@@ -26,7 +26,7 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
   const roleId = async (code: string) => (await ds.query('SELECT id FROM roles WHERE code = $1', [code]))[0].id as number;
 
   beforeAll(async () => {
-    ({ app, ds } = await bootTestApp());
+    ({ app, ds } = await bootTestApp({ salesAssignments: false }));
     admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     sales = await login(app, 'sales', process.env.SEED_ROLE_USERS_PASSWORD!);
     const { body } = await get(base).expect(200);

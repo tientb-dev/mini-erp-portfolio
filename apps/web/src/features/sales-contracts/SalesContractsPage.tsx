@@ -75,7 +75,7 @@ function ScListView() {
     placeholderData: keepPreviousData,
   });
   // Filter options: candidates need SALES_CONTRACT.CREATE and customers CUSTOMER.VIEW; a filter without options is hidden.
-  const salesUsers = useQuery({ queryKey: ['responsible-sales'], queryFn: () => api<{ id: number; fullName: string }[]>('/sales-contracts/responsible-sales-candidates'), enabled: manage });
+  const salesUsers = useQuery({ queryKey: ['sc-responsible-sales-filter'], queryFn: () => api<{ id: number; fullName: string }[]>('/sales-contracts/responsible-sales-filter') });
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; code: string; name: string }[]>('/customers'), enabled: can('CUSTOMER.VIEW') });
 
   const stop = (e: MouseEvent) => e.stopPropagation();

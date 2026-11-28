@@ -49,9 +49,6 @@ class PrRequestListQuery extends PrListQuery {
 class WorkflowRouteDto {
   @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true }) userIds!: number[];
 }
-class AssignPmDto {
-  @ApiProperty() @IsInt() @IsPositive() userId!: number;
-}
 class PrNoteDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
@@ -349,13 +346,6 @@ export class ProcurementController {
   creatorCandidates(@Req() req: AuthedRequest, @Query('salesContractId', ParseIntPipe) contractId: number,
     @Query('route', new ParseEnumPipe({ SALES: 'SALES', PM: 'PM' }, { optional: true })) route?: PrRoute) {
     return this.svc.listCreatorCandidates(req.user, contractId, route);
-  }
-
-  @Put('pr-workflow/contracts/:id/responsible-pm')
-  @HttpCode(204)
-  @RequirePermissions('PR.CONFIGURE')
-  assignPm(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: AssignPmDto) {
-    return this.svc.assignResponsiblePm(req.user, id, dto.userId);
   }
 
   @Post('purchase-requisitions/:id/notes')

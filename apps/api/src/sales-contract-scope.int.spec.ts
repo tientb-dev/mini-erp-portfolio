@@ -2,7 +2,7 @@ import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID as pcs } from './test-utils';
 
 const PW = 'initial passphrase 1';
 const VIEW = 'SALES_CONTRACT.VIEW';
@@ -39,6 +39,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       memberships: units.map((orgUnitId, k) => ({ orgUnitId, jobTitleId: titleId, isPrimary: k === 0 })) });
     expect(res.status).toBe(201);
     await ds.query('UPDATE users SET must_change_password = false WHERE id = $1', [res.body.id]);
+    await includeAssignmentCandidate(ds, 'SALES', res.body.id);
     return { id: res.body.id as number, token: await login(app, `u33-${i}`, PW) };
   };
   const create = (t: string, body: object = {}) => post(t, '/sales-contracts', { customerId, lines: [line], ...body });
@@ -204,13 +205,14 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
 
   it('PR source picker keeps the responsible invariant and adds SALES_CONTRACT.VIEW scope', async () => {
     const picker = async (t: string) => (await get(t, '/purchase-requisitions/catalog/contracts?q=').expect(200)).body.map((r: { id: number }) => r.id);
-    const creatorView = await role([VIEW, 'PR.CREATE'], { [VIEW]: ['CREATOR'], 'PR.CREATE': ['CREATOR'] });
+    const creatorView = await role([VIEW, 'PR.CREATE'], { [VIEW]: ['CREATOR', 'RESPONSIBLE'], 'PR.CREATE': ['CREATOR'] });
     const respView = await role([VIEW, 'PR.CREATE'], { [VIEW]: ['RESPONSIBLE'], 'PR.CREATE': ['CREATOR'] });
     const narrow = await employee([creatorView, await role([CREATE], { [CREATE]: ['ALL'] })]);
     const wide = await employee([respView, await role([CREATE], { [CREATE]: ['ALL'] })]);
     const scA = (await create(admin, { responsibleSalesUserId: narrow.id }).expect(201)).body.id as number;
     const scB = (await create(admin, { responsibleSalesUserId: wide.id }).expect(201)).body.id as number;
     for (const id of [scA, scB]) await post(admin, `/sales-contracts/${id}/activate`).expect(204); // admin is the creator
+    await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND scope_type = 'RESPONSIBLE'`, [creatorView]);
     // Responsible but VIEW scope CREATOR only: not offered.
     expect(await picker(narrow.token)).not.toContain(scA);
     expect(await picker(wide.token)).toContain(scB);

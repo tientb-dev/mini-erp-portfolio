@@ -1,6 +1,6 @@
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
-import { pricedPr } from './test-utils';
+import { pricedPr, pmAssignment } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -365,7 +365,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { sc, lineId } = await activeContract(10, (await get(sales, '/auth/me')).body.id);
     await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Outside scope' }).expect(404);
     const pmId = (await get(pm, '/auth/me')).body.id;
-    await http().put(`/pr-workflow/contracts/${sc}/responsible-pm`).set(as(admin)).send({ userId: pmId }).expect(204);
+    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, pmId)).expect(204);
     const proposal = (await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Hàng thay thế' }).expect(201)).body.id;
     await post(pm, `/product-proposals/${proposal}/approve`).expect(403); // PM cannot confirm in place of Sales (04 §2)
     await post(sales, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'x' }).expect(403);
@@ -440,9 +440,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const requestBody = { salesContractId: sc, category: 'MATERIAL', lines: [{ productId, quantity: 1 }] };
     await post(pm, '/purchase-requisitions', requestBody).expect(404);
     await post(receiver, '/purchase-requisitions', requestBody).expect(403);
-    const pmPath = `/pr-workflow/contracts/${sc}/responsible-pm`;
-    await http().put(pmPath).set(as(pm)).send({ userId: pmId }).expect(403);
-    await http().put(pmPath).set(as(admin)).send({ userId: pmId }).expect(204);
+    const pmPath = `/sales-contracts/${sc}/responsible-pm`;
+    await http().put(pmPath).set(as(pm)).send(await pmAssignment(ds, sc, pmId)).expect(404);
+    await http().put(pmPath).set(as(admin)).send(await pmAssignment(ds, sc, pmId)).expect(204);
     const { id } = (await post(pm, '/purchase-requisitions', requestBody).expect(201)).body;
     const path = `/purchase-requisitions/${id}`;
 

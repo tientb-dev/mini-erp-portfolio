@@ -944,10 +944,6 @@ export class ProcurementService {
     return { approvers, receivers };
   }
 
-  assignResponsiblePm(user: CurrentUser, id: number, userId: number) {
-    return this.ds.transaction(async m => SalesContractFacade.assignResponsiblePm(m, await loadDataScope(m, user.id, true), id, userId));
-  }
-
   async addPrNote(user: CurrentUser, id: number, body: string) {
     await this.ds.transaction(async m => {
       await this.lockPr(m, user, id);

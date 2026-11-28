@@ -44,7 +44,7 @@ pnpm dev:web                  # http://localhost:5180 — sign in with SEED_ADMI
 pnpm test                     # API: Jest (unit + integration on mini_erp_test), Web: Vitest
 ```
 
-For browser fixtures, set `DATABASE_URL` to the verified local `mini_erp_test`. Run `pnpm --filter api seed --fixture-users`, configure the SALES and RECEIPT candidate pools with eligible users, then run `pnpm seed:demo`. Run browser fixtures and API regression sequentially because regression recreates the Test schema. [Clean Reset runbook](docs/runbooks/oa3-migration-deployment.md)
+For browser fixtures, set `DATABASE_URL` to the verified local `mini_erp_test`. Run `pnpm --filter api seed --fixture-users`, add the demo Sales user to `SC_RESPONSIBLE_SALES` through the workflow-groups API, configure eligible users in the PR SALES and RECEIPT candidate pools, then run `pnpm seed:demo`. Run browser fixtures and API regression sequentially because regression recreates the Test schema. [Clean Reset runbook](docs/runbooks/oa3-migration-deployment.md)
 
 ## Repository layout
 ```

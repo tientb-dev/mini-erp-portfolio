@@ -13,7 +13,7 @@ process.env.AUTH_LOGIN_LIMIT_PER_ACCOUNT ??= '100000';
 process.env.AUTH_PASSWORD_CHECK_LIMIT ??= '100000';
 
 /** Recreates the schema, runs migrations + seed, boots the app. */
-export async function bootTestApp(): Promise<{ app: INestApplication; ds: DataSource }> {
+export async function bootTestApp({ salesAssignments = true } = {}): Promise<{ app: INestApplication; ds: DataSource }> {
   // Imported after DATABASE_URL points at the test database.
   const { AppModule } = await import('./app.module');
   process.env.SEED_ROLE_USERS_PASSWORD = 'role-users-test';
@@ -39,12 +39,27 @@ export async function bootTestApp(): Promise<{ app: INestApplication; ds: DataSo
   await setup.query(`INSERT INTO pr_candidate_pool_members (pool, user_id)
     SELECT fixture.pool, u.id FROM (VALUES ('SALES','sales-head'), ('PM','pm-head'), ('RECEIPT','purchaser')) fixture(pool, username)
     JOIN users u ON u.username = fixture.username`);
+  if (salesAssignments) await setup.query(`INSERT INTO workflow_candidate_members (group_id, role_id, created_by)
+    SELECT g.id, r.id, $1 FROM (VALUES ('SC_RESPONSIBLE_SALES','SALES'), ('SC_RESPONSIBLE_SALES','ADMIN'),
+      ('SC_RESPONSIBLE_PM','PM'), ('SC_RESPONSIBLE_PM','ADMIN')) fixture(group_code, role_code)
+      JOIN workflow_candidate_groups g ON g.code = fixture.group_code JOIN roles r ON r.code = fixture.role_code`,
+  [(await setup.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]))[0].id]);
   await setup.destroy();
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
   await app.init();
   return { app, ds: app.get(DataSource) };
+}
+
+export async function includeAssignmentCandidate(ds: DataSource, slot: 'SALES' | 'PM', userId: number) {
+  await ds.query(`INSERT INTO workflow_candidate_members (group_id, user_id, created_by)
+    SELECT id, $2, $2 FROM workflow_candidate_groups WHERE code = $1 ON CONFLICT DO NOTHING`, [`SC_RESPONSIBLE_${slot}`, userId]);
+}
+
+export async function pmAssignment(ds: DataSource, id: number, userId: number | null) {
+  const [{ version }] = await ds.query('SELECT version FROM sales_contracts WHERE id = $1', [id]);
+  return { version: version as number, userId, reason: 'Fixture assignment' };
 }
 
 export async function login(app: INestApplication, username: string, password: string): Promise<string> {

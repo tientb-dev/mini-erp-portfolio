@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment } from './test-utils';
 import { prFixturePrice, pricedPr, prContext, prSubmission } from './test-utils';
 
 /** Editing HĐ (DRAFT) and PR/PO/GRR (DRAFT/REJECTED): limits, versions, RBAC, warehouse scope, history (IM18). */
@@ -91,10 +91,10 @@ describe('Document editing (integration)', () => {
     const salesId = (await get(sales, '/auth/me')).body.id;
     const [{ id: pmId }] = await ds.query(`SELECT id FROM users WHERE username = 'pm'`);
 
-    const candidates = (await get(sales, '/sales-contracts/responsible-sales-candidates').expect(200)).body.map((u: { id: number }) => u.id);
+    const candidates = (await get(admin, '/sales-contracts/assignment-candidates').expect(200)).body.items.map((u: { id: number }) => u.id);
     expect(candidates).toEqual(expect.arrayContaining([salesId, adminId]));
     expect(candidates).not.toContain(pmId); // PM cannot manage HĐ, so cannot be responsible sales
-    await get(pm, '/sales-contracts/responsible-sales-candidates').expect(403);
+    await get(pm, '/sales-contracts/assignment-candidates').expect(403);
 
     // Saved without a responsible sales: allowed as DRAFT, activation is blocked.
     const sc = (await post(sales, '/sales-contracts', { customerId, lines: [scLine(1)] }).expect(201)).body.id;
@@ -150,7 +150,7 @@ describe('Document editing (integration)', () => {
 
     // A proposal on line B blocks deleting it (its id is referenced).
     const actor = (await get(pm, '/auth/me').expect(200)).body.id;
-    await http().put(`/pr-workflow/contracts/${sc}/responsible-pm`).set(as(admin)).send({ userId: actor }).expect(204);
+    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, actor)).expect(204);
     before.version += 1;
     await post(pm, `/sales-contract-lines/${b.id}/product-proposals`, { productId: p1, reason: 'x' }).expect(201);
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [{ ...scLine(5, 'A'), id: a.id }] }).expect(409)).body.code)

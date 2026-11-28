@@ -1,4 +1,4 @@
-import { prFixtureHeader, prFixturePrice } from './test-utils';
+import { prFixtureHeader, prFixturePrice, pmAssignment } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -231,7 +231,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await get(warehouse, grrPath)).lines[0]).toMatchObject({ ref: null });
 
     // The same user can view the contract after assignment, but the source PR still needs its own VIEW grant.
-    await http().put(`/pr-workflow/contracts/${sc.id}/responsible-pm`).set(as(pm)).send({ userId: outsiderId }).expect(204);
+    await http().put(`/sales-contracts/${sc.id}/responsible-pm`).set(as(pm)).send(await pmAssignment(ds, sc.id, outsiderId)).expect(204);
     await http().get(exclude).set(as(outsider)).expect(404);
     const { id: ownGir } = (await post(outsider, '/goods-issue-requests', input).expect(201)).body;
     const hiddenStock = await contract(1, 2, false);
@@ -270,8 +270,8 @@ describe('Outbound: GIR → GI (integration)', () => {
     const creator = await login(app, 'pm', 'role-users-test');
     const [{ id: creatorId }] = await ds.query("SELECT id FROM users WHERE username = 'pm'");
     await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [creatorId, kth]);
-    const assignPm = (id: number, userId: number) =>
-      http().put(`/pr-workflow/contracts/${id}/responsible-pm`).set(as(pm)).send({ userId }).expect(204);
+    const assignPm = async (id: number, userId: number) =>
+      http().put(`/sales-contracts/${id}/responsible-pm`).set(as(pm)).send(await pmAssignment(ds, id, userId)).expect(204);
     await assignPm(source.id, creatorId);
     await assignPm(target.id, creatorId);
     const input = { issueType: 'AVAILABLE_STOCK', category: 'MATERIAL', salesContractId: target.id, warehouseId: kth,

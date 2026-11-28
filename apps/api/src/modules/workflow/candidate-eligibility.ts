@@ -91,3 +91,12 @@ export async function loadCandidateAccess(m: EntityManager, code: CandidateGroup
     [code, CANDIDATE_GROUPS[code].processPermission, userId]);
   return { candidate: candidate ?? null, access: candidate?.eligible ? await loadDataScope(m, userId) : null };
 }
+
+/** Eligible group members before document filtering and pagination. Only picker fields leave this query. */
+export function eligibleGroupOptions(m: EntityManager, code: CandidateGroupCode, q = ''):
+  Promise<Pick<GroupCandidate, 'id' | 'employeeCode' | 'fullName'>[]> {
+  return m.query(`${candidateRows}
+    SELECT id, "employeeCode", "fullName" FROM candidates WHERE eligible
+      AND (strpos(lower("employeeCode"), lower($4)) > 0 OR strpos(lower("fullName"), lower($4)) > 0)
+    ORDER BY "employeeCode", id`, [code, CANDIDATE_GROUPS[code].processPermission, null, q.trim()]);
+}

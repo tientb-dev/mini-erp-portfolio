@@ -2,7 +2,7 @@ import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext, pmAssignment, includeAssignmentCandidate } from './test-utils';
 import { inScope, loadDataScope, matchesDraft } from './modules/identity/data-scope';
 import { PR_SOURCE } from './modules/procurement/procurement.service';
 
@@ -52,9 +52,10 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
   };
   /** PR creator: may be responsible Sales (SALES_CONTRACT.CREATE) and create PRs; VIEW/CREATE scopes as given. */
   const creatorRole = (view: string[], create: string[] = ['CREATOR']) =>
-    role(['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], { 'SALES_CONTRACT.CREATE': ['CREATOR'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: view, [CREATE]: create });
+    role(['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], { 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: view, [CREATE]: create });
   /** ACTIVE HĐ (created by admin, owner NULL) with `salesId` as responsible Sales. */
   const contract = async (salesId: number) => {
+    await includeAssignmentCandidate(ds, 'SALES', salesId);
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 50 }] }).expect(201)).body.id as number;
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
@@ -182,9 +183,11 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     const docs = { child: (await newPr(inChild)).id, other: (await newPr(inOther)), orphan: (await newPr(noUnit)).id };
     const all = [docs.child, docs.other.id, docs.orphan];
     // RESPONSIBLE: the responsible PM of the HĐ (assigned through the real endpoint; it needs a PR.CREATE grant).
+    const pmContractView = await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] });
     const respRole = await role([VIEW, CREATE], { [VIEW]: ['RESPONSIBLE'], [CREATE]: ['CREATOR'] });
-    const pmResp = await employee([respRole]);
-    await put(admin, `/pr-workflow/contracts/${docs.other.sc}/responsible-pm`, { userId: pmResp.id }).expect(204);
+    const pmResp = await employee([respRole, pmContractView]);
+    await includeAssignmentCandidate(ds, 'PM', pmResp.id);
+    await put(admin, `/sales-contracts/${docs.other.sc}/responsible-pm`, await pmAssignment(ds, docs.other.sc, pmResp.id)).expect(204);
     const viewer = async (scopes: string[], units: number[] = []) => employee([await role([VIEW], { [VIEW]: scopes })], units);
     const unionUser = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] }), await role([VIEW], { [VIEW]: ['ORG_UNIT_TREE'] })], [other, root]);
 
@@ -278,14 +281,17 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await post(a.token, `${path}/approve`, await ctx()).expect(403);
       const dispatcher = await employee([await role([VIEW, 'PR.REASSIGN'], {
         [VIEW]: ['ASSIGNED', 'RESPONSIBLE'], 'PR.REASSIGN': ['ALL'],
-      }), await role([CREATE], { [CREATE]: ['CREATOR'] })]);
-      await put(admin, `/pr-workflow/contracts/${(await get(admin, path)).body.salesContractId}/responsible-pm`, { userId: dispatcher.id }).expect(204);
+      }), await role([CREATE], { [CREATE]: ['CREATOR'] }), await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
+      const sourceId = (await get(admin, path)).body.salesContractId;
+      await includeAssignmentCandidate(ds, 'PM', dispatcher.id);
+      await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, dispatcher.id)).expect(204);
       await post(dispatcher.token, `${path}/reassign`, { ...await ctx(), assigneeId: c.id, reason: 'Second handover' }).expect(204);
       expect((await ds.query(`SELECT metadata->'from'->>'id' AS old FROM approval_histories
         WHERE document_type = 'PR' AND document_id = $1 AND action = 'REASSIGN' ORDER BY id`, [id])).map((row: { old: string }) => Number(row.old)))
         .toEqual([a.id, b.id]);
-      const nextPm = await employee([await role([CREATE], { [CREATE]: ['CREATOR'] })]);
-      await put(admin, `/pr-workflow/contracts/${(await get(admin, path)).body.salesContractId}/responsible-pm`, { userId: nextPm.id }).expect(204);
+      const nextPm = await employee([await role([CREATE, VIEW, 'SALES_CONTRACT.VIEW'], { [CREATE]: ['CREATOR'], [VIEW]: ['RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
+      await includeAssignmentCandidate(ds, 'PM', nextPm.id);
+      await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, nextPm.id)).expect(204);
       await reads(dispatcher.token, id, 404);
       await post(c.token, `${path}/approve`, await ctx()).expect(204);
 
@@ -381,7 +387,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       expect(detail).toMatchObject({ canEdit: false, canCancel: false, canReassign: false });
       const covered = await newPr(creator);
       const [{ id: adminId }] = await ds.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]);
-      await put(admin, `/pr-workflow/contracts/${covered.sc}/responsible-pm`, { userId: adminId }).expect(204);
+      await put(admin, `/sales-contracts/${covered.sc}/responsible-pm`, await pmAssignment(ds, covered.sc, adminId)).expect(204);
       const coveredEdit = await patch(admin, `/purchase-requisitions/${covered.id}`, await editBody(covered.id)).expect(403);
       expect(coveredEdit.body.code).toBe('NOT_DOCUMENT_CREATOR');
 
@@ -402,7 +408,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     /** Real role writer (role-admin.update: gate exclusive before lockActor). VIEW ASSIGNED revokes: the actor is never assigned. */
     const setScope = async (roleId: number, userId: number, view: string) => put(admin, `/admin/roles/${roleId}`, {
       name: 'Scoped', permissions: ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], userIds: [userId], version: await roleVersion(roleId),
-      scopes: { 'SALES_CONTRACT.CREATE': ['CREATOR'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: [view], [CREATE]: ['ORG_UNIT'] } });
+      scopes: { 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: [view], [CREATE]: ['ORG_UNIT'] } });
     const version = async (id: number) => (await prContext(ds, id)).version;
     let original: Record<string, number[]>;
     beforeAll(async () => { original = await pools(); });

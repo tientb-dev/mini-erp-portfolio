@@ -10,7 +10,7 @@ import { grantRole } from './modules/identity/authorization';
 import { hashPassword } from './modules/identity/password';
 import { listCandidates } from './modules/procurement/pr-eligibility';
 
-const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
+const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
 const NEW_KEYS = ['ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
 
 const roleGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT r.code || '>' || p.code AS g FROM role_permissions rp
@@ -321,7 +321,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // Baseline seed (OA0): catalog by seed, ADMIN with every key, business roles, one user per role.
       const baselineKeys = [...new Set(Object.values(ROLES).flatMap(r => r.permissions).concat(
         'DOSSIER_TYPE.VIEW', 'DOSSIER_TYPE.MANAGE', 'DOSSIER_CONFIG.MANAGE', 'PR.DOSSIER_MANAGE', 'PRODUCT.UPDATE', 'PROCUREMENT_CATALOG.MANAGE',
-        'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))];
+        'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))]
+        .filter(key => key !== 'SALES_CONTRACT.ASSIGN_PM');
       await up.query(`INSERT INTO permissions (code) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, [baselineKeys]);
       await up.query(`INSERT INTO roles (code, name) VALUES ('ADMIN', 'Administrator')`);
       for (const [code, r] of Object.entries(ROLES)) {
@@ -349,9 +350,13 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // OA1.2 keeps every account as it was: hash, status, no forced change.
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
-      // Approved: the new admin-only keys go to ADMIN only. Anything else is unexpected.
-      expect(diff(before.roles, after.roles)).toEqual({ added: NEW_KEYS.map(k => `ADMIN>${k}`), removed: [] });
-      expect(diff(before.users, after.users)).toEqual({ added: NEW_KEYS.map(k => `admin>${k}`), removed: [] });
+      const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM'];
+      expect(diff(before.roles, after.roles)).toEqual({
+        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
+      });
+      expect(diff(before.users, after.users)).toEqual({
+        added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
+      });
 
       await seed(up);
       await seed(up);
@@ -361,7 +366,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(after.roles.filter(g => !reseeded.includes(g))).toEqual([]);
 
       expect(await up.runMigrations()).toEqual([]);
-      // Revert OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
+      // Revert OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
+      await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();

@@ -13,6 +13,7 @@ import { OutboundModule } from './modules/outbound/outbound.module';
 import { OrganizationModule } from './modules/organization/organization.module';
 import { ProcurementModule } from './modules/procurement/procurement.module';
 import { SalesContractsModule } from './modules/sales-contracts/sales-contracts.module';
+import { CandidateGroupsModule } from './modules/workflow/candidate-groups';
 
 // One Nest module per business module (ADR-0002). Cross-module calls go through static facades that take the
 // caller's EntityManager (InventoryFacade, SalesContractFacade, ProductUsage), so they share one transaction.
@@ -25,6 +26,7 @@ import { SalesContractsModule } from './modules/sales-contracts/sales-contracts.
     MasterDataModule,
     InventoryModule,
     SalesContractsModule,
+    CandidateGroupsModule,
     ProcurementModule,
     InboundModule,
     OutboundModule,

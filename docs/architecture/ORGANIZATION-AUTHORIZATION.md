@@ -141,6 +141,8 @@ Mọi câu hỏi Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Các 
 | BA-WF-11 | Nhân sự không có tài khoản không được chọn làm ứng viên xử lý chứng từ (Q-15) |
 | BA-WF-12 | Nhóm ứng viên có ID số để tích hợp Common Activity History (Q-08) |
 
+**OA4.0 · BA Accepted.** D01–D07 xác định eligibility PM, phân công PM, ảnh hưởng khi mất eligibility và quy tắc cutover. Hai Creator Route vẫn là SALES/PM. Purchasing tiếp nhận PR theo phân công, không tạo/sửa PR thay người tạo. Phối hợp nhập liệu và field-level permission ngoài phạm vi OA4. [Quyết định BA](../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
 ### 2.7 Audit & Security (SEC)
 
 | Mã | Quyết định |
@@ -425,9 +427,13 @@ CREATE TABLE workflow_candidate_members (
   id serial PRIMARY KEY,
   group_id int NOT NULL REFERENCES workflow_candidate_groups(id),
   role_id int NULL REFERENCES roles(id), user_id int NULL REFERENCES users(id),
-  CHECK ((role_id IS NULL) <> (user_id IS NULL)), created_at, created_by);
-UNIQUE (group_id, role_id) WHERE role_id IS NOT NULL;
-UNIQUE (group_id, user_id) WHERE user_id IS NOT NULL;
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by int NOT NULL REFERENCES users(id),
+  CHECK ((role_id IS NULL) <> (user_id IS NULL)));
+CREATE UNIQUE INDEX ux_workflow_candidate_members_role ON workflow_candidate_members (group_id, role_id)
+  WHERE role_id IS NOT NULL;
+CREATE UNIQUE INDEX ux_workflow_candidate_members_user ON workflow_candidate_members (group_id, user_id)
+  WHERE user_id IS NOT NULL;
 ```
 
 | Nhóm | Process permission | Configure permission |
@@ -443,8 +449,8 @@ UNIQUE (group_id, user_id) WHERE user_id IS NOT NULL;
 1. **Ứng viên của nhóm** (màn Cấu hình quy trình) gồm những user thỏa đồng thời:
    - là thành viên của nhóm, trực tiếp hoặc qua một Role ACTIVE là thành viên;
    - có tài khoản active và nhân sự active (BA-WF-11);
-   - có `process_permission` qua `v_user_grants`.
-   Kết quả loại trùng theo `user_id`.
+   - có `process_permission` qua `v_user_grants`, kể cả từ Role ngoài nhóm.
+   Kết quả loại trùng theo `user_id` và ghi các nguồn Role/User. Khóa đăng nhập tạm và bắt đổi mật khẩu không làm mất eligibility. Có thể lưu nhóm rỗng và thành viên chưa đủ điều kiện (D03).
 2. **Ứng viên trên chứng từ cụ thể:** là (1), cộng thêm:
    - scope của `process_permission` khớp chứng từ;
    - `X.VIEW` có scope khớp chứng từ, với X là **đúng loại chứng từ** của permission;
@@ -452,9 +458,15 @@ UNIQUE (group_id, user_id) WHERE user_id IS NOT NULL;
 
    **Đánh giá trên trạng thái dự kiến** (F-OA0-02). Scope ASSIGNED và RESPONSIBLE được tính như thể ứng viên đã được lưu vào phân công hoặc vai trò phụ trách. Nhờ vậy không có vòng tròn kiểu "phải được giao mới đọc được, phải đọc được mới được giao". Quyền truy cập thực tế chỉ phát sinh sau khi phân công commit. Lưu phân công kiểm tra lại trong cùng transaction.
 
+   **PM phụ trách (D01).** Cần nhóm `SC_RESPONSIBLE_PM`, nhân sự/tài khoản active, `PR.CREATE` và `PR.VIEW` đều có scope hiệu lực không rỗng. `SALES_CONTRACT.VIEW` phải khớp HĐ theo slot PM dự kiến. Scope PR được áp vào PR thật khi tạo; không giả lập owner PR tương lai.
+
    **Cấu hình nhóm** (Admin, `configure_permission`) tách khỏi **phân công trên chứng từ** (người dùng nghiệp vụ, theo Business Rules của phân hệ) (BA-N-02).
 
-Lý do loại có mã: `NO_ACCOUNT`, `ACCOUNT_INACTIVE`, `EMPLOYMENT_INACTIVE`, `ROLE_INACTIVE`, `MISSING_PERMISSION`, `MISSING_SCOPE`, `MISSING_READ_SCOPE`, `IS_CREATOR`.
+   **Phân công PM (D02).** Actor cần `SALES_CONTRACT.ASSIGN_PM` và HĐ.VIEW cùng scope trước/sau. DRAFT giữ H-01, ACTIVE cho đổi PM, CANCELED cấm. Cho phép null. Kiểm version, ghi audit và bắt buộc lý do khi đổi hoặc gỡ PM đã lưu.
+
+   **Thời điểm kiểm (D04, D06, D07).** Nhóm phụ trách kiểm lúc phân công và kiểm lại Sales khi chốt HĐ; tạo/sửa/gửi lại PR giữ kiểm nguồn và quyền OA3. Hai nhóm duyệt và nhóm tiếp nhận kiểm live khi xử lý. Receiver mất eligibility vẫn chuyển sang tiếp nhận, giữ assignment/task và cách tính badge; cảnh báo và phục hồi qua cơ chế đã duyệt. Nháp giữ lựa chọn cũ mất eligibility và cảnh báo; kiểm lựa chọn mới khi lưu, kiểm cả hai khi gửi hoặc gửi lại.
+
+Lý do loại ở group gồm `NOT_IN_GROUP`, `ROLE_INACTIVE`, `NO_ACCOUNT`, `EMPLOYMENT_INACTIVE`, `ACCOUNT_INACTIVE`, `MISSING_PERMISSION`. Tầng chứng từ bổ sung lý do scope, VIEW và quy tắc xử lý.
 
 ### 4.6 Activity History
 
@@ -558,7 +570,7 @@ interface AuthorizationService {
 
 - Entity quản trị có `version`. PUT nhận `version`, không khớp thì trả 409 `VERSION_CONFLICT`.
 - Lưu User tập trung (BA-UI-04) là một transaction gồm hồ sơ, membership, roles, kho. Lấy admin-guard nếu có đổi Role hoặc trạng thái.
-- Ứng viên trên PR: giữ advisory lock pool và `FOR SHARE` [HT], đổi sang `lockGrant` (§4.2).
+- OA4.1 cập nhật nhóm dùng grants exclusive trước khóa dòng và kiểm lại configure permission. Preview đọc một snapshot. Consumer HĐ/PR ở OA4.2–OA4.3 dùng grants shared trước khóa chứng từ rồi kiểm lại eligibility. Pool cũ giữ khóa hiện hành đến cutover OA4.5.
 
 ## 6. API [ĐX]
 
@@ -585,7 +597,8 @@ Mọi `/admin/*` yêu cầu permission `admin_only` tương ứng (chỉ ADMIN).
 | `GET /admin/org-units/tree`, `GET/POST/PUT /admin/org-units/:id`, `PATCH …/status`, `GET …/members` | `ORGANIZATION.VIEW` / `MANAGE` | |
 | `POST /admin/memberships`, `PUT /admin/memberships/:id`, `POST …/:id/end` | `ORGANIZATION.MANAGE` | Cùng service với lưu User (BA-UI-09) |
 | `GET/POST/PUT /admin/job-titles`, `PATCH …/status` | `ORGANIZATION.VIEW` / `MANAGE` | |
-| `GET /admin/workflow-groups`, `GET/PUT /admin/workflow-groups/:id` | `configure_permission` của nhóm | GET trả thành viên, ứng viên, lý do loại |
+| `GET /admin/workflow-groups`, `GET/PUT /admin/workflow-groups/:id` | `configure_permission` của nhóm | List lọc nhóm theo quyền, detail trả thành viên; PUT nhận `{version,roleIds,userIds}` |
+| `GET /admin/workflow-groups/:id/member-options`, `…/candidates`, `…/history` | `configure_permission` của nhóm | Picker và preview phân trang theo bộ lọc; History Common theo cursor |
 | `GET /…/:id/history` | quyền VIEW của target | Common Activity History |
 
 [HT] Các picker ứng viên được chuyển bên dưới sang nhóm ứng viên. `PUT /pr-workflow/routes/:route` bị gỡ khi chức năng thay thế hoàn chỉnh tại OA4 (BA-N-12).
@@ -596,6 +609,8 @@ Mọi `/admin/*` yêu cầu permission `admin_only` tương ứng (chỉ ADMIN).
 - `ROLE.VIEW`, `ROLE.MANAGE`
 - `ORGANIZATION.VIEW`, `ORGANIZATION.MANAGE`
 - `SALES_CONTRACT.CONFIGURE`
+
+`SALES_CONTRACT.ASSIGN_PM` là quyền nghiệp vụ scoped theo §7. OA4.1 thêm catalog và grant; OA4.2 áp vào mutation HĐ.
 
 ## 7. Permission–Scope Matrix [ĐX]
 
@@ -609,6 +624,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | Quản trị · `USER.*`, `ROLE.*`, `ORGANIZATION.*`, `*.CONFIGURE`, `DOSSIER_TYPE.MANAGE`, `DOSSIER_CONFIG.MANAGE` | Quản trị | – (`admin_only`) | Chỉ ADMIN |
 | HĐ · `SALES_CONTRACT.VIEW` | List, Detail, Notes, History, File, picker HĐ nguồn | A C R O T | Không còn trong COMMON. Sales: C R; PM: R; Mua hàng và quản lý: theo BA (BA-RBAC-13) |
 | HĐ · `SALES_CONTRACT.CREATE` | Tạo; Sửa, Chốt, Hủy HĐ Draft (Business Rule HĐ: người tạo hoặc Sales phụ trách, F-OA0-07) | A C R O T | Sales: C R. Sửa H-01 |
+| HĐ · `SALES_CONTRACT.ASSIGN_PM` | Phân công PM theo D02 | A C R O T | ADMIN: A. SALES: C R |
 | HĐ · `PROPOSE/CONFIRM_PRODUCT` | Legacy | – | Gỡ ở phase HĐ |
 | PR · `PR.VIEW` | List, Detail, Notes, History, File | A C R G O T | Mua hàng: A. Sales, PM: C R G. SALES_HEAD, PM_HEAD: G (+ O/T nếu BA muốn) |
 | PR · `PR.CREATE` | Tạo; thao tác PR của mình | C R O T | Sales, PM: C R |
@@ -631,7 +647,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | Tab PR trên HĐ (H-13) | Hiển thị khi có `PR.VIEW` với bất kỳ scope nào; API lọc theo scope |
 | Picker HĐ nguồn khi tạo PR | Cần `SALES_CONTRACT.VIEW` scope khớp **và** invariant người phụ trách |
 
-### 7.1 Ma trận grant khởi tạo BA duyệt (OA3.0, BA-OA3-03)
+### 7.1 Ma trận grant khởi tạo BA duyệt (OA3.0 và OA4.0)
 
 Nguồn duy nhất trong code: `apps/api/src/database/oa3-default-scopes.ts` (`OA3_DEFAULT_SCOPES`), dùng cho seed. ADMIN do migration/trigger cấp theo BA-OA3-02. Permission không phân scope giữ như baseline.
 
@@ -639,6 +655,8 @@ Nguồn duy nhất trong code: `apps/api/src/database/oa3-default-scopes.ts` (`O
 |---|---|---|---|---|---|---|---|
 | `SALES_CONTRACT.VIEW` | A | C R | R | – | – | – | – |
 | `SALES_CONTRACT.CREATE` | A | C R | – | – | – | – | – |
+| `SALES_CONTRACT.ASSIGN_PM` | A | C R | – | – | – | – | – |
+| `SALES_CONTRACT.CONFIGURE`, `PR.CONFIGURE` | Unscoped | – | – | – | – | – | – |
 | `PR.VIEW` | A | C R G | C R G | A | G | G | – |
 | `PR.CREATE` | C R O T | C R | C R | – | – | – | – |
 | `PR.APPROVE` | A | – | – | – | G | G | – |
@@ -650,6 +668,8 @@ Nguồn duy nhất trong code: `apps/api/src/database/oa3-default-scopes.ts` (`O
 ## 8. Clean Reset và seed
 
 Quyết định Final Closure thay thế phương án bảo toàn dữ liệu Dev/Test và đối chiếu grant legacy. BA duyệt reset trong phạm vi môi trường đã xác minh. Kiến trúc đích dùng một schema, API và ma trận quyền. Dữ liệu thử nghiệm có vòng đời riêng.
+
+OA4.0 D05 duyệt năm nhóm mặc định rỗng và Clean Reset ở OA4.5. OA4.1 giữ Dev/Test hiện có và chạy rehearsal trên PostgreSQL Test biệt lập. OA4.5 bỏ dữ liệu pool legacy khi gỡ bảng và API cũ.
 
 ### 8.1 Khởi tạo Dev/Test
 
@@ -680,7 +700,7 @@ Chung cho mọi màn:
 | **Người dùng · Create/View/Edit** | OA2 (Thông tin chung, Tổ chức, Vai trò, Phạm vi dữ liệu với Warehouse Grant, Lịch sử), OA3 (effective-access theo scope) | Full Page, lưu tập trung một nút Lưu (BA-UI-04) | **Thông tin chung:** mã NV, họ tên, email, SĐT, trạng thái nhân sự. **Tổ chức:** bảng membership (đơn vị, chức danh, quản lý trực tiếp, chính); dòng đã kết thúc hiện mờ. **Vai trò:** Role picker. **Phạm vi dữ liệu:** Warehouse Grant (Kho picker, lưu cùng nút Lưu) và effective-access chỉ đọc theo module kèm cảnh báo. **Lịch sử:** Activity. **Create:** tùy chọn "Tạo tài khoản" (username, mật khẩu khởi tạo) lưu cùng transaction nhân sự. Khối "Tài khoản" ở View/Edit tách riêng với các nút Tạo tài khoản, Bật/Tắt, Mở khóa (kèm trạng thái khóa), Reset mật khẩu; mỗi nút xác nhận riêng |
 | **Cơ cấu tổ chức** | OA2 | Tree trái + Detail Panel phải (BA-UI-02) | Cây bằng MUI List lồng nhau; tìm theo mã hoặc tên và giữ nhánh cha của kết quả; mở/đóng từng nút và mở/đóng toàn bộ; mỗi nút hiện số nhân sự và số đơn vị con; không drag-drop; đổi cấp cha qua field "Đơn vị cha" trong form. Tab Thông tin chung (mã, tên, cha, người đứng đầu chỉ chọn từ thành viên, trạng thái); tab Nhân sự (membership ACTIVE, thêm/kết thúc dùng chung API với màn User); tab Lịch sử |
 | **Chức danh** | OA2 | `CatalogPage` + `FormDialog` (BA-UI-03) | Mã, tên, mô tả, trạng thái; ngừng bị chặn kèm lý do |
-| **Cấu hình quy trình** | OA4 | Hai panel (BA-UI-06) | Trái: danh sách loại chứng từ (HĐ, PR). Phải: sơ đồ quy trình của loại chứng từ (các bước, dựng bằng component hiện có) và các nhóm ứng viên gắn với bước; mỗi nhóm có thành viên Role/User (picker), ứng viên thực tế, bảng "không đủ điều kiện" kèm mã lý do; lưu theo version |
+| **Cấu hình quy trình** | OA4.4 | Hai panel (BA-UI-06) | Trái: danh sách loại chứng từ (HĐ, PR). Phải: tổng quan quy trình và nhóm ứng viên gắn với bước. Dùng `FormDialog` để sửa thành viên Role/User theo version, preview ứng viên và lịch sử riêng theo nhóm trong màn hai panel. Nhóm không có trang quản trị độc lập |
 | **HĐ, PR · đơn vị chịu trách nhiệm** | OA3 (F-OA0-05) | Field trên form Create | Mặc định đơn vị chính; dropdown các đơn vị đang tham gia; để trống khi không có membership (BA-N-08); View chỉ đọc |
 
 Dependency: không thêm `@mui/x-tree-view` (BA-UI-10). [HT] chỉ có `@mui/material`, `@mui/icons-material`, `@mui/x-data-grid`.
@@ -715,9 +735,9 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 | **OA1** Authorization & Account Security | P1 | Metadata permission (`module`, `name`, `supported_scopes`, `admin_only`); `roles.is_active/is_system`; `v_user_grants`, `AuthorizationService` (`load`, `has`, `lockGrant`) và chuyển 5 call site; `user_sessions`, logout, revoke toàn bộ; mật khẩu ≥ 12, đổi mật khẩu, `must_change_password`; lockout 5/15, unlock; Admin guard; chặn tự thay đổi; API Role; key `ROLE.*`; Activity USER/ROLE; seed an toàn | Bắt buộc đổi mật khẩu; đổi mật khẩu trong Hồ sơ cá nhân; Vai trò List/View/Edit (chưa có scope) | OA0 |
 | **OA2** Organization & User Management (OA2.1 Job Title → OA2.2 Organization → OA2.3 User Management → OA2.4 Personal Profile & Integration) | P1 | Hồ sơ nhân sự trên `users` (`employee_code` có preflight); `org_units`, `job_titles`, `org_memberships` và các quy tắc §4.3; API User lưu tập trung, account, reset, unlock; `/me`; key `USER.*`, `ORGANIZATION.*` | Người dùng List/Full Page (trừ tab Phạm vi); Cơ cấu tổ chức; Chức danh; Hồ sơ cá nhân email/SĐT | OA1 |
 | **OA3** Data Scope | P1 | `role_permission_scopes` + trigger; `scopeFilter`, `assertCanRead`, `canAccessDraft`; `owner_org_unit_id` HĐ, PR kèm chọn đơn vị khi tạo (F-OA0-05); bỏ đọc ngầm PR (ADR-0014, ADR-0015); scope cho HĐ; grant khởi tạo §7 (sau khi BA duyệt, BA-N-13); kiểm catalog và seed theo §8; effective-access | Cột Scope (nhiều scope) ở tab Phân quyền, chặn lưu khi thiếu; effective-access ở tab Phạm vi dữ liệu; field đơn vị chịu trách nhiệm trên Create HĐ/PR | OA2 |
-| **OA4** Workflow Eligibility | P1 | `workflow_candidate_*`; chuyển pool PR và ứng viên Sales/PM phụ trách; `candidates()` hai mức, đánh giá trạng thái dự kiến, kèm lý do; `SALES_CONTRACT.CONFIGURE`; gỡ `PUT /pr-workflow/routes/:route` | Cấu hình quy trình | OA3 (cần scope cho eligibility trên chứng từ) |
+| **OA4** Workflow Eligibility | P1 | OA4.1 Candidate Group Foundation; OA4.2 phân công HĐ; OA4.3 workflow PR; OA4.5 Clean Reset và gỡ pool/API legacy, bỏ dữ liệu pool cũ | OA4.4 Cấu hình quy trình và picker | OA3 (cần scope cho eligibility trên chứng từ) |
 | **OA5** Administration UX Completion | P2 | – | Phần UX còn lại sau khi các màn đã duyệt hoàn thành ở OA1–OA4: polish, rà soát nhất quán, UI-EVIDENCE tổng | OA4 |
-| **OA6** Business Integration | P1 | Notes, History, File HĐ/PR dùng `assertCanRead`; đổi nhãn `department`; gỡ `pr_candidate_pool_members` | Tab PR trên HĐ theo scope | OA4 |
+| **OA6** Business Integration | P1 | Notes, History, File HĐ/PR dùng `assertCanRead`; đổi nhãn `department` | Tab PR trên HĐ theo scope | OA4 |
 | **OA7** Technical Review & UAT | – | Security review, reset Dev/Test theo §8 khi BA duyệt và UAT | UAT trên trình duyệt | OA6 |
 
 - **OA2 chia đợt (BA xác nhận sau OA1.3; OA1 hoàn thành, không có OA1.4):**
@@ -733,6 +753,8 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 ### 11.0 Trạng thái triển khai
 
 **OA3.5 Final Closure · BA Accepted.** Toàn bộ OA3 đã được BA nghiệm thu. Clean Reset Dev/Test, migration từ rỗng, kiểm seed, down/up, security, concurrency và regression. [Báo cáo Final Closure](../runbooks/oa3.5-ba-review.md) · [Runbook](../runbooks/oa3-migration-deployment.md)
+
+**OA4.0 · BA Accepted.** D01–D07 đã được duyệt trên baseline `285ea3f`. **OA4.1 · BA Accepted.** Migration `1734134400000`, hai permission HĐ, registry và seed năm nhóm rỗng, sáu Group API, evaluator và audit dùng chung. BA Review chuyển F01–F05 sang các checkpoint tiếp theo, gồm document eligibility, kiểm N+1 ở picker và gỡ pool legacy. [OA4.0](../runbooks/oa4.0-current-state-review.md) · [Báo cáo OA4.1](../runbooks/oa4.1-ba-review.md)
 
 | Phần | Trạng thái |
 |---|---|
@@ -1270,7 +1292,11 @@ Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Không còn câu hỏi
 | Script dọn Activity History Dev/Test (BA-N-14) | Khi dọn dữ liệu, có duyệt |
 | Scope và đơn vị cho PO, kho; bỏ đọc ngầm kho; `SN_HISTORY.VIEW` | Phase nghiệp vụ tương ứng |
 
-## 15. Handover OA3.5
+## 15. Handover OA4.1 và lịch sử OA3.5
+
+- **OA4.0 và OA4.1 · BA Accepted** trên `feat/workflow-eligibility` từ `285ea3f`. Tiếp nhận qua `candidate-group-registry.ts`, `candidate-groups.ts` và `candidate-eligibility.ts`. Carryover F01–F05 gồm document eligibility và kiểm N+1 ở OA4.2–OA4.3, gỡ pool legacy khi cutover OA4.5. OA4.2 dùng interface nạp `DataScope` cùng transaction, giữ H-01 và các điều kiện D01/D02/D06. Dev/Test hiện có giữ nguyên trong đợt Foundation. [Quyết định BA](../runbooks/oa4.0-current-state-review.md) · [Handover Foundation](../runbooks/oa4.1-ba-review.md)
+
+Các ghi chú dưới đây ghi lại những lần bàn giao OA3. OA0–OA3 đã merge vào baseline OA4 `285ea3f`.
 
 - **OA3.5 Final Closure trên `feat/data-scope` từ `f17340a` · BA Accepted.** Toàn bộ OA3 đã được nghiệm thu. Dev/Test được khởi tạo theo kiến trúc đích. Fixture và browser smoke dùng Test. [Báo cáo và evidence](../runbooks/oa3.5-ba-review.md)
 

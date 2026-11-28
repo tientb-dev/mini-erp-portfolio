@@ -2,6 +2,8 @@
 
 > **Sửa đổi bởi [ADR-0018](ADR-0018-organization-authorization.md)** (đã chấp nhận): pool chuyển sang nhóm ứng viên Role + User (OA4); bỏ đọc PR ngầm theo `PR.CREATE/APPROVE/RECEIVE` (OA3). Quy tắc workflow và Reassign giữ nguyên.
 
+> **OA4.0 BA Accepted.** Giữ hai Creator Route SALES/PM. Purchasing tiếp nhận PR theo phân công và không tạo/sửa PR thay người tạo. Kiểm nhóm duyệt/tiếp nhận live khi xử lý, giữ lựa chọn nháp hết eligibility kèm cảnh báo, kiểm lựa chọn mới lúc lưu và cả hai lúc submit/resubmit. Nếu receiver mất eligibility trước Approve, chuyển bước như hiện hành, giữ assignment/task và quy tắc badge, phục hồi bằng Recall/Reassign hiện có. Các API pool bên dưới mô tả baseline, gỡ tại OA4.5. [Quyết định OA4.0](../../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
 - **Trạng thái:** Đã chốt trong PR #18.
 - **Phạm vi:** PR hàng bán và PR vật tư. Thay thế workflow một cấp của PR trong ADR-0007 và bổ sung phạm vi xem của ADR-0014.
 

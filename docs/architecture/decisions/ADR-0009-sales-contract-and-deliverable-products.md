@@ -3,6 +3,8 @@
 - **Trạng thái:** Đã chấp nhận — 2026-11-13
 - **Đóng:** U2, U4, U7 (một phần), I2. **Thay thế:** T3 ("dòng HĐ chỉ dùng mã chính").
 
+> **OA4.0 BA Accepted.** D01/D02/D06 bổ sung eligibility khi phân công Sales/PM và khi chốt HĐ. Phân công PM trên HĐ ACTIVE là ngoại lệ có quyền và scope riêng, version và audit. Sales vẫn khóa từ lúc chốt theo CT17. OA4.2 áp vào nghiệp vụ HĐ. [Quyết định BA](../../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
+
 ## Phạm vi áp dụng
 
 Phần đề xuất/xác nhận mã giao dưới đây mô tả baseline đang chạy. BA đã chốt bỏ luồng này trong thiết kế HĐ mới và cho phép bỏ `sales_contract_line_products` sau khi rà dependency. Cách đối chiếu mã kho với nhu cầu HĐ tại ĐNXK được thiết kế trong phase downstream. Xem [assessment](../../runbooks/pr19-phase-5.2.3a-sales-contract-assessment.md).

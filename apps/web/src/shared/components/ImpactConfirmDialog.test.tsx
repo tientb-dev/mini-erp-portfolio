@@ -74,5 +74,23 @@ it('shows footerAside at the left of the detail footer and leaves footers withou
   render(<MemoryRouter><DetailPageLayout title="Vai trò" footer={<button>Lưu vai trò</button>}>x</DetailPageLayout></MemoryRouter>);
   const plain = screen.getByRole('region', { name: 'Thao tác quyết định' });
   expect(within(plain).queryByRole('status')).toBeNull();
-  expect(plain.firstElementChild?.tagName).toBe('BUTTON');
+  expect(within(plain).getByRole('button', { name: 'Lưu vai trò' })).toBeTruthy();
+});
+
+it('keeps the footer buttons mounted when footerAside appears or disappears', () => {
+  const page = (aside?: string) => <MemoryRouter><DetailPageLayout title="Vai trò" footer={<button>Lưu vai trò</button>} footerAside={aside}>x</DetailPageLayout></MemoryRouter>;
+  const { rerender } = render(page());
+  const button = screen.getByRole('button', { name: 'Lưu vai trò' });
+  rerender(page('Chưa lưu: Cấp thêm 1 quyền'));
+  expect(screen.getByRole('button', { name: 'Lưu vai trò' })).toBe(button);
+  rerender(page());
+  expect(screen.getByRole('button', { name: 'Lưu vai trò' })).toBe(button);
+});
+
+it('puts the consequence note right under the summary, before the detail blocks', () => {
+  render(<ImpactConfirmDialog title="T" summary={['Cấp thêm 1 quyền']} note="Hậu quả" sections={sections}
+    submitLabel="Lưu" pending={false} onConfirm={() => undefined} onClose={() => undefined} />);
+  const content = screen.getByRole('dialog').querySelector('.MuiDialogContent-root')!;
+  const order = [content.querySelector('[data-impact-summary]'), screen.getByText('Hậu quả').closest('.MuiAlert-root'), screen.getByText('Thay đổi phân quyền')];
+  for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

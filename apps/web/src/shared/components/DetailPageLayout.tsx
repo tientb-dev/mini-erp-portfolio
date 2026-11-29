@@ -46,12 +46,11 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
             bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
           }}
         >
-          {footerAside
-            ? <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                <Typography variant="body2" color="text.secondary" role="status" sx={{ flex: 1, minWidth: 0 }}>{footerAside}</Typography>
-                <Box sx={{ flexShrink: 0 }}>{footer}</Box>
-              </Stack>
-            : footer}
+          {/* One structure with or without the aside, so the footer buttons never remount when a note appears. */}
+          <Stack direction="row" spacing={footerAside ? 1.5 : 0} sx={{ alignItems: 'center' }}>
+            {footerAside && <Typography variant="body2" color="text.secondary" role="status" sx={{ flex: 1, minWidth: 0 }}>{footerAside}</Typography>}
+            <Box sx={{ flex: footerAside ? '0 0 auto' : 1, minWidth: 0 }}>{footer}</Box>
+          </Stack>
         </Box>
       )}
     </Stack>

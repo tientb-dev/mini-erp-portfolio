@@ -39,7 +39,7 @@ class RoleStatusInput {
 }
 class UserOptionsQuery {
   @IsOptional() @IsString() @MaxLength(100) q?: string;
-  @IsOptional() @IsIn(['username', 'fullName', 'isActive']) sort?: string;
+  @IsOptional() @IsIn(['employeeCode', 'username', 'fullName', 'isActive']) sort?: string;
   @IsOptional() @IsIn(['asc', 'desc']) direction?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) page?: number;
   @IsOptional() @Type(() => Number) @IsIn([25, 50, 100]) size?: number;
@@ -98,7 +98,8 @@ export class RoleAdminService {
     if (!role) throw new NotFoundException();
     const [permissions, users, history] = await Promise.all([
       this.held(this.ds.manager, id),
-      this.ds.query(`SELECT u.id, u.username, u.full_name AS "fullName", u.is_active AS "isActive" FROM user_roles ur
+      // D11 (OA5.2): members carry the employee code for display; username stays in the response.
+      this.ds.query(`SELECT u.id, u.employee_code AS "employeeCode", u.username, u.full_name AS "fullName", u.is_active AS "isActive" FROM user_roles ur
         JOIN users u ON u.id = ur.user_id WHERE ur.role_id = $1 ORDER BY u.username`, [id]),
       documentPage(this.ds.manager, 'ROLE', id, 'history'),
     ]);
@@ -110,18 +111,18 @@ export class RoleAdminService {
     return documentPage(this.ds.manager, 'ROLE', id, 'history', before);
   }
 
-  /** Users for the Role screen's picker, paged server-side; account data only until OA2 adds employee and organization fields. */
+  /** Users for the Role screen's picker, paged server-side: employee code (D11), account and name. */
   /**
    * The acting admin is excluded in SQL, before COUNT and paging (F-OA1.3-19): they may never change their own roles.
    * Users already in the role stay listed and are locked by the picker (shown, not selectable).
    */
   async userOptions(actorId: number, query: UserOptionsQuery) {
     const size = query.size ?? 25;
-    const order = `${query.sort === 'fullName' ? 'full_name' : query.sort === 'isActive' ? 'is_active' : 'username'} ${query.direction === 'desc' ? 'DESC' : 'ASC'}, id`;
+    const order = `${query.sort === 'fullName' ? 'full_name' : query.sort === 'isActive' ? 'is_active' : query.sort === 'employeeCode' ? 'lower(employee_code)' : 'username'} ${query.direction === 'desc' ? 'DESC' : 'ASC'}, id`;
     const params = [query.q?.trim() ? `%${query.q.trim()}%` : null, actorId];
-    const where = 'WHERE username IS NOT NULL AND id <> $2 AND ($1::text IS NULL OR username ILIKE $1 OR full_name ILIKE $1)';
+    const where = 'WHERE username IS NOT NULL AND id <> $2 AND ($1::text IS NULL OR username ILIKE $1 OR full_name ILIKE $1 OR employee_code ILIKE $1)';
     const [items, [{ total }]] = await Promise.all([
-      this.ds.query(`SELECT id, username, full_name AS "fullName", is_active AS "isActive" FROM users ${where}
+      this.ds.query(`SELECT id, employee_code AS "employeeCode", username, full_name AS "fullName", is_active AS "isActive" FROM users ${where}
         ORDER BY ${order} LIMIT $3 OFFSET $4`, [...params, size, (query.page ?? 0) * size]),
       this.ds.query(`SELECT count(*)::int AS total FROM users ${where}`, params),
     ]);

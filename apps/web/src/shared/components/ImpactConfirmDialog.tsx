@@ -16,8 +16,8 @@ export interface ImpactSection {
 }
 
 /**
- * OA5 F26: the common layout of a confirmation that explains its consequences — title, target, a summary line, content
- * blocks (before/after table, lists, collapsible blocks) and a consequence note above Cancel + confirm. Built on FormDialog,
+ * OA5 F26: the common layout of a confirmation that explains its consequences — title, target, a summary line, the
+ * consequence note, then content blocks (before/after table, lists, collapsible blocks) above Cancel + confirm. Built on FormDialog,
  * so the heading and footer stay fixed while the content scrolls, and closing is blocked while `pending`.
  * Presentation only: the feature computes every number and writes every sentence it shows.
  */
@@ -35,8 +35,9 @@ export function ImpactConfirmDialog({ title, target, summary, sections = [], not
         sx={{ flexWrap: 'wrap', columnGap: 2, rowGap: 0.5, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
         {items.map((item, index) => <Typography key={index} variant="body2" sx={{ fontWeight: 600 }}>{item}</Typography>)}
       </Stack>}
-      {sections.map(section => <ImpactBlock key={section.key} section={section} />)}
+      {/* The consequence right under the summary, so it is read before the details (and seen without scrolling). */}
       {note && <Alert severity={noteSeverity}>{note}</Alert>}
+      {sections.map(section => <ImpactBlock key={section.key} section={section} />)}
     </FormDialog>
   );
 }
@@ -44,7 +45,7 @@ export function ImpactConfirmDialog({ title, target, summary, sections = [], not
 function ImpactBlock({ section }: { section: ImpactSection }) {
   const [open, setOpen] = useState(section.defaultExpanded ?? true);
   const regionId = useId();
-  const heading = <>{section.title}{section.count !== undefined && <Typography component="span" color="text.secondary"> ({section.count})</Typography>}</>;
+  const heading = <>{section.title}{section.count !== undefined && <Typography component="span" color="text.secondary" sx={{ ml: 0.5 }}>({section.count})</Typography>}</>;
   if (!section.collapsible) {
     return <Box component="section" aria-label={typeof section.title === 'string' ? section.title : undefined}>
       <Typography variant="subtitle2" sx={{ mb: 0.75 }}>{heading}</Typography>

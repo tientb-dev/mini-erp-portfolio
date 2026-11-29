@@ -11,7 +11,7 @@ const catalog = [
 const scopedPermission = { code: 'PR.VIEW', module: 'PR', name: 'Xem đề nghị mua hàng', description: null,
   adminOnly: false, supportedScopes: ['ALL', 'CREATOR', 'ASSIGNED'] };
 const sales = { id: 5, code: 'SALES', name: 'Sales', description: 'Bán hàng', isActive: true, isSystem: false, version: 3,
-  permissions: ['PRODUCT.VIEW'], users: [{ id: 7, username: 'an', fullName: 'Nguyễn An', isActive: true }, { id: 1, username: 'me', fullName: 'Tôi', isActive: true }],
+  permissions: ['PRODUCT.VIEW'], users: [{ id: 7, employeeCode: 'NV001', username: 'an', fullName: 'Nguyễn An', isActive: true }, { id: 1, employeeCode: 'ADMIN', username: 'me', fullName: 'Tôi', isActive: true }],
   history: [
     { id: 2, action: 'ROLE_UPDATED', createdAt: '2026-11-27T02:00:00Z', actorName: 'Admin', metadata: { before: { name: 'Bán', description: null }, after: { name: 'Sales', description: 'Bán hàng' } } },
     { id: 1, action: 'ROLE_COPIED', createdAt: '2026-11-27T01:00:00Z', actorName: 'Admin',
@@ -73,8 +73,10 @@ describe('Role detail', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Phân quyền' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /PR\.VIEW/ }));
     fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu vai trò' }));
-    expect(screen.getByText('Chọn phạm vi dữ liệu cho quyền PR.VIEW.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Thiếu phạm vi dữ liệu 1' })).toBeTruthy();
     expect(calls.some(call => call.method === 'PUT')).toBe(false);
+    // Save brought the row into view and focused its scope field.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.VIEW/ })));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.VIEW/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Do mình tạo' }));
     fireEvent.click(screen.getByRole('option', { name: 'Được giao xử lý' }));
@@ -112,27 +114,30 @@ describe('Role detail', () => {
     wrap(<RolesPage initialId={5} />, '/roles/5?mode=edit');
     fireEvent.click(await screen.findByRole('tab', { name: 'Phân quyền' }));
     expect(document.querySelectorAll('[data-permission-row]')).toHaveLength(3);
-    expect(screen.getByText('Đã chọn 1/3 quyền')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Đã cấp 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chưa cấp 2' })).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: 'Quản trị vai trò (ROLE.MANAGE)' }) as HTMLInputElement).disabled).toBe(true);
     // One explanation per locked permission: the visible caption, linked to the checkbox (no duplicate tooltip).
     expect(screen.getAllByText('Chỉ dành cho vai trò hệ thống ADMIN')).toHaveLength(1);
     expect(screen.getByRole('checkbox', { name: 'Quản trị vai trò (ROLE.MANAGE)' }).getAttribute('aria-describedby')).toBe('admin-only-ROLE.MANAGE');
-    expect(document.querySelector('[data-permission-toolbar]')).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText('Tên quyền hoặc mã kỹ thuật'), { target: { value: 'PO.' } });
+    expect(document.querySelector('[data-sticky-panel-header]')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Tên hoặc mã quyền'), { target: { value: 'PO.' } });
     expect(screen.queryByText('Xem hàng hóa')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }));
-    fireEvent.change(screen.getByPlaceholderText('Tên quyền hoặc mã kỹ thuật'), { target: { value: '' } });
-    fireEvent.click(screen.getByLabelText('Chỉ hiển thị quyền đã chọn'));
+    fireEvent.change(screen.getByPlaceholderText('Tên hoặc mã quyền'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đã cấp 2' }));
     expect(screen.queryByText('Quản trị vai trò')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Phân quyền' }));
     expect((screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu vai trò' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Thêm 1 và gỡ 0 quyền.')).toBeTruthy();
-    expect(within(dialog).getByText('2 người dùng tiếp tục được gán vai trò.')).toBeTruthy();
-    expect(within(dialog).getByText('Quyền từ các vai trò khác không thay đổi.')).toBeTruthy();
-    expect(within(dialog).queryByText(/Tổng số người dùng/)).toBeNull();
+    expect(within(dialog).getByText('Cấp thêm 1 quyền')).toBeTruthy();
+    expect(within(dialog).queryByText(/Thu hồi/)).toBeNull();
+    expect(within(dialog).getByText(/quyền nhận từ các vai trò khác của họ không thay đổi/)).toBeTruthy();
+    // Members are listed (collapsed: no member change), never counted as affected people.
+    expect(within(dialog).getByRole('button', { name: 'Thay đổi thành viên vai trò' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(dialog).queryByText(/bị ảnh hưởng/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu vai trò' }));
     await waitFor(() => expect(calls.some(c => c.method === 'PUT')).toBe(true));
     expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ name: 'Sales', description: 'Bán hàng', permissions: ['PRODUCT.VIEW', 'PO.VIEW'], scopes: {}, userIds: [7, 1], version: 3 });
@@ -150,17 +155,21 @@ describe('Role detail', () => {
   it('pages the user picker server-side, keeps the selection across pages and locks assigned users', async () => {
     const page = (n: number) => n === 0
       // The server already excludes the signed-in admin (F-19): the client shows the page as received.
-      ? { total: 30, items: [{ id: 9, username: 'binh', fullName: 'Trần Bình', isActive: true }, { id: 7, username: 'an', fullName: 'Nguyễn An', isActive: true }] }
-      : { total: 30, items: [{ id: 40, username: 'tam', fullName: 'Lê Tâm', isActive: false }] };
+      ? { total: 30, items: [{ id: 9, employeeCode: 'NV002', username: 'binh', fullName: 'Trần Bình', isActive: true }, { id: 7, employeeCode: 'NV001', username: 'an', fullName: 'Nguyễn An', isActive: true }] }
+      : { total: 30, items: [{ id: 40, employeeCode: 'NV040', username: 'tam', fullName: 'Lê Tâm', isActive: false }] };
     const calls = serve({ ...base, 'GET /admin/roles/5': () => [200, sales], 'PUT /admin/roles/5': () => [204],
       'GET /admin/roles/user-options': url => [200, page(Number(new URL('http://x' + url).searchParams.get('page')))] });
     wrap(<RolesPage initialId={5} />, '/roles/5?mode=edit');
     fireEvent.click(await screen.findByRole('tab', { name: 'Người dùng' }));
+    // D11: members and picker rows show the employee code beside the name.
+    expect(screen.getByRole('columnheader', { name: 'Mã NV' })).toBeTruthy();
+    expect(screen.getByText('NV001')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Gỡ khỏi vai trò an' }));
     expect(screen.queryByRole('button', { name: 'Gỡ khỏi vai trò me' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Thêm người dùng' }));
     const picker = await screen.findByRole('dialog');
     fireEvent.click(await within(picker).findByRole('checkbox', { name: 'binh' }));
+    expect(within(picker).getByText('NV002')).toBeTruthy();
     // 'an' was removed from the draft above, so it can be picked again.
     expect((within(picker).getByRole('checkbox', { name: 'an' }) as HTMLInputElement).disabled).toBe(false);
     expect(within(picker).getByText('Đã chọn 1 người dùng')).toBeTruthy();
@@ -254,11 +263,11 @@ describe('Role detail', () => {
 });
 
 describe('Confirm Save reports who the change affects (F-OA1.3-18)', () => {
-  const role = (overrides: Partial<typeof sales>) => ({ ...sales, users: [{ id: 7, username: 'an', fullName: 'Nguyễn An', isActive: true }], ...overrides });
+  const role = (overrides: Partial<typeof sales> & { scopes?: Record<string, string[]> }) => ({ ...sales, users: [{ id: 7, employeeCode: 'NV001', username: 'an', fullName: 'Nguyễn An', isActive: true }], ...overrides });
   async function confirmFor(base: object, edit: () => Promise<void> | void) {
     serve({ ...baseRoutes(), 'GET /admin/roles/5': () => [200, base], 'PUT /admin/roles/5': () => [204],
-      'GET /admin/roles/user-options': () => [200, { total: 3, items: [{ id: 7, username: 'an', fullName: 'Nguyễn An', isActive: true },
-        { id: 9, username: 'binh', fullName: 'Trần Bình', isActive: true }, { id: 10, username: 'chi', fullName: 'Lê Chi', isActive: true }] }] });
+      'GET /admin/roles/user-options': () => [200, { total: 3, items: [{ id: 7, employeeCode: 'NV001', username: 'an', fullName: 'Nguyễn An', isActive: true },
+        { id: 9, employeeCode: 'NV002', username: 'binh', fullName: 'Trần Bình', isActive: true }, { id: 10, employeeCode: 'NV010', username: 'chi', fullName: 'Lê Chi', isActive: true }] }] });
     wrap(<RolesPage initialId={5} />, '/roles/5?mode=edit');
     await screen.findByLabelText(/Tên vai trò/);
     await edit();
@@ -281,16 +290,19 @@ describe('Confirm Save reports who the change affects (F-OA1.3-18)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Phân quyền' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }));
   };
-  const lines = async () => (await screen.findByRole('dialog')).textContent ?? '';
 
-  it('only adding users: added count, total after saving, added users get the role', async () => {
+  const summary = (dialog: HTMLElement) => [...dialog.querySelector('[data-impact-summary]')!.children].map(item => item.textContent);
+  const group = (dialog: HTMLElement, kind: string) => dialog.querySelector(`[data-members="${kind}"]`)?.textContent ?? null;
+
+  it('only adding users: members split into added and kept, no permission block', async () => {
     await confirmFor(role({}), addTwoUsers);
-    const text = await lines();
-    expect(text).toContain('Thêm người dùng: 2.');
-    expect(text).toContain('Số người dùng được gán vai trò: 3');
-    expect(text).toContain('Người dùng được thêm sẽ nhận các quyền từ vai trò này');
-    expect(text).not.toContain('còn trong vai trò nhận thay đổi');
-    expect(text).not.toContain('quyền.T');
+    const dialog = await screen.findByRole('dialog');
+    expect(summary(dialog)).toEqual(['Thêm 2 thành viên']);
+    expect(group(dialog, 'added')).toBe('Được thêm (2)NV002 · Trần Bình, NV010 · Lê Chi');
+    expect(group(dialog, 'kept')).toBe('Giữ nguyên (1)NV001 · Nguyễn An');
+    expect(within(dialog).getByRole('button', { name: 'Thay đổi thành viên vai trò' }).getAttribute('aria-expanded')).toBe('true');
+    expect(dialog.querySelector('[data-members-total]')!.textContent).toBe('Tổng số thành viên sau khi lưu: 3');
+    expect(within(dialog).queryByText('Thay đổi phân quyền')).toBeNull();
   });
 
   it('only removing a user', async () => {
@@ -298,35 +310,59 @@ describe('Confirm Save reports who the change affects (F-OA1.3-18)', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Người dùng' }));
       fireEvent.click(screen.getByRole('button', { name: 'Gỡ khỏi vai trò an' }));
     });
-    const text = await lines();
-    expect(text).toContain('Gỡ người dùng: 1.');
-    expect(text).toContain('Số người dùng được gán vai trò: 0');
-    expect(text).toContain('Người dùng bị gỡ không còn nhận quyền từ vai trò này');
-    expect(text).toContain('Quyền từ các vai trò khác không thay đổi.');
+    const dialog = await screen.findByRole('dialog');
+    expect(summary(dialog)).toEqual(['Gỡ 1 thành viên']);
+    expect(group(dialog, 'removed')).toBe('Bị gỡ (1)NV001 · Nguyễn An');
+    expect(group(dialog, 'kept')).toBeNull();
+    expect(dialog.textContent).toContain('quyền nhận từ các vai trò khác của họ không thay đổi');
   });
 
   it('only changing permissions', async () => {
     await confirmFor(role({}), addPermission);
-    const text = await lines();
-    expect(text).toContain('Thêm 1 và gỡ 0 quyền.');
-    expect(text).toContain('1 người dùng tiếp tục được gán vai trò');
-    expect(text).not.toContain('Thêm người dùng');
+    const dialog = await screen.findByRole('dialog');
+    expect(summary(dialog)).toEqual(['Cấp thêm 1 quyền']);
+    expect(within(dialog).getByRole('row', { name: /PO.VIEW/ }).getAttribute('data-change')).toBe('added');
+    expect(dialog.textContent).not.toContain('Thêm 2 thành viên');
   });
 
   it('users and permissions together, without double counting', async () => {
     await confirmFor(role({}), async () => { addPermission(); await addTwoUsers(); });
-    const text = await lines();
-    expect(text).toContain('Thêm người dùng: 2.');
-    expect(text).toContain('Thêm 1 và gỡ 0 quyền.');
-    expect(text).toContain('Số người dùng được gán vai trò: 3');
-    expect(text).toContain('1 người dùng tiếp tục được gán vai trò');
+    const dialog = await screen.findByRole('dialog');
+    expect(summary(dialog)).toEqual(['Cấp thêm 1 quyền', 'Thêm 2 thành viên']);
+    expect(within(dialog).getAllByRole('row').filter(row => row.hasAttribute('data-change'))).toHaveLength(1);
+  });
+
+  it('counts grant, revoke and scope change separately; a new grant is never also a scope change', async () => {
+    const scoped = { code: 'PR.VIEW', module: 'PR', name: 'Xem đề nghị mua hàng', description: null, adminOnly: false, supportedScopes: ['ALL', 'CREATOR', 'ASSIGNED'] };
+    const create = { code: 'PR.CREATE', module: 'PR', name: 'Tạo đề nghị mua hàng', description: null, adminOnly: false, supportedScopes: ['CREATOR'] };
+    serve({ ...baseRoutes(), 'GET /admin/permissions': () => [200, [...catalog, scoped, create]],
+      'GET /admin/roles/5': () => [200, role({ permissions: ['PRODUCT.VIEW', 'PR.VIEW'], scopes: { 'PR.VIEW': ['CREATOR'] } })], 'PUT /admin/roles/5': () => [204] });
+    wrap(<RolesPage initialId={5} />, '/roles/5?mode=edit');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Phân quyền' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Xem hàng hóa (PRODUCT.VIEW)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tạo đề nghị mua hàng (PR.CREATE)' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.CREATE/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Do mình tạo' }));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.VIEW/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Được giao xử lý' }));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(within(footer()).getByRole('status').textContent).toBe('Chưa lưu: Cấp thêm 1 quyền · Thu hồi 1 quyền · Đổi phạm vi dữ liệu 1 quyền');
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu vai trò' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(summary(dialog)).toEqual(['Cấp thêm 1 quyền', 'Thu hồi 1 quyền', 'Đổi phạm vi dữ liệu 1 quyền']);
+    expect(within(dialog).getAllByRole('row').filter(row => row.hasAttribute('data-change')).map(row => row.getAttribute('data-change')))
+      .toEqual(['rescoped', 'added', 'removed']);
+    // Cancel keeps the draft.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy bỏ' }));
+    expect((screen.getByRole('checkbox', { name: 'Tạo đề nghị mua hàng (PR.CREATE)' }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('an inactive role grants nothing yet', async () => {
     await confirmFor(role({ isActive: false }), async () => { addPermission(); await addTwoUsers(); });
-    const text = await lines();
+    const text = (await screen.findByRole('dialog')).textContent ?? '';
     expect(text).toContain('Vai trò đang ngừng hoạt động');
-    expect(text).not.toContain('sẽ nhận các quyền');
+    expect(text).not.toContain('từ thao tác tiếp theo');
   });
 
   it('only name or description: saves without a permission warning', async () => {

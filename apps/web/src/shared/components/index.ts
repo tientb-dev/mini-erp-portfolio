@@ -10,7 +10,7 @@ export { Field } from './Field';
 export { FilterToolbar } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';
 export { DetailPageLayout } from './DetailPageLayout';
-export { DetailTabs } from './DetailTabs';
+export { DetailTabs, StickyPanelHeader } from './DetailTabs';
 export type { DetailTab } from './DetailTabs';
 export { PageBreadcrumbs } from './PageBreadcrumbs';
 export { ScrollTable } from './ScrollTable';

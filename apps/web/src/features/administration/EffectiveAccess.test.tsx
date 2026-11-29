@@ -24,7 +24,7 @@ it('filters by name and incomplete source grants, and expands only the chosen pe
   expect(await screen.findByText('Xem đề nghị mua hàng')).toBeTruthy();
   expect(screen.getByText('Không yêu cầu phạm vi dữ liệu')).toBeTruthy();
   expect(screen.queryByText('MN · Miền Nam')).toBeNull();
-  const search = screen.getByPlaceholderText('Tên quyền hoặc mã kỹ thuật');
+  const search = screen.getByPlaceholderText('Tên hoặc mã quyền');
   fireEvent.change(search, { target: { value: 'đơn đặt hàng' } });
   expect(screen.queryByText('Xem đề nghị mua hàng')).toBeNull();
   fireEvent.change(search, { target: { value: '' } });

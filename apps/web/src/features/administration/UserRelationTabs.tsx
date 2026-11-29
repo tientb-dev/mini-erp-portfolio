@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Button, Alert, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import Edit from '@mui/icons-material/EditOutlined';
 import Remove from '@mui/icons-material/RemoveCircleOutlineOutlined';
 import type { GridColDef, GridPaginationModel } from '@mui/x-data-grid';
@@ -73,9 +73,11 @@ export function OrgTab({ employee, memberships, readOnly, self, onChange }: {
 
 type Option = Ref & { isActive: boolean };
 
-/** Vai trò / Phạm vi dữ liệu (Warehouse Grant): the draft's list with a Common Picker; saved with the User. */
-export function RefListTab({ kind, items, readOnly, self, blockedReason, onChange }: {
-  kind: 'roles' | 'warehouses'; items: Option[] | Ref[]; readOnly: boolean; self: boolean; blockedReason?: string; onChange: (items: Ref[]) => void;
+/** Vai trò / Kho (two W3 tabs): the draft's list with a Common Picker; saved with the User. */
+export function RefListTab({ kind, items, readOnly, self, blockedReason, blockedAction, onChange }: {
+  kind: 'roles' | 'warehouses'; items: Option[] | Ref[]; readOnly: boolean; self: boolean; blockedReason?: string;
+  /** F13: where to resolve the block (e.g. go to the Account tab). */ blockedAction?: { label: string; onClick: () => void };
+  onChange: (items: Ref[]) => void;
 }) {
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
@@ -98,7 +100,10 @@ export function RefListTab({ kind, items, readOnly, self, blockedReason, onChang
           <ActionButton action="add" variant="outlined" disabled={Boolean(blockedReason)} onClick={() => setPicking(true)}>{t(`users.add_${kind}`)}</ActionButton>
         </span></Tooltip>}
       </Stack>
-      {!readOnly && blockedReason && <Typography variant="caption" color="text.secondary">{blockedReason}</Typography>}
+      {blockedReason && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Typography variant="caption" color="text.secondary">{blockedReason}</Typography>
+        {blockedAction && <Button size="small" onClick={blockedAction.onClick} sx={{ py: 0 }}>{blockedAction.label}</Button>}
+      </Stack>}
       <DataTable rows={items} columns={columns} emptyHint={t(`users.no_${kind}`)} />
       {picking && <RefPicker kind={kind} assigned={items.map(i => i.id)}
         // Only active warehouses can be newly granted (WAREHOUSE_INACTIVE); granted ones stay listed and locked.

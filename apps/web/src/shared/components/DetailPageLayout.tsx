@@ -13,11 +13,12 @@ import { PageHeader } from './PageHeader';
  * and only a `data-fill-grow` region (DetailTabs → ScrollTable) shrinks and scrolls. While `loading` it shows only the
  * error (if any) or a progress bar.
  */
-export function DetailPageLayout({ title, documentNumber, status, subtitle, actions, notice, loading, error, breadcrumbs, backTo, footer, children, onBack, backLabel, naturalFlow }: {
+export function DetailPageLayout({ title, documentNumber, status, subtitle, actions, notice, loading, error, breadcrumbs, backTo, footer, footerAside, children, onBack, backLabel, naturalFlow }: {
   title: string; documentNumber?: string; status?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; notice?: ReactNode;
   loading?: boolean; error?: unknown; children?: ReactNode;
   /** Shown above the title. */ breadcrumbs?: ReactNode; /** Back arrow next to the title, to this route. */ backTo?: string;
   /** Sticky bottom bar for the document's decision (e.g. Chốt hợp đồng). */ footer?: ReactNode;
+  /** Short status at the left of the footer (e.g. pending changes), like FormDialog. Needs `footer`. */ footerAside?: ReactNode;
   onBack?: () => void; backLabel?: string;
   /** Use the main scroller when tab panels must sit above independent content such as a line grid. */
   naturalFlow?: boolean;
@@ -45,7 +46,12 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
             bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
           }}
         >
-          {footer}
+          {footerAside
+            ? <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                <Typography variant="body2" color="text.secondary" role="status" sx={{ flex: 1, minWidth: 0 }}>{footerAside}</Typography>
+                <Box sx={{ flexShrink: 0 }}>{footer}</Box>
+              </Stack>
+            : footer}
         </Box>
       )}
     </Stack>

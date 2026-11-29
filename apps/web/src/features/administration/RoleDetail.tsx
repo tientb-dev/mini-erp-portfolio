@@ -24,6 +24,7 @@ import { SearchInput } from '../../shared/components/SearchInput';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
 import { effectiveAccessKey } from './EffectiveAccess';
 import { PermissionLabel, ScopeChips } from './scope-labels';
+import { sortModules, sortScopes } from './scope-order';
 import { useMe } from '../identity';
 import { CatalogPermission, roleKey, RoleUser, usePermissionCatalog, useRole } from './api';
 
@@ -227,7 +228,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
           <TableHead><TableRow>
             <TableCell>{t('scope.functional')}</TableCell><TableCell>{t('scope.before')}</TableCell><TableCell>{t('scope.after')}</TableCell>
           </TableRow></TableHead>
-          <TableBody>{diff.map(({ code, before, after }) => {
+          <TableBody>{sortDiff(diff, catalog.data ?? []).map(({ code, before, after }) => {
             const permission = catalog.data?.find(p => p.code === code);
             const display = (scopes: string[] | null) => scopes?.length ? <ScopeChips scopes={scopes} />
               : t(scopes === null ? 'scope.notGranted' : permission?.supportedScopes?.length ? 'scope.missing' : 'scope.unscoped');
@@ -289,7 +290,7 @@ function PermissionsTab({ catalog, selected, readOnly, system, scopes, missing, 
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const [onlySelected, setOnlySelected] = useState(false);
-  const modules = [...new Set(catalog.map(p => p.module))];
+  const modules = sortModules([...new Set(catalog.map(p => p.module))]);
   const [open, setOpen] = useState<string[]>(modules);
   const needle = q.trim().toLowerCase();
   const visible = (p: CatalogPermission) => (!needle || p.name.toLowerCase().includes(needle) || p.code.toLowerCase().includes(needle))
@@ -371,7 +372,7 @@ function PermissionsTab({ catalog, selected, readOnly, system, scopes, missing, 
                             const current = scopes[p.code] ?? [];
                             onScopeChange(p.code, next.includes('ALL') ? (current.includes('ALL') ? next.filter(scope => scope !== 'ALL') : ['ALL']) : next);
                           }}>
-                          {p.supportedScopes.map(scope => <MenuItem key={scope} value={scope} title={t('scope.hints.' + scope)}>
+                          {sortScopes(p.supportedScopes).map(scope => <MenuItem key={scope} value={scope} title={t('scope.hints.' + scope)}>
                             <Box component="span" aria-hidden sx={{ width: 26 }}>{(scopes[p.code] ?? []).includes(scope) ? '✓' : ''}</Box>{t('scope.types.' + scope)}
                           </MenuItem>)}
                         </TextField>)}
@@ -460,6 +461,13 @@ function UserPicker({ assigned, selfId, onClose, onConfirm }: { assigned: number
         ]} />
     </FormDialog>
   );
+}
+
+/** F31: diff rows follow the shared module order, then the permission code. */
+function sortDiff<T extends { code: string }>(rows: T[], catalog: CatalogPermission[]) {
+  const moduleOf = (code: string) => catalog.find(p => p.code === code)?.module ?? '';
+  const modules = sortModules([...new Set(rows.map(row => moduleOf(row.code)))]);
+  return [...rows].sort((a, b) => modules.indexOf(moduleOf(a.code)) - modules.indexOf(moduleOf(b.code)) || a.code.localeCompare(b.code));
 }
 
 function permissionDiff(initial: Draft, next: Draft) {

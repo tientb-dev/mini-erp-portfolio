@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Collapse, IconButton, List, ListItemButton, ListItemText, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Collapse, IconButton, LinearProgress, List, ListItemButton, ListItemText, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import ExpandAllIcon from '@mui/icons-material/KeyboardDoubleArrowDown';
 import CollapseAllIcon from '@mui/icons-material/KeyboardDoubleArrowUp';
 import { api, ApiError } from '../../services/api-client';
 import { fillMedia } from '../../config/theme';
-import { ActionResultDialog, ActiveChip, DetailTabs, FormDialog, ListPageLayout } from '../../shared/components';
+import { ActionResultDialog, ActiveChip, DetailTabs, ErrorAlert, FormDialog, ListPageLayout } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActivityHistoryTable, type ActivityEntry } from '../../shared/components/ActivityHistoryTable';
@@ -172,8 +172,7 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
     onError: error => onResult({ success: false, error, message: label(u!),
       title: t('master.resultFailure', { action: t(u!.isActive ? 'master.disable' : 'master.activate') }) }),
   });
-  if (!u) return <Paper sx={{ p: 3 }}>{unit.isError ? <Typography color="error">{String((unit.error as Error).message)}</Typography>
-    : <Typography color="text.secondary">{t('common.loading')}</Typography>}</Paper>;
+  if (!u) return <Paper sx={{ p: 3 }}>{unit.isError ? <ErrorAlert error={unit.error} /> : <LinearProgress aria-label={t('common.loading')} />}</Paper>;
   return (
     <Stack spacing={1.5} sx={{ [fillMedia]: { flex: '1 1 0', minHeight: 0 } }}>
       <Paper sx={{ p: 2, flexShrink: 0 }}>
@@ -214,7 +213,7 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
             render={items => <ActivityHistoryTable entries={items}
               actionLabel={action => t(`orgUnits.history.${action}`, { defaultValue: action })}
               fieldLabel={field => t(`orgUnits.${field}`, { defaultValue: field })} listLabel={key => key} />} />
-          : <Typography variant="body2" color="text.secondary">{t('common.loading')}</Typography> },
+          : history.error ? <ErrorAlert error={history.error} /> : <LinearProgress aria-label={t('common.loading')} /> },
       ]} />
       {confirmStatus && <FormDialog title={t(u.isActive ? 'orgUnits.disableTitle' : 'orgUnits.enableTitle')} description={label(u)}
         submitLabel={t(u.isActive ? 'master.disable' : 'master.activate')} submitAction={u.isActive ? 'void' : 'confirm'}

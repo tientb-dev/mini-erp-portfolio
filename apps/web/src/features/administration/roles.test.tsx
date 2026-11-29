@@ -73,7 +73,7 @@ describe('Role detail', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Phân quyền' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /PR\.VIEW/ }));
     fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu vai trò' }));
-    expect(screen.getByText('Chọn phạm vi cho quyền PR.VIEW.')).toBeTruthy();
+    expect(screen.getByText('Chọn phạm vi dữ liệu cho quyền PR.VIEW.')).toBeTruthy();
     expect(calls.some(call => call.method === 'PUT')).toBe(false);
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.VIEW/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Do mình tạo' }));

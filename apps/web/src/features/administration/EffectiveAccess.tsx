@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, IconButton, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, IconButton, LinearProgress, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { ErrorAlert } from '../../shared/components/ErrorAlert';
 import { FilterToolbar } from '../../shared/components/FilterToolbar';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { PermissionLabel, ScopeChips } from './scope-labels';
+import { sortModules } from './scope-order';
 import { USERS } from './users-api';
 
 interface OrgUnit { id: number; code: string; name: string; parentId: number | null }
@@ -42,14 +43,14 @@ export function EffectiveAccess({ id, pending }: { id: number; pending: boolean 
     queryFn: () => api<EffectiveAccessSnapshot>(USERS + '/' + id + '/effective-access') });
   if (!id) return <Alert severity="info">{t('scope.newUser')}</Alert>;
   if (access.error) return <ErrorAlert error={access.error} />;
-  if (!access.data) return <Typography>{t('common.loading')}</Typography>;
+  if (!access.data) return <LinearProgress aria-label={t('common.loading')} />;
   const { grants, sources, orgUnitIds, orgUnits, permissionModules, permissionNames } = access.data;
   const missing = (code: string) => grants[code] !== null && sources[code].some(role => !role.scopes.length);
   const needle = search.trim().toLocaleLowerCase();
   const codes = Object.keys(grants).sort().filter(code =>
     (code.toLocaleLowerCase().includes(needle) || permissionNames[code]?.toLocaleLowerCase().includes(needle))
     && (filter === 'all' || (filter === 'scoped' ? grants[code] !== null : missing(code))));
-  const modules = [...new Set(codes.map(code => permissionModules[code]))];
+  const modules = sortModules([...new Set(codes.map(code => permissionModules[code]))]);
   return <Stack spacing={1.5}>
     <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{t('scope.saved')}</Typography>
     {pending && <Alert severity="info">{t('scope.pending')}</Alert>}

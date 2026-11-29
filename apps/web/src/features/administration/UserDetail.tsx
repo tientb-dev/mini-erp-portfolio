@@ -2,9 +2,9 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Stack, Typography } from '@mui/material';
+import { LinearProgress, Stack, Typography } from '@mui/material';
 import { api, ApiError } from '../../services/api-client';
-import { ActionResultDialog, DetailPageLayout, DetailTabs, FormDialog } from '../../shared/components';
+import { ActionResultDialog, DetailPageLayout, DetailTabs, ErrorAlert, FormDialog } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
@@ -185,7 +185,7 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
                   withSeconds scalarFields={['username', 'minutes']}
                   actorLabel={entry => (entry.action === 'ACCOUNT_LOCKED' ? t('users.systemActor', { name: entry.actorName }) : entry.actorName)}
                   listLabel={(key, action) => t(`users.historyList.${action}.${key}`, { defaultValue: key })} />} />
-            : <Typography variant="body2" color="text.secondary">{t('common.loading')}</Typography> },
+            : history.error ? <ErrorAlert error={history.error} /> : <LinearProgress aria-label={t('common.loading')} /> },
         ]} />
       </DetailPageLayout>
       {editing && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}

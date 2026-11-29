@@ -4,6 +4,8 @@ export { ActiveChip, ApprovalStatusChip, approvalTone, StatusChip } from './Stat
 export { ErrorAlert } from './ErrorAlert';
 export { DataTable } from './DataTable';
 export { FormDialog } from './FormDialog';
+export { ImpactConfirmDialog } from './ImpactConfirmDialog';
+export type { ImpactSection } from './ImpactConfirmDialog';
 export { Field } from './Field';
 export { FilterToolbar } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';

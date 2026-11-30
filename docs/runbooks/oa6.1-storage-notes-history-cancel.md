@@ -1,6 +1,6 @@
 # OA6.1 – Storage, Legacy Cleanup, HĐ Notes/History/Cancel
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.1. Thiết kế: [OA6.0](oa6.0-current-state-review.md) (D02–D08). Branch `feat/document-business-refinement`.
+**Trạng thái: BA ACCEPTED OA6.1.** Thiết kế: [OA6.0](oa6.0-current-state-review.md) (D02–D08). Branch `feat/document-business-refinement`.
 
 ## 1. Nội dung
 

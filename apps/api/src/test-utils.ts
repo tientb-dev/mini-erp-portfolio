@@ -100,3 +100,12 @@ export const prFixturePrice = { supplierId: 900001, taxRateId: 900001, unitPrice
 export function pricedPr<T extends { lines: object[] }>(body: T) {
   return { ...prFixtureHeader, ...body, lines: body.lines.map(line => ({ ...prFixturePrice, ...line })) };
 }
+
+/** OA6.2 fixture (Test only): activation needs a contract file; a committed Common file row stands in for an upload. */
+export async function attachContractFile(ds: DataSource, salesContractId: number) {
+  await ds.query(`WITH f AS (
+      INSERT INTO document_dossier_files (storage_key, original_name, media_type, size_bytes, uploaded_by, committed_at)
+      SELECT gen_random_uuid()::text, 'contract.pdf', 'application/pdf', 1, created_by, now() FROM sales_contracts WHERE id = $1
+      RETURNING id)
+    UPDATE sales_contracts SET contract_file_id = (SELECT id FROM f) WHERE id = $1`, [salesContractId]);
+}

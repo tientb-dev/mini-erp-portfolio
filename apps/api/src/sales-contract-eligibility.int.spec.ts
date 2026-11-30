@@ -3,7 +3,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
-import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission, prPickerPath, setPrCandidateGroup } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
 
 const VIEW = 'SALES_CONTRACT.VIEW';
 const CREATE = 'SALES_CONTRACT.CREATE';
@@ -138,6 +138,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     } finally {
       await ds.query('ALTER TABLE approval_histories DROP CONSTRAINT oa42_fail_audit');
     }
+    await attachContractFile(ds, id);
     await post(`${SC}/${id}/activate`, {}, creator.token).expect(204);
     await http().patch(`${SC}/${id}`).set(auth(creator.token)).send({ customerId, version: 3, responsibleSalesUserId: null }).expect(409);
     await putPm(id, 3, null, 'Handover').expect(204);
@@ -156,6 +157,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     await includeAssignmentCandidate(ds, 'SALES', sales.id);
     await includeAssignmentCandidate(ds, 'PM', pmUser.id);
     const id = (await create(sales.id).expect(201)).body.id;
+    await attachContractFile(ds, id);
     await post(`${SC}/${id}/activate`).expect(204);
     await putPm(id, 2, pmUser.id).expect(204);
     const lineId = (await head(id)).lines[0].id;
@@ -192,6 +194,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     const salesId = (await ds.query("SELECT id FROM users WHERE username = 'sales'"))[0].id;
     await includeAssignmentCandidate(ds, 'SALES', salesId);
     const id = (await create(salesId).expect(201)).body.id;
+    await attachContractFile(ds, id);
     await post(`${SC}/${id}/activate`).expect(204);
     await putPm(id, 2, actor.id).expect(204);
     expect((await putPm(id, 3, null, 'Scope', actor.token).expect(403)).body.code).toBe('SCOPE_WOULD_BE_LOST');
@@ -204,6 +207,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     const sales = await employee([grant], org);
     await includeAssignmentCandidate(ds, 'SALES', sales.id);
     const id = (await create(activate ? sales.id : null, owner.token).expect(201)).body.id;
+    await attachContractFile(ds, id);
     const runner = ds.createQueryRunner();
     await runner.startTransaction();
     let pending: Promise<request.Response> | undefined;
@@ -237,6 +241,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     await includeAssignmentCandidate(ds, 'SALES', sales.id);
     const id = (await create(activate ? sales.id : null, owner.token).expect(201)).body.id;
     const group = (await get('/admin/workflow-groups').expect(200)).body.find((g: { code: string }) => g.code === 'SC_RESPONSIBLE_SALES');
+    await attachContractFile(ds, id);
     const [{ id: memberId, version: memberVersion }] = await ds.query('SELECT id, version FROM org_memberships WHERE user_id = $1', [sales.id]);
     const [{ version: userVersion }] = await ds.query('SELECT version FROM users WHERE id = $1', [sales.id]);
     const [{ version: roleVersion }] = await ds.query('SELECT version FROM roles WHERE id = $1', [salesRole]);
@@ -268,6 +273,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     await includeAssignmentCandidate(ds, 'SALES', salesId);
     await includeAssignmentCandidate(ds, 'PM', assigned.id);
     const id = (await create(salesId).expect(201)).body.id;
+    await attachContractFile(ds, id);
     await post(`${SC}/${id}/activate`).expect(204);
     await putPm(id, 2, assigned.id).expect(204);
     const pr = (await post(PR, pricedPr({ salesContractId: id, lines: [{

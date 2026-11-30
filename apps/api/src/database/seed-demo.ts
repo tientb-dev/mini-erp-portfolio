@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import './env';
+import { randomUUID } from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
@@ -67,10 +68,14 @@ async function main() {
       await proc.actOnPr(id, (await identity.loadCurrentUser(approverId))!, 'approve', await getContext('APPROVAL'));
       await proc.actOnPr(id, (await identity.loadCurrentUser(receiverId))!, 'receive', await getContext('RECEIPT'));
     }
+    // OA6.2: activation needs the contract file, staged and claimed like any upload.
+    const session = randomUUID();
+    const contractFile = await sales.stageFile(creator, session, { originalname: 'hop-dong-demo.pdf', mimetype: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n') });
     const sc = await sales.create(creator, customer, salesUser.id, [
       { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
       { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
-    ]);
+    ], undefined, { fileId: contractFile.id, session });
     await sales.activate(creator, sc.id);
     const scLines = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [

@@ -2,7 +2,7 @@ import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext, pmAssignment, includeAssignmentCandidate, prPickerPath, setPrCandidateGroup } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, prContext, pmAssignment, includeAssignmentCandidate, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
 import { inScope, loadDataScope, matchesDraft } from './modules/identity/data-scope';
 import { PR_SOURCE } from './modules/procurement/procurement.service';
 
@@ -58,6 +58,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     await includeAssignmentCandidate(ds, 'SALES', salesId);
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 50 }] }).expect(201)).body.id as number;
+    await attachContractFile(ds, sc);
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
     const lineId = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines[0].id as number;
     return { sc, lineId };

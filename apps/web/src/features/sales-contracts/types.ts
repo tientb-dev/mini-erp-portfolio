@@ -1,3 +1,4 @@
+import type { ContractFile } from './contract-file';
 import { pagePath } from '../../shared/navigation';
 
 export interface ScRow {
@@ -19,6 +20,7 @@ export interface ScDetail extends Omit<ScRow, 'lineCount'> {
   responsibleSalesEligible?: boolean | null; responsiblePmEligible?: boolean | null;
   responsiblePmUserId?: number | null; responsiblePmName?: string | null;
   customerCode: string; createdBy: number; lines: ScLine[]; updatedAt: string | null; updatedByName: string | null;
+  contractFile: ContractFile | null;
 }
 
 export const SC_LIST = pagePath('salesContracts');

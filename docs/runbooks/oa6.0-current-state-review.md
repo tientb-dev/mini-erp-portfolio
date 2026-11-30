@@ -93,11 +93,11 @@
 - `POST /sales-contracts/:id/cancel` body `{ version, reason }` (`ReasonDto` Common). Giữ quyền/scope/H-01/`SALES_CONTRACT_IN_USE`/`INVALID_STATUS`. Thêm kiểm version (409 `VERSION_CONFLICT`), `version + 1`, activity `CANCEL` cùng transaction.
 
 ### 5.3 File HĐ (D02)
-- Một file tùy chọn cố định: cột `sales_contracts.contract_file_id` FK tới bảng file Common của dossier (tái dùng `DossierStorage`, `validateDossierFile`, staging). **Không** dùng `document_dossier_configurations`/mapping/snapshot.
+- **BA điều chỉnh tại OA6.2 (thay thế "file tùy chọn"):** file không bắt buộc khi tạo/lưu nháp, **bắt buộc khi chốt HĐ** (backend `CONTRACT_FILE_REQUIRED`). Tối đa một file hiện hành: cột `sales_contracts.contract_file_id` FK tới bảng file Common `document_dossier_files` (tái dùng `DossierStorage`, `validateDossierFile`, staging, cleanup). **Không** dùng `document_dossier_configurations`/mapping/snapshot.
 - DRAFT: thêm/thay/xóa qua lưu header (atomic cùng thông tin HĐ, staging key như PR) với `assertCanAct(VIEW+CREATE)` + H-01. ACTIVE/CANCELED: chỉ tải, `assertCanRead`.
 - Thay/xóa không xóa vật lý tệp đang được activity tham chiếu (bảo toàn lịch sử); tệp chỉ dọn theo quy tắc retention hiện có của dossier.
 - Cần xác minh ở OA6.2: bảng file Common hiện gắn với dòng dossier – có thể cần tách FK để file đứng riêng (thay đổi nhỏ trong module dossier, không thay hành vi PR).
-
+- Đã xác minh ở OA6.2: `document_dossier_files` đứng riêng; chỉ nới ràng buộc `dossier_staging_pair` để file staging không cần loại hồ sơ. Không tách FK, không đổi hành vi PR.
 ### 5.4 Legacy & hạ tầng (D06, D07)
 - `DOSSIER_STORAGE_DIR` riêng cho Test (`.local/dossiers-test`) trong cấu hình chạy Test; cập nhật README/runbook Clean Reset.
 - Xóa `responsible-sales-backfill.sql`, `responsible-sales-check.sql`, `docs/runbooks/responsible-sales-backfill.md`; sửa link tham chiếu.
@@ -122,7 +122,7 @@
 | CP | Nội dung | Phụ thuộc | Acceptance criteria |
 |---|---|---|---|
 | **OA6.1** | Tách storage; xóa script/runbook backfill; Notes/History API; activity mọi mutation HĐ; hủy HĐ D03 | – | Notes: VIEW trong scope thêm được ở DRAFT/ACTIVE/CANCELED; ngoài scope 404, thiếu VIEW 403; không có sửa/xóa. History đủ hành động §5.1 với before/after; lỗi giữa chừng rollback cả activity. Hủy: thiếu lý do 400, sai version 409, thành công tăng version + activity; điều kiện OA3 giữ nguyên. Test ghi file vào thư mục Test. |
-| **OA6.2** | File HĐ D02 | OA6.1 | 0/1 file; DRAFT thêm/thay/xóa atomic với header; ACTIVE/CANCELED chỉ tải theo VIEW+scope; validate kích thước/loại; activity file; tệp cũ trong lịch sử vẫn tải được; không xuất hiện trong Cấu hình hồ sơ. |
+| **OA6.2** | File HĐ D02 | OA6.1 | 0/1 file, bắt buộc khi chốt; DRAFT thêm/thay/xóa atomic với header; ACTIVE/CANCELED chỉ tải theo VIEW+scope; validate kích thước/loại; activity file; tệp cũ trong lịch sử vẫn tải được; không xuất hiện trong Cấu hình hồ sơ. |
 | **OA6.3a** | Xác minh ADR-0012/0013; gỡ luồng mã giao (bảng, quyền, API, UI, `PRODUCT_NOT_CONFIRMED`) | – | Không còn bảng/quyền/endpoint/UI mã giao; Role editor không còn "(legacy)"; GIR A submit không cần xác nhận; migration up/down từ rỗng |
 | **OA6.3b** | Gỡ B/D (`AVAILABLE_STOCK`, duyệt 2 bước, `GIR.SALES_CONFIRM`, `allow_available_stock_issue`, cột nguồn GIR); `issue_type` theo D12-N | OA6.3a | GIR chỉ tạo từ dòng PR; một cấp duyệt; phân loại hàng bán/vật tư giữ đầy đủ |
 | **OA6.3c** | Nguồn gốc lô `inventory_lots.purchase_requisition_line_id`; GI chọn lô (tự điền khi một lô, D11-N); API lô khả dụng | OA6.3b | GI chỉ nhận lô/SN đúng dòng PR, kho, Product, đủ tồn; 2 GI đồng thời cùng lô không vượt tồn; hạn mức dòng HĐ/PR giữ |
@@ -144,7 +144,7 @@
 
 ### 9.1 Đã duyệt (vòng 1)
 
-D01 phạm vi xuất kho luồng chính, bỏ mã giao · D02 một file HĐ cố định, tái dùng Common file, không cấu hình động · D03 hủy có lý do, version, activity · D04 đổi `assignee_role_label` nếu là snapshot vai trò · D05 History đầy đủ before/after · D06 xóa backfill Responsible Sales · D07 Clean Reset một lần cuối OA6 · D08 Notes append-only theo VIEW + scope.
+D01 phạm vi xuất kho luồng chính, bỏ mã giao · D02 một file HĐ cố định, tái dùng Common file, không cấu hình động (OA6.2: bắt buộc khi chốt, không bắt buộc khi lưu nháp) · D03 hủy có lý do, version, activity · D04 đổi `assignee_role_label` nếu là snapshot vai trò · D05 History đầy đủ before/after · D06 xóa backfill Responsible Sales · D07 Clean Reset một lần cuối OA6 · D08 Notes append-only theo VIEW + scope.
 
 ### 9.2 Kết quả xác minh
 

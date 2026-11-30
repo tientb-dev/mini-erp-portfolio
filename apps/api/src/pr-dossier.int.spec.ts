@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, prContext, prSubmission, pricedPr } from './test-utils';
+import { bootTestApp, login, prContext, prSubmission, pricedPr, attachContractFile } from './test-utils';
 import { DossierStorage } from './modules/document-dossier/dossier-storage';
 
 const endpoint = '/purchase-requisitions';
@@ -61,6 +61,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
       unitOfMeasureId: 1, isSerialTracked: false }).expect(201)).body.id;
     salesContractId = (await post('/sales-contracts', { customerId, responsibleSalesUserId: actor,
       lines: [{ itemCode: 'PD-PRODUCT', itemName: 'Dossier fixture', unitOfMeasureId: 1, quantity: 50 }] }).expect(201)).body.id;
+    await attachContractFile(ds, salesContractId);
     await post(`/sales-contracts/${salesContractId}/activate`).expect(204);
     salesContractLineId = (await get(`/sales-contracts/${salesContractId}`).expect(200)).body.lines[0].id;
     types = await Promise.all(['A', 'B', 'C', 'D'].map(async code =>

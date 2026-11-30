@@ -1,7 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseFilePipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
+import { IncomingDossierFile } from '../document-dossier/dossier-storage';
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsDefined, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { IsArray, IsDefined, IsUUID, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { SalesContractsService } from './sales-contracts.service';
 
@@ -27,6 +30,9 @@ class ScHeaderDto {
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) responsibleSalesUserId?: number | null;
   @ApiPropertyOptional({ type: [ScLineDto], description: 'Optional: a DRAFT may start without lines. On PATCH: omit to keep the lines' })
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ScLineDto) lines?: ScLineDto[];
+  @ApiPropertyOptional({ nullable: true, description: 'Contract file (OA6.2): id staged under fileSession; null removes it; omit to keep. Required before activation' })
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) fileId?: number | null;
+  @ApiPropertyOptional({ description: 'Upload session used when staging fileId' }) @IsOptional() @IsUUID('4') fileSession?: string;
 }
 class CreateScDto extends ScHeaderDto {
   @ApiPropertyOptional({ nullable: true, description: "Owner unit (one of the creator's ACTIVE memberships); omit for the primary unit. Immutable after creation" })
@@ -84,6 +90,10 @@ class ScNoteDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
 
+const fileUpload = FileInterceptor('file', { limits: { fileSize: dossierMaxFileBytes() + 1, files: 1, parts: 2 } });
+const fileUploadBody = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
+const file = (dto: ScHeaderDto) => (dto.fileId === undefined ? undefined : { fileId: dto.fileId, session: dto.fileSession });
+
 @ApiTags('sales-contracts')
 @ApiBearerAuth()
 @Controller()
@@ -99,7 +109,7 @@ export class SalesContractsController {
   @Post('sales-contracts')
   @RequirePermissions('SALES_CONTRACT.CREATE')
   create(@Req() req: AuthedRequest, @Body() dto: CreateScDto) {
-    return this.svc.create(req.user, dto.customerId, dto.responsibleSalesUserId ?? null, dto.lines ?? [], dto.ownerOrgUnitId);
+    return this.svc.create(req.user, dto.customerId, dto.responsibleSalesUserId ?? null, dto.lines ?? [], dto.ownerOrgUnitId, file(dto));
   }
 
   @Post('sales-contracts/:id/lines')
@@ -148,7 +158,7 @@ export class SalesContractsController {
   @HttpCode(204)
   @RequirePermissions('SALES_CONTRACT.CREATE')
   update(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateScDto) {
-    return this.svc.update(req.user, id, dto.version, dto.customerId, dto.responsibleSalesUserId, dto.lines);
+    return this.svc.update(req.user, id, dto.version, dto.customerId, dto.responsibleSalesUserId, dto.lines, file(dto));
   }
 
   @Post('sales-contracts/:id/activate')
@@ -169,6 +179,25 @@ export class SalesContractsController {
   @RequirePermissions('SALES_CONTRACT.CREATE')
   cancel(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelScDto) {
     return this.svc.cancel(req.user, id, dto.version, dto.reason);
+  }
+
+  @Post('sales-contracts/file-staging/:session')
+  @RequirePermissions('SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE')
+  @ApiConsumes('multipart/form-data') @ApiBody(fileUploadBody)
+  @UseInterceptors(fileUpload)
+  stageFile(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @UploadedFile(new ParseFilePipe()) upload: IncomingDossierFile) {
+    return this.svc.stageFile(req.user, session, upload);
+  }
+
+  @Get('sales-contracts/:id/files/:fileId')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async downloadFile(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Param('fileId', ParseIntPipe) fileId: number) {
+    const f = await this.svc.downloadFile(req.user, id, fileId);
+    const name = encodeURIComponent(f.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
+    return new StreamableFile(f.stream, { type: f.mediaType, length: f.size, disposition: "attachment; filename*=UTF-8''" + name });
   }
 
   @Post('sales-contracts/:id/notes')

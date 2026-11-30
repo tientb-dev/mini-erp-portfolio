@@ -142,6 +142,37 @@ describe('Sales contract detail', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
   });
 
+  it('Chốt without a contract file shows the error at the file field and does not call activate (OA6.2)', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT', { responsibleSalesUserId: 2, contractFile: null }), ...common });
+    renderAt('/sales-contracts/4');
+    expect(await screen.findByText('Không bắt buộc khi lưu nháp; bắt buộc khi chốt hợp đồng.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Chốt hợp đồng' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Vui lòng đính kèm file hợp đồng trước khi chốt.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it('header dialog stages the chosen file and saves it with its upload session (OA6.2)', async () => {
+    const current = { id: 5, name: 'old.pdf', mediaType: 'application/pdf', size: 1024 };
+    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT', { contractFile: current }), ...common });
+    const ok = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let staged = '';
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!url.includes('/file-staging/')) return ok(input, init);
+      staged = url.replace(/^.*\/file-staging\//, '');
+      return new Response(JSON.stringify({ id: 7, name: 'hd.pdf', mediaType: 'application/pdf', size: 2048 }), { status: 201 });
+    });
+    renderAt('/sales-contracts/4');
+    expect(await screen.findByText('old.pdf')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa thông tin' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('File hợp đồng'), { target: { files: [new File(['%PDF'], 'hd.pdf', { type: 'application/pdf' })] } });
+    expect(await within(dialog).findByText('hd.pdf (2 KB)')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({ url: '/sales-contracts/4', body: { customerId: 8, fileId: 7, fileSession: staged, version: 2 } }));
+  });
+
   it('cancel requires a reason and sends it with the version (OA6.1 D03)', async () => {
     const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
     renderAt('/sales-contracts/4');

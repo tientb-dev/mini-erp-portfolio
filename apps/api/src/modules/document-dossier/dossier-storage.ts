@@ -38,7 +38,8 @@ export class DossierStorage implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async stage(actor: number, context: string, typeId: number, file: IncomingDossierFile) {
+  /** `typeId` is null for files outside dossier configuration (HĐ contract file, OA6.2). */
+  async stage(actor: number, context: string, typeId: number | null, file: IncomingDossierFile) {
     if (file.buffer.length > dossierMaxFileBytes()) throw new PayloadTooLargeException();
     const utf8Name = Buffer.from(file.originalname, 'latin1').toString('utf8');
     const name = (utf8Name.includes('\ufffd') ? file.originalname : utf8Name)
@@ -85,11 +86,11 @@ export class DossierStorage implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async claim(m: EntityManager, id: number, actor: number, context: string, typeId: number): Promise<DossierFile> {
+  async claim(m: EntityManager, id: number, actor: number, context: string, typeId: number | null): Promise<DossierFile> {
     const [file]: (DossierFile & { key: string })[] = await m.query(`
       SELECT id, original_name AS name, media_type AS "mediaType", size_bytes::int AS size, storage_key AS key
       FROM document_dossier_files WHERE id = $1 AND uploaded_by = $2 AND staging_context = $3
-        AND staging_type_id = $4 AND committed_at IS NULL AND expires_at > now() FOR UPDATE`, [id, actor, context, typeId]);
+        AND staging_type_id IS NOT DISTINCT FROM $4 AND committed_at IS NULL AND expires_at > now() FOR UPDATE`, [id, actor, context, typeId]);
     if (!file) throw new NotFoundException('Temporary dossier file is unavailable or has expired');
     await this.assertPresent(file.key);
     await m.query('UPDATE document_dossier_files SET committed_at = now(), expires_at = NULL WHERE id = $1', [id]);

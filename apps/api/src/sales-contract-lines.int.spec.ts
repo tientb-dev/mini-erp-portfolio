@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { SalesContractLineUom1732320000000 } from './database/migrations/1732320000000-SalesContractLineUom';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment, attachContractFile } from './test-utils';
 
 /** PR #16: header-only DRAFT, one line saved per call, UoM from the catalog, list search/filter/paging. */
 describe('Sales contract lines (integration)', () => {
@@ -260,6 +260,7 @@ describe('Sales contract lines (integration)', () => {
     expect(d).toMatchObject({ status: 'DRAFT', lines: [] });
     expect((await post(sales, `/sales-contracts/${sc}/activate`).expect(422)).body.code).toBe('SALES_CONTRACT_NO_LINES');
     await post(sales, `/sales-contracts/${sc}/lines`, { ...line('A'), version: d.version }).expect(201);
+    await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
   });
 
@@ -312,6 +313,7 @@ describe('Sales contract lines (integration)', () => {
     await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'r' }).expect(201);
     expect((await del(sales, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(409)).body.code).toBe('RECORD_IN_USE');
 
+    await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
     d = (await get(sales, `/sales-contracts/${sc}`)).body;
     expect((await post(sales, `/sales-contracts/${sc}/lines`, { ...line('B'), version: d.version }).expect(409)).body.code).toBe('INVALID_STATUS');
@@ -383,6 +385,7 @@ describe('Sales contract lines (integration)', () => {
   it('lists the PRs of one contract by sales_contract_id', async () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     const sc = (await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: salesId, lines: [line('A', 3)] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
     const lineId = (await get(sales, `/sales-contracts/${sc}`)).body.lines[0].id;
     const [{ id: productId }] = await ds.query(`SELECT id FROM products WHERE part_number = 'PN-L1'`);

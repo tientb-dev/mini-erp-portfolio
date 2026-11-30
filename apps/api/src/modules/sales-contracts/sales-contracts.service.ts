@@ -9,6 +9,10 @@ import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
 import { CatalogFacade } from '../master-data/catalog.facade';
+import { DossierStorage, IncomingDossierFile } from '../document-dossier/dossier-storage';
+
+/** Contract file change (OA6.2 D02): `fileId` null removes, a number claims a file staged under `session`. */
+export interface ScFileInput { fileId: number | null; session?: string }
 
 export interface ScLineInput { id?: number; productId?: number | null; temporaryProductId?: number | null; itemDescription?: string | null; itemCode: string; itemName: string; unitOfMeasureId: number; quantity: number }
 
@@ -29,10 +33,13 @@ interface ScAssignmentRow {
   customer_id: number;
   created_by: number;
   owner_org_unit_id: number | null;
+  contract_file_id: number | null;
   responsible_sales_user_id: number | null;
   responsible_pm_user_id: number | null;
 }
-const assignmentColumns = 'status, version, customer_id, created_by, responsible_sales_user_id, responsible_pm_user_id, owner_org_unit_id';
+const assignmentColumns = 'status, version, customer_id, created_by, responsible_sales_user_id, responsible_pm_user_id, owner_org_unit_id, contract_file_id';
+const fileContext = (session: string) => 'SC:' + session.toLowerCase();
+const fileJson = `CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id', f.id, 'name', f.original_name, 'mediaType', f.media_type, 'size', f.size_bytes) END`;
 
 function assignmentDraft(row: ScAssignmentRow, slot: Slot, userId: number | null): ScopeDraft {
   return {
@@ -158,7 +165,7 @@ export class SalesContractFacade {
 /** HĐ (DRAFT/ACTIVE/CANCELED, no approval workflow) and deliverable products per line (ADR-0009). */
 @Injectable()
 export class SalesContractsService {
-  constructor(private readonly ds: DataSource) {}
+  constructor(private readonly ds: DataSource, private readonly storage: DossierStorage) {}
 
   assignmentCandidates(user: CurrentUser, query: { q?: string; candidateId?: number; page?: number; pageSize?: number },
     context: { ownerOrgUnitId?: number | null } | { id: number; slot: Slot; version: number }) {
@@ -210,7 +217,7 @@ export class SalesContractsService {
     }
   }
 
-  create(user: CurrentUser, customerId: number, responsibleSalesUserId: number | null, lines: ScLineInput[], ownerOrgUnitId?: number | null) {
+  create(user: CurrentUser, customerId: number, responsibleSalesUserId: number | null, lines: ScLineInput[], ownerOrgUnitId?: number | null, file?: ScFileInput) {
     return this.ds.transaction(async (m) => {
       const s = await loadDataScope(m, user.id, true);
       const owner = await ownerOrgUnit(m, user.id, ownerOrgUnitId);
@@ -227,6 +234,7 @@ export class SalesContractsService {
         [number, customerId, responsibleSalesUserId, user.id, owner],
       );
       for (const l of lines) await this.insertLine(m, sc.id, l);
+      if (file?.fileId) await this.setFile(m, user, sc.id, null, file);
       await appendActivity(m, 'SALES_CONTRACT', sc.id, 'CREATE', user.id, undefined, { nextStatus: 'DRAFT', metadata: { after: await this.state(m, sc.id) } });
       return { id: sc.id as number, documentNumber: number };
     });
@@ -239,7 +247,7 @@ export class SalesContractsService {
    */
   /** `responsibleSalesUserId`: undefined keeps the current value, null clears it, a number assigns it (validated). */
   /** `lines`: undefined keeps the lines untouched (header-only edit); an array replaces them as described above. */
-  update(user: CurrentUser, id: number, version: number, customerId: number, responsibleSalesUserId: number | null | undefined, lines?: ScLineInput[]) {
+  update(user: CurrentUser, id: number, version: number, customerId: number, responsibleSalesUserId: number | null | undefined, lines?: ScLineInput[], file?: ScFileInput) {
     return this.ds.transaction(async (m) => {
       const { s, sc: current } = await this.lockDraft(m, user, id, version);
       const before = await this.state(m, id);
@@ -263,6 +271,7 @@ export class SalesContractsService {
                 version = version + 1, updated_by = $3, updated_at = now() WHERE id = $1`,
         [id, customerId, user.id, responsibleSalesUserId ?? null, changesSales],
       );
+      if (file) await this.setFile(m, user, id, current.contract_file_id, file);
       await this.recordChanges(m, id, user.id, before);
     });
   }
@@ -436,6 +445,7 @@ export class SalesContractsService {
       if (!hasLines) throw new BusinessError('SALES_CONTRACT_NO_LINES', 'Add at least one line before activating the contract');
       if (sc.responsible_sales_user_id === null) throw new BusinessError('RESPONSIBLE_SALES_REQUIRED', 'Assign a responsible sales before activating the contract');
       await this.assertCandidate(m, 'SALES', sc.responsible_sales_user_id, assignmentDraft(sc, 'SALES', sc.responsible_sales_user_id));
+      if (sc.contract_file_id === null) throw new BusinessError('CONTRACT_FILE_REQUIRED', 'Attach the contract file before activating the contract');
       await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
       await appendActivity(m, 'SALES_CONTRACT', id, 'ACTIVATE', user.id, undefined, { previousStatus: 'DRAFT', nextStatus: 'ACTIVE',
         metadata: { before: { status: 'DRAFT', version: sc.version }, after: { status: 'ACTIVE', version: sc.version + 1 } } });
@@ -484,12 +494,50 @@ export class SalesContractsService {
     });
   }
 
+  /** Claims a staged file (Common staging) as the current contract file, or clears it; the caller holds the DRAFT lock. */
+  private async setFile(m: EntityManager, user: CurrentUser, id: number, current: number | null, file: ScFileInput) {
+    if (file.fileId === current) return;
+    let fileId: number | null = null;
+    if (file.fileId !== null) {
+      if (!file.session) throw new BusinessError('CONTRACT_FILE_SESSION_REQUIRED', 'A staged contract file needs its upload session', HttpStatus.BAD_REQUEST);
+      fileId = (await this.storage.claim(m, file.fileId, user.id, fileContext(file.session), null)).id;
+    }
+    // The replaced file stays committed: History keeps pointing at it and cleanup only removes uncommitted files.
+    await m.query('UPDATE sales_contracts SET contract_file_id = $2 WHERE id = $1', [id, fileId]);
+  }
+
+  /** Staging writes outside any transaction; scope, DRAFT and H-01 are checked when the contract is saved. */
+  stageFile(user: CurrentUser, session: string, file: IncomingDossierFile) {
+    if (!user.permissions.includes(VIEW) || !user.permissions.includes(CREATE)) throw new ForbiddenException(`Missing permission: ${CREATE}`);
+    return this.storage.stage(user.id, fileContext(session), null, file);
+  }
+
+  /**
+   * Current or historical contract file under the detail's read rule (OA3: out of scope → 404, no VIEW → 403);
+   * the file row is locked FOR SHARE in the same transaction, the stream is read after commit.
+   */
+  downloadFile(user: CurrentUser, id: number, fileId: number) {
+    return this.ds.transaction('REPEATABLE READ', async (m) => {
+      await assertCanRead(m, await loadDataScope(m, user.id), VIEW, SC_SOURCE, id);
+      const [file]: { name: string; mediaType: string; size: number; key: string }[] = await m.query(
+        `SELECT f.original_name AS name, f.media_type AS "mediaType", f.size_bytes::int AS size, f.storage_key AS key
+           FROM document_dossier_files f WHERE f.id = $2 AND f.committed_at IS NOT NULL AND (
+             EXISTS (SELECT 1 FROM sales_contracts s WHERE s.id = $1 AND s.contract_file_id = f.id)
+             OR EXISTS (SELECT 1 FROM approval_histories h WHERE h.document_type = 'SALES_CONTRACT' AND h.document_id = $1
+               AND jsonb_path_exists(h.metadata, '$.**.contractFile.id ? (@ == $f)', jsonb_build_object('f', f.id))))
+           FOR SHARE OF f`, [id, fileId]);
+      if (!file) throw new NotFoundException('Contract file not found');
+      return { name: file.name, mediaType: file.mediaType, size: file.size, stream: await this.storage.open(file.key) };
+    });
+  }
+
   /** Business state kept in History (OA6 D05): header values and line snapshots. */
   private async state(m: EntityManager, id: number): Promise<ScState> {
     const [header] = await m.query(
       `SELECT s.status, s.customer_id AS "customerId", c.name AS "customerName",
-              s.responsible_sales_user_id AS "responsibleSalesUserId", u.full_name AS "responsibleSalesName"
+              s.responsible_sales_user_id AS "responsibleSalesUserId", u.full_name AS "responsibleSalesName", ${fileJson} AS "contractFile"
          FROM sales_contracts s JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = s.responsible_sales_user_id
+         LEFT JOIN document_dossier_files f ON f.id = s.contract_file_id
         WHERE s.id = $1`, [id]);
     const lines = await m.query(
       `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription",
@@ -505,8 +553,14 @@ export class SalesContractsService {
     const after = await this.state(m, id);
     const record = (action: string, metadata: Record<string, unknown>) =>
       appendActivity(m, 'SALES_CONTRACT', id, action, actorId, undefined, { metadata });
-    const header = diff(before.header, after.header);
+    const { contractFile: fileBefore, ...headerBefore } = before.header;
+    const { contractFile: fileAfter, ...headerAfter } = after.header;
+    const header = diff(headerBefore, headerAfter);
     if (header) await record('UPDATE_HEADER', header);
+    if (JSON.stringify(fileBefore) !== JSON.stringify(fileAfter)) {
+      await record('CONTRACT_FILE', { fileAction: fileAfter ? (fileBefore ? 'REPLACE' : 'UPLOAD') : 'REMOVE',
+        before: { contractFile: fileBefore }, after: { contractFile: fileAfter } });
+    }
     const now = new Map(after.lines.map((l) => [l.id, l]));
     const old = new Map(before.lines.map((l) => [l.id, l]));
     for (const l of before.lines) if (!now.has(l.id)) await record('DELETE_LINE', { lineId: l.id, before: l });
@@ -581,9 +635,11 @@ export class SalesContractsService {
                 s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
                 pm.full_name AS "responsiblePmName",
                 s.updated_at AS "updatedAt", (SELECT full_name FROM users WHERE id = s.updated_by) AS "updatedByName",
-                s.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = s.owner_org_unit_id) AS "ownerOrgUnitName"
+                s.owner_org_unit_id AS "ownerOrgUnitId", (SELECT code || ' · ' || name FROM org_units WHERE id = s.owner_org_unit_id) AS "ownerOrgUnitName",
+                ${fileJson} AS "contractFile"
            FROM sales_contracts s JOIN customers c ON c.id = s.customer_id JOIN users u ON u.id = s.created_by
-           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id WHERE s.id = $1`,
+           LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id
+           LEFT JOIN document_dossier_files f ON f.id = s.contract_file_id WHERE s.id = $1`,
         [id],
       );
       if (!sc) throw new NotFoundException();

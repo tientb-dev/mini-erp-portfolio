@@ -2,7 +2,7 @@ import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID as pcs } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID as pcs, attachContractFile } from './test-utils';
 
 const PW = 'initial passphrase 1';
 const VIEW = 'SALES_CONTRACT.VIEW';
@@ -173,6 +173,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     // The responsible Sales may act once assigned (same unit, so the colleague keeps scope after the change).
     await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId, responsibleSalesUserId: colleague.id }).expect(204);
     await post(colleague.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201);
+    await attachContractFile(ds, sc);
     await post(colleague.token, `/sales-contracts/${sc}/activate`).expect(204);
     // ACTIVE: cancel needs scope only (H-01 is a DRAFT rule); outside scope still 404.
     await post(outsider.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(404);
@@ -211,6 +212,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     const wide = await employee([respView, await role([CREATE], { [CREATE]: ['ALL'] })]);
     const scA = (await create(admin, { responsibleSalesUserId: narrow.id }).expect(201)).body.id as number;
     const scB = (await create(admin, { responsibleSalesUserId: wide.id }).expect(201)).body.id as number;
+    for (const id of [scA, scB]) await attachContractFile(ds, id);
     for (const id of [scA, scB]) await post(admin, `/sales-contracts/${id}/activate`).expect(204); // admin is the creator
     await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND scope_type = 'RESPONSIBLE'`, [creatorView]);
     // Responsible but VIEW scope CREATOR only: not offered.
@@ -310,6 +312,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const url = `/sales-contracts/${sc}/notes`;
 
       await post(reader.token, url, { body: '  draft note  ' }).expect(204); // VIEW only: no CREATE needed
+      await attachContractFile(ds, sc);
       await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
       await post(reader.token, url, { body: 'active note' }).expect(204);
       await cancel(creator.token, sc, (await detail(sc)).version).expect(204);
@@ -352,6 +355,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const added = (await post(creator.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201)).body.id;
       await patch(creator.token, `/sales-contract-lines/${lineId}`, { ...line, quantity: 3, version: await v() }).expect(204);
       await http().delete(`/sales-contract-lines/${added}?version=${await v()}`).set(as(creator.token)).expect(204);
+      await attachContractFile(ds, sc);
       await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
       const version = await v();
       await cancel(creator.token, sc, version, '  Customer withdrew  ').expect(204);
@@ -397,6 +401,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const u = await unit();
       const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] })], [u]);
       const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
+      await attachContractFile(ds, sc);
       await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
       const v = (await detail(sc)).version as number;
 

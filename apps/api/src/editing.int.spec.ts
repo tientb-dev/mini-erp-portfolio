@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment, attachContractFile } from './test-utils';
 import { prFixturePrice, pricedPr, prContext, prSubmission } from './test-utils';
 
 /** Editing HĐ (DRAFT) and PR/PO/GRR (DRAFT/REJECTED): limits, versions, RBAC, warehouse scope, history (IM18). */
@@ -54,6 +54,7 @@ describe('Document editing (integration)', () => {
 
   async function activeContract(qty = 10) {
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(qty)] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
     const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
     return { sc: sc as number, lineId: line.id as number };
@@ -127,6 +128,7 @@ describe('Document editing (integration)', () => {
     expect(d.responsibleSalesUserId).toBeNull();
     expect((await post(sales, `/sales-contracts/${sc}/activate`).expect(422)).body.code).toBe('RESPONSIBLE_SALES_REQUIRED');
     await patch(sales, `/sales-contracts/${sc}`, { version: d.version, customerId, responsibleSalesUserId: salesId, lines: [scLine(1)] }).expect(204);
+    await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
     d = (await get(sales, `/sales-contracts/${sc}`)).body;
     expect(d).toMatchObject({ status: 'ACTIVE', responsibleSalesUserId: salesId, responsibleSalesName: 'Nhân viên Sales' });
@@ -169,6 +171,7 @@ describe('Document editing (integration)', () => {
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [scLine(1)] }).expect(409)).body.code).toBe('STALE_VERSION');
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: after.version, customerId, lines: [...after.lines.map((l: { id: number }) => ({ id: l.id, ...scLine(1) })), { id: 999999, ...scLine(1) }] }).expect(409)).body.code)
       .toBe('LINE_NOT_EDITABLE');
+    await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
     const active = (await get(admin, `/sales-contracts/${sc}`)).body;
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: active.version, customerId, lines: [scLine(1)] }).expect(409)).body.code).toBe('INVALID_STATUS');
@@ -176,6 +179,7 @@ describe('Document editing (integration)', () => {
 
   it('PR: creator edits DRAFT (product → UoM snapshot); REJECTED stays REJECTED until resubmitted and approved again', async () => {
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(10, 'A'), scLine(10, 'B')] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
     const [lineId, lineB] = (await get(admin, `/sales-contracts/${sc}`)).body.lines.map((l: { id: number }) => l.id);
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId: p1, quantity: 3 }] }).expect(201)).body.id;
@@ -219,6 +223,7 @@ describe('Document editing (integration)', () => {
   });
   it('PR: duplicate product and contract mappings stay separate', async () => {
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(5, 'A'), scLine(5, 'B')] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
     const [a, b] = (await get(admin, `/sales-contracts/${sc}`)).body.lines.map((l: { id: number }) => l.id);
     const dup = [{ salesContractLineId: a, productId: p1, quantity: 1 }, { salesContractLineId: a, productId: p2, quantity: 2 }];

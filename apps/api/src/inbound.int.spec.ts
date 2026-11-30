@@ -1,4 +1,4 @@
-import { pricedPr } from './test-utils';
+import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -61,6 +61,7 @@ describe('Inbound chain and GR (integration)', () => {
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'R', itemName: 'Router', unitOfMeasureId: pcs, quantity: 100 }, { itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: 100 }],
     }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(creator, `/sales-contracts/${sc}/activate`).expect(204);
     const scLines = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
     const pr = (await post(creator, '/purchase-requisitions', {
@@ -257,6 +258,7 @@ describe('Inbound chain and GR (integration)', () => {
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 10 }, { itemCode: 'B', itemName: 'B', unitOfMeasureId: pcs, quantity: 5 }],
     }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(creator, `/sales-contracts/${sc}/activate`).expect(204);
     const scLines = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
     const pr = (await post(creator, '/purchase-requisitions', {

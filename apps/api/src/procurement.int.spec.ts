@@ -1,6 +1,6 @@
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
-import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup } from './test-utils';
+import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -49,6 +49,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
 
   async function activeContract(qty = 10, salesId?: number) {
     const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId ?? (await get(admin, '/auth/me')).body.id, lines: [{ itemCode: 'SW', itemName: 'Switch 24 port', unitOfMeasureId: pcs, quantity: qty }] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
     await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
     const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
     return { sc: sc as number, lineId: line.id as number };

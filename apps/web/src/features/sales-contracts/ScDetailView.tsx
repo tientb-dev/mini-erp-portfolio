@@ -16,6 +16,7 @@ import { LineAction, ScLinesTab } from './ScLinesTab';
 import { ScPrsTab } from './ScPrsTab';
 import { ScStatusChip } from './ScStatusChip';
 import { listUrl, ScDetail } from './types';
+import { downloadContractFile, fileSize } from './contract-file';
 
 /** Label above value; an optional second line (code, time) in the muted colour. */
 function InfoItem({ label, value, detail, muted }: { label: string; value: string; detail?: string; muted?: boolean }) {
@@ -40,6 +41,7 @@ export function ScDetailView({ id }: { id: number }) {
   const me = useMe();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [result, setResult] = useState<ActionResult>();
+  const [fileError, setFileError] = useState(false);
   const closeResult = useCallback(() => setResult(undefined), []);
   const sc = useQuery({ queryKey: ['sc', id], queryFn: () => api<ScDetail>(`/sales-contracts/${id}`) });
   const scopeDenied = sc.error instanceof ApiError && [403, 404].includes(sc.error.status);
@@ -72,7 +74,8 @@ export function ScDetailView({ id }: { id: number }) {
         {manage && <Button variant="outlined" color="error" onClick={() => setDialog({ kind: 'cancel' })}>{t('sc.cancel')}</Button>}
         {assignPm && <Button variant="outlined" startIcon={<EditOutlined />} onClick={() => setDialog({ kind: 'pm' })}>Phân công PM</Button>}
         {actions}
-        {draft && manage && <Button variant="contained" disabled={Boolean(blocker)} onClick={() => setDialog({ kind: 'activate' })}>{t('sc.activate')}</Button>}
+        {draft && manage && <Button variant="contained" disabled={Boolean(blocker)}
+          onClick={() => (d.contractFile ? setDialog({ kind: 'activate' }) : setFileError(true))}>{t('sc.activate')}</Button>}
       </Stack>
     </Stack>
   );
@@ -90,6 +93,21 @@ export function ScDetailView({ id }: { id: number }) {
               <InfoItem label={t('gr.createdBy')} value={d.createdByName} detail={fmtDate(d.createdAt)} />
               <InfoItem label={t('sc.updatedBy')} value={(d.updatedAt && d.updatedByName) || '—'} detail={d.updatedAt ? fmtDate(d.updatedAt) : undefined} />
               <InfoItem label={t('scope.owner')} value={d.ownerOrgUnitName ?? t('scope.noOwner')} />
+              <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                <Typography variant="body2" color="text.secondary">{t('sc.contractFile')}</Typography>
+                {d.contractFile ? (
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Typography sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>{d.contractFile.name}</Typography>
+                    <Button size="small" onClick={() => void downloadContractFile(d.id, d.contractFile!)}>{t('sc.downloadFile')}</Button>
+                  </Stack>
+                ) : <Typography sx={{ fontWeight: 500, color: 'text.secondary' }}>{t('sc.noContractFile')}</Typography>}
+                {d.contractFile && <Typography variant="body2" color="text.secondary">{fileSize(d.contractFile.size)}</Typography>}
+                {!d.contractFile && draft && (
+                  <Typography variant="body2" role={fileError ? 'alert' : undefined} color={fileError ? 'error' : 'text.secondary'}>
+                    {t(fileError ? 'sc.activateNeedFile' : 'sc.contractFileHint')}
+                  </Typography>
+                )}
+              </Stack>
             </Box>
           </Paper>
           <DetailTabs tabs={[

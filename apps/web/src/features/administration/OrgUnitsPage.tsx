@@ -85,12 +85,15 @@ export function OrgUnitsPage({ initialId }: { initialId?: number }) {
     rememberedExpanded = value;
     return value;
   });
-  // F29: a deep link or a selection always shows the selected unit: open its ancestors and bring it into view.
-  const revealed = useRef<number | undefined>(undefined);
+  // F29: a deep link, a selection or a move always shows the selected unit: open its ancestors and bring it into view.
+  // Keyed by the unit's ancestor path, so a move to another parent opens the new branch too.
+  const revealed = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!initialId || !nodes.length || revealed.current === initialId) return;
-    revealed.current = initialId;
+    if (!initialId || !nodes.length) return;
     const ancestors = pathTo(nodes, initialId).slice(0, -1).map(n => n.id);
+    const key = `${initialId}:${ancestors.join('/')}`;
+    if (revealed.current === key) return;
+    revealed.current = key;
     if (ancestors.some(id => !expanded.has(id))) setExpanded(previous => new Set([...previous, ...ancestors]));
     requestAnimationFrame(() => document.querySelector(`[data-org-node="${initialId}"]`)?.scrollIntoView?.({ block: 'nearest' }));
   }, [initialId, nodes]);

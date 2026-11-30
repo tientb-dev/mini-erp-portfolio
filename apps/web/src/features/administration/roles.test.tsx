@@ -374,3 +374,15 @@ describe('Confirm Save reports who the change affects (F-OA1.3-18)', () => {
     expect(screen.queryByText(/Lưu thay đổi vai trò/)).toBeNull();
   });
 });
+
+describe('OA5.5 role history', () => {
+  it('names a data scope change and shows the scopes before and after', async () => {
+    const changed = { ...sales, history: [{ id: 9, action: 'SCOPES_UPDATED', createdAt: '2026-11-30T02:47:00Z', actorName: 'Admin',
+      metadata: { before: { 'PR.VIEW': ['CREATOR', 'RESPONSIBLE'] }, after: { 'PR.VIEW': ['CREATOR', 'RESPONSIBLE', 'ORG_UNIT_TREE'] } } }] };
+    serve({ ...base, 'GET /admin/roles/5': () => [200, changed] });
+    wrap(<RolesPage initialId={5} />, '/roles/5');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Lịch sử' }));
+    expect(screen.getByText('Đổi phạm vi dữ liệu')).toBeTruthy();
+    expect(screen.getByText(/Do mình tạo, Do mình phụ trách → Do mình tạo, Do mình phụ trách, Đơn vị và cấp dưới/)).toBeTruthy();
+  });
+});

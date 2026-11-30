@@ -220,6 +220,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
               nextCursor={loaded.historyCursor} render={items => <ActivityHistoryTable entries={items}
                 actionLabel={action => t(`roles.history.${action}`, { defaultValue: action })}
                 fieldLabel={field => t(`roles.${field}`, { defaultValue: field })}
+                formatItem={item => (typeof item === 'string' ? t(`scope.types.${item}`, { defaultValue: item }) : undefined)}
                 listLabel={(key, action) => t(`roles.historyList.${key}.${action.endsWith('REMOVED') ? 'removed' : action.endsWith('ADDED') ? 'added' : 'set'}`)} />} /> },
         ]} />
       </DetailPageLayout>

@@ -177,3 +177,22 @@ describe('OA5.4 organization refinements', () => {
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
   });
 });
+
+describe('OA5.5 regression', () => {
+  it('F29: after a move the selected unit stays visible under its new parent', async () => {
+    const original = nodes.map(n => ({ ...n }));
+    try {
+      serve();
+      wrap(<OrgUnitsPage initialId={3} />, '/org-units/3');
+      expect(await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+      // The saved move refreshes the tree: KD1 now sits under a new, so far collapsed, parent.
+      nodes.push({ id: 5, code: 'MH', name: 'Mua hàng', parentId: 1, isActive: true, version: 1 });
+      nodes.find(n => n.id === 3)!.parentId = 5;
+      fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+      expect(await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+      expect(screen.getByText('MH · Mua hàng')).toBeTruthy();
+    } finally {
+      nodes.splice(0, nodes.length, ...original);
+    }
+  });
+});

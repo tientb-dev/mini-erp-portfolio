@@ -48,5 +48,8 @@ export function DetailTabs({ tabs, value, onChange, below }: {
  */
 export function StickyPanelHeader({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
   return <Stack spacing={1} data-sticky-panel-header sx={[{ position: 'sticky', top: 0, zIndex: 2, pt: 2, pb: 1, bgcolor: 'background.paper',
-    boxShadow: theme => `0 1px 0 ${theme.palette.divider}` }, ...(Array.isArray(sx) ? sx : [sx])]}>{children}</Stack>;
+    // D12 (OA5.5): the panel can start at a fractional y; the scrolled rows and this sticky layer then round that edge
+    // differently and a sub-pixel seam of the rows shows above the header. A paper-coloured band above the header closes it
+    // (the panel clips it, so nothing outside the panel changes).
+    boxShadow: theme => `0 -4px 0 ${theme.palette.background.paper}, 0 1px 0 ${theme.palette.divider}` }, ...(Array.isArray(sx) ? sx : [sx])]}>{children}</Stack>;
 }

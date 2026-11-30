@@ -215,7 +215,7 @@ const vi = {
     historyChange: '{{before}} → {{after}}', historyCopied: 'Sao chép từ {{code}}',
     history: { ROLE_CREATED: 'Tạo vai trò', ROLE_COPIED: 'Sao chép vai trò', ROLE_UPDATED: 'Sửa thông tin', PERMISSIONS_ADDED: 'Thêm quyền',
       PERMISSIONS_REMOVED: 'Gỡ quyền', USERS_ADDED: 'Thêm người dùng', USERS_REMOVED: 'Gỡ người dùng', ROLE_DEACTIVATED: 'Ngừng hoạt động',
-      ROLE_ACTIVATED: 'Kích hoạt lại' },
+      ROLE_ACTIVATED: 'Kích hoạt lại', SCOPES_UPDATED: 'Đổi phạm vi dữ liệu' },
   },
   users: {
     employeeCode: 'Mã nhân viên', fullName: 'Họ tên', username: 'Tên đăng nhập', email: 'Email', phone: 'Số điện thoại', password: 'Mật khẩu khởi tạo',
@@ -885,7 +885,7 @@ const en: typeof vi = {
     historyChange: '{{before}} → {{after}}', historyCopied: 'Copied from {{code}}',
     history: { ROLE_CREATED: 'Created', ROLE_COPIED: 'Copied', ROLE_UPDATED: 'Details changed', PERMISSIONS_ADDED: 'Permissions added',
       PERMISSIONS_REMOVED: 'Permissions removed', USERS_ADDED: 'Users added', USERS_REMOVED: 'Users removed', ROLE_DEACTIVATED: 'Deactivated',
-      ROLE_ACTIVATED: 'Activated' },
+      ROLE_ACTIVATED: 'Activated', SCOPES_UPDATED: 'Data scope changed' },
   },
   users: {
     employeeCode: 'Employee code', fullName: 'Full name', username: 'Username', email: 'Email', phone: 'Phone', password: 'Initial password',

@@ -20,3 +20,9 @@ it('keeps the panel padding for tabs without a sticky header', () => {
   render(<DetailTabs tabs={[{ key: 'a', label: 'A', content: <p>Nội dung</p> }]} />);
   expect(getComputedStyle(screen.getByRole('tabpanel')).paddingTop).toBe('16px');
 });
+
+it('D12: the sticky header covers the sub-pixel seam above it with a paper-coloured band', () => {
+  render(<DetailTabs tabs={[{ key: 'a', label: 'A', content: <StickyPanelHeader><span>x</span></StickyPanelHeader> }]} />);
+  const header = document.querySelector('[data-sticky-panel-header]')!;
+  expect(rulesFor(header).some(rule => /box-shadow:\s*0 -4px 0 #fff/i.test(rule))).toBe(true);
+});

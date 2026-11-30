@@ -38,6 +38,8 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
     const groupsBefore = await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id');
     const membersBefore = await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id');
+    await ds.undoLastMigration(); // PrWorkflowAssigneeRoleLabel (OA6.4): column back to department
+    expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pr_workflow_nodes' AND column_name = 'department'")).toEqual([{ n: 1 }]);
     await ds.undoLastMigration(); // LotPurchaseRequisitionLine (OA6.3c): no lots on this suite's DB
     await ds.undoLastMigration(); // RetireAvailableStockIssue (OA6.3b): only PR-based GIRs on this suite's DB
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code = 'GIR.SALES_CONFIRM'")).toEqual([{ n: 1 }]);
@@ -48,7 +50,8 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     await ds.undoLastMigration();
     expect(await ds.query('SELECT * FROM pr_candidate_pool_members')).toEqual([]);
     await ds.query("INSERT INTO pr_candidate_pool_members (pool, user_id) SELECT 'SALES', min(id) FROM users");
-    expect((await ds.runMigrations()).map(migration => migration.name)).toEqual(['RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000']);
+    expect((await ds.runMigrations()).map(migration => migration.name)).toEqual(['RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000', 'PrWorkflowAssigneeRoleLabel1734652800000']);
+    expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pr_workflow_nodes' AND column_name = 'assignee_role_label'")).toEqual([{ n: 1 }]);
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'SALES_CONTRACT.%_PRODUCT'")).toEqual([{ n: 0 }]);
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
     expect(await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id')).toEqual(groupsBefore);

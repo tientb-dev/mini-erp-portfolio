@@ -1,6 +1,6 @@
 # OA6.3c – Nguồn gốc lô hàng và lựa chọn lô khi xuất kho
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.3c. Thiết kế: [OA6.0 §3.3, §7](oa6.0-current-state-review.md) (D01, D11-N). Branch `feat/document-business-refinement`.
+**Trạng thái: BA ACCEPTED OA6.3c.** Thiết kế: [OA6.0 §3.3, §7](oa6.0-current-state-review.md) (D01, D11-N). Branch `feat/document-business-refinement`.
 
 ## 1. Truy xuất nguồn gốc lô
 

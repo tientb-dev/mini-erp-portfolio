@@ -323,3 +323,18 @@ describe('PO receipt status (C68–C68b)', () => {
     expect(screen.getByRole('gridcell', { name: '4' })).toBeTruthy();
   });
 });
+
+it('OA6.4: the workflow card shows the stored role snapshot of each assigned step under "Vai trò"', async () => {
+  const pr = {
+    id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'WAITING_FOR_APPROVE', actionPermissions: [], version: 2, approvalRound: 1,
+    createdBy: 1, createdByName: 'Sales', creatorRole: 'Sales HCM', assignedApproverId: 2, assignedApproverName: 'Approver',
+    createdAt: '2026-11-13T00:00:00Z', category: 'MATERIAL', children: [], history: [], notes: [], lines: [],
+    nodes: [{ step: 'APPROVAL', round: 1, assigneeName: 'Approver', assigneeRoleLabel: 'Trưởng phòng PM' },
+      { step: 'RECEIPT', round: 1, assigneeName: 'Buyer', assigneeRoleLabel: 'Mua hàng' }],
+  };
+  mockApi({ '/auth/me': { ...me(['PR.VIEW']), id: 9 }, '/purchase-requisitions/5': pr });
+  wrap(<PurchaseRequisitionsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  for (const role of ['Sales HCM', 'Trưởng phòng PM', 'Mua hàng']) expect(await screen.findByText(role)).toBeTruthy();
+  expect(screen.queryByText('Bộ phận')).toBeNull();
+});

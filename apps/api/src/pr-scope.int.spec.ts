@@ -324,8 +324,8 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const { body } = await post(creator.token, '/purchase-requisitions', prBody(sc, lineId, { route: 'PM' })).expect(201);
       const [{ id: receiver }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
       expect((await submit(creator.token, body.id, approver.id, receiver)).status).toBe(204);
-      expect(await ds.query("SELECT department FROM pr_workflow_nodes WHERE pr_id = $1 AND step = 'APPROVAL'", [body.id]))
-        .toEqual([{ department: name }]);
+      expect(await ds.query("SELECT assignee_role_label FROM pr_workflow_nodes WHERE pr_id = $1 AND step = 'APPROVAL'", [body.id]))
+        .toEqual([{ assignee_role_label: name }]);
     });
 
     it('ASSIGNED follows the real workflow: current, reassigned away, invalidated by recall, several rounds; reading never lets one act', async () => {
@@ -359,6 +359,13 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await includeAssignmentCandidate(ds, 'PM', dispatcher.id);
       await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, dispatcher.id)).expect(204);
       await post(dispatcher.token, `${path}/reassign`, { ...await ctx(), assigneeId: c.id, reason: 'Second handover' }).expect(204);
+      // OA6.4: reassign stores the new assignee's Role name as a snapshot; renaming the Role later does not change it.
+      const [{ label }] = await ds.query("SELECT assignee_role_label AS label FROM pr_workflow_nodes WHERE pr_id = $1 AND step = 'APPROVAL'", [id]);
+      expect(await ds.query('SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 AND r.name = $2', [c.id, label])).toHaveLength(1);
+      await ds.query(`UPDATE roles SET name = name || ' (renamed)' WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = $1)`, [c.id]);
+      const detail = JSON.stringify((await get(admin, path)).body);
+      expect(detail).toContain(`"assigneeRoleLabel":"${label}"`);
+      expect(detail).not.toContain('"department"');
       expect((await ds.query(`SELECT metadata->'from'->>'id' AS old FROM approval_histories
         WHERE document_type = 'PR' AND document_id = $1 AND action = 'REASSIGN' ORDER BY id`, [id])).map((row: { old: string }) => Number(row.old)))
         .toEqual([a.id, b.id]);

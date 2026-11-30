@@ -1,4 +1,5 @@
 import { ReactNode, useId, useState } from 'react';
+import type { SxProps, Theme } from '@mui/material';
 import { fillMedia } from '../../config/theme';
 import { Paper, Stack, Tab, Tabs } from '@mui/material';
 
@@ -31,10 +32,24 @@ export function DetailTabs({ tabs, value, onChange, below }: {
       </Tabs>
       <Stack role="tabpanel" id={`${id}-panel-${active.key}`} aria-labelledby={`${id}-tab-${active.key}`} spacing={1.5}
         // On fill pages the panel is the content scroller: header, tabs and footer stay reachable however long the content.
-        sx={{ p: 2, [fillMedia]: { flex: '0 1 auto', minHeight: 0, overflowY: 'auto', '& > :not([data-fill-grow])': { flexShrink: 0 } } }}>
+        // A sticky panel header must sit flush with the scroller's top edge: with padding above it, scrolled rows show through.
+        sx={{ p: 2, '&:has([data-sticky-panel-header])': { pt: 0 },
+          [fillMedia]: { flex: '0 1 auto', minHeight: 0, overflowY: 'auto', '& > :not([data-fill-grow])': { flexShrink: 0 } } }}>
         {active.content}
       </Stack>
       {below}
     </Paper>
   );
+}
+
+/**
+ * Toolbar that stays at the top of a DetailTabs panel while its content scrolls (COMMON-LIST-TOOLBAR-001). The panel drops
+ * its top padding for it (the header carries that space itself), so nothing scrolls above the header.
+ */
+export function StickyPanelHeader({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
+  return <Stack spacing={1} data-sticky-panel-header sx={[{ position: 'sticky', top: 0, zIndex: 2, pt: 2, pb: 1, bgcolor: 'background.paper',
+    // D12 (OA5.5): the panel can start at a fractional y; the scrolled rows and this sticky layer then round that edge
+    // differently and a sub-pixel seam of the rows shows above the header. A paper-coloured band above the header closes it
+    // (the panel clips it, so nothing outside the panel changes).
+    boxShadow: theme => `0 -4px 0 ${theme.palette.background.paper}, 0 1px 0 ${theme.palette.divider}` }, ...(Array.isArray(sx) ? sx : [sx])]}>{children}</Stack>;
 }

@@ -4,11 +4,13 @@ export { ActiveChip, ApprovalStatusChip, approvalTone, StatusChip } from './Stat
 export { ErrorAlert } from './ErrorAlert';
 export { DataTable } from './DataTable';
 export { FormDialog } from './FormDialog';
+export { ImpactConfirmDialog } from './ImpactConfirmDialog';
+export type { ImpactSection } from './ImpactConfirmDialog';
 export { Field } from './Field';
 export { FilterToolbar } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';
 export { DetailPageLayout } from './DetailPageLayout';
-export { DetailTabs } from './DetailTabs';
+export { DetailTabs, StickyPanelHeader } from './DetailTabs';
 export type { DetailTab } from './DetailTabs';
 export { PageBreadcrumbs } from './PageBreadcrumbs';
 export { ScrollTable } from './ScrollTable';

@@ -156,7 +156,15 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
     }
     const options = (await get(admin, '/admin/roles/user-options?q=sales').expect(200)).body;
     expect(options.items).toEqual(expect.arrayContaining([expect.objectContaining({ username: 'sales', isActive: true })]));
-    expect(Object.keys(options.items[0]).sort()).toEqual(['fullName', 'id', 'isActive', 'username']);
+    expect(Object.keys(options.items[0]).sort()).toEqual(['employeeCode', 'fullName', 'id', 'isActive', 'username']);
+    // D11: the employee code is listed and searchable; members of a role carry it too, username stays.
+    const salesCode = options.items.find((u: { username: string }) => u.username === 'sales').employeeCode as string;
+    expect(salesCode).toEqual(expect.any(String));
+    const byCode = (await get(admin, `/admin/roles/user-options?q=${encodeURIComponent(salesCode)}&sort=employeeCode`).expect(200)).body;
+    expect(byCode.items.map((u: { username: string }) => u.username)).toContain('sales');
+    const members = (await get(admin, `/admin/roles/${id}`).expect(200)).body.users as Record<string, unknown>[];
+    expect(members.length).toBeGreaterThan(0);
+    for (const member of members) expect(Object.keys(member).sort()).toEqual(['employeeCode', 'fullName', 'id', 'isActive', 'username']);
   });
 
   it('pages the user picker server-side with a stable total', async () => {

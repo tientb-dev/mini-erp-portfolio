@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../services/api-client';
 
 export interface CatalogPermission { code: string; module: string; name: string; description: string | null; adminOnly: boolean; supportedScopes: string[] }
-export interface RoleUser { id: number; username: string; fullName: string; isActive: boolean }
+export interface RoleUser { id: number; employeeCode: string; username: string; fullName: string; isActive: boolean }
+/** D11: a member is shown by employee code and full name. */
+export const memberLabel = (u: Pick<RoleUser, 'employeeCode' | 'fullName'>) => `${u.employeeCode} · ${u.fullName}`;
 export interface RoleRow {
   id: number; code: string; name: string; description: string | null; isActive: boolean; isSystem: boolean; userCount: number; permissionCount: number;
 }

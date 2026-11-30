@@ -11,9 +11,10 @@ export function EmploymentChip({ status, prominent }: { status: 'ACTIVE' | 'INAC
 }
 
 const ACCOUNT_TONE: Record<AccountStatus, StatusTone> = { ACTIVE: 'success', INACTIVE: 'muted', LOCKED: 'danger', NONE: 'neutral' };
-export function AccountChip({ status }: { status: AccountStatus }) {
+export function AccountChip({ status, prefix }: { status: AccountStatus; /** e.g. "Tài khoản" when shown beside the employment status. */ prefix?: string }) {
   const { t } = useTranslation();
-  return <StatusChip label={t(`users.account.${status}`)} tone={ACCOUNT_TONE[status]} />;
+  const label = t(`users.account.${status}`);
+  return <StatusChip label={prefix ? `${prefix}: ${label}` : label} tone={ACCOUNT_TONE[status]} />;
 }
 
 /** Yes-mark for a boolean column (primary unit, unit head): the same check on the User and Organization screens. */

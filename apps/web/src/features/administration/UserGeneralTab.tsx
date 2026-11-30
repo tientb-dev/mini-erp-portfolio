@@ -61,9 +61,23 @@ export function GeneralTab({ value, user, editing, creating, self, canManage, er
       {editing && !self ? input('fullName', 8, { required: true, max: 200 }) : read('fullName', 8, editing && self ? t('users.selfNameLocked') : undefined)}
       {editing ? input('email', 6, { max: 200 }) : read('email', 6)}
       {editing ? input('phone', 6, { max: 50 }) : read('phone', 6)}
-      <DocumentFormCell span={12}>
-        <Typography variant="subtitle2" sx={{ mt: 1.5, mb: 0.5 }}>{t('users.accountSection')}</Typography>
-      </DocumentFormCell>
+    </DocumentFormGrid>
+  );
+}
+
+/** Tài khoản (W3, OA5.3): sign-in account apart from the employee profile — initial account on Create, account actions after. */
+export function AccountTab({ value, user, editing, creating, self, canManage, errorOf, refs, onTouch, onChange, onResult, onChanged }: Parameters<typeof GeneralTab>[0]) {
+  const { t } = useTranslation();
+  const input = (field: Field, span: number, props: { required?: boolean; type?: string; helperText?: string; max: number }) => {
+    const error = errorOf(field);
+    return <DocumentFormCell span={span}>
+      <TextField fullWidth size="small" label={t(`users.${field}`)} value={value[field]} required={props.required} type={props.type}
+        error={Boolean(error)} helperText={error ?? props.helperText} inputRef={refs[field]} onBlur={() => onTouch(field)}
+        onChange={e => onChange({ [field]: e.target.value })} slotProps={{ htmlInput: { maxLength: props.max }, inputLabel: { shrink: true } }} />
+    </DocumentFormCell>;
+  };
+  return (
+    <DocumentFormGrid>
       {creating ? <>
         <DocumentFormCell span={12}>
           <FormControlLabel label={t('users.withAccount')} control={<Checkbox checked={value.withAccount}

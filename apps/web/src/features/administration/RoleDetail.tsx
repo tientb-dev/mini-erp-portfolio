@@ -2,17 +2,12 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, Switch, TextField,
-  Tooltip, Typography, Table, TableBody, TableCell, TableHead, TableRow,
-} from '@mui/material';
+import { Box, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ContentCopy from '@mui/icons-material/ContentCopyOutlined';
-import ExpandMore from '@mui/icons-material/ExpandMore';
 import PersonRemove from '@mui/icons-material/PersonRemoveOutlined';
 import type { GridColDef, GridPaginationModel } from '@mui/x-data-grid';
 import { api, ApiError } from '../../services/api-client';
 import { ActionResultDialog, ActiveChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog } from '../../shared/components';
-import { FilterToolbarItem } from '../../shared/components/FilterToolbar';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
@@ -23,15 +18,16 @@ import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
 import { effectiveAccessKey } from './EffectiveAccess';
-import { PermissionLabel, ScopeChips } from './scope-labels';
+import { initialPermissionView, PermissionEditor } from './PermissionEditor';
+import { changeSummary, memberChanges, permissionChanges, RoleSaveConfirm } from './RoleSaveConfirm';
+import { displayOrder } from './permission-objects';
 import { useMe } from '../identity';
-import { CatalogPermission, roleKey, RoleUser, usePermissionCatalog, useRole } from './api';
+import { roleKey, RoleUser, usePermissionCatalog, useRole } from './api';
 
 interface Draft { code: string; name: string; description: string; permissions: string[]; scopes?: Record<string, string[]>; users: RoleUser[] }
 type Field = 'code' | 'name';
 const CODE = /^[A-Z][A-Z0-9_]{1,49}$/;
-const scopesOf = (draft: Draft, code: string) => draft.scopes?.[code] ?? [];
-const sameSet = (a: (string | number)[], b: (string | number)[]) => a.length === b.length && a.every(x => b.includes(x));
+const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every(x => b.includes(x));
 
 /**
  * Create / View / Edit of one role (BA-UI-05) on the Common Full Page Detail (COMMON-DETAIL-PAGE-001): header with back,
@@ -62,6 +58,9 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   const [editRequested, setEditing] = useState(creating || startEditing);
   const editing = editRequested && canManage;
   const [tab, setTab] = useState('general');
+  // Search, filter and open modules of the permission table survive a tab switch; jump brings a missing scope into view.
+  const [permissionView, setPermissionView] = useState(initialPermissionView);
+  const [jump, setJump] = useState<{ code: string; seq: number }>();
   // FE-VALIDATION-001: errors show once a field was left or Save was pressed, never on opening Create.
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -82,9 +81,9 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   const system = Boolean(loaded?.isSystem) && !creating;
   const version = editBase?.version ?? loaded?.version;
   const missing = (catalog.data ?? []).filter(p => value?.permissions.includes(p.code)
-    && p.supportedScopes?.length && !scopesOf(value, p.code).length).map(p => p.code);
+    && p.supportedScopes?.length && !value.scopes?.[p.code]?.length).map(p => p.code);
   const dirty = Boolean(draft && initial && (draft.name !== initial.name || draft.description !== initial.description || draft.code !== initial.code
-    || permissionDiff(initial, draft).length > 0 || !sameSet(draft.users.map(u => u.id), initial.users.map(u => u.id))));
+    || permissionChanges(initial, draft, []).length > 0 || !sameSet(draft.users.map(u => u.id), initial.users.map(u => u.id))));
   const rules: Partial<Record<Field, string>> = value ? {
     ...(creating && !value.code.trim() ? { code: t('roles.codeRequired') } : creating && !CODE.test(value.code) ? { code: t('roles.codeRule') } : {}),
     ...(!value.name.trim() ? { name: t('roles.nameRequired') } : {}),
@@ -152,8 +151,9 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
     return <DetailPageLayout title={title} loading error={role.error ?? catalog.error} backTo={backTo} />;
   }
   const baseline = creating ? { ...initial!, permissions: [], scopes: {} } : initial!;
-  const impact = saveImpact(baseline, value, creating || (loaded?.isActive ?? true));
-  const diff = permissionDiff(baseline, value);
+  const changes = permissionChanges(baseline, value, catalog.data ?? []);
+  const members = memberChanges(baseline.users, value.users);
+  const infoChanged = value.name !== baseline.name || value.description !== baseline.description;
   const requestSave = () => {
     const first = (['code', 'name'] as Field[]).find(field => rules[field]);
     if (first) {
@@ -165,9 +165,12 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
     if (!system && missing.length) {
       setSubmitted(true);
       setTab('permissions');
+      const first = displayOrder(catalog.data ?? []).find(code => missing.includes(code))!;
+      setJump(previous => ({ code: first, seq: (previous?.seq ?? 0) + 1 }));
       return;
     }
-    if (diff.length || impact.usersAdded || impact.usersRemoved) {
+    // Name/description only: nothing about permissions or members to confirm (OA5.0 §10).
+    if (changes.length || members.added.length || members.removed.length) {
       setConfirmSave(true);
     } else save.mutate();
   };
@@ -199,14 +202,15 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
     <>
       <DetailPageLayout title={title} documentNumber={creating ? undefined : loaded?.code} backTo={backTo}
         status={!creating && loaded && <ActiveChip active={loaded.isActive} />}
-        subtitle={system ? t('roles.systemHint') : undefined} footer={footer || undefined}>
+        subtitle={system ? t('roles.systemHint') : undefined} footer={footer || undefined}
+        footerAside={editing && dirty ? t('roles.pendingChanges', { list: changeSummary(t, changes, members, infoChanged).join(' · ') }) : undefined}>
         <DetailTabs value={tab} onChange={setTab} tabs={[
           { key: 'general', label: t('roles.tabGeneral'), invalid: Boolean(errorOf('code') || errorOf('name')), content:
             <GeneralTab value={value} editing={editing} creating={creating}
               errorOf={errorOf} refs={fieldRefs} onTouch={field => setTouched(previous => ({ ...previous, [field]: true }))} onChange={update} /> },
           { key: 'permissions', label: t('roles.tabPermissions'), invalid: submitted && missing.length > 0, content:
-            <PermissionsTab catalog={catalog.data ?? []} selected={value.permissions} readOnly={!editing || system} system={system}
-              scopes={value.scopes ?? {}} missing={missing}
+            <PermissionEditor catalog={catalog.data ?? []} selected={value.permissions} readOnly={!editing || system} system={system}
+              scopes={value.scopes ?? {}} missing={missing} view={permissionView} onViewChange={setPermissionView} jump={jump}
               onChange={permissions => update({ permissions, scopes: Object.fromEntries(Object.entries(value.scopes ?? {}).filter(([code]) => permissions.includes(code))) })}
               onScopeChange={(code, scopes) => update({ scopes: { ...value.scopes, [code]: scopes } })} /> },
           { key: 'users', label: t('roles.tabUsers'), content:
@@ -216,28 +220,14 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
               nextCursor={loaded.historyCursor} render={items => <ActivityHistoryTable entries={items}
                 actionLabel={action => t(`roles.history.${action}`, { defaultValue: action })}
                 fieldLabel={field => t(`roles.${field}`, { defaultValue: field })}
+                formatItem={item => (typeof item === 'string' ? t(`scope.types.${item}`, { defaultValue: item }) : undefined)}
                 listLabel={(key, action) => t(`roles.historyList.${key}.${action.endsWith('REMOVED') ? 'removed' : action.endsWith('ADDED') ? 'added' : 'set'}`)} />} /> },
         ]} />
       </DetailPageLayout>
       {editing && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
-      {confirmSave && <FormDialog title={t('scope.confirm')} description={value.code + ' · ' + value.name} width={820} submitLabel={t('roles.save')} submitAction="save"
-        pending={save.isPending} canSubmit error={null} onClose={() => setConfirmSave(false)} onSubmit={() => save.mutate()}>
-        <SaveImpact impact={impact} />
-        {diff.length > 0 && <Table size="small">
-          <TableHead><TableRow>
-            <TableCell>{t('scope.functional')}</TableCell><TableCell>{t('scope.before')}</TableCell><TableCell>{t('scope.after')}</TableCell>
-          </TableRow></TableHead>
-          <TableBody>{diff.map(({ code, before, after }) => {
-            const permission = catalog.data?.find(p => p.code === code);
-            const display = (scopes: string[] | null) => scopes?.length ? <ScopeChips scopes={scopes} />
-              : t(scopes === null ? 'scope.notGranted' : permission?.supportedScopes?.length ? 'scope.missing' : 'scope.unscoped');
-            return <TableRow key={code}>
-              <TableCell component="th" scope="row"><PermissionLabel code={code} name={permission?.name} /></TableCell>
-              <TableCell>{display(before)}</TableCell><TableCell>{display(after)}</TableCell>
-            </TableRow>;
-          })}</TableBody>
-        </Table>}
-      </FormDialog>}
+      {confirmSave && <RoleSaveConfirm target={value.code + ' · ' + value.name} changes={changes} members={members}
+        active={creating || (loaded?.isActive ?? true)} catalog={catalog.data ?? []} pending={save.isPending}
+        onConfirm={() => save.mutate()} onClose={() => setConfirmSave(false)} />}
       {confirmStatus && loaded && <FormDialog title={t(loaded.isActive ? 'roles.deactivateTitle' : 'roles.activateTitle')}
         description={`${loaded.code} · ${loaded.name}`} submitLabel={t(loaded.isActive ? 'roles.deactivate' : 'roles.activate')}
         submitAction={loaded.isActive ? 'void' : 'confirm'} pending={status.isPending} canSubmit error={null}
@@ -277,122 +267,13 @@ function GeneralTab({ value, editing, creating, errorOf, refs, onTouch, onChange
   );
 }
 
-const permissionColumns = {
-  display: 'grid', gridTemplateColumns: 'minmax(0, 55fr) minmax(0, 45fr)',
-  gap: { xs: 1, sm: 2 }, alignItems: 'center', px: { xs: 1, sm: 2 }, py: 0.5,
-};
-
-function PermissionsTab({ catalog, selected, readOnly, system, scopes, missing, onChange, onScopeChange }: {
-  scopes: Record<string, string[]>; missing: string[]; onScopeChange: (code: string, scopes: string[]) => void;
-  catalog: CatalogPermission[]; selected: string[]; readOnly: boolean; system: boolean; onChange: (codes: string[]) => void;
-}) {
-  const { t } = useTranslation();
-  const [q, setQ] = useState('');
-  const [onlySelected, setOnlySelected] = useState(false);
-  const modules = [...new Set(catalog.map(p => p.module))];
-  const [open, setOpen] = useState<string[]>(modules);
-  const needle = q.trim().toLowerCase();
-  const visible = (p: CatalogPermission) => (!needle || p.name.toLowerCase().includes(needle) || p.code.toLowerCase().includes(needle))
-    && (!onlySelected || selected.includes(p.code));
-  const toggle = (code: string, checked: boolean) => onChange(checked ? [...selected, code] : selected.filter(c => c !== code));
-  return (
-    <Stack spacing={1.5}>
-      {/* COMMON-LIST-TOOLBAR-001: the controls of a long list stay in view (sticky at the top of the one panel scroller). */}
-      {/* The panel's own padding (spacing 2) is covered too, so rows never show above the pinned toolbar. */}
-      <Stack spacing={1.5} data-permission-toolbar sx={{ position: 'sticky', top: theme => theme.spacing(-2), mt: -2, pt: 2, zIndex: 2, bgcolor: 'background.paper', pb: 1.5,
-        boxShadow: theme => `0 1px 0 ${theme.palette.divider}` }}>
-        {missing.length > 0 && <Alert severity="warning">{t('scope.requiredPermissions', { codes: missing.join(', ') })}</Alert>}
-        <Typography variant="caption" color="text.secondary">{t('scope.union')}</Typography>
-        {system && <Alert severity="info">{t('roles.systemPermissions')}</Alert>}
-        <FilterToolbar>
-          <SearchInput label={t('common.search')} placeholder={t('roles.permissionSearch')} value={q} onChange={setQ} sx={{ flex: '0 1 380px', minWidth: 220 }} />
-          <FilterToolbarItem>
-            <FormControlLabel sx={{ m: 0 }} control={<Switch checked={onlySelected} onChange={e => setOnlySelected(e.target.checked)} />} label={t('roles.onlySelected')} />
-          </FilterToolbarItem>
-          <FilterToolbarItem><Typography variant="body2" sx={{ fontWeight: 600 }}>{t('roles.totalSelected', { count: selected.length, total: catalog.length })}</Typography></FilterToolbarItem>
-          <FilterToolbarItem>
-            <Button size="small" onClick={() => setOpen(modules)}>{t('roles.expandAll')}</Button>
-            <Button size="small" onClick={() => setOpen([])}>{t('roles.collapseAll')}</Button>
-          </FilterToolbarItem>
-        </FilterToolbar>
-      </Stack>
-      {modules.map(module => {
-        const all = catalog.filter(p => p.module === module);
-        const shown = all.filter(visible);
-        if (!shown.length) return null;
-        const count = all.filter(p => selected.includes(p.code)).length;
-        const expanded = open.includes(module) || Boolean(needle);
-        return (
-          <Accordion key={module} disableGutters variant="outlined" expanded={expanded}
-            onChange={(_e, isOpen) => setOpen(previous => isOpen ? [...previous, module] : previous.filter(m => m !== module))}>
-            <AccordionSummary expandIcon={<ExpandMore />}>
-              <Typography sx={{ fontWeight: 600 }}>{t(`roles.modules.${module}`, { defaultValue: module })}</Typography>
-              <Typography color="text.secondary" sx={{ ml: 1 }}>{t('roles.selectedCount', { count, total: all.length })}</Typography>
-            </AccordionSummary>
-            <AccordionDetails sx={{ p: 0 }}>
-              <Box sx={{ ...permissionColumns, bgcolor: 'action.hover' }}>
-                <Typography variant="subtitle2">{t('scope.functional')}</Typography>
-                <Typography variant="subtitle2">{t('scope.label')}</Typography>
-              </Box>
-              {shown.map(p => {
-                const locked = p.adminOnly && !system;
-                const checked = selected.includes(p.code);
-                const view = p.code.slice(0, p.code.lastIndexOf('.')) + '.VIEW';
-                const needsView = checked && p.code !== view && catalog.some(permission => permission.code === view) && !selected.includes(view);
-                const control = <Checkbox checked={checked} disabled={readOnly || locked} onChange={e => toggle(p.code, e.target.checked)}
-                  slotProps={{ input: { 'aria-label': `${p.name} (${p.code})`, ...(locked ? { 'aria-describedby': `admin-only-${p.code}` } : {}) } }}
-                  // Read-only stays legible: the checked state keeps the primary color (not the disabled grey).
-                  sx={readOnly && !locked ? { '&.Mui-disabled': { color: checked ? 'primary.main' : 'action.active' } } : undefined} />;
-                return (
-                  <Box key={p.code} data-permission-row sx={{ ...permissionColumns, borderTop: 1, borderColor: 'divider' }}>
-                    <Stack direction="row" sx={{ alignItems: 'center' }}>
-                      {readOnly && system ? <Typography aria-hidden sx={{ px: 1 }}>{checked ? '✓' : '·'}</Typography> : control}
-                      <Box sx={{ minWidth: 0, flex: 1, py: 0.5 }}>
-                        <PermissionLabel name={p.name} code={p.code} />
-                        {needsView && <Typography variant="caption" color="warning.main" sx={{ display: 'block' }}>
-                          {t('scope.missingView', { code: view })}
-                        </Typography>}
-                        {locked && <Typography id={`admin-only-${p.code}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('roles.adminOnly')}</Typography>}
-                      </Box>
-                    </Stack>
-                    {checked && Boolean(p.supportedScopes?.length) && (readOnly
-                      ? <Box sx={{ color: missing.includes(p.code) ? 'warning.dark' : 'text.secondary' }}>
-                          {missing.includes(p.code) ? t('scope.missing') : <ScopeChips scopes={scopes[p.code] ?? []} />}
-                        </Box>
-                      : <TextField select size="small" value={scopes[p.code] ?? []}
-                          error={missing.includes(p.code)} helperText={missing.includes(p.code) ? t('scope.missing') : undefined}
-                          fullWidth
-                          slotProps={{ select: { multiple: true, renderValue: value =>
-                            <ScopeChips scopes={value as string[]} focusable={false} />,
-                            inputProps: { 'aria-label': t('scope.label') + ' · ' + p.code } } }}
-                          onChange={event => {
-                            const raw = event.target.value as unknown as string | string[];
-                            const next = typeof raw === 'string' ? raw.split(',') : raw;
-                            const current = scopes[p.code] ?? [];
-                            onScopeChange(p.code, next.includes('ALL') ? (current.includes('ALL') ? next.filter(scope => scope !== 'ALL') : ['ALL']) : next);
-                          }}>
-                          {p.supportedScopes.map(scope => <MenuItem key={scope} value={scope} title={t('scope.hints.' + scope)}>
-                            <Box component="span" aria-hidden sx={{ width: 26 }}>{(scopes[p.code] ?? []).includes(scope) ? '✓' : ''}</Box>{t('scope.types.' + scope)}
-                          </MenuItem>)}
-                        </TextField>)}
-                  </Box>
-                );
-              })}
-            </AccordionDetails>
-          </Accordion>
-        );
-      })}
-      {!catalog.some(visible) && <Typography color="text.secondary">{t('roles.noPermissionMatch')}</Typography>}
-    </Stack>
-  );
-}
-
 function UsersTab({ users, editing, selfId, onChange }: { users: RoleUser[]; editing: boolean; selfId?: number; onChange: (users: RoleUser[]) => void }) {
   const { t } = useTranslation();
   const [picking, setPicking] = useState(false);
   const columns: GridColDef<RoleUser>[] = [
-    { field: 'username', headerName: t('login.username'), minWidth: 160, flex: 1 },
+    { field: 'employeeCode', headerName: t('users.employeeCodeShort'), width: 120 },
     { field: 'fullName', headerName: t('account.fullName'), minWidth: 200, flex: 1.5 },
+    { field: 'username', headerName: t('login.username'), minWidth: 140, flex: 1 },
     { field: 'isActive', headerName: t('roles.accountStatus'), width: 150, renderCell: ({ row }) => <ActiveChip active={row.isActive} /> },
   ];
   if (editing) columns.push({ field: 'actions', headerName: t('common.actions'), width: 96, sortable: false, align: 'center',
@@ -452,63 +333,13 @@ function UserPicker({ assigned, selfId, onClose, onConfirm }: { assigned: number
         getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
         columns={[
           pickerSelectionColumn<RoleUser>(row => picked.has(row.id), select, row => row.username, false, row => assigned.includes(row.id)),
-          { field: 'username', headerName: t('login.username'), minWidth: 160, flex: 1 },
+          { field: 'employeeCode', headerName: t('users.employeeCodeShort'), width: 120 },
           { field: 'fullName', headerName: t('account.fullName'), minWidth: 200, flex: 1.5 },
+          { field: 'username', headerName: t('login.username'), minWidth: 140, flex: 1 },
           { field: 'isActive', headerName: t('roles.accountStatus'), width: 150, renderCell: ({ row }) => <ActiveChip active={row.isActive} /> },
           { field: 'assigned', headerName: '', width: 110, sortable: false, renderCell: ({ row }) => assigned.includes(row.id)
             ? <Typography variant="caption" color="text.secondary">{t('roles.alreadyAssigned')}</Typography> : null },
         ]} />
     </FormDialog>
-  );
-}
-
-function permissionDiff(initial: Draft, next: Draft) {
-  return [...new Set([...initial.permissions, ...next.permissions])].sort().flatMap(code => {
-    const before = initial.permissions.includes(code) ? scopesOf(initial, code) : null;
-    const after = next.permissions.includes(code) ? scopesOf(next, code) : null;
-    return before && after && sameSet(before, after) ? [] : [{ code, before, after }];
-  });
-}
-
-interface Impact {
-  usersAdded: number; usersRemoved: number; usersKept: number; usersAfter: number;
-  permissionsAdded: number; permissionsRemoved: number; active: boolean;
-}
-
-/** F-OA1.3-18: who a save affects, from the loaded and the prepared role (no double counting). */
-export function saveImpact(initial: Draft, next: Draft, active: boolean): Impact {
-  const before = initial.users.map(u => u.id);
-  const after = next.users.map(u => u.id);
-  return {
-    usersAdded: after.filter(id => !before.includes(id)).length,
-    usersRemoved: before.filter(id => !after.includes(id)).length,
-    usersKept: after.filter(id => before.includes(id)).length,
-    usersAfter: after.length,
-    permissionsAdded: next.permissions.filter(p => !initial.permissions.includes(p)).length,
-    permissionsRemoved: initial.permissions.filter(p => !next.permissions.includes(p)).length,
-    active,
-  };
-}
-
-function SaveImpact({ impact: i }: { impact: Impact }) {
-  const { t } = useTranslation();
-  const permissionsChanged = i.permissionsAdded > 0 || i.permissionsRemoved > 0;
-  const lines = [
-    i.usersAdded > 0 && t('roles.impact.usersAdded', { count: i.usersAdded }),
-    i.usersRemoved > 0 && t('roles.impact.usersRemoved', { count: i.usersRemoved }),
-    permissionsChanged && t('roles.impact.permissions', { added: i.permissionsAdded, removed: i.permissionsRemoved }),
-    t('scope.assignedUsers', { count: i.usersAfter }),
-  ].filter(Boolean) as string[];
-  const effects = !i.active ? [t('roles.impact.inactive')] : [
-    i.usersAdded > 0 && t('roles.impact.addedGet'),
-    i.usersRemoved > 0 && t('roles.impact.removedLose'),
-    permissionsChanged && i.usersKept > 0 && t('roles.impact.keptChange', { count: i.usersKept }),
-  ].filter(Boolean) as string[];
-  return (
-    <Stack spacing={1}>
-      {lines.map(line => <Typography key={line}>{line}</Typography>)}
-      {effects.map(line => <Typography key={line} color="text.secondary">{line}</Typography>)}
-      <Typography color="text.secondary">{t('roles.impact.otherRoles')}</Typography>
-    </Stack>
   );
 }

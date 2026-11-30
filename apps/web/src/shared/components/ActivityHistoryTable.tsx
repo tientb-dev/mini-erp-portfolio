@@ -46,7 +46,10 @@ export function ActivityHistoryTable({ entries, actionLabel, fieldLabel, listLab
   );
 }
 
-const show = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : typeof value === 'object' ? itemLabel(value) : String(value));
+// Lists (e.g. the data scopes of a permission) read item by item, through the screen's formatter when it has one.
+const show = (value: unknown, format?: (item: unknown) => string | undefined): string => (value === null || value === undefined || value === '' ? '—'
+  : Array.isArray(value) ? value.map(item => format?.(item) ?? itemLabel(item)).join(', ') || '—'
+  : typeof value === 'object' ? itemLabel(value) : String(value));
 function itemLabel(item: unknown): string {
   if (typeof item !== 'object' || item === null) return String(item);
   const ref = item as { code?: string; username?: string; employeeCode?: string; name?: string; fullName?: string };
@@ -69,7 +72,7 @@ function Changes({ entry, fieldLabel, listLabel, formatItem, scalarFields }: {
     const to = after?.[field];
     if (before && from === to) continue;
     lines.push(<Typography key={`f-${field}`} variant="body2">
-      <strong>{fieldLabel(field)}:</strong> {before ? <>{show(from)} → {show(to)}</> : show(to)}
+      <strong>{fieldLabel(field)}:</strong> {before ? <>{show(from, formatItem)} → {show(to, formatItem)}</> : show(to, formatItem)}
     </Typography>);
   }
   for (const field of scalarFields) if (m[field] !== undefined && m[field] !== null && typeof m[field] !== 'object') {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { wrap } from '../../test/helpers/api';
-import { OrgUnitsPage } from './OrgUnitsPage';
+import { forgetOrgTreeState, OrgUnitsPage } from './OrgUnitsPage';
 
 const nodes = [
   { id: 1, code: 'CTY', name: 'Công ty', parentId: null, isActive: true, version: 1 },
@@ -28,12 +28,17 @@ function serve(permissions = ['ORGANIZATION.VIEW', 'ORGANIZATION.MANAGE']) {
     if (method === 'POST') return reply(201, { id: 9 });
     if (method === 'PUT') return reply(204);
     if (url === '/admin/org-units/9') return reply(200, { ...kd, id: 9 });
+    if (/^\/admin\/org-units\/\d+\/members/.test(url)) return reply(200, []);
+    if (/^\/admin\/org-units\/\d+\/history/.test(url)) return reply(200, { items: [], nextCursor: null });
+    const unit = nodes.find(n => url === `/admin/org-units/${n.id}`);
+    if (unit && method === 'GET') return reply(200, { ...unit, description: null, headUserId: null, head: null,
+      parent: nodes.find(n => n.id === unit.parentId) ?? null });
     throw new Error(`unexpected ${method} ${url}`);
   });
   return calls;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); forgetOrgTreeState(); });
 
 describe('Organization structure', () => {
   it('shows the tree with inactive units, searches keeping the ancestor path, and expands/collapses all', async () => {
@@ -84,13 +89,14 @@ describe('Organization structure', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Chỉnh sửa đơn vị')).toBeTruthy();
-    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: 'Đơn vị cha' }));
+    // F17: searchable picker in tree order; the unit itself, its subtree and inactive units are not offered.
+    fireEvent.keyDown(within(dialog).getByRole('combobox', { name: 'Đơn vị cha' }), { key: 'ArrowDown' });
     const options = (await screen.findAllByRole('option')).map(o => o.textContent);
     expect(options).toEqual(['— Đơn vị gốc —', 'CTY · Công ty']);
     fireEvent.click(screen.getByRole('option', { name: '— Đơn vị gốc —' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Lưu/ }));
     const confirm = (await screen.findAllByRole('dialog')).find(d => d.textContent?.includes('Xác nhận chuyển đơn vị cha'))!;
-    expect(within(confirm).getByText(/Phạm vi dữ liệu/)).toBeTruthy();
+    expect(within(confirm).getByText('Việc di chuyển đơn vị có thể làm thay đổi phạm vi truy cập và xử lý chứng từ của người dùng có phạm vi ‘Đơn vị và cấp dưới’ tại các đơn vị cấp trên cũ hoặc mới.')).toBeTruthy();
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
     fireEvent.click(within(confirm).getByRole('button', { name: 'Chuyển đơn vị' }));
     await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body)
@@ -104,5 +110,89 @@ describe('Organization structure', () => {
     expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm đơn vị con' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm đơn vị' })).toBeNull();
+  });
+});
+
+describe('OA5.4 organization refinements', () => {
+  const tree = () => screen.getByRole('list', { name: 'Cơ cấu tổ chức' });
+
+  it('F29: a deep link opens the ancestors of the selected unit, and the open branches survive selecting another unit', async () => {
+    serve();
+    const first = wrap(<OrgUnitsPage initialId={3} />, '/org-units/3');
+    const node = await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1');
+    expect(node.closest('[data-org-node]')!.className).toContain('Mui-selected');
+    first.unmount();
+    // AppShell remounts the page per unit: the branch opened above stays open.
+    wrap(<OrgUnitsPage initialId={1} />, '/org-units/1');
+    expect(await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+  });
+
+  it('F30: hovering a cut name shows its tooltip without errors', async () => {
+    serve();
+    const errors = vi.spyOn(console, 'error');
+    wrap(<OrgUnitsPage />, '/org-units');
+    const name = await screen.findByText('CTY · Công ty');
+    Object.defineProperty(name, 'scrollWidth', { configurable: true, value: 400 });
+    Object.defineProperty(name, 'clientWidth', { configurable: true, value: 100 });
+    fireEvent.mouseOver(name);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('CTY · Công ty');
+    expect(errors).not.toHaveBeenCalled();
+    void tree;
+  });
+
+  it('F17: the parent picker searches code, name and path, in tree order, without inactive units', async () => {
+    serve();
+    wrap(<OrgUnitsPage />, '/org-units');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm đơn vị' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('combobox', { name: 'Đơn vị cha' });
+    input.focus();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect((await screen.findAllByRole('option')).map(o => o.textContent))
+      .toEqual(['— Đơn vị gốc —', 'CTY · Công ty', 'KD · Khối kinh doanhCTY', 'KD1 · Phòng kinh doanh 1CTY › KD']);
+    fireEvent.change(input, { target: { value: 'cty › kd' } });
+    await waitFor(() => expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['KD1 · Phòng kinh doanh 1CTY › KD']));
+    fireEvent.change(input, { target: { value: 'kế toán' } });
+    expect(await screen.findByText('Không có đơn vị phù hợp.')).toBeTruthy();
+  });
+
+  it('F18/F34: the move confirmation shows the path before/after and the moving branch; Cancel keeps the form; no head reads "Chưa chỉ định"', async () => {
+    const calls = serve();
+    wrap(<OrgUnitsPage initialId={2} />, '/org-units/2');
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: 'Trưởng đơn vị' }).textContent).toBe('Chưa chỉ định');
+    fireEvent.keyDown(within(dialog).getByRole('combobox', { name: 'Đơn vị cha' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: '— Đơn vị gốc —' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Lưu/ }));
+    const confirm = (await screen.findAllByRole('dialog')).find(d => d.textContent?.includes('Xác nhận chuyển đơn vị cha'))!;
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Chuyển đơn vị cha']);
+    expect(confirm.querySelector('[data-move-position]')!.textContent).toContain('Trước: CTY › KD');
+    expect(confirm.querySelector('[data-move-position]')!.textContent).toContain('Sau: — Đơn vị gốc — › KD');
+    expect(confirm.querySelector('[data-move-branch]')!.textContent).toBe('1 đơn vị con · 0 phân công nhân sự đang hoạt động (theo cây đã tải)');
+    expect(confirm.textContent).not.toMatch(/\d+ người/);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy bỏ' }));
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+    expect((within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Đơn vị cha' }) as HTMLInputElement).value).toBe('— Đơn vị gốc —');
+    expect(calls.some(c => c.method === 'PUT')).toBe(false);
+  });
+});
+
+describe('OA5.5 regression', () => {
+  it('F29: after a move the selected unit stays visible under its new parent', async () => {
+    const original = nodes.map(n => ({ ...n }));
+    try {
+      serve();
+      wrap(<OrgUnitsPage initialId={3} />, '/org-units/3');
+      expect(await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+      // The saved move refreshes the tree: KD1 now sits under a new, so far collapsed, parent.
+      nodes.push({ id: 5, code: 'MH', name: 'Mua hàng', parentId: 1, isActive: true, version: 1 });
+      nodes.find(n => n.id === 3)!.parentId = 5;
+      fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+      expect(await within(await screen.findByRole('list', { name: 'Cơ cấu tổ chức' })).findByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+      expect(screen.getByText('MH · Mua hàng')).toBeTruthy();
+    } finally {
+      nodes.splice(0, nodes.length, ...original);
+    }
   });
 });

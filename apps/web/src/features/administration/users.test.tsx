@@ -80,6 +80,8 @@ describe('User detail', () => {
     expect(calls.some(c => c.method === 'POST')).toBe(false);
     fireEvent.change(screen.getByLabelText(/Mã nhân viên/), { target: { value: 'E09' } });
     fireEvent.change(screen.getByLabelText(/Họ tên/), { target: { value: 'Trần Bình' } });
+    // W3: the sign-in account has its own tab.
+    fireEvent.click(screen.getByRole('tab', { name: 'Tài khoản' }));
     fireEvent.click(screen.getByLabelText('Tạo tài khoản đăng nhập cùng nhân sự'));
     fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), { target: { value: 'binh' } });
     fireEvent.change(screen.getByLabelText(/Mật khẩu khởi tạo/), { target: { value: 'mot-cum-tu-dai' } });
@@ -105,7 +107,9 @@ describe('User detail', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
     fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
     const confirm = await screen.findByRole('dialog');
-    expect(within(confirm).getByText('Gỡ vai trò: SALES.')).toBeTruthy();
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Gỡ 1 vai trò']);
+    expect(confirm.querySelector('[data-change="roles-removed"]')!.textContent).toContain('SALES');
+    expect(within(confirm).getByText(/Quyền từ các vai trò còn lại không đổi/)).toBeTruthy();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({
       profile: { fullName: 'Nguyễn Văn An', email: 'an@x.vn', phone: null }, roleIds: [], version: 5 }));
@@ -126,6 +130,7 @@ describe('User detail', () => {
   it('unlocks the account with its own confirmation and the employee version', async () => {
     const calls = serve();
     wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tài khoản' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mở khóa' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mở khóa' }));
@@ -222,6 +227,7 @@ describe('OA2.3c closure', () => {
   it('F08: Create keeps the account unchecked, shows the policy first and toggles the password visibility', async () => {
     serve();
     wrap(<UsersPage initialId={0} />, '/users/new');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tài khoản' }));
     const box = await screen.findByLabelText('Tạo tài khoản đăng nhập cùng nhân sự') as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
@@ -232,7 +238,140 @@ describe('OA2.3c closure', () => {
     expect(password.type).toBe('text');
     fireEvent.change(password, { target: { value: 'ngan' } });
     fireEvent.click(within(await screen.findByRole('region', { name: 'Thao tác quyết định' })).getByRole('button', { name: 'Lưu' }));
+    // The first invalid field (profile) gets focus; the Account tab is marked and keeps its own error.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/Mã nhân viên/)));
+    fireEvent.click(screen.getByRole('tab', { name: 'Tài khoản *' }));
     expect(screen.getByText('Mật khẩu mới cần từ 12 đến 256 ký tự.')).toBeTruthy();
+  });
+});
+
+describe('OA5.3 user detail (W3)', () => {
+  const access = { grants: {}, sources: {}, permissionModules: {}, permissionNames: {}, orgUnitIds: [], orgUnits: [] };
+  const tabs = () => screen.getAllByRole('tab').map(tab => tab.textContent);
+
+  it('shows the seven W3 tabs and the employment and account statuses separately in the header', async () => {
+    serve({ 'GET /admin/users/7/effective-access': () => [200, access] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    await screen.findByRole('tab', { name: 'Tài khoản' });
+    expect(tabs()).toEqual(['Thông tin chung', 'Tài khoản', 'Tổ chức', 'Vai trò', 'Kho', 'Quyền hiệu lực', 'Lịch sử']);
+    expect(screen.getByText('Tài khoản: Khóa tạm thời')).toBeTruthy();
+    // The profile tab holds no sign-in data; the account tab does.
+    expect(screen.queryByText('Mở khóa')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Tài khoản' }));
+    expect(await screen.findByRole('button', { name: 'Mở khóa' })).toBeTruthy();
+  });
+
+  it('without an account: roles point to the Account tab and effective access explains why it is empty', async () => {
+    const none = { ...an, username: null, accountStatus: 'NONE', accountActive: false, lockedUntil: null, roles: [] };
+    serve({ 'GET /admin/users/7': () => [200, none], 'GET /admin/users/7/effective-access': () => [200, access] });
+    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    expect(await screen.findByText('Tài khoản: Không có')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
+    expect(screen.getAllByText('Cần có tài khoản đăng nhập trước khi gán vai trò.').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Đến tab Tài khoản' }));
+    expect(screen.getByRole('tab', { name: 'Tài khoản' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Quyền hiệu lực' }));
+    expect(await screen.findByText('Người dùng chưa có tài khoản đăng nhập nên không có quyền hiệu lực.')).toBeTruthy();
+  });
+
+  it('a deactivated account shows its own reason on the effective access tab', async () => {
+    serve({ 'GET /admin/users/7': () => [200, { ...an, accountStatus: 'INACTIVE', accountActive: false, lockedUntil: null }],
+      'GET /admin/users/7/effective-access': () => [200, access] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Quyền hiệu lực' }));
+    expect(await screen.findByText('Tài khoản đang ngừng hoạt động nên người dùng không có quyền hiệu lực.')).toBeTruthy();
+    expect(screen.getByText('Tài khoản: Vô hiệu hóa')).toBeTruthy();
+  });
+
+  it('F14: an organization change is confirmed with the possible unit-scope effect, without counting affected permissions', async () => {
+    const withTwo = { ...an, memberships: [...an.memberships, { id: 12, orgUnit: KT, jobTitle: NV, isPrimary: false, manager: null, isHead: false, startedAt: '2026-11-02T00:00:00Z', version: 1 }] };
+    const calls = serve({ 'GET /admin/users/7': () => [200, withTwo] });
+    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa phân công KT' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Đơn vị chính' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Áp dụng' }));
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
+    const confirm = await screen.findByRole('dialog');
+    // FIX04: the primary moves from KD to KT — two changed assignments, with before/after of the primary flag.
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Sửa 2 phân công']);
+    expect(within(confirm).getByText(/có thể thay đổi theo phân công mới/)).toBeTruthy();
+    expect([...confirm.querySelectorAll('[data-field="isPrimary"]')].map(e => e.textContent)).toEqual(['Đơn vị chính: Chính → Kiêm nhiệm', 'Đơn vị chính: Kiêm nhiệm → Chính']);
+    expect(confirm.querySelector('[data-change="memberships-kept"]')).toBeNull();
+    expect(confirm.textContent).not.toMatch(/\d+ người|bị ảnh hưởng/);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toMatchObject({ memberships: expect.any(Array), version: 5 }));
+    expect(calls.find(c => c.method === 'PUT')!.body).not.toHaveProperty('roleIds');
+  });
+});
+
+describe('OA5.3 revision', () => {
+  const access = { grants: { 'PR.VIEW': ['ALL'] }, sources: { 'PR.VIEW': [{ roleId: 2, roleCode: 'SALES', roleName: 'Sales', scopes: ['ALL'] }] },
+    permissionModules: { 'PR.VIEW': 'PR' }, permissionNames: { 'PR.VIEW': 'Xem đề nghị mua hàng' }, orgUnitIds: [], orgUnits: [] };
+
+  it('FIX02: keeps search, filter, closed modules and open details across tab switches', async () => {
+    serve({ 'GET /admin/users/7/effective-access': () => [200, access] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Quyền hiệu lực' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết quyền PR.VIEW' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Có phạm vi hợp lệ 1' }));
+    fireEvent.change(screen.getByPlaceholderText('Tên hoặc mã quyền'), { target: { value: 'xem' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Quyền hiệu lực' }));
+    expect((await screen.findByPlaceholderText('Tên hoặc mã quyền') as HTMLInputElement).value).toBe('xem');
+    expect(screen.getByRole('button', { name: 'Có phạm vi hợp lệ 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Chi tiết quyền PR.VIEW' })).toBeTruthy();
+  });
+
+  it('FIX04: several kinds at once — roles, warehouses, added, changed and ended assignments — then Cancel keeps the draft', async () => {
+    const withTwo = { ...an, memberships: [...an.memberships, { id: 12, orgUnit: KT, jobTitle: NV, isPrimary: false, manager: null, isHead: false, startedAt: '2026-11-02T00:00:00Z', version: 1 }] };
+    const calls = serve({ 'GET /admin/users/7': () => [200, withTwo], 'GET /admin/users?': () => [200, { items: [], total: 0 }] });
+    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Kho' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp kho' }));
+    const picker = await screen.findByRole('dialog');
+    fireEvent.click(await within(picker).findByRole('checkbox', { name: 'HN · Hà Nội' }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Thêm vào danh sách' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Tổ chức' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết thúc phân công KT' }));
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
+    const confirm = await screen.findByRole('dialog');
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Gỡ 1 vai trò', 'Cấp 1 kho', 'Kết thúc 1 phân công']);
+    expect(confirm.querySelector('[data-change="roles-removed"]')!.textContent).toContain('SALES · Sales');
+    expect(confirm.querySelector('[data-change="warehouses-added"]')!.textContent).toContain('HN · Hà Nội');
+    expect(confirm.querySelector('[data-change="memberships-ended"]')!.textContent).toContain('KT · Kế toán');
+    expect(confirm.querySelector('[data-change="memberships-kept"]')!.textContent).toContain('KD · Kinh doanh');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy bỏ' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.some(c => c.method === 'PUT')).toBe(false);
+    expect(screen.queryByText('KT · Kế toán')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
+    expect(screen.queryByText('SALES')).toBeNull();
+  });
+
+  it('FIX04: a version conflict after confirming keeps the draft and explains it', async () => {
+    serve({ 'PUT /admin/users/7': () => [409, { code: 'VERSION_CONFLICT', detail: 'changed' }] });
+    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText('Lưu người dùng không thành công')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }));
+    expect(screen.queryByText('SALES')).toBeNull();
+    expect(within(footer()).getByRole('button', { name: 'Lưu' })).toBeTruthy();
+  });
+
+  it('FIX03: a user without an account sees only the explanation on Effective access', async () => {
+    serve({ 'GET /admin/users/7': () => [200, { ...an, username: null, accountStatus: 'NONE', accountActive: false, lockedUntil: null, roles: [] }],
+      'GET /admin/users/7/effective-access': () => [200, access] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Quyền hiệu lực' }));
+    expect(await screen.findByText('Người dùng chưa có tài khoản đăng nhập nên không có quyền hiệu lực.')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Tên hoặc mã quyền')).toBeNull();
+    expect(screen.queryByText('Xem đề nghị mua hàng')).toBeNull();
   });
 });

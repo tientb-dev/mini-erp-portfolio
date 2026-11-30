@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconButton, Paper, Stack, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Paper, Stack, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import type { GridColDef } from '@mui/x-data-grid';
 import Up from '@mui/icons-material/ArrowUpward';
 import Down from '@mui/icons-material/ArrowDownward';
@@ -9,7 +9,7 @@ import Delete from '@mui/icons-material/DeleteOutlined';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { api } from '../../services/api-client';
-import { ActionResultDialog, DataTable, DetailPageLayout, FilterToolbar, FormDialog, GridText, ListPageLayout, ScrollTable, StatusChip } from '../../shared/components';
+import { ActionResultDialog, DataTable, DetailPageLayout, FilterToolbar, FormDialog, GridText, ImpactConfirmDialog, ListPageLayout, ScrollTable, StatusChip } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
@@ -69,6 +69,7 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
   const [picker, setPicker] = useState(false);
   const [result, setResult] = useState<ActionResult>();
   const [discard, setDiscard] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const allowNavigation = useRef(false);
   const dirty = saved.items.length !== items.length || items.some((item, i) => saved.items[i]?.id !== item.id);
   const save = useMutation({
@@ -80,9 +81,11 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
       setSaved(configuration);
       qc.setQueryData([path, documentType], configuration);
       void qc.invalidateQueries({ queryKey: [path], exact: true });
+      setConfirm(false);
       setResult({ success: true, message: t('dossier.saved') });
     },
-    onError: error => setResult({ success: false, error, message: t('dossier.saveFailed') }),
+    // The draft stays as edited; the confirmation closes so the result explains the failure.
+    onError: error => { setConfirm(false); setResult({ success: false, error, message: t('dossier.saveFailed') }); },
   });
   useEffect(() => {
     if (!dirty && !save.isPending) {
@@ -110,17 +113,20 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
     });
   }
   const controlsDisabled = save.isPending || Boolean(result);
+  const changes = dossierChanges(saved.items, items);
   return <>
-    <DetailPageLayout title={title} onBack={back} backLabel={t('dossier.back')} naturalFlow
+    <DetailPageLayout title={title} onBack={back} backLabel={t('dossier.back')} naturalFlow footerAside={dirty ? t('dossier.unsaved') : undefined}
       footer={<Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <ActionButton action="cancel" disabled={controlsDisabled} onClick={back}>{t('common.cancel')}</ActionButton>
         <ActionButton action="save" disabled={!dirty || controlsDisabled}
-          onClick={() => save.mutate()}>{t('dossier.save')}</ActionButton>
+          onClick={() => setConfirm(true)}>{t('dossier.save')}</ActionButton>
       </Stack>}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography component="h2" variant="h2">{t('dossier.applied')}</Typography>
         <ActionButton action="add" disabled={controlsDisabled} onClick={() => setPicker(true)}>{t('dossier.addType')}</ActionButton>
       </Stack>
+      {/* D04: what a saved configuration affects, always in view. */}
+      <Typography variant="body2" color="text.secondary" data-applies-to>{t('dossier.appliesTo')}</Typography>
       <Paper variant="outlined" sx={{ overflow: 'hidden' }}><ScrollTable label={t('dossier.applied')} columnWidths={[68, 180, 440, 145]} maxHeight="min(51dvh, 530px)">
         <TableHead><TableRow><TableCell>{t('prPhase.row')}</TableCell><TableCell>{t('dossier.typeCode')}</TableCell>
           <TableCell>{t('dossier.typeName')}</TableCell><TableCell data-grid-actions>{t('common.actions')}</TableCell></TableRow></TableHead>
@@ -129,7 +135,7 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
           {items.map((item, index) => <TableRow key={item.id}>
             <TableCell>{index + 1}</TableCell><TableCell><GridText value={item.code} /></TableCell>
             <TableCell><Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><GridText value={item.name} />
-              {!item.isActive && <StatusChip label={t('master.inactive')} tone="neutral" />}</Stack></TableCell>
+              {!item.isActive && <Tooltip title={t('dossier.inactiveHint')}><span><StatusChip label={t('master.inactive')} tone="pending" /></span></Tooltip>}</Stack></TableCell>
             <TableCell data-grid-actions><Stack direction="row">
               {([{ key: 'up', icon: <Up fontSize="small" />, delta: -1 }, { key: 'down', icon: <Down fontSize="small" />, delta: 1 }] as const).map(action =>
                 <Tooltip key={action.key} title={t('dossier.' + action.key)}><span><IconButton size="small"
@@ -149,8 +155,39 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; navigate(path); }} />}
     {picker && <DossierTypePicker exclude={new Set(items.map(item => item.id))} onClose={() => setPicker(false)}
       onConfirm={selected => { setItems(previous => [...previous, ...selected]); setPicker(false); }} />}
+    {confirm && <ImpactConfirmDialog title={t('dossier.confirmTitle')} target={title}
+      summary={[changes.added.length > 0 && t('dossier.summary.added', { count: changes.added.length }),
+        changes.removed.length > 0 && t('dossier.summary.removed', { count: changes.removed.length }), changes.reordered && t('dossier.summary.reordered')]}
+      note={t('dossier.appliesTo')}
+      sections={[
+        ...(changes.added.length ? [{ key: 'added', title: t('dossier.sections.added'), count: changes.added.length,
+          content: <Typography variant="body2" data-change="added">{changes.added.map(entryLabel).join(', ')}</Typography> }] : []),
+        ...(changes.removed.length ? [{ key: 'removed', title: t('dossier.sections.removed'), count: changes.removed.length, content: <Stack spacing={0.5} data-change="removed">
+          <Typography variant="body2">{changes.removed.map(entryLabel).join(', ')}</Typography>
+          <Typography variant="caption" color="text.secondary">{t('dossier.removedHint')}</Typography>
+        </Stack> }] : []),
+        ...(changes.reordered || changes.added.length ? [{ key: 'order', title: t('dossier.sections.order'), content: <Stack direction="row" spacing={4} data-change="order">
+          {([['orderBefore', saved.items], ['orderAfter', items]] as const).map(([key, list]) => <Box key={key} sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>{t(`dossier.${key}`)}</Typography>
+            <Box component="ol" sx={{ my: 0.5, pl: 3 }}>{list.map(entry => <Typography component="li" variant="body2" key={entry.id}>{entryLabel(entry)}</Typography>)}</Box>
+          </Box>)}
+        </Stack> }] : []),
+      ]}
+      submitLabel={t('dossier.save')} submitAction="save" pending={save.isPending}
+      onConfirm={() => save.mutate()} onClose={() => setConfirm(false)} />}
     {result && <ActionResultDialog result={result} onClose={() => setResult(undefined)} />}
   </>;
+}
+
+const entryLabel = (entry: Entry) => `${entry.code} · ${entry.name}`;
+
+/** F23: saved vs draft lists — added, removed, and whether the kept types changed their relative order. */
+export function dossierChanges(before: Entry[], after: Entry[]) {
+  const added = after.filter(entry => !before.some(b => b.id === entry.id));
+  const removed = before.filter(entry => !after.some(a => a.id === entry.id));
+  const keptBefore = before.filter(entry => after.some(a => a.id === entry.id)).map(entry => entry.id);
+  const keptAfter = after.filter(entry => before.some(b => b.id === entry.id)).map(entry => entry.id);
+  return { added, removed, reordered: keptBefore.some((id, index) => keptAfter[index] !== id) };
 }
 
 function DossierTypePicker({ exclude, onClose, onConfirm }: {

@@ -5,7 +5,7 @@ Clean Reset dùng cho Dev/Test trong phạm vi BA phê duyệt. OA3 dùng schema
 ## Xác minh trước khi reset
 
 1. Ghi phạm vi BA phê duyệt, revision, DB và storage. Dùng `docker compose ps` và metadata của container để xác nhận project, service, cổng loopback, volume và mount. Với workspace này, Compose publish `127.0.0.1:5442` vào PostgreSQL container. Xác nhận `current_database()`, owner, `current_setting('data_directory')` và session trên server. Dev là `mini_erp`, Test là `mini_erp_test`.
-2. Dừng API/worker/fixtures đang dùng hai DB và xác nhận không còn session. Với kho hồ sơ, giải đúng `DOSSIER_STORAGE_DIR` hoặc mặc định `.local/dossiers`, xác minh đường dẫn tuyệt đối, mount, liên kết và môi trường dùng chung. Storage riêng của Test tách khỏi Dev. Nếu còn file không xác minh được quyền sở hữu, xử lý đích đó trước khi xóa.
+2. Dừng API/worker/fixtures đang dùng hai DB và xác nhận không còn session. Với kho hồ sơ, giải đúng `DOSSIER_STORAGE_DIR` (Dev, mặc định `.local/dossiers`) và `TEST_DOSSIER_STORAGE_DIR` (Test, mặc định `.local/dossiers-test`, OA6.1), xác minh đường dẫn tuyệt đối, mount, liên kết và môi trường dùng chung. Storage riêng của Test tách khỏi Dev. Nếu còn file không xác minh được quyền sở hữu, xử lý đích đó trước khi xóa.
 3. Chỉ reset database và storage đã xác minh. Với Compose dùng chung volume cho nhiều database, xóa/tạo lại từng database đã duyệt, giữ volume và DB khác. Xác minh database sạch và storage sạch. Nếu kho đã trống, ghi nhận kiểm chứng và giữ thư mục.
 
 ## Migration và seed

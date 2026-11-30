@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
 import { ProductUsage } from '../master-data/product-usage';
 import { DataScope, ScopeDraft, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, loadDataScopes, matchesDraft, ownerOrgUnit, scopeFilter } from '../identity/data-scope';
-import { appendActivity } from '../document-records/document-records';
+import { appendActivity, documentPage, insertNote } from '../document-records/document-records';
 import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
@@ -227,6 +227,7 @@ export class SalesContractsService {
         [number, customerId, responsibleSalesUserId, user.id, owner],
       );
       for (const l of lines) await this.insertLine(m, sc.id, l);
+      await appendActivity(m, 'SALES_CONTRACT', sc.id, 'CREATE', user.id, undefined, { nextStatus: 'DRAFT', metadata: { after: await this.state(m, sc.id) } });
       return { id: sc.id as number, documentNumber: number };
     });
   }
@@ -241,6 +242,7 @@ export class SalesContractsService {
   update(user: CurrentUser, id: number, version: number, customerId: number, responsibleSalesUserId: number | null | undefined, lines?: ScLineInput[]) {
     return this.ds.transaction(async (m) => {
       const { s, sc: current } = await this.lockDraft(m, user, id, version);
+      const before = await this.state(m, id);
       if (current.customer_id !== customerId) await CatalogFacade.assertActive(m, 'customer', customerId);
       const changesSales = responsibleSalesUserId !== undefined && responsibleSalesUserId !== current.responsible_sales_user_id;
       if (changesSales) {
@@ -261,6 +263,7 @@ export class SalesContractsService {
                 version = version + 1, updated_by = $3, updated_at = now() WHERE id = $1`,
         [id, customerId, user.id, responsibleSalesUserId ?? null, changesSales],
       );
+      await this.recordChanges(m, id, user.id, before);
     });
   }
 
@@ -301,8 +304,10 @@ export class SalesContractsService {
   addLine(user: CurrentUser, id: number, version: number, line: ScLineInput) {
     return this.ds.transaction(async (m) => {
       await this.lockDraft(m, user, id, version);
+      const before = await this.state(m, id);
       const lineId = await this.insertLine(m, id, line);
       await this.touch(m, id, user);
+      await this.recordChanges(m, id, user.id, before);
       return { id: lineId };
     });
   }
@@ -312,8 +317,10 @@ export class SalesContractsService {
     return this.ds.transaction(async (m) => {
       const id = await this.lineContract(m, lineId);
       await this.lockDraft(m, user, id, version);
+      const before = await this.state(m, id);
       await this.updateLine(m, id, lineId, line);
       await this.touch(m, id, user);
+      await this.recordChanges(m, id, user.id, before);
     });
   }
 
@@ -322,8 +329,10 @@ export class SalesContractsService {
     return this.ds.transaction(async (m) => {
       const id = await this.lineContract(m, lineId);
       await this.lockDraft(m, user, id, version);
+      const before = await this.state(m, id);
       await m.query(`DELETE FROM sales_contract_lines WHERE id = $1`, [lineId]);
       await this.touch(m, id, user);
+      await this.recordChanges(m, id, user.id, before);
     });
   }
 
@@ -427,17 +436,22 @@ export class SalesContractsService {
       if (!hasLines) throw new BusinessError('SALES_CONTRACT_NO_LINES', 'Add at least one line before activating the contract');
       if (sc.responsible_sales_user_id === null) throw new BusinessError('RESPONSIBLE_SALES_REQUIRED', 'Assign a responsible sales before activating the contract');
       await this.assertCandidate(m, 'SALES', sc.responsible_sales_user_id, assignmentDraft(sc, 'SALES', sc.responsible_sales_user_id));
-      await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', version = version + 1 WHERE id = $1`, [id]);
+      await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
+      await appendActivity(m, 'SALES_CONTRACT', id, 'ACTIVATE', user.id, undefined, { previousStatus: 'DRAFT', nextStatus: 'ACTIVE',
+        metadata: { before: { status: 'DRAFT', version: sc.version }, after: { status: 'ACTIVE', version: sc.version + 1 } } });
     });
   }
 
-  /** Only DRAFT/ACTIVE contracts with no PR/GIR that is not CANCELED (H2, 03 §9.1). */
-  cancel(user: CurrentUser, id: number) {
+  /** Only DRAFT/ACTIVE contracts with no PR/GIR that is not CANCELED (H2, 03 §9.1); reason, version and History (OA6 D03). */
+  cancel(user: CurrentUser, id: number, version: number, reason: string) {
     return this.ds.transaction(async (m) => {
       // FOR UPDATE waits for PR/GIR creation, which holds the contract FOR SHARE (lockActiveLines).
       const { sc } = await this.lockForAction(m, user, id);
       if (sc.status === 'CANCELED') throw new BusinessError('INVALID_STATUS', 'The sales contract is already canceled', HttpStatus.CONFLICT);
       if (sc.status === 'DRAFT') this.assertDraftOwner(user, sc);
+      if (sc.version !== version) throw new BusinessError('STALE_VERSION', 'The document was changed by someone else; reload and retry', HttpStatus.CONFLICT);
+      const note = reason.trim();
+      if (!note) throw new BusinessError('REASON_REQUIRED', 'Provide a reason for canceling the contract');
       // shortcut: reads Procurement/Outbound tables directly (reverse of the module graph) until they expose a usage count.
       const [ref] = await m.query(
         `SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED'
@@ -445,8 +459,63 @@ export class SalesContractsService {
         [id],
       );
       if (ref) throw new BusinessError('SALES_CONTRACT_IN_USE', 'The contract is referenced by a PR or GIR that is not canceled', HttpStatus.CONFLICT);
-      await m.query(`UPDATE sales_contracts SET status = 'CANCELED' WHERE id = $1`, [id]);
+      await m.query(`UPDATE sales_contracts SET status = 'CANCELED', version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
+      await appendActivity(m, 'SALES_CONTRACT', id, 'CANCEL', user.id, note, { previousStatus: sc.status, nextStatus: 'CANCELED',
+        metadata: { before: { status: sc.status, version: sc.version }, after: { status: 'CANCELED', version: sc.version + 1 } } });
     });
+  }
+
+  /** Append-only note (OA6 D08): VIEW + scope, any status. FOR SHARE keeps the read check valid until commit. */
+  addNote(user: CurrentUser, id: number, body: string) {
+    return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
+      await SalesContractFacade.lockReadable(m, s, [id]);
+      const text = body.trim();
+      if (!text) throw new BusinessError('NOTE_REQUIRED', 'Enter a note');
+      await insertNote(m, 'SALES_CONTRACT', id, user.id, text);
+    });
+  }
+
+  /** Notes or History pages under the detail's read rule (out of scope → 404, no VIEW → 403). */
+  records(user: CurrentUser, id: number, kind: 'notes' | 'history', before?: number) {
+    return readSnapshot(this.ds, async (m) => {
+      await assertCanRead(m, await loadDataScope(m, user.id), VIEW, SC_SOURCE, id);
+      return documentPage(m, 'SALES_CONTRACT', id, kind, before);
+    });
+  }
+
+  /** Business state kept in History (OA6 D05): header values and line snapshots. */
+  private async state(m: EntityManager, id: number): Promise<ScState> {
+    const [header] = await m.query(
+      `SELECT s.status, s.customer_id AS "customerId", c.name AS "customerName",
+              s.responsible_sales_user_id AS "responsibleSalesUserId", u.full_name AS "responsibleSalesName"
+         FROM sales_contracts s JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = s.responsible_sales_user_id
+        WHERE s.id = $1`, [id]);
+    const lines = await m.query(
+      `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription",
+              l.unit_of_measure_id AS "unitOfMeasureId", uom.code AS "unitOfMeasureCode", l.quantity,
+              l.product_id AS "productId", l.temporary_product_id AS "temporaryProductId"
+         FROM sales_contract_lines l JOIN units_of_measure uom ON uom.id = l.unit_of_measure_id
+        WHERE l.sales_contract_id = $1 ORDER BY l.id`, [id]);
+    return { header, lines };
+  }
+
+  /** One activity per business change since `before`, same transaction: header fields, then deleted/added/edited lines. */
+  private async recordChanges(m: EntityManager, id: number, actorId: number, before: ScState) {
+    const after = await this.state(m, id);
+    const record = (action: string, metadata: Record<string, unknown>) =>
+      appendActivity(m, 'SALES_CONTRACT', id, action, actorId, undefined, { metadata });
+    const header = diff(before.header, after.header);
+    if (header) await record('UPDATE_HEADER', header);
+    const now = new Map(after.lines.map((l) => [l.id, l]));
+    const old = new Map(before.lines.map((l) => [l.id, l]));
+    for (const l of before.lines) if (!now.has(l.id)) await record('DELETE_LINE', { lineId: l.id, before: l });
+    for (const l of after.lines) {
+      const o = old.get(l.id);
+      if (!o) { await record('ADD_LINE', { lineId: l.id, after: l }); continue; }
+      const changed = diff(o, l);
+      if (changed) await record('UPDATE_LINE', { lineId: l.id, ...changed });
+    }
   }
 
   /** Server-side search/filter/sort; with `page` it returns `{ items, total }`, otherwise the plain array (pickers). */
@@ -600,4 +669,13 @@ export class SalesContractsService {
       );
     });
   }
+}
+
+interface ScState { header: Record<string, unknown>; lines: ({ id: number } & Record<string, unknown>)[] }
+
+/** Changed fields only, as { before, after }; undefined when nothing changed. */
+function diff(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const keys = Object.keys(b).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  if (!keys.length) return undefined;
+  return { before: Object.fromEntries(keys.map((k) => [k, a[k]])), after: Object.fromEntries(keys.map((k) => [k, b[k]])) };
 }

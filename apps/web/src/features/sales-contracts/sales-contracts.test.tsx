@@ -142,6 +142,18 @@ describe('Sales contract detail', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
   });
 
+  it('cancel requires a reason and sends it with the version (OA6.1 D03)', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+    renderAt('/sales-contracts/4');
+    fireEvent.click(await screen.findByRole('button', { name: 'Hủy hợp đồng' }));
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Hủy hợp đồng' });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/Lý do hủy/), { target: { value: 'Customer withdrew' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(posts).toEqual([{ url: '/sales-contracts/4/cancel', body: { version: 2, reason: 'Customer withdrew' } }]));
+  });
+
   it('edits one line by its id and deletes after confirmation', async () => {
     const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
     renderAt('/sales-contracts/4');

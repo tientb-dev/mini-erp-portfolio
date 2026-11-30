@@ -143,7 +143,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     await putPm(id, 3, null, 'Handover').expect(204);
     expect(await head(id)).toMatchObject({ version: 4, responsibleSalesUserId: sales.id, responsiblePmUserId: null });
     expect((await audits())[1]).toMatchObject({ reason: 'Handover', metadata: { before: { responsiblePmUserId: to.id }, after: { responsiblePmUserId: null } } });
-    await post(`${SC}/${id}/cancel`).expect(204);
+    await post(`${SC}/${id}/cancel`, { version: 4, reason: "Customer withdrew" }).expect(204);
     await putPm(id, 4, to.id).expect(409);
     await http().put(`/pr-workflow/contracts/${id}/responsible-pm`).set(auth()).send({ userId: to.id }).expect(404);
   });

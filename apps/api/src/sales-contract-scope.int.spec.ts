@@ -156,7 +156,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
         await patch(t, `/sales-contract-lines/${lineId}`, { ...line, version }),
         await http().delete(`/sales-contract-lines/${lineId}?version=${version}`).set(as(t)),
         await post(t, `/sales-contracts/${sc}/activate`),
-        await post(t, `/sales-contracts/${sc}/cancel`),
+        await post(t, `/sales-contracts/${sc}/cancel`, { version, reason: "x" }),
       ];
       for (const r of results) {
         expect(r.status).toBe(status);
@@ -175,12 +175,12 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     await post(colleague.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201);
     await post(colleague.token, `/sales-contracts/${sc}/activate`).expect(204);
     // ACTIVE: cancel needs scope only (H-01 is a DRAFT rule); outside scope still 404.
-    await post(outsider.token, `/sales-contracts/${sc}/cancel`).expect(404);
-    await post(viewOnly.token, `/sales-contracts/${sc}/cancel`).expect(403);
+    await post(outsider.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(404);
+    await post(viewOnly.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(403);
     // F01: only the creator/responsible condition is waived; status rules stay (PR/GIR in use: procurement.int.spec).
     await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId }).expect(409); // ACTIVE stays locked
-    await post(admin, `/sales-contracts/${sc}/cancel`).expect(204); // in scope, not owner
-    expect((await post(creator.token, `/sales-contracts/${sc}/cancel`).expect(409)).body.code).toBe('INVALID_STATUS');
+    await post(admin, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(204); // in scope, not owner
+    expect((await post(creator.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
   it('checks scope on the projected state: CREATE and responsible changes that would lose access are rejected', async () => {
@@ -291,6 +291,137 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       // After the last committed revocation (RESPONSIBLE, actor is not responsible) access is gone.
       expect((await setScope(roleId, actor.id, 'RESPONSIBLE')).status).toBe(204);
       await get(actor.token, `/sales-contracts/${sc}`).expect(404);
+    });
+  });
+
+  describe('OA6.1 Notes, History and Cancel', () => {
+    const history = async (id: number) => (await get(admin, `/sales-contracts/${id}/history`).expect(200)).body.items
+      .map((h: { action: string; reason: string | null; previousStatus: string | null; nextStatus: string | null; metadata: unknown }) =>
+        ({ action: h.action, reason: h.reason, previousStatus: h.previousStatus, nextStatus: h.nextStatus, metadata: h.metadata })).reverse();
+    const cancel = (t: string, id: number, version: number, reason = 'Customer withdrew') => post(t, `/sales-contracts/${id}/cancel`, { version, reason });
+
+    it('Notes: VIEW in scope adds and reads notes in every status (append-only, paged); outside → 404, no VIEW → 403', async () => {
+      const u = await unit();
+      const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['CREATOR'] })], [u]);
+      const reader = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [u]);
+      const outsider = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [await unit()]);
+      const noView = await employee([await role(['PO.VIEW'], {})], [u]);
+      const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
+      const url = `/sales-contracts/${sc}/notes`;
+
+      await post(reader.token, url, { body: '  draft note  ' }).expect(204); // VIEW only: no CREATE needed
+      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      await post(reader.token, url, { body: 'active note' }).expect(204);
+      await cancel(creator.token, sc, (await detail(sc)).version).expect(204);
+      await post(reader.token, url, { body: 'canceled note' }).expect(204);
+      const notes = (await get(reader.token, url).expect(200)).body;
+      expect(notes.items.map((n: { body: string }) => n.body)).toEqual(['canceled note', 'active note', 'draft note']);
+      expect(notes.nextCursor).toBeNull();
+
+      await post(reader.token, url, { body: '   ' }).expect(422);
+      await post(reader.token, url, {}).expect(400);
+      await post(outsider.token, url, { body: 'x' }).expect(404);
+      await get(outsider.token, url).expect(404);
+      await get(outsider.token, `/sales-contracts/${sc}/history`).expect(404);
+      await post(noView.token, url, { body: 'x' }).expect(403);
+      await get(noView.token, url).expect(403);
+      await get(noView.token, `/sales-contracts/${sc}/history`).expect(403);
+      await post(reader.token, '/sales-contracts/999999/notes', { body: 'x' }).expect(404);
+      await http().patch(url).set(as(reader.token)).send({ body: 'edit' }).expect(404);
+      await http().delete(url).set(as(reader.token)).expect(404);
+
+      for (let i = 0; i < 26; i++) await post(reader.token, url, { body: `n${i}` }).expect(204);
+      const first = (await get(reader.token, url).expect(200)).body;
+      expect(first.items).toHaveLength(25);
+      const rest = (await get(reader.token, `${url}?before=${first.nextCursor}`).expect(200)).body;
+      expect(rest.items).toHaveLength(4);
+      expect(rest.nextCursor).toBeNull();
+    });
+
+    it('History: create, header, line add/edit/delete, activate and cancel with before/after; reads follow VIEW scope', async () => {
+      const u = await unit();
+      const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['CREATOR'] })], [u]);
+      const reader = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [u]);
+      const other = (await post(admin, '/customers', { code: `C33-H${++seq}`, name: 'Second customer' }).expect(201)).body.id as number;
+      const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
+      const [lineId] = (await detail(sc)).lines.map((l: { id: number }) => l.id);
+      const v = async () => (await detail(sc)).version as number;
+
+      await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId: other }).expect(204);
+      await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId: other }).expect(204); // no change → no entry
+      const added = (await post(creator.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201)).body.id;
+      await patch(creator.token, `/sales-contract-lines/${lineId}`, { ...line, quantity: 3, version: await v() }).expect(204);
+      await http().delete(`/sales-contract-lines/${added}?version=${await v()}`).set(as(creator.token)).expect(204);
+      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      const version = await v();
+      await cancel(creator.token, sc, version, '  Customer withdrew  ').expect(204);
+      expect(await v()).toBe(version + 1);
+
+      const entries = await history(sc);
+      expect(entries.map((e: { action: string }) => e.action)).toEqual(
+        ['CREATE', 'UPDATE_HEADER', 'ADD_LINE', 'UPDATE_LINE', 'DELETE_LINE', 'ACTIVATE', 'CANCEL']);
+      const [created, header, add, edit, del, activate, canceled] = entries;
+      expect(created).toMatchObject({ nextStatus: 'DRAFT', metadata: { after: {
+        header: { status: 'DRAFT', customerId, customerName: 'Scope customer' },
+        lines: [{ id: lineId, itemCode: 'X', itemName: 'Item', quantity: '1.000', unitOfMeasureId: pcs }] } } });
+      expect(header.metadata).toEqual({ before: { customerId, customerName: 'Scope customer' }, after: { customerId: other, customerName: 'Second customer' } });
+      expect(add.metadata).toMatchObject({ lineId: added, after: { id: added, itemCode: 'Y' } });
+      expect(edit.metadata).toEqual({ lineId, before: { quantity: '1.000' }, after: { quantity: '3.000' } });
+      expect(del.metadata).toMatchObject({ lineId: added, before: { id: added, itemCode: 'Y', quantity: '1.000' } });
+      expect(activate).toMatchObject({ previousStatus: 'DRAFT', nextStatus: 'ACTIVE' });
+      expect(canceled).toEqual({ action: 'CANCEL', reason: 'Customer withdrew', previousStatus: 'ACTIVE', nextStatus: 'CANCELED',
+        metadata: { before: { status: 'ACTIVE', version }, after: { status: 'CANCELED', version: version + 1 } } });
+      expect((await get(reader.token, `/sales-contracts/${sc}/history`).expect(200)).body.items).toHaveLength(7);
+    });
+
+    it('Cancel: reason required, stale version 409, scope/H-01/IN_USE unchanged, no History on failure; DRAFT also needs a reason', async () => {
+      const u = await unit();
+      const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] })], [u]);
+      const colleague = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] })], [u]);
+      const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
+      const v = (await detail(sc)).version as number;
+      const actions = async () => (await history(sc)).map((e: { action: string }) => e.action);
+
+      await post(creator.token, `/sales-contracts/${sc}/cancel`, { version: v }).expect(400);
+      expect((await cancel(creator.token, sc, v, '   ').expect(422)).body.code).toBe('REASON_REQUIRED');
+      expect((await cancel(creator.token, sc, v + 1).expect(409)).body.code).toBe('STALE_VERSION');
+      expect((await cancel(colleague.token, sc, v).expect(403)).body.code).toBe('SALES_CONTRACT_NOT_OWNER');
+      expect(await actions()).toEqual(['CREATE']);
+      expect((await detail(sc))).toMatchObject({ status: 'DRAFT', version: v });
+      await cancel(creator.token, sc, v).expect(204);
+      expect((await cancel(creator.token, sc, v + 1).expect(409)).body.code).toBe('INVALID_STATUS');
+      expect(await actions()).toEqual(['CREATE', 'CANCEL']);
+    });
+
+    it('Atomic: a failing History insert rolls back the cancel; concurrent cancels with one version → one 204, one 409', async () => {
+      const u = await unit();
+      const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] })], [u]);
+      const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
+      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      const v = (await detail(sc)).version as number;
+
+      await ds.query(`CREATE FUNCTION oa61_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.document_type = 'SALES_CONTRACT' AND NEW.action = 'CANCEL' THEN RAISE EXCEPTION 'oa61 forced failure'; END IF; RETURN NEW; END $$`);
+      await ds.query('CREATE TRIGGER oa61_fail BEFORE INSERT ON approval_histories FOR EACH ROW EXECUTE FUNCTION oa61_fail()');
+      try {
+        await cancel(creator.token, sc, v).expect(500);
+      } finally {
+        await ds.query('DROP TRIGGER oa61_fail ON approval_histories; DROP FUNCTION oa61_fail()');
+      }
+      expect(await detail(sc)).toMatchObject({ status: 'ACTIVE', version: v });
+      expect((await history(sc)).map((e: { action: string }) => e.action)).toEqual(['CREATE', 'ACTIVATE']);
+
+      const held = await holdLock(ds, 'SELECT 1 FROM sales_contracts WHERE id = $1 FOR UPDATE', [sc]);
+      let results: request.Response[];
+      try {
+        const both = [cancel(creator.token, sc, v).then(r => r), cancel(creator.token, sc, v).then(r => r)];
+        await waitForBlockedBackend(ds, held.pid, 'sales_contracts');
+        await held.release();
+        results = await Promise.all(both);
+      } catch (error) { await held.release().catch(() => undefined); throw error; }
+      expect(results.map(r => r.status).sort()).toEqual([204, 409]);
+      expect((await history(sc)).filter((e: { action: string }) => e.action === 'CANCEL')).toHaveLength(1);
+      expect((await detail(sc))).toMatchObject({ status: 'CANCELED', version: v + 1 });
     });
   });
 });

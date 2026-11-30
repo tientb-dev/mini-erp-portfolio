@@ -44,7 +44,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
 
   beforeAll(async () => {
     storage = await mkdtemp(join(tmpdir(), 'mini-erp-dossier-test-'));
-    process.env.DOSSIER_STORAGE_DIR = storage;
+    process.env.TEST_DOSSIER_STORAGE_DIR = storage;
     ({ app, ds } = await bootTestApp());
     admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     const actor = (await get('/auth/me').expect(200)).body.id;
@@ -69,7 +69,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
 
   afterAll(async () => {
     await app?.close();
-    delete process.env.DOSSIER_STORAGE_DIR;
+    delete process.env.TEST_DOSSIER_STORAGE_DIR;
     if (storage) await rm(storage, { recursive: true, force: true });
   });
 

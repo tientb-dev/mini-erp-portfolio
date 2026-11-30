@@ -76,6 +76,13 @@ class ProposeDto {
 class DecideDto {
   @ApiPropertyOptional({ description: 'Note or appendix number' }) @IsOptional() @IsString() note?: string;
 }
+class CancelScDto {
+  @ApiProperty() @IsInt() @IsPositive() version!: number;
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) reason!: string;
+}
+class ScNoteDto {
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
+}
 
 @ApiTags('sales-contracts')
 @ApiBearerAuth()
@@ -160,8 +167,29 @@ export class SalesContractsController {
   @Post('sales-contracts/:id/cancel')
   @HttpCode(204)
   @RequirePermissions('SALES_CONTRACT.CREATE')
-  cancel(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.cancel(req.user, id);
+  cancel(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelScDto) {
+    return this.svc.cancel(req.user, id, dto.version, dto.reason);
+  }
+
+  @Post('sales-contracts/:id/notes')
+  @HttpCode(204)
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  addNote(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ScNoteDto) {
+    return this.svc.addNote(req.user, id, dto.body);
+  }
+
+  @Get('sales-contracts/:id/notes')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  notes(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.records(req.user, id, 'notes', before);
+  }
+
+  @Get('sales-contracts/:id/history')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  history(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.records(req.user, id, 'history', before);
   }
 
   @Get('sales-contracts/:id/lines')

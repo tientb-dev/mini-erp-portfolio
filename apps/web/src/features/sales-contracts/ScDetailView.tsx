@@ -97,7 +97,7 @@ export function ScDetailView({ id }: { id: number }) {
             { key: 'prs', label: t('sc.tabPrs'), hidden: !can('PR.VIEW'), content: <ScPrsTab contractId={d.id} /> },
           ]} />
           {result && <ActionResultDialog result={result} onClose={closeResult} />}
-          {(dialog?.kind === 'activate' || dialog?.kind === 'cancel') && <ScStatusDialog id={id} kind={dialog.kind} onClose={close} onDone={done} />}
+          {(dialog?.kind === 'activate' || dialog?.kind === 'cancel') && <ScStatusDialog id={id} version={d.version} kind={dialog.kind} onClose={close} onDone={done} />}
           {dialog?.kind === 'pm' && <ScPmDialog contract={d} onClose={close} onSaved={lineSaved} onReload={async () => (await sc.refetch({ throwOnError: true })).data} />}
           {dialog?.kind === 'header' && <ScHeaderDialog edit={d} onClose={close} onSaved={done} />}
           {dialog?.kind === 'add' && <ScLineDialog lines={d.lines} contractId={id} version={d.version} onClose={close} onSaved={lineSaved} />}

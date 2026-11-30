@@ -145,7 +145,7 @@ function ScListView() {
       {creating && <ScHeaderDialog onClose={() => setCreating(false)} onSaved={(id) => navigate(toDetail(id))} />}
       {editing && <ScHeaderDialog edit={editing} onClose={() => setEditing(null)} onSaved={() => setEditing(null)} />}
       {statusAction && (
-        <ScStatusDialog id={statusAction.row.id} kind={statusAction.kind} onClose={() => setStatusAction(null)}
+        <ScStatusDialog id={statusAction.row.id} version={statusAction.row.version} kind={statusAction.kind} onClose={() => setStatusAction(null)}
           onDone={() => { setStatusAction(null); void list.refetch(); }} />
       )}
     </ListPageLayout>

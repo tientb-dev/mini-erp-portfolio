@@ -277,9 +277,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const runner = ds.createQueryRunner();
     await runner.startTransaction();
     try {
-      // Replaying this older migration predates the USER activity target (OA1.2): hide those rows inside the rolled-back transaction.
+      // Replaying this older migration predates the USER (OA1.2) and SALES_CONTRACT History (OA6.1) rows: hide them inside the rolled-back transaction.
       await runner.query(`ALTER TABLE approval_histories DISABLE TRIGGER protect_document_activity_rows;
-        DELETE FROM approval_histories WHERE document_type = 'USER';
+        DELETE FROM approval_histories WHERE document_type IN ('USER', 'SALES_CONTRACT');
         ALTER TABLE approval_histories ENABLE TRIGGER protect_document_activity_rows`);
       const migration = new CommonDocumentRecords1732492800000();
       await migration.down(runner);
@@ -353,10 +353,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const detail = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body;
     expect(detail).toMatchObject({ status: 'ACTIVE', customerName: 'Customer 1' });
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 2 }] }).expect(201)).body.id;
-    expect((await post(admin, `/sales-contracts/${sc}/cancel`).expect(409)).body.code).toBe('SALES_CONTRACT_IN_USE');
+    expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('SALES_CONTRACT_IN_USE');
     await post(admin, `/purchase-requisitions/${pr}/cancel`, await prContext(ds, pr)).expect(204);
-    await post(admin, `/sales-contracts/${sc}/cancel`).expect(204);
-    expect((await post(admin, `/sales-contracts/${sc}/cancel`).expect(409)).body.code).toBe('INVALID_STATUS');
+    await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(204);
+    expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
   it('Proposal: PM proposes, Sales confirms; roles cannot act outside their permissions', async () => {

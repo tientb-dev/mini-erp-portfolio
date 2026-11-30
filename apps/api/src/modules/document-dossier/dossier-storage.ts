@@ -1,10 +1,11 @@
 import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, PayloadTooLargeException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, stat, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { DataSource, EntityManager } from 'typeorm';
 import { dossierMaxFileBytes } from './dossier-file-policy';
 import { validateDossierFile } from './dossier-file-validation';
+import { dossierStorageRoot } from './dossier-storage-root';
 
 const stagingHours = 24;
 const storageKey = /^[0-9a-f-]{36}$/;
@@ -13,7 +14,7 @@ export type DossierFile = { id: number; name: string; mediaType: string; size: n
 
 @Injectable()
 export class DossierStorage implements OnModuleInit, OnModuleDestroy {
-  private readonly root = resolve(process.env.DOSSIER_STORAGE_DIR ?? resolve(__dirname, '../../../../../.local/dossiers'));
+  private readonly root = dossierStorageRoot();
   private readonly logger = new Logger(DossierStorage.name);
   private timer?: ReturnType<typeof setInterval>;
 

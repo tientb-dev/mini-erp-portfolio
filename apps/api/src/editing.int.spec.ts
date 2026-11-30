@@ -150,14 +150,6 @@ describe('Document editing (integration)', () => {
     const pm = await login(app, 'pm', 'role-users-test');
     await patch(pm, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [scLine(1)] }).expect(403); // PM cannot edit HĐ (04 §2)
 
-    // A proposal on line B blocks deleting it (its id is referenced).
-    const actor = (await get(pm, '/auth/me').expect(200)).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, actor)).expect(204);
-    before.version += 1;
-    await post(pm, `/sales-contract-lines/${b.id}/product-proposals`, { productId: p1, reason: 'x' }).expect(201);
-    expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [{ ...scLine(5, 'A'), id: a.id }] }).expect(409)).body.code)
-      .toBe('RECORD_IN_USE');
-
     await patch(sales, `/sales-contracts/${sc}`, {
       version: before.version, customerId: customer2, responsibleSalesUserId: salesId,
       lines: [{ id: a.id, ...scLine(7, 'A2') }, { id: b.id, ...scLine(3, 'B') }, scLine(2, 'C')],
@@ -166,7 +158,6 @@ describe('Document editing (integration)', () => {
     expect(after).toMatchObject({ documentNumber: before.documentNumber, customerName: 'Customer 2', version: before.version + 1, updatedByName: 'Nhân viên Sales' });
     expect(after.lines.map((l: { id: number; itemCode: string; quantity: string }) => [l.id === a.id || l.id === b.id, l.itemCode, Number(l.quantity)]))
       .toEqual([[true, 'A2', 7], [true, 'B', 3], [false, 'C', 2]]);
-    expect(after.lines[1].products).toHaveLength(1);
 
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [scLine(1)] }).expect(409)).body.code).toBe('STALE_VERSION');
     expect((await patch(sales, `/sales-contracts/${sc}`, { version: after.version, customerId, lines: [...after.lines.map((l: { id: number }) => ({ id: l.id, ...scLine(1) })), { id: 999999, ...scLine(1) }] }).expect(409)).body.code)

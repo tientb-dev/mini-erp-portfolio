@@ -130,7 +130,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **Mọi GIR bắt buộc HĐ `ACTIVE` ở cấp chứng từ** và một kho. Mỗi dòng GIR có phân loại tường minh hàng bán/vật tư; MVP không trộn hai loại trong một GIR.
 - Bốn luồng:
   - **A. Hàng bán theo PR**: nguồn là dòng PR hàng bán thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR và hạn mức giao còn lại của dòng HĐ.
-  - **B. Hàng bán trực tiếp** (`AVAILABLE_STOCK`): không cần PR; bắt buộc dòng HĐ và Product được Sales xác nhận; kiểm soát hạn mức giao dòng HĐ.
+  - **B. Hàng bán trực tiếp** (`AVAILABLE_STOCK`): **ngừng từ OA6.3a** (D01: xuất tồn cho HĐ khác ngoài MVP). Backend từ chối tạo và Gửi duyệt (`GIR_AVAILABLE_STOCK_SALES_RETIRED`); gỡ hẳn ở OA6.3b.
   - **C. Vật tư theo PR**: nguồn là dòng PR vật tư thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR; không áp hạn mức dòng HĐ. Mục đích sử dụng (đã chốt, CT9): chỉ tham khảo, có thể kế thừa từ PR, không bắt buộc nhập lại, không là điều kiện hạn mức hay phê duyệt.
   - **D. Vật tư trực tiếp** (`AVAILABLE_STOCK`): không cần PR/dòng HĐ; vẫn gắn HĐ; **bắt buộc ghi mục đích sử dụng**; không áp hạn mức PR/HĐ.
 - **Hàng bán (A, B) dùng chung hạn mức giao của dòng HĐ** (§10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
@@ -138,7 +138,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **`PO done`** (CT1 và giới hạn PR #19): GIR A/C chỉ lấy dòng mã chính của PR Done. Tất cả dòng mã chính của PR phải có tổng lượng PO `APPROVED` bằng đúng lượng yêu cầu trên từng dòng. Một dòng PR có thể mua qua nhiều PO, cộng dồn theo ID dòng và giới hạn theo §1. Backend áp dụng điều kiện này cho picker và mỗi lần Gửi duyệt GIR A/C. GIR A/C có thể lập và duyệt trước khi nhận hàng.
 - **Mất `PO done`** (đã chốt 2026-11-13): `PO done` là **điều kiện để Gửi duyệt** GIR A/C, kiểm tra tại backend ở mỗi lần Gửi duyệt (GIR `DRAFT`, và GIR `REJECTED` sửa rồi Gửi duyệt lại), không chỉ khi hiển thị danh sách PR. PR không còn `PO done` → chặn Gửi duyệt. GIR **đã Gửi duyệt hợp lệ** không bị tự động Hủy, Thu hồi hay đổi trạng thái khi PR mất `PO done` sau đó; tiếp tục theo workflow và hạn mức hiện hữu (không hồi tố). PR đạt lại `PO done` → được Gửi duyệt.
 - **Lượng đã nhập tham khảo (A, C):** cộng số lượng GR `APPROVED` theo chuỗi dòng PR → dòng PO → dòng GRR → dòng GR; chưa nhập hiển thị 0. Không ghép theo Product; **không dùng làm hạn mức GIR**.
-- Dòng hàng bán tham chiếu `sales_contract_line_id` và một Product. **Chặn Gửi duyệt** nếu Product chưa được Sales xác nhận cho dòng HĐ đó (§9.2); GIR `DRAFT` được lưu với Product chưa xác nhận. Sau khi Sales xác nhận, PM chủ động Gửi duyệt. Dòng vật tư không áp dụng điều kiện này và không chiếm hạn mức dòng HĐ.
+- Dòng hàng bán (A) tham chiếu dòng PR nguồn; `sales_contract_line_id` và Product kế thừa từ dòng PR (mapping tại PR). Không còn điều kiện Sales xác nhận Product (OA6.3a, D01).
 - Không tự suy ra, tự gán hoặc tự gộp dòng HĐ/dòng PR theo Product.
 - **Luồng theo PR (A, C):** phê duyệt một cấp (mặc định 03 §6); không áp dụng duyệt hai bước của `AVAILABLE_STOCK`. `issue_type` của luồng A/C: `PURCHASE_REQUISITION` (CT10); loại `SALES_CONTRACT` cũ ngừng dùng.
 - **`AVAILABLE_STOCK` (B, D):** dùng hàng có sẵn trong kho hợp lệ để phục vụ HĐ.
@@ -236,8 +236,8 @@ Thiết kế Phase 5.2.3 đã được BA chốt và áp dụng khi Phase B tri�
 ### 9.2 Dòng HĐ
 - Mỗi dòng HĐ có ID riêng và lưu nguyên thông tin hàng hóa khách hàng ký. Mã/tên là text bắt buộc, ĐVT chọn từ danh mục, số lượng dương tối đa ba chữ số thập phân; mô tả và ghi chú tùy chọn. Trùng mã chỉ cảnh báo. Xem SC-LINE-INPUT-001 trong [ADR-0017](architecture/decisions/ADR-0017-pr-business-completion.md) về nhập nhanh.
 - PR xác định mã nội bộ và liên kết nhu cầu theo ID dòng HĐ. Chứng từ sau kế thừa liên kết nguồn phù hợp.
-- Luồng đề xuất/xác nhận mã giao còn tồn tại trong baseline kỹ thuật. Thiết kế HĐ mới bỏ luồng này. Xem ADR-0009 về dependency ĐNXK.
-#### Hành vi legacy của baseline
+- **OA6.3a (D01, D09):** luồng đề xuất/xác nhận mã giao đã gỡ (bảng `sales_contract_line_products`, quyền `SALES_CONTRACT.PROPOSE_PRODUCT`/`CONFIRM_PRODUCT`, API, UI). Mã nội bộ xác định tại dòng PR; GIR kế thừa qua dòng PR nguồn, không mapping lại.
+#### Hành vi legacy của baseline (đã gỡ tại OA6.3a, giữ để tra cứu)
 
 - Đề xuất mapping dòng HĐ ↔ Product có trạng thái `PENDING` → `APPROVED` | `REJECTED` (PM tạo, Sales quyết định). Đây là trạng thái của đề xuất, không phải `approval_status` chứng từ.
 - Không cho thu hồi xác nhận (`APPROVED`) đang được dòng GIR hàng bán chưa `CANCELED` sử dụng. Dòng GIR vật tư cùng Product không tính là sử dụng xác nhận này.

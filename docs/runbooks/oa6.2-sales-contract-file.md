@@ -1,6 +1,6 @@
 # OA6.2 – File hợp đồng
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.2. Thiết kế: [OA6.0 §5.3](oa6.0-current-state-review.md) (D02, BA điều chỉnh: bắt buộc khi chốt). Branch `feat/document-business-refinement`.
+**Trạng thái: BA ACCEPTED OA6.2.** Seed-demo kiểm tại OA6.6. Thiết kế: [OA6.0 §5.3](oa6.0-current-state-review.md) (D02, BA điều chỉnh: bắt buộc khi chốt). Branch `feat/document-business-refinement`.
 
 ## 1. Phương án tái sử dụng Common Storage
 

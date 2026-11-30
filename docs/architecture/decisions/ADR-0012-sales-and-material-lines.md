@@ -25,7 +25,7 @@ Tài liệu này tách ba loại nội dung: **nghiệp vụ đã chốt**, **hi
 | Luồng | Phân loại | Nguồn | Quy tắc chính |
 |---|---|---|---|
 | A. Hàng bán theo PR | Hàng bán | Dòng PR thuộc PR đã `PO done` | Giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR **và** hạn mức giao còn lại của dòng HĐ |
-| B. Hàng bán trực tiếp | Hàng bán | `AVAILABLE_STOCK` | Không cần PR; bắt buộc dòng HĐ và Product được Sales xác nhận; kiểm soát hạn mức giao dòng HĐ |
+| B. Hàng bán trực tiếp | Hàng bán | `AVAILABLE_STOCK` | **Ngừng từ OA6.3a** (D01, xác nhận mã giao đã gỡ); backend từ chối `GIR_AVAILABLE_STOCK_SALES_RETIRED`, gỡ hẳn ở OA6.3b |
 | C. Vật tư theo PR | Vật tư | Dòng PR thuộc PR đã `PO done` | Giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR; không áp hạn mức dòng HĐ |
 | D. Vật tư trực tiếp | Vật tư | `AVAILABLE_STOCK` | Không cần PR hay dòng HĐ; vẫn gắn HĐ; **bắt buộc ghi mục đích sử dụng**; không áp hạn mức PR/HĐ |
 

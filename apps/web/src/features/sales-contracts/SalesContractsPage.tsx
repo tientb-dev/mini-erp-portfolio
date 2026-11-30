@@ -94,7 +94,6 @@ function ScListView() {
     { field: 'responsibleSalesName', headerName: t('sc.responsibleSales'), width: 180, sortable: false, valueFormatter: (v: string | null) => v ?? t('sc.noResponsibleSales') },
     { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 120, sortable: false, renderCell: (p) => <ScStatusChip status={p.value} /> },
     { field: 'lineCount', headerName: t('sc.lineCount'), type: 'number', width: 90, sortable: false },
-    { field: 'pendingProposals', headerName: t('sc.pendingShort'), type: 'number', width: 120, sortable: false },
     {
       field: 'createdAt', headerName: t('sc.createdShort'), width: 120,
       renderCell: (p) => <Tooltip title={fmtDate(p.value)}><span>{fmtDay(p.value)}</span></Tooltip>,
@@ -138,7 +137,7 @@ function ScListView() {
         onSortModelChange={(m) => update({ sort: m[0]?.field === 'documentNumber' ? 'documentNumber' : null, order: m[0]?.sort === 'asc' ? 'asc' : null })}
         onCellClick={(p, e) => open(p.field, Number(p.id), e.target)}
         onCellKeyDown={(p, e) => { if (e.key === 'Enter') open(p.field, Number(p.id), e.target); }}
-        columnVisibilityModel={narrow ? { customerName: false, responsibleSalesName: false, lineCount: false, pendingProposals: false, createdAt: false } : undefined}
+        columnVisibilityModel={narrow ? { customerName: false, responsibleSalesName: false, lineCount: false, createdAt: false } : undefined}
         rowHeight={narrow ? 60 : undefined}
         sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
       />

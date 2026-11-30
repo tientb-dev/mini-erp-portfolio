@@ -8,7 +8,7 @@ import { ActionResultDialog, DetailPageLayout, DetailTabs, PageBreadcrumbs } fro
 import { fmtDate } from '../../shared/utils/format';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useMe } from '../identity';
-import { DecideDialog, DeleteLineDialog, ProposeDialog, ScStatusDialog } from './ScDialogs';
+import { DeleteLineDialog, ScStatusDialog } from './ScDialogs';
 import { ScPmDialog } from './ScPmDialog';
 import { ScHeaderDialog } from './ScHeaderDialog';
 import { ScLineDialog } from './ScLineDialog';
@@ -121,10 +121,6 @@ export function ScDetailView({ id }: { id: number }) {
           {dialog?.kind === 'add' && <ScLineDialog lines={d.lines} contractId={id} version={d.version} onClose={close} onSaved={lineSaved} />}
           {dialog?.kind === 'edit' && <ScLineDialog lines={d.lines} contractId={id} version={d.version} line={dialog.line} onClose={close} onSaved={lineSaved} />}
           {dialog?.kind === 'delete' && <DeleteLineDialog line={dialog.line} version={d.version} onClose={close} onDone={done} />}
-          {dialog?.kind === 'propose' && <ProposeDialog line={dialog.line} onClose={close} onDone={done} />}
-          {(dialog?.kind === 'approve' || dialog?.kind === 'reject') && (
-            <DecideDialog proposal={dialog.proposal} approve={dialog.kind === 'approve'} onClose={close} onDone={done} />
-          )}
         </>
       )}
     </DetailPageLayout>

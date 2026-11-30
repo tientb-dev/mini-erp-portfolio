@@ -367,7 +367,7 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(after.roles.filter(g => !reseeded.includes(g))).toEqual([]);
 
       expect(await up.runMigrations()).toEqual([]);
-      // Revert OA4.5, OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
+      // Revert OA6.3a, OA6.2, OA4.5, OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
       await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();
@@ -378,7 +378,11 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();
-      expect(await roleGrants(up)).toEqual(before.roles);
+      await up.undoLastMigration();
+      await up.undoLastMigration();
+      // OA6.3a down restores the retired proposal keys in the catalog but not their business grants (no data migration).
+      const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$/.test(g));
+      expect(live(await roleGrants(up))).toEqual(live(before.roles));
       // The seed added the approver after the first upgrade: declared before upgrading again.
       process.env.EMPLOYEE_CODES = JSON.stringify(Object.fromEntries((await up.query(`SELECT username FROM users`) as { username: string }[])
         .map(u => [u.username, `E-${u.username}`])));

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, MenuItem, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, ErrorAlert, Field, FormDialog, PageHeader, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, ErrorAlert, Field, FormDialog, PageHeader } from '../../shared/components';
 import { fmtDate, num } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { DocAction, DocActionDialog, HistoryList, Person } from '../workflow';
@@ -46,8 +46,6 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
     ...(d.issueType === 'PURCHASE_REQUISITION' ? [{ field: 'prNumber', headerName: t('gir.prLine'), width: 150 }] : []),
     { field: 'contractItem', headerName: t('gir.contractItem'), flex: 1, minWidth: 160, valueFormatter: (v: string | null) => v ?? '—' },
     { field: 'partNumber', headerName: t('product.partNumber'), width: 150 },
-    ...(d.category === 'SALES_GOODS' ? [{ field: 'productConfirmed', headerName: t('gir.confirmedBySales'), width: 150,
-      renderCell: (p: { value?: boolean | null }) => p.value == null ? '—' : <StatusChip label={t(p.value ? 'common.yes' : 'common.no')} tone={p.value ? 'success' : 'danger'} /> }] : []),
     { field: 'quantity', headerName: t('gir.requested'), type: 'number', width: 110, valueGetter: (v: string) => num(v) },
     { field: 'committedQuantity', headerName: t('gir.committed'), type: 'number', width: 130, valueGetter: (v: string) => num(v) },
     { field: 'issuedQuantity', headerName: t('gir.issued'), type: 'number', width: 110, valueGetter: (v: string) => num(v) },

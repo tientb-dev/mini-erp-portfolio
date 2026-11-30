@@ -13,7 +13,7 @@ export interface GirLine {
   /** A/C only, reference (03 §3a): first approved GR of the PR line and the quantity received for it. */
   firstGoodsReceipt?: { goodsReceiptId: number; documentNumber: string; warehouseCode: string } | null; receivedQuantity?: number | null;
   id: number; purchaseRequisitionLineId?: number | null; prNumber: string | null; salesContractLineId: number | null; contractItem: string | null; contractQuantity: string | null; productId: number; partNumber: string;
-  productName: string; isSerialTracked: boolean; uom: string; quantity: string; productConfirmed: boolean | null; issuedQuantity: string; committedQuantity: string;
+  productName: string; isSerialTracked: boolean; uom: string; quantity: string; issuedQuantity: string; committedQuantity: string;
 }
 export interface StockSource {
   sourceSalesContractId: number; sourceSalesContractNumber: string; sourceOwnerUserId: number; sourceOwnerName: string;
@@ -30,4 +30,3 @@ export interface GiDetail extends GiRow {
   lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[] }[];
   history: HistoryEntry[];
 }
-export interface ScLine { id: number; itemName: string; quantity: string; products: { productId: number; partNumber: string; name: string; status: string; isActive?: boolean }[] }

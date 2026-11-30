@@ -13,7 +13,7 @@ import { env } from './env';
 /**
  * Demo data via the real services (same rules as the API). Requires `pnpm seed`, the demo Sales user in
  * SC_RESPONSIBLE_SALES, and eligible users in PR_APPROVE_SALES and PR_RECEIVE. Each run creates:
- *  - HĐ (ACTIVE) with Sales-confirmed products per line,
+ *  - HĐ (ACTIVE) with a contract file and two lines (products are mapped on the PR),
  *  - PR → PO → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
  */
@@ -91,11 +91,6 @@ async function main() {
     const grr = await inbound.createGrr(creator, po.id, hcm, poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await inbound.submitGrr(grr.id, creator, approver.id);
     await inbound.approveGrr(grr.id, approver);
-    // Sales confirms the products allowed for delivery on each HĐ line (PM proposes, Sales decides).
-    for (const [line, product] of [[scLines[0].id, router], [scLines[1].id, cable]]) {
-      const p = await sales.propose(creator, line, product, "Đúng hàng theo hợp đồng");
-      await sales.decide(approver, p.id, true, "PL-01");
-    }
 
     // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
     const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [

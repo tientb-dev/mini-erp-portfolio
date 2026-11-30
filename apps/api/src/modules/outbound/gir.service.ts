@@ -286,8 +286,6 @@ export class GirService {
                 l.sales_contract_line_id AS "salesContractLineId", scl.item_name AS "contractItem", scl.quantity AS "contractQuantity",
                 l.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked",
                 u.code AS uom, l.quantity,
-                EXISTS (SELECT 1 FROM sales_contract_line_products x WHERE x.sales_contract_line_id = l.sales_contract_line_id
-                           AND x.product_id = l.product_id AND x.status = 'APPROVED') AS "productConfirmed",
                 COALESCE((SELECT SUM(gl.quantity) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
                            WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED'), 0) AS "issuedQuantity",
                 COALESCE((SELECT SUM(gl.quantity) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
@@ -321,7 +319,6 @@ export class GirService {
           line.salesContractLineId = null;
           line.contractItem = null;
           line.contractQuantity = null;
-          line.productConfirmed = null;
         }
         if (line.purchaseRequisitionLineId && !readable.has(line.purchaseRequisitionLineId)) {
           hiddenPr = true;
@@ -421,21 +418,17 @@ export class GirService {
   private async resolveLines(m: EntityManager, scope: DataScope, issueType: IssueType, salesContractId: number, input: GirLineInput[], category?: LineCategory, retainedPrLines = new Set<number>())
     : Promise<{ lines: ResolvedLine[]; category: LineCategory }> {
     if (issueType === 'AVAILABLE_STOCK') {
-      // B (sales goods): HĐ line of the target + product; D (materials): product only, no HĐ line, no HĐ quota.
+      // D (materials): product only, no HĐ line, no HĐ quota. B (sales goods) is retired (OA6.3a).
       const cat = category ?? 'SALES_GOODS';
-      const bad = cat === 'SALES_GOODS'
-        ? input.some((l) => !l.salesContractLineId || !l.productId || l.purchaseRequisitionLineId)
-        : input.some((l) => l.salesContractLineId || !l.productId || l.purchaseRequisitionLineId);
-      if (bad) {
-        throw new BusinessError('GIR_LINE_SOURCE_INVALID', cat === 'SALES_GOODS'
-          ? 'Available-stock sales lines need an HĐ line and a product, no PR line'
-          : 'Available-stock material lines need a product only (no HĐ line, no PR line)');
+      if (cat === 'SALES_GOODS') assertAvailableSalesRetired();
+      if (input.some((l) => l.salesContractLineId || !l.productId || l.purchaseRequisitionLineId)) {
+        throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Available-stock material lines need a product only (no HĐ line, no PR line)');
       }
-      if (cat === 'MATERIAL') wf.assertUniqueSourceLines(input.map((l) => l.productId!));
+      wf.assertUniqueSourceLines(input.map((l) => l.productId!));
       await SalesContractFacade.lockActiveLines(m, salesContractId, input.flatMap((l) => (l.salesContractLineId ? [l.salesContractLineId] : [])));
       return {
         category: cat,
-        lines: input.map((l) => ({ purchaseRequisitionLineId: null, salesContractLineId: l.salesContractLineId ?? null, productId: l.productId!, quantity: l.quantity })),
+        lines: input.map((l) => ({ purchaseRequisitionLineId: null, salesContractLineId: null, productId: l.productId!, quantity: l.quantity })),
       };
     }
     if (input.some((l) => !l.purchaseRequisitionLineId || l.salesContractLineId || l.productId)) {
@@ -538,7 +531,7 @@ export class GirService {
   }
 
   /**
-   * Checks at Submit and at every approval step (03 §3, §10.1): lines, Sales-confirmed products (sales goods), HĐ-line quota,
+   * Checks at Submit and at every approval step (03 §3, §10.1): lines, HĐ-line quota,
    * PR-line quota (A/C); `PO done` only at Submit (not retroactive, C60); stock for AVAILABLE_STOCK.
    */
   private async checkBeforeApproval(m: EntityManager, doc: GirHeader & { prLines: Map<number, PrLineForIssue> }, phase: 'submit' | 'approve') {
@@ -559,10 +552,7 @@ export class GirService {
         throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
       }
     }
-    const unconfirmed = await SalesContractFacade.unapprovedProducts(m, lines.flatMap((l) => (l.salesContractLineId ? [{ salesContractLineId: l.salesContractLineId, productId: l.productId }] : [])));
-    if (unconfirmed.length) {
-      throw new BusinessError('PRODUCT_NOT_CONFIRMED', 'A product is not confirmed by Sales for delivery');
-    }
+    if (doc.issue_type === 'AVAILABLE_STOCK' && lines.some((l) => l.salesContractLineId)) assertAvailableSalesRetired();
     await this.checkQuota(m, doc.id);
     if (doc.issue_type === 'AVAILABLE_STOCK') {
       await this.assertWarehouseAllowed(m, doc.issue_type, doc.warehouse_id, true);
@@ -637,3 +627,11 @@ const USED_EXPR = `CASE WHEN g.execution_status = 'COMPLETED' THEN
     (SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
       WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED')
   ELSE l.quantity END`;
+
+/**
+ * OA6.3a (D01, BA): B (sales goods from available stock) relied on the retired Sales product confirmation and is out of
+ * MVP; it is blocked here and removed with the rest of AVAILABLE_STOCK in OA6.3b.
+ */
+function assertAvailableSalesRetired(): never {
+  throw new BusinessError('GIR_AVAILABLE_STOCK_SALES_RETIRED', 'Sales goods can only be issued from the PR that bought them for this contract line');
+}

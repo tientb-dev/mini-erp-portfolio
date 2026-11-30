@@ -130,9 +130,9 @@ describe('Sales contract lines (integration)', () => {
     const detailBefore = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body;
     const [mainLine, temporaryLine, freeLine] = detailBefore.lines;
     expect(mainLine).toMatchObject({ itemCode: 'MIXED', itemName: 'Main product', productId: product.id,
-      itemDescription: 'Main snapshot', temporaryProductId: null, products: [] });
-    expect(temporaryLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Original', productId: null, temporaryProductId: temporary.id, products: [] });
-    expect(freeLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Free snapshot', productId: null, temporaryProductId: null, products: [] });
+      itemDescription: 'Main snapshot', temporaryProductId: null });
+    expect(temporaryLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Original', productId: null, temporaryProductId: temporary.id });
+    expect(freeLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Free snapshot', productId: null, temporaryProductId: null });
     expect((await get(sales, '/products').expect(200)).body.filter((p: { partNumber: string }) => p.partNumber === 'MIXED')).toHaveLength(1);
     expect((await get(sales, '/temporary-products').expect(200)).body.filter((p: { code: string }) => p.code === 'MIXED')).toHaveLength(1);
 
@@ -296,22 +296,13 @@ describe('Sales contract lines (integration)', () => {
     expect(d.lines).toHaveLength(1);
   });
 
-  it('rejects line changes without permission or outside DRAFT, and keeps lines that have product proposals', async () => {
+  it('rejects line changes without permission or outside DRAFT', async () => {
     const sc = (await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: salesId, lines: [line('A')] }).expect(201)).body.id;
     let d = (await get(sales, `/sales-contracts/${sc}`)).body;
     const lineId = d.lines[0].id;
     await post(pm, `/sales-contracts/${sc}/lines`, { ...line('B'), version: d.version }).expect(403);
     await patch(pm, `/sales-contract-lines/${lineId}`, { ...line('B'), version: d.version }).expect(403);
     await del(pm, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(403);
-
-    // A product proposal references the line: deleting it would cascade business data, so it is refused.
-    const [{ id: productId }] = await ds.query(
-      `INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES ('PN-L1', 'P', $1, false, 1) RETURNING id`, [pcs]);
-    const pmId = (await get(pm, '/auth/me').expect(200)).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(sales)).send(await pmAssignment(ds, sc, pmId)).expect(204);
-    d.version = await version(sc);
-    await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'r' }).expect(201);
-    expect((await del(sales, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(409)).body.code).toBe('RECORD_IN_USE');
 
     await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
@@ -388,7 +379,8 @@ describe('Sales contract lines (integration)', () => {
     await attachContractFile(ds, sc);
     await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
     const lineId = (await get(sales, `/sales-contracts/${sc}`)).body.lines[0].id;
-    const [{ id: productId }] = await ds.query(`SELECT id FROM products WHERE part_number = 'PN-L1'`);
+    const [{ id: productId }] = await ds.query(
+      `INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES ('PN-L1', 'P', $1, false, 1) RETURNING id`, [pcs]);
     const pr = (await post(sales, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 3 }] }).expect(201)).body.id;
     expect((await get(admin, `/purchase-requisitions?salesContractId=${sc}`).expect(200)).body.map((r: { id: number }) => r.id)).toEqual([pr]);
     expect((await get(admin, '/purchase-requisitions').expect(200)).body.length).toBeGreaterThanOrEqual(1);

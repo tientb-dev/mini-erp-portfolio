@@ -149,20 +149,9 @@ export class SalesContractFacade {
     return new Map(rows.map((r) => [r.id, r]));
   }
 
-  /** Line + product pairs that Sales has not APPROVED for delivery (03 §9.2). */
-  static async unapprovedProducts(m: EntityManager, pairs: { salesContractLineId: number; productId: number }[]): Promise<typeof pairs> {
-    if (!pairs.length) return [];
-    return m.query(
-      `SELECT p.line AS "salesContractLineId", p.product AS "productId"
-         FROM unnest($1::int[], $2::int[]) AS p(line, product)
-        WHERE NOT EXISTS (SELECT 1 FROM sales_contract_line_products x
-                           WHERE x.sales_contract_line_id = p.line AND x.product_id = p.product AND x.status = 'APPROVED')`,
-      [pairs.map((p) => p.salesContractLineId), pairs.map((p) => p.productId)],
-    );
-  }
 }
 
-/** HĐ (DRAFT/ACTIVE/CANCELED, no approval workflow) and deliverable products per line (ADR-0009). */
+/** HĐ (DRAFT/ACTIVE/CANCELED, no approval workflow) and its lines (ADR-0009). The internal product is mapped on the PR. */
 @Injectable()
 export class SalesContractsService {
   constructor(private readonly ds: DataSource, private readonly storage: DossierStorage) {}
@@ -242,7 +231,7 @@ export class SalesContractsService {
 
   /**
    * Sales edits a DRAFT contract: customer and lines (03 §9.1). Lines with `id` are updated in place so their ids
-   * (product proposals) stay valid; new lines are inserted; omitted lines are deleted unless still referenced.
+   * stay valid; new lines are inserted; omitted lines are deleted unless still referenced.
    * ACTIVE contracts are locked; PR/GIR only reference ACTIVE ones, so a DRAFT is never referenced by them.
    */
   /** `responsibleSalesUserId`: undefined keeps the current value, null clears it, a number assigns it (validated). */
@@ -321,7 +310,7 @@ export class SalesContractsService {
     });
   }
 
-  /** Edits one line of a DRAFT contract by its id; product proposals keep pointing at the same line. */
+  /** Edits one line of a DRAFT contract by its id. */
   editLine(user: CurrentUser, lineId: number, version: number, line: ScLineInput) {
     return this.ds.transaction(async (m) => {
       const id = await this.lineContract(m, lineId);
@@ -333,7 +322,7 @@ export class SalesContractsService {
     });
   }
 
-  /** Deletes one line of a DRAFT contract; a line that still has product proposals is kept (FK → RECORD_IN_USE, no cascade). */
+  /** Deletes one line of a DRAFT contract. */
   deleteLine(user: CurrentUser, lineId: number, version: number) {
     return this.ds.transaction(async (m) => {
       const id = await this.lineContract(m, lineId);
@@ -601,9 +590,7 @@ export class SalesContractsService {
               s.created_by AS "createdBy", s.owner_org_unit_id AS "ownerOrgUnitId",
               ou.code || ' · ' || ou.name AS "ownerOrgUnitName",
               u.full_name AS "createdByName", s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
-              (SELECT COUNT(*)::int FROM sales_contract_lines l WHERE l.sales_contract_id = s.id) AS "lineCount",
-              (SELECT COUNT(*)::int FROM sales_contract_line_products x JOIN sales_contract_lines l ON l.id = x.sales_contract_line_id
-                WHERE l.sales_contract_id = s.id AND x.status = 'PENDING') AS "pendingProposals"
+              (SELECT COUNT(*)::int FROM sales_contract_lines l WHERE l.sales_contract_id = s.id) AS "lineCount"
          ${from} ORDER BY ${order} ${f.page ? `LIMIT ${size} OFFSET ${(f.page - 1) * size}` : ''}`,
       params,
     );
@@ -617,7 +604,7 @@ export class SalesContractsService {
 
   private actionPermissions(access: DataScope, sc: ScActionScope) {
     const draftOwner = sc.createdBy === access.userId || sc.responsibleSalesUserId === access.userId;
-    return [CREATE, ASSIGN_PM, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'].filter(permission =>
+    return [CREATE, ASSIGN_PM].filter(permission =>
       (permission !== ASSIGN_PM || sc.status !== 'CANCELED') && (![CREATE, ASSIGN_PM].includes(permission) || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
         creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
         responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId],
@@ -656,7 +643,7 @@ export class SalesContractsService {
     });
   }
 
-  /** Lines with confirmed (APPROVED) products and GIR quota usage, for GIR forms. */
+  /** Lines of one contract (GIR and PR forms). */
   lines(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async (m) => {
       await assertCanRead(m, await loadDataScope(m, user.id), VIEW, SC_SOURCE, id);
@@ -668,63 +655,13 @@ export class SalesContractsService {
     return m.query(
       `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription", l.product_id AS "productId",
               l.temporary_product_id AS "temporaryProductId", l.unit_of_measure_id AS "unitOfMeasureId", uom.name AS "uomName",
-              uom.code AS "uomCode", l.quantity,
-              COALESCE((SELECT json_agg(json_build_object('id', x.id, 'productId', p.id, 'partNumber', p.part_number, 'name', p.name, 'isActive', p.is_active,
-                                                          'status', x.status, 'reason', x.reason, 'decisionNote', x.decision_note,
-                                                          'proposedByName', pu.full_name, 'decidedByName', du.full_name, 'decidedAt', x.decided_at) ORDER BY x.id)
-                          FROM sales_contract_line_products x JOIN products p ON p.id = x.product_id
-                          JOIN users pu ON pu.id = x.proposed_by LEFT JOIN users du ON du.id = x.decided_by
-                         WHERE x.sales_contract_line_id = l.id), '[]') AS products
+              uom.code AS "uomCode", l.quantity
          FROM sales_contract_lines l JOIN units_of_measure uom ON uom.id = l.unit_of_measure_id
         WHERE l.sales_contract_id = $1 ORDER BY l.id`,
       [id],
     );
   }
 
-  /** PM proposes a product (incl. substitutes) for a HĐ line, with a reason (03 §9.2). */
-  propose(user: CurrentUser, salesContractLineId: number, productId: number, reason: string) {
-    return this.ds.transaction(async (m) => {
-      const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, VIEW) || !hasPermission(scope, 'SALES_CONTRACT.PROPOSE_PRODUCT')) throw new ForbiddenException();
-      const [line] = await m.query(
-        `SELECT s.id, s.status FROM sales_contract_lines l JOIN sales_contracts s ON s.id = l.sales_contract_id WHERE l.id = $1 FOR SHARE OF s`,
-        [salesContractLineId],
-      );
-      if (!line) throw new NotFoundException();
-      await assertCanAct(m, scope, VIEW, 'SALES_CONTRACT.PROPOSE_PRODUCT', SC_SOURCE, line.id);
-      if (line.status === 'CANCELED') throw new BusinessError('SALES_CONTRACT_CANCELED', 'The sales contract is canceled');
-      const [p] = await m.query(`SELECT 1 FROM products WHERE id = $1 AND is_active FOR SHARE`, [productId]);
-      if (!p) throw new BusinessError('PRODUCT_NOT_FOUND', `Product ${productId} not found or inactive`);
-      const [{ id }] = await m.query(
-        `INSERT INTO sales_contract_line_products (sales_contract_line_id, product_id, reason, proposed_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [salesContractLineId, productId, reason, user.id],
-      );
-      return { id: id as number };
-    });
-  }
-
-  /** Sales approves/rejects a PENDING proposal; stores who, when and the note/appendix number. */
-  decide(user: CurrentUser, proposalId: number, approve: boolean, note: string | undefined) {
-    return this.ds.transaction(async (m) => {
-      const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, VIEW) || !hasPermission(scope, 'SALES_CONTRACT.CONFIRM_PRODUCT')) throw new ForbiddenException();
-      const [parent] = await m.query(
-        `SELECT s.id FROM sales_contract_line_products p JOIN sales_contract_lines l ON l.id = p.sales_contract_line_id
-          JOIN sales_contracts s ON s.id = l.sales_contract_id WHERE p.id = $1 FOR SHARE OF s`, [proposalId],
-      );
-      if (!parent) throw new NotFoundException();
-      await assertCanAct(m, scope, VIEW, 'SALES_CONTRACT.CONFIRM_PRODUCT', SC_SOURCE, parent.id);
-      const [x] = await m.query(`SELECT status, product_id FROM sales_contract_line_products WHERE id = $1 FOR UPDATE`, [proposalId]);
-      if (!x) throw new NotFoundException('Proposal not found');
-      if (x.status !== 'PENDING') throw new BusinessError('INVALID_STATUS', `Proposal is ${x.status}`, HttpStatus.CONFLICT);
-      // An approved proposal counts as product usage (H5: pending/rejected do not).
-      if (approve) await ProductUsage.markUsed(m, x.product_id, { stock: false, existingReference: true });
-      await m.query(
-        `UPDATE sales_contract_line_products SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4 WHERE id = $1`,
-        [proposalId, approve ? 'APPROVED' : 'REJECTED', user.id, note ?? null],
-      );
-    });
-  }
 }
 
 interface ScState { header: Record<string, unknown>; lines: ({ id: number } & Record<string, unknown>)[] }

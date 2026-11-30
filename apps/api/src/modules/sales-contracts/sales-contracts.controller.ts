@@ -75,13 +75,6 @@ class ScListQueryDto {
   @ApiPropertyOptional({ description: 'With page the response is { items, total }' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
 }
-class ProposeDto {
-  @ApiProperty() @IsInt() productId!: number;
-  @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
-}
-class DecideDto {
-  @ApiPropertyOptional({ description: 'Note or appendix number' }) @IsOptional() @IsString() note?: string;
-}
 class CancelScDto {
   @ApiProperty() @IsInt() @IsPositive() version!: number;
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) reason!: string;
@@ -225,25 +218,5 @@ export class SalesContractsController {
   @RequirePermissions('SALES_CONTRACT.VIEW')
   lines(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.svc.lines(req.user, id);
-  }
-
-  @Post('sales-contract-lines/:id/product-proposals')
-  @RequirePermissions('SALES_CONTRACT.PROPOSE_PRODUCT')
-  propose(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ProposeDto) {
-    return this.svc.propose(req.user, id, dto.productId, dto.reason);
-  }
-
-  @Post('product-proposals/:id/approve')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CONFIRM_PRODUCT')
-  approve(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: DecideDto) {
-    return this.svc.decide(req.user, id, true, dto.note);
-  }
-
-  @Post('product-proposals/:id/reject')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CONFIRM_PRODUCT')
-  reject(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: DecideDto) {
-    return this.svc.decide(req.user, id, false, dto.note);
   }
 }

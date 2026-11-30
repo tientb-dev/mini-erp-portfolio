@@ -5,17 +5,13 @@ export interface ScRow {
   actionPermissions?: string[];
   ownerOrgUnitName?: string | null;
   id: number; documentNumber: string; status: string; version: number; customerId: number; customerName: string; createdByName: string; createdAt: string;
-  pendingProposals: number; lineCount: number; responsibleSalesUserId: number | null; responsibleSalesName: string | null;
-}
-export interface Proposal {
-  id: number; productId: number; partNumber: string; name: string; status: string; reason: string; decisionNote: string | null;
-  proposedByName: string; decidedByName: string | null; decidedAt: string | null;
+  lineCount: number; responsibleSalesUserId: number | null; responsibleSalesName: string | null;
 }
 /** UoM comes from the catalog relation (`uomName`/`uomCode` = units_of_measure name/code). */
 export interface ScLine {
   productId?: number | null;
   temporaryProductId?: number | null;
-  itemDescription?: string | null; id: number; itemCode: string; itemName: string; unitOfMeasureId: number; uomName: string; uomCode: string; quantity: string; products: Proposal[] }
+  itemDescription?: string | null; id: number; itemCode: string; itemName: string; unitOfMeasureId: number; uomName: string; uomCode: string; quantity: string }
 export interface ScDetail extends Omit<ScRow, 'lineCount'> {
   responsibleSalesEligible?: boolean | null; responsiblePmEligible?: boolean | null;
   responsiblePmUserId?: number | null; responsiblePmName?: string | null;

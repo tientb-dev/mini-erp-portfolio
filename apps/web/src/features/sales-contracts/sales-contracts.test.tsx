@@ -7,10 +7,10 @@ import { SalesContractsPage } from '.';
 const SALES = ['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE', 'CUSTOMER.VIEW'];
 const row = (id: number, status: string, documentNumber = `SC-2026-00000${id}`) => ({
   id, documentNumber, status, version: 2, customerId: 8, customerName: 'Customer 1', createdByName: 'Sales', createdAt: '2026-11-13T00:00:00Z',
-  actionPermissions: ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'],
-  pendingProposals: 0, lineCount: 1, responsibleSalesUserId: 2, responsibleSalesName: 'Sales A',
+  actionPermissions: ['SALES_CONTRACT.CREATE'],
+  lineCount: 1, responsibleSalesUserId: 2, responsibleSalesName: 'Sales A',
 });
-const line = { id: 12, itemCode: 'SW', itemName: 'Switch', uomName: 'Cái', unitOfMeasureId: 1, uomCode: 'PCS', quantity: '10.000', products: [] };
+const line = { id: 12, itemCode: 'SW', itemName: 'Switch', uomName: 'Cái', unitOfMeasureId: 1, uomCode: 'PCS', quantity: '10.000' };
 const detail = (status: string, extra: object = {}) => ({ ...row(4, status), customerCode: 'C1', createdBy: 2, updatedAt: null, updatedByName: null, lines: [line], ...extra });
 const common = { '/customers': [{ id: 8, code: 'C1', name: 'Customer 1' }], '/units-of-measure': [{ id: 1, code: 'PCS', name: 'Cái' }, { id: 2, code: 'BOX', name: 'Hộp' }],
   '/sales-contracts/responsible-sales-filter': [{ id: 2, fullName: 'Sales A' }],
@@ -340,27 +340,12 @@ describe('Sales contract design rules (PR #17)', () => {
   });
 });
 
-describe('Sales contract product proposals', () => {
-  const withProposal = detail('ACTIVE', {
-    lines: [{ ...line, products: [{ id: 21, productId: 5, partNumber: 'PN-1', name: 'Switch 24', status: 'PENDING', reason: 'Thay thế', decisionNote: null, proposedByName: 'PM', decidedByName: null, decidedAt: null }] }],
-  });
-
-  it('Sales sees confirm/reject on a pending proposal and confirms with a note', async () => {
-    const posts = mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CONFIRM_PRODUCT']), '/sales-contracts/4': withProposal });
+describe('Sales contract without the retired product proposals (OA6.3a)', () => {
+  it('shows no proposal column, action or status on the lines', async () => {
+    mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE']), '/sales-contracts/4': detail('DRAFT') });
     renderAt('/sales-contracts/4');
-    await screen.findByText('PN-1: Switch 24');
+    expect(await screen.findByText('Switch')).toBeTruthy();
+    for (const text of [/Mã hàng được phép giao/, /Đề xuất mã hàng/, /Chờ Sales xác nhận/]) expect(screen.queryByText(text)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Đề xuất mã hàng' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-    fireEvent.change(await screen.findByLabelText('Ghi chú hoặc số phụ lục'), { target: { value: 'PL-01' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Xác nhận' }).at(-1)!);
-    await waitFor(() => expect(posts).toEqual([{ url: '/product-proposals/21/approve', body: { note: 'PL-01' } }]));
-  });
-
-  it('PM can propose but never confirm in place of Sales (04 §2)', async () => {
-    mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.PROPOSE_PRODUCT']), '/sales-contracts/4': withProposal });
-    renderAt('/sales-contracts/4');
-    await screen.findByText('PN-1: Switch 24');
-    expect(screen.getByRole('button', { name: 'Đề xuất mã hàng' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
   });
 });

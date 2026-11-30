@@ -11,14 +11,15 @@ import { RolesPage } from './RolesPage';
 const permission = (code: string, module: string, name: string, supportedScopes: string[] = [], adminOnly = false): CatalogPermission =>
   ({ code, module, name, description: null, adminOnly, supportedScopes });
 
-// Every permission code the migrations put in the catalog (the live catalog has exactly these 55).
+// Every permission code the migrations put in the catalog, minus the keys a later migration retired (the live catalog has these 53).
+const RETIRED = new Set(['SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT']); // RetireProductProposals (OA6.3a)
 const migrations = join(process.cwd(), '../api/src/database/migrations');
 const catalogCodes = [...new Set(readdirSync(migrations).flatMap(file =>
-  [...readFileSync(join(migrations, file), 'utf8').matchAll(/'([A-Z][A-Z_]*\.[A-Z][A-Z_]*)'/g)].map(m => m[1]!)))].sort();
+  [...readFileSync(join(migrations, file), 'utf8').matchAll(/'([A-Z][A-Z_]*\.[A-Z][A-Z_]*)'/g)].map(m => m[1]!)))].filter(code => !RETIRED.has(code)).sort();
 
 describe('D10 object mapping', () => {
   it('labels every object and orders every action of the current catalog, in both languages', () => {
-    expect(catalogCodes.length).toBeGreaterThanOrEqual(55);
+    expect(catalogCodes.length).toBeGreaterThanOrEqual(53);
     for (const code of catalogCodes) {
       expect(OBJECT_ORDER as readonly string[]).toContain(objectOf(code));
       expect(ACTION_ORDER as readonly string[]).toContain(actionOf(code));

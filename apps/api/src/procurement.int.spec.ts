@@ -11,7 +11,7 @@ import { appendActivity } from './modules/document-records/document-records';
 import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
 import { prContext, prSubmission } from './test-utils';
 
-/** HĐ lifecycle, product proposals, PR/PO/GRR workflow actions and role permissions, against real PostgreSQL. */
+/** HĐ lifecycle, PR/PO/GRR workflow actions and role permissions, against real PostgreSQL. */
 describe('Sales contracts and procurement documents (integration)', () => {
   let app: INestApplication;
   let ds: DataSource;
@@ -360,21 +360,17 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
-  it('Proposal: PM proposes, Sales confirms; roles cannot act outside their permissions', async () => {
-    const pm = await login(app, 'pm', 'role-users-test');
+  it('OA6.3a: the proposal permissions are gone from the catalog, roles and sessions', async () => {
+    const legacy = ['SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'];
+    expect(await ds.query('SELECT code FROM permissions WHERE code = ANY($1)', [legacy])).toEqual([]);
+    for (const username of ['sales', 'pm']) {
+      const token = await login(app, username, 'role-users-test');
+      expect((await get(token, '/auth/me').expect(200)).body.permissions).not.toEqual(expect.arrayContaining([expect.stringMatching(/_PRODUCT$/)]));
+    }
+    const catalog = (await get(admin, '/admin/permissions').expect(200)).body;
+    expect(JSON.stringify(catalog)).not.toMatch(/PROPOSE_PRODUCT|CONFIRM_PRODUCT/);
     const sales = await login(app, 'sales', 'role-users-test');
-    const { sc, lineId } = await activeContract(10, (await get(sales, '/auth/me')).body.id);
-    await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Outside scope' }).expect(404);
-    const pmId = (await get(pm, '/auth/me')).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, pmId)).expect(204);
-    const proposal = (await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Hàng thay thế' }).expect(201)).body.id;
-    await post(pm, `/product-proposals/${proposal}/approve`).expect(403); // PM cannot confirm in place of Sales (04 §2)
-    await post(sales, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'x' }).expect(403);
-    await post(sales, `/product-proposals/${proposal}/approve`, { note: 'PL-01' }).expect(204);
-    await get(pm, `/sales-contracts/${sc}`).expect(200);
-    const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
-    expect(line.products[0]).toMatchObject({ status: 'APPROVED', decisionNote: 'PL-01', decidedByName: 'Nhân viên Sales' });
-    await post(sales, '/purchase-requisitions', { salesContractId: sc, lines: [] }).expect(400);
+    await post(sales, '/purchase-requisitions', { salesContractId: 1, lines: [] }).expect(400);
   });
 
   it('PR: list/detail, reject needs a reason, rejected PR can be canceled', async () => {

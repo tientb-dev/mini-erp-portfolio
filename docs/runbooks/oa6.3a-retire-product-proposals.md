@@ -1,6 +1,6 @@
 # OA6.3a – Loại bỏ luồng đề xuất/xác nhận mã giao trên HĐ
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.3a. Thiết kế: [OA6.0 §3, §7](oa6.0-current-state-review.md) (D01, D09). Branch `feat/document-business-refinement`.
+**Trạng thái: BA ACCEPTED OA6.3a.** Thiết kế: [OA6.0 §3, §7](oa6.0-current-state-review.md) (D01, D09). Branch `feat/document-business-refinement`.
 
 ## 1. Dependency đã xác minh
 

@@ -1,5 +1,7 @@
 # ADR-0010: GIR — hạn mức dòng HĐ, duyệt hai bước `AVAILABLE_STOCK`, hoàn thành xuất, thu hồi
 
+> **OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
+
 - **Trạng thái:** Đã chấp nhận — 2026-11-13
 - **Đóng:** U1, U3, U6, U8, W1 (một phần), W2 (phần GIR)
 

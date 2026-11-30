@@ -175,6 +175,8 @@
 | C88 | GIR B/D đủ tồn khi Gửi duyệt; tồn giảm trước khi Quản lý kho duyệt | Chặn Duyệt; GIR giữ Chờ duyệt |
 
 ## D. GIR hàng có sẵn / GI
+
+**OA6.3b:** các ca GIR hàng có sẵn (B/D, `AVAILABLE_STOCK`, duyệt hai bước, nguồn HĐ/Sales) đã gỡ; ca GI giữ nguyên cho GIR theo PR. Ca mới: tạo GIR với `issueType`, nguồn hoặc Product/dòng HĐ nhập tay bị từ chối (400).
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | D01 | GIR `AVAILABLE_STOCK` không chọn HĐ, hoặc dòng hàng bán (luồng B) không chọn dòng HĐ | Không cho phép; không cần PR/PO. Luồng D (vật tư) không cần dòng HĐ (C23) |

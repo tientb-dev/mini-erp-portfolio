@@ -1,28 +1,23 @@
 import { Body, Controller, Get, HttpCode, Param, ParseBoolPipe, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayNotEmpty, IsArray, IsIn, IsInt, IsOptional, IsPositive, IsString, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsInt, IsOptional, IsPositive, IsString, ValidateNested } from 'class-validator';
 import { ReasonDto, SubmitDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { GiService } from './gi.service';
-import { GirService, IssueType } from './gir.service';
+import { GirService } from './gir.service';
 
 class GirLineDto {
-  @ApiPropertyOptional({ description: 'PURCHASE_REQUISITION (A/C): the PR line; product and HĐ line come from it' }) @IsOptional() @IsInt() purchaseRequisitionLineId?: number;
-  @ApiPropertyOptional({ description: 'AVAILABLE_STOCK: HĐ line' }) @IsOptional() @IsInt() salesContractLineId?: number;
-  @ApiPropertyOptional({ description: 'AVAILABLE_STOCK: product' }) @IsOptional() @IsInt() productId?: number;
+  @ApiPropertyOptional({ description: 'The PR line; product, HĐ line and category come from it (required unless id retains a line)' })
+  @IsOptional() @IsInt() purchaseRequisitionLineId?: number;
   @ApiProperty() @IsPositive() quantity!: number;
 }
+/** GIR from PO-done PR lines of one HĐ (A sales goods / C materials). */
 class CreateGirDto {
-  @ApiProperty({ enum: ['PURCHASE_REQUISITION', 'AVAILABLE_STOCK'] }) @IsIn(['PURCHASE_REQUISITION', 'AVAILABLE_STOCK']) issueType!: IssueType;
   @ApiProperty() @IsInt() salesContractId!: number;
   @ApiProperty() @IsInt() warehouseId!: number;
   @ApiProperty({ type: [GirLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GirLineDto) lines!: GirLineDto[];
-  @ApiPropertyOptional({ enum: ['SALES_GOODS', 'MATERIAL'], description: 'AVAILABLE_STOCK: B (sales goods) or D (materials); PR-based GIRs take it from the PRs' })
-  @IsOptional() @IsIn(['SALES_GOODS', 'MATERIAL']) category?: 'SALES_GOODS' | 'MATERIAL';
-  @ApiPropertyOptional({ description: 'AVAILABLE_STOCK: source HĐ (≠ target, not canceled)' }) @IsOptional() @IsInt() sourceSalesContractId?: number;
-  @ApiPropertyOptional({ description: 'AVAILABLE_STOCK: source Sales = responsible Sales of the source HĐ' }) @IsOptional() @IsInt() sourceOwnerUserId?: number;
-  @ApiPropertyOptional({ description: 'Purpose of use: required for D, optional reference for C' }) @IsOptional() @IsString() purpose?: string;
+  @ApiPropertyOptional({ description: 'Purpose of use for materials (C): optional, inherited from the PRs when empty' }) @IsOptional() @IsString() purpose?: string;
 }
 class UpdateGirLineDto extends GirLineDto {
   @ApiPropertyOptional({ description: 'Existing GIR line ID to retain its source; send only ID and quantity' })
@@ -34,8 +29,7 @@ class UpdateGirDto {
   @ApiPropertyOptional() @IsOptional() @IsString() purpose?: string;
 }
 class SubmitGirDto {
-  @ApiProperty({ description: 'PURCHASE_REQUISITION: approver; AVAILABLE_STOCK: Sales confirmer' }) @IsInt() approverId!: number;
-  @ApiPropertyOptional({ description: 'AVAILABLE_STOCK only: warehouse manager' }) @IsOptional() @IsInt() warehouseApproverId?: number;
+  @ApiProperty({ description: 'Approver with GIR.APPROVE in the warehouse' }) @IsInt() approverId!: number;
 }
 class CompleteDto {
   @ApiPropertyOptional({ description: 'Required when issued < requested' }) @IsOptional() @IsString() reason?: string;
@@ -87,13 +81,6 @@ export class OutboundController {
     return this.gir.prLineOptions(req.user, id, exclude ? Number(exclude) : undefined);
   }
 
-  /** B/D picker: stock per source HĐ + Sales + product in a warehouse (target HĐ and canceled HĐ excluded). */
-  @Get('warehouses/:id/available-stock-sources')
-  @RequirePermissions('GIR.CREATE')
-  availableSources(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('targetSalesContractId') target?: string) {
-    return this.gir.availableSources(req.user, id, target ? Number(target) : undefined);
-  }
-
   @Post('goods-issue-requests')
   @RequirePermissions('GIR.CREATE')
   createGir(@Req() req: AuthedRequest, @Body() dto: CreateGirDto) {
@@ -117,10 +104,10 @@ export class OutboundController {
   @HttpCode(204)
   @RequirePermissions('GIR.CREATE')
   submitGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitGirDto) {
-    return this.gir.submit(req.user, id, dto.approverId, dto.warehouseApproverId);
+    return this.gir.submit(req.user, id, dto.approverId);
   }
 
-  /** Step permission (GIR.SALES_CONFIRM / GIR.APPROVE) and assigned approver are checked in the service. */
+  /** GIR.APPROVE and the assigned approver are checked in the service. */
   @Post('goods-issue-requests/:id/approve')
   @HttpCode(204)
   @RequirePermissions('GIR.VIEW')

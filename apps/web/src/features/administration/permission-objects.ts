@@ -14,7 +14,7 @@ export const OBJECT_ORDER = [
 /** Actions in the order the business performs them: read, create/edit, document steps, decisions, administration. */
 export const ACTION_ORDER = [
   'VIEW', 'CREATE', 'UPDATE', 'ASSIGN_PM', 'DECLARE_DETAILS', 'DOSSIER_MANAGE',
-  'SALES_CONFIRM', 'APPROVE', 'RECEIVE', 'COMPLETE', 'REASSIGN', 'MANAGE', 'CONFIGURE',
+  'APPROVE', 'RECEIVE', 'COMPLETE', 'REASSIGN', 'MANAGE', 'CONFIGURE',
 ] as const;
 
 export const objectOf = (code: string) => code.slice(0, code.lastIndexOf('.'));

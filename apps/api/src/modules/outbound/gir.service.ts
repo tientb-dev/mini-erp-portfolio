@@ -1,8 +1,6 @@
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
-import { InventoryFacade } from '../inventory/inventory.service';
-import { sourceScope } from './gi.service';
 import { ProductUsage } from '../master-data/product-usage';
 import { InboundFacade } from '../inbound/inbound.service';
 import { LineCategory, PrLineForIssue, ProcurementFacade } from '../procurement/procurement.service';
@@ -11,23 +9,18 @@ import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-cont
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
-/** PURCHASE_REQUISITION = A/C ("mua HĐ nào xuất HĐ đó", lines from PO-done PR lines); AVAILABLE_STOCK = B/D. */
-export type IssueType = 'PURCHASE_REQUISITION' | 'AVAILABLE_STOCK';
-/** A/C: `purchaseRequisitionLineId` (product and HĐ line come from it). AVAILABLE_STOCK: HĐ line + product. */
-export interface GirLineInput { id?: number; purchaseRequisitionLineId?: number; salesContractLineId?: number; productId?: number; quantity: number }
-interface ResolvedLine { purchaseRequisitionLineId: number | null; salesContractLineId: number | null; productId: number; quantity: number }
-/** B/D input: where the stock comes from (one source HĐ + its Sales, CT16), and D's mandatory purpose. */
-export interface GirSourceInput { category?: LineCategory; sourceSalesContractId?: number; sourceOwnerUserId?: number; purpose?: string }
+/**
+ * Every GIR is issued from the PR that bought the goods for this HĐ (A: sales goods, C: materials; "mua HĐ nào xuất HĐ đó").
+ * A line names one PR line (or, when retained on edit, its GIR line id); product, HĐ line and category come from the PR.
+ * Issuing stock of another HĐ (former B/D, AVAILABLE_STOCK) is out of MVP and removed in OA6.3b (D01, D09-N).
+ */
+export interface GirLineInput { id?: number; purchaseRequisitionLineId?: number; quantity: number }
+interface ResolvedLine { purchaseRequisitionLineId: number; salesContractLineId: number | null; productId: number; quantity: number }
 interface GirHeader extends wf.DocHeader {
-  issue_type: IssueType;
   category: LineCategory;
-  source_sales_contract_id: number | null;
-  source_owner_user_id: number | null;
   purpose: string | null;
   sales_contract_id: number;
   warehouse_id: number;
-  approval_step: number | null;
-  warehouse_approver_id: number | null;
   execution_status: string;
 }
 
@@ -39,33 +32,29 @@ interface GirHeader extends wf.DocHeader {
 export class GirService {
   constructor(private readonly ds: DataSource) {}
 
-  create(user: CurrentUser, input: { issueType: IssueType; salesContractId: number; warehouseId: number; lines: GirLineInput[] } & GirSourceInput) {
+  create(user: CurrentUser, input: { salesContractId: number; warehouseId: number; lines: GirLineInput[]; purpose?: string }) {
     wf.assertWarehouse(user, input.warehouseId);
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       if (!hasPermission(scope, 'GIR.CREATE')) throw new ForbiddenException();
-      await SalesContractFacade.lockReadable(m, scope, [
-        input.salesContractId, ...(input.issueType === 'AVAILABLE_STOCK' && input.sourceSalesContractId ? [input.sourceSalesContractId] : []),
-      ]);
-      await this.assertWarehouseAllowed(m, input.issueType, input.warehouseId);
-      const source = input.issueType === 'AVAILABLE_STOCK' ? await this.resolveSource(m, input.salesContractId, input) : null;
-      const { lines, category } = await this.resolveLines(m, scope, input.issueType, input.salesContractId, input.lines, input.category);
-      const purpose = await this.resolvePurpose(m, input.issueType, category, input.purpose, lines);
+      await SalesContractFacade.lockReadable(m, scope, [input.salesContractId]);
+      await this.assertWarehouseActive(m, input.warehouseId);
+      const { lines, category } = await this.resolveLines(m, scope, input.salesContractId, input.lines);
+      const purpose = await this.resolvePurpose(m, category, input.purpose, lines);
       const number = await wf.nextDocumentNumber(m, 'GIR');
       const [gir] = await m.query(
-        `INSERT INTO goods_issue_requests (document_number, issue_type, category, sales_contract_id, warehouse_id, source_sales_contract_id,
-           source_owner_user_id, purpose, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [number, input.issueType, category, input.salesContractId, input.warehouseId, source?.sourceSalesContractId ?? null,
-          source?.sourceOwnerUserId ?? null, purpose, user.id],
+        `INSERT INTO goods_issue_requests (document_number, category, sales_contract_id, warehouse_id, purpose, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [number, category, input.salesContractId, input.warehouseId, purpose, user.id],
       );
-      // A DRAFT holds no quota (CT2) and may lack stock (CT13): both are checked at submit and every approval step.
+      // A DRAFT holds no quota (CT2): it is checked at submit and at approval.
       await this.insertLines(m, gir.id, lines);
       return { id: gir.id as number, documentNumber: number };
     });
   }
 
   /** Replace lines of a DRAFT/REJECTED GIR (submitted GIRs are never edited directly, 03 §3). */
-  /** Source HĐ/Sales and category stay as created (pick another source → new GIR); purpose may change while DRAFT/REJECTED. */
+  /** The category follows the PR lines; purpose may change while DRAFT/REJECTED. */
   update(user: CurrentUser, id: number, version: number, lines: GirLineInput[], purpose?: string) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
@@ -83,74 +72,42 @@ export class GirService {
       const inputs = lines.map(line => {
         if (line.id === undefined) return line;
         const saved = byId.get(line.id);
-        if (!saved || line.purchaseRequisitionLineId !== undefined || line.salesContractLineId !== undefined || line.productId !== undefined) {
+        if (!saved || line.purchaseRequisitionLineId !== undefined) {
           throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Supply only line ID and quantity to retain an existing GIR line');
         }
-        return {
-          quantity: line.quantity, purchaseRequisitionLineId: saved.purchaseRequisitionLineId ?? undefined,
-          salesContractLineId: saved.purchaseRequisitionLineId ? undefined : saved.salesContractLineId ?? undefined,
-          productId: saved.purchaseRequisitionLineId ? undefined : saved.productId,
-        };
+        return { quantity: line.quantity, purchaseRequisitionLineId: saved.purchaseRequisitionLineId };
       });
-      if (inputs.some(line => line.salesContractLineId != null && !previous.some(saved => saved.salesContractLineId === line.salesContractLineId))) {
-        await SalesContractFacade.lockReadable(m, scope, [head.sales_contract_id]);
-      }
-      const retainedPrLines = new Set(previous.flatMap(line => line.purchaseRequisitionLineId == null ? [] : [line.purchaseRequisitionLineId]));
-      const resolved = await this.resolveLines(m, scope, head.issue_type, head.sales_contract_id, inputs, head.category, retainedPrLines);
+      const retainedPrLines = new Set(previous.map(line => line.purchaseRequisitionLineId));
+      const resolved = await this.resolveLines(m, scope, head.sales_contract_id, inputs, retainedPrLines);
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
       wf.assertWarehouse(user, doc.warehouse_id);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       wf.assertVersion(doc, version);
       await m.query(`DELETE FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [id]);
-      await this.insertLines(m, id, resolved.lines, previous);
-      const newPurpose = await this.resolvePurpose(m, doc.issue_type, resolved.category, purpose ?? doc.purpose ?? undefined, resolved.lines);
+      await this.insertLines(m, id, resolved.lines);
+      const newPurpose = await this.resolvePurpose(m, resolved.category, purpose ?? doc.purpose ?? undefined, resolved.lines);
       await m.query(`UPDATE goods_issue_requests SET category = $2, purpose = $3, version = version + 1, updated_at = now() WHERE id = $1`, [
         id, resolved.category, newPurpose,
       ]);
     });
   }
 
-  /**
-   * PURCHASE_REQUISITION: one approver (GIR.APPROVE + warehouse). AVAILABLE_STOCK: step 1 is always the source Sales of the GIR
-   * (CT17; `approverId` must be them), then the chosen warehouse manager.
-   */
-  submit(user: CurrentUser, id: number, approverId: number, warehouseApproverId?: number) {
+  /** One approver with GIR.APPROVE in the warehouse (03 §6). */
+  submit(user: CurrentUser, id: number, approverId: number) {
     return this.ds.transaction(async (m) => {
       const doc = await this.lockForDecision(m, id);
       wf.assertWarehouse(user, doc.warehouse_id);
       await this.checkBeforeApproval(m, doc, 'submit');
-      if (doc.issue_type !== 'AVAILABLE_STOCK') return wf.submit(m, 'GIR', doc, user, approverId);
-
-      wf.assertCreator(doc, user);
-      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
-      const sales = await this.sourceConfirmers(m, doc);
-      const managers = await wf.eligibleApprovers(m, 'GIR', doc.created_by, doc.warehouse_id);
-      if (!sales.some((u) => u.id === approverId)) {
-        throw new BusinessError('APPROVER_NOT_SOURCE_SALES', 'Step 1 goes to the source Sales of this request (with GIR.SALES_CONFIRM), never someone else');
-      }
-      if (!managers.some((u) => u.id === warehouseApproverId)) {
-        throw new BusinessError('APPROVER_NOT_ELIGIBLE', 'Pick a warehouse manager with the required permission and warehouse');
-      }
-      await wf.setStatus(m, 'GIR', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, approval_step = 1, warehouse_approver_id = $4', [
-        approverId, warehouseApproverId,
-      ]);
-      await wf.record(m, 'GIR', id, 'SUBMIT', user.id);
+      return wf.submit(m, 'GIR', doc, user, approverId);
     });
   }
 
-  /** Step 1 (Sales) moves to step 2; the final step re-checks quota/stock and approves. */
+  /** Re-checks PR-line and HĐ-line quota, then approves. */
   approve(user: CurrentUser, id: number) {
     return this.ds.transaction(async (m) => {
       const doc = await this.lockForDecision(m, id);
       wf.assertAssignedApprover(doc, user);
-      if (doc.issue_type === 'AVAILABLE_STOCK' && doc.approval_step === 1) {
-        if (!user.permissions.includes('GIR.SALES_CONFIRM')) throw new ForbiddenException('Missing permission: GIR.SALES_CONFIRM');
-        await this.checkBeforeApproval(m, doc, 'approve');
-        await wf.setStatus(m, 'GIR', doc, 'WAITING_FOR_APPROVE', ', approval_step = 2, assigned_approver_id = warehouse_approver_id');
-        await wf.record(m, 'GIR', id, 'CONFIRM', user.id);
-        return;
-      }
       if (!user.permissions.includes('GIR.APPROVE')) throw new ForbiddenException('Missing permission: GIR.APPROVE');
       wf.assertWarehouse(user, doc.warehouse_id);
       await this.checkBeforeApproval(m, doc, 'approve');
@@ -158,16 +115,11 @@ export class GirService {
     });
   }
 
-  /** Rejection at any step → REJECTED; a new round starts from Sales again (G3). */
   reject(user: CurrentUser, id: number, reason: string) {
-    return this.ds.transaction(async (m) => {
-      const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
-      await wf.reject(m, 'GIR', doc, user, reason);
-      await m.query(`UPDATE goods_issue_requests SET approval_step = NULL WHERE id = $1`, [id]);
-    });
+    return this.ds.transaction(async (m) => wf.reject(m, 'GIR', (await wf.lockDocument(m, 'GIR', id)) as GirHeader, user, reason));
   }
 
-  /** Back to DRAFT: pending any time; APPROVED only while every GI is CANCELED (03 §10.4). Old confirmations are void. */
+  /** Back to DRAFT: pending any time; APPROVED only while every GI is CANCELED (03 §10.4). */
   recall(user: CurrentUser, id: number, reason: string) {
     return this.ds.transaction(async (m) => {
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
@@ -178,7 +130,7 @@ export class GirService {
         }
       }
       await wf.recallPending(m, 'GIR', doc, user, reason, ['WAITING_FOR_APPROVE', 'APPROVED']);
-      await m.query(`UPDATE goods_issue_requests SET approval_step = NULL, assigned_approver_id = NULL WHERE id = $1`, [id]);
+      await m.query(`UPDATE goods_issue_requests SET assigned_approver_id = NULL WHERE id = $1`, [id]);
     });
   }
 
@@ -225,12 +177,7 @@ export class GirService {
       const doc = await this.peek(m, id);
       wf.assertWarehouse(user, doc.warehouse_id);
       wf.assertCreator(doc, user);
-      return {
-      approvers: doc.issue_type === 'AVAILABLE_STOCK'
-        ? await this.sourceConfirmers(m, doc)
-        : await wf.eligibleApprovers(m, 'GIR', doc.created_by, doc.warehouse_id),
-      warehouseApprovers: doc.issue_type === 'AVAILABLE_STOCK' ? await wf.eligibleApprovers(m, 'GIR', doc.created_by, doc.warehouse_id) : [],
-      };
+      return { approvers: await wf.eligibleApprovers(m, 'GIR', doc.created_by, doc.warehouse_id) };
     });
   }
 
@@ -238,8 +185,8 @@ export class GirService {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       const rows: { salesContractId: number }[] = await m.query(
-        `SELECT g.id, g.document_number AS "documentNumber", g.issue_type AS "issueType", g.category, g.approval_status AS "approvalStatus",
-                g.approval_step AS "approvalStep", g.execution_status AS "executionStatus", g.sales_contract_id AS "salesContractId",
+        `SELECT g.id, g.document_number AS "documentNumber", g.category, g.approval_status AS "approvalStatus",
+                g.execution_status AS "executionStatus", g.sales_contract_id AS "salesContractId",
                 w.code AS "warehouseCode", c.full_name AS "createdByName", a.full_name AS "assignedApproverName", g.created_at AS "createdAt"
            FROM goods_issue_requests g
            JOIN warehouses w ON w.id = g.warehouse_id
@@ -258,22 +205,17 @@ export class GirService {
   get(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const [gir] = await m.query(
-        `SELECT g.id, g.document_number AS "documentNumber", g.issue_type AS "issueType", g.approval_status AS "approvalStatus",
-                g.approval_step AS "approvalStep", g.execution_status AS "executionStatus", g.version, g.warehouse_id AS "warehouseId",
+        `SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus",
+                g.execution_status AS "executionStatus", g.version, g.warehouse_id AS "warehouseId",
                 g.category, g.sales_contract_id AS "salesContractId", s.document_number AS "salesContractNumber", w.code AS "warehouseCode",
-                g.source_sales_contract_id AS "sourceSalesContractId", ss.document_number AS "sourceSalesContractNumber",
-                g.source_owner_user_id AS "sourceOwnerUserId", so.full_name AS "sourceOwnerName", g.purpose,
-                g.created_by AS "createdBy", c.full_name AS "createdByName", g.assigned_approver_id AS "assignedApproverId",
-                a.full_name AS "assignedApproverName", wa.full_name AS "warehouseApproverName", g.completion_reason AS "completionReason",
+                g.purpose, g.created_by AS "createdBy", c.full_name AS "createdByName", g.assigned_approver_id AS "assignedApproverId",
+                a.full_name AS "assignedApproverName", g.completion_reason AS "completionReason",
                 g.created_at AS "createdAt"
            FROM goods_issue_requests g
            JOIN sales_contracts s ON s.id = g.sales_contract_id
            JOIN warehouses w ON w.id = g.warehouse_id
            JOIN users c ON c.id = g.created_by
            LEFT JOIN users a ON a.id = g.assigned_approver_id
-           LEFT JOIN users wa ON wa.id = g.warehouse_approver_id
-           LEFT JOIN sales_contracts ss ON ss.id = g.source_sales_contract_id
-           LEFT JOIN users so ON so.id = g.source_owner_user_id
           WHERE g.id = $1`,
         [id],
       );
@@ -292,8 +234,8 @@ export class GirService {
                            WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS "committedQuantity"
            FROM goods_issue_request_lines l
            LEFT JOIN sales_contract_lines scl ON scl.id = l.sales_contract_line_id
-           LEFT JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
-           LEFT JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+           JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+           JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
            JOIN products p ON p.id = l.product_id
            JOIN units_of_measure u ON u.id = p.unit_of_measure_id
           WHERE l.goods_issue_request_id = $1 ORDER BY l.id`,
@@ -301,16 +243,9 @@ export class GirService {
       );
       const scope = await loadDataScope(m, user.id);
       const targetVisible = await SalesContractFacade.canRead(m, scope, gir.salesContractId);
-      const sourceVisible = gir.sourceSalesContractId !== null && await SalesContractFacade.canRead(m, scope, gir.sourceSalesContractId);
       if (!targetVisible) {
         gir.salesContractId = null;
         gir.salesContractNumber = null;
-      }
-      if (!sourceVisible) {
-        gir.sourceSalesContractId = null;
-        gir.sourceSalesContractNumber = null;
-        gir.sourceOwnerUserId = null;
-        gir.sourceOwnerName = null;
       }
       const readable = await ProcurementFacade.readableLines(m, scope, lines.flatMap((line: { purchaseRequisitionLineId?: number | null }) => line.purchaseRequisitionLineId ? [line.purchaseRequisitionLineId] : []));
       let hiddenPr = false;
@@ -326,8 +261,8 @@ export class GirService {
           line.prNumber = null;
         }
       }
-      if (hiddenPr && gir.category === 'MATERIAL' && gir.issueType === 'PURCHASE_REQUISITION') gir.purpose = null;
-      // A/C lines: first approved GR and received quantity of the PR line, for reference only (03 §3a; never a condition).
+      if (hiddenPr && gir.category === 'MATERIAL') gir.purpose = null;
+      // First approved GR and received quantity of the PR line, for reference only (03 §3a; never a condition).
       const prLineIds: number[] = lines.flatMap((l: { purchaseRequisitionLineId: number | null }) => (l.purchaseRequisitionLineId ? [l.purchaseRequisitionLineId] : []));
       const first = await InboundFacade.firstReceipts(m, prLineIds);
       const received = prLineIds.length ? await ProcurementFacade.receivedByPrLine(m, prLineIds) : new Map<number, number>();
@@ -393,46 +328,17 @@ export class GirService {
     if (!row) throw new NotFoundException();
   }
 
-  availableSources(user: CurrentUser, warehouseId: number, targetSalesContractId?: number) {
-    wf.assertWarehouse(user, warehouseId);
-    return readSnapshot(this.ds, async m => {
-      const scope = await loadDataScope(m, user.id);
-      if (targetSalesContractId !== undefined) await SalesContractFacade.assertReadable(m, scope, targetSalesContractId);
-      const rows = await InventoryFacade.availableSources(m, warehouseId);
-      const contracts = await SalesContractFacade.summaries(m, scope, rows.map(row => row.sourceSalesContractId));
-      return rows.flatMap(row => {
-        const contract = contracts.get(row.sourceSalesContractId);
-        if (!contract || contract.status === 'CANCELED' || row.sourceSalesContractId === targetSalesContractId) return [];
-        return [{ ...row, available: Number(row.available), sourceSalesContractNumber: contract.documentNumber, sourceSalesContractStatus: contract.status }];
-      });
-    });
-  }
-
   // ---------- internals ----------
 
   /**
    * Turns input lines into stored lines and the GIR category, locking HĐ lines then PR lines (CT8).
-   * A/C: every PR line belongs to a PR of this HĐ, all PRs share one category (CM3); product and HĐ line are inherited
-   * (material lines keep no HĐ line: no HĐ quota, no Sales confirmation). AVAILABLE_STOCK: sales goods on HĐ lines.
+   * Every PR line belongs to a PR of this HĐ, all PRs share one category (CM3); product and HĐ line are inherited
+   * (material lines keep no HĐ line: no HĐ quota).
    */
-  private async resolveLines(m: EntityManager, scope: DataScope, issueType: IssueType, salesContractId: number, input: GirLineInput[], category?: LineCategory, retainedPrLines = new Set<number>())
+  private async resolveLines(m: EntityManager, scope: DataScope, salesContractId: number, input: GirLineInput[], retainedPrLines = new Set<number>())
     : Promise<{ lines: ResolvedLine[]; category: LineCategory }> {
-    if (issueType === 'AVAILABLE_STOCK') {
-      // D (materials): product only, no HĐ line, no HĐ quota. B (sales goods) is retired (OA6.3a).
-      const cat = category ?? 'SALES_GOODS';
-      if (cat === 'SALES_GOODS') assertAvailableSalesRetired();
-      if (input.some((l) => l.salesContractLineId || !l.productId || l.purchaseRequisitionLineId)) {
-        throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Available-stock material lines need a product only (no HĐ line, no PR line)');
-      }
-      wf.assertUniqueSourceLines(input.map((l) => l.productId!));
-      await SalesContractFacade.lockActiveLines(m, salesContractId, input.flatMap((l) => (l.salesContractLineId ? [l.salesContractLineId] : [])));
-      return {
-        category: cat,
-        lines: input.map((l) => ({ purchaseRequisitionLineId: null, salesContractLineId: null, productId: l.productId!, quantity: l.quantity })),
-      };
-    }
-    if (input.some((l) => !l.purchaseRequisitionLineId || l.salesContractLineId || l.productId)) {
-      throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'PR-based lines reference exactly one PR line; product and HĐ line come from it');
+    if (input.some((l) => !l.purchaseRequisitionLineId)) {
+      throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Each line references exactly one PR line; product and HĐ line come from it');
     }
     const ids = input.map((l) => l.purchaseRequisitionLineId!);
     wf.assertUniqueSourceLines(ids);
@@ -456,46 +362,13 @@ export class GirService {
     };
   }
 
-  /**
-   * B/D source (CT16–CT19): one source HĐ, different from the target, not CANCELED (a completed HĐ is fine), and its
-   * responsible Sales — the Sales stamped on its lots (CT15, CT17). Read FOR SHARE so the HĐ cannot be canceled meanwhile.
-   */
-  private async resolveSource(m: EntityManager, targetId: number, input: GirSourceInput) {
-    if (!input.sourceSalesContractId || !input.sourceOwnerUserId) {
-      throw new BusinessError('GIR_SOURCE_REQUIRED', 'Pick the source HĐ and its source Sales for an available-stock request');
-    }
-    if (input.sourceSalesContractId === targetId) {
-      throw new BusinessError('SOURCE_CONTRACT_INVALID', 'The source HĐ must differ from the target HĐ; use a PR-based request for the same HĐ');
-    }
-    const source = await SalesContractFacade.sourceContract(m, input.sourceSalesContractId);
-    if (!source || source.status === 'CANCELED') throw new BusinessError('SOURCE_CONTRACT_INVALID', 'The source HĐ does not exist or is canceled');
-    if (source.responsibleSalesUserId !== input.sourceOwnerUserId) {
-      throw new BusinessError('SOURCE_SALES_MISMATCH', 'The source Sales must be the responsible Sales of the source HĐ');
-    }
-    return { sourceSalesContractId: input.sourceSalesContractId, sourceOwnerUserId: input.sourceOwnerUserId };
-  }
-
-  /** D: purpose is mandatory. C: optional reference, inherited from the PRs when left empty. A/B: none. */
-  private async resolvePurpose(m: EntityManager, issueType: string, category: LineCategory, purpose: string | undefined, lines: ResolvedLine[]) {
-    const text = purpose?.trim() || null;
+  /** C: purpose is an optional reference, inherited from the PRs when left empty. A: none. */
+  private async resolvePurpose(m: EntityManager, category: LineCategory, purpose: string | undefined, lines: ResolvedLine[]) {
     if (category !== 'MATERIAL') return null;
-    if (issueType === 'AVAILABLE_STOCK') {
-      if (!text) throw new BusinessError('PURPOSE_REQUIRED', 'Materials from available stock need a purpose of use');
-      return text;
-    }
+    const text = purpose?.trim() || null;
     if (text) return text;
-    const inherited = await ProcurementFacade.purposesOf(m, lines.flatMap((l) => (l.purchaseRequisitionLineId ? [l.purchaseRequisitionLineId] : [])));
+    const inherited = await ProcurementFacade.purposesOf(m, lines.map((l) => l.purchaseRequisitionLineId));
     return inherited.length ? inherited.join('; ') : null;
-  }
-
-  /** Who may confirm step 1 of an AVAILABLE_STOCK GIR: only its source Sales, and only with GIR.SALES_CONFIRM. */
-  private async sourceConfirmers(m: EntityManager, doc: GirHeader) {
-    return m.query(
-      `SELECT u.id, u.employee_code AS "employeeCode", u.full_name AS "fullName"
-         FROM users u WHERE u.id = $1 AND u.id <> $2
-          AND EXISTS (SELECT 1 FROM v_user_grants g WHERE g.user_id = u.id AND g.permission = 'GIR.SALES_CONFIRM')`,
-      [doc.source_owner_user_id, doc.created_by],
-    ) as Promise<{ id: number; employeeCode: string; fullName: string }[]>;
   }
 
   /** PR-line quota used by GIRs that hold it (03 §10.1, CT2): WAITING/REJECTED/APPROVED (COMPLETED → issued), plus `includeGirId`. */
@@ -526,46 +399,31 @@ export class GirService {
     );
     await SalesContractFacade.lockActiveLines(m, head.sales_contract_id, lineIds.flatMap((l) => (l.sales_contract_line_id ? [l.sales_contract_line_id] : [])));
     const prIds = lineIds.flatMap((l) => (l.purchase_requisition_line_id ? [l.purchase_requisition_line_id] : []));
-    const prLines = prIds.length ? await ProcurementFacade.lockLinesForIssue(m, prIds) : new Map<number, PrLineForIssue>();
+    const prLines = await ProcurementFacade.lockLinesForIssue(m, prIds);
     return { ...((await wf.lockDocument(m, 'GIR', id)) as GirHeader), prLines };
   }
 
   /**
-   * Checks at Submit and at every approval step (03 §3, §10.1): lines, HĐ-line quota,
-   * PR-line quota (A/C); `PO done` only at Submit (not retroactive, C60); stock for AVAILABLE_STOCK.
+   * Checks at Submit and at approval (03 §3, §10.1): lines, PR-line quota, HĐ-line quota; `PO done` only at Submit
+   * (not retroactive, C60). Stock is checked by the GI, never here (GIR reserves nothing).
    */
   private async checkBeforeApproval(m: EntityManager, doc: GirHeader & { prLines: Map<number, PrLineForIssue> }, phase: 'submit' | 'approve') {
-    const lines: { salesContractLineId: number | null; productId: number; purchaseRequisitionLineId: number | null }[] = await m.query(
-      `SELECT sales_contract_line_id AS "salesContractLineId", product_id AS "productId", purchase_requisition_line_id AS "purchaseRequisitionLineId"
-         FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`,
-      [doc.id],
-    );
-    if (!lines.length) throw new BusinessError('GIR_EMPTY', 'The request has no lines');
-    if (doc.issue_type === 'PURCHASE_REQUISITION') {
-      if (phase === 'submit') {
-        if ([...doc.prLines.values()].some(line => !line.poDone)) throw new BusinessError('PR_NOT_PO_DONE', 'A source PR is not fully ordered on approved POs (PO done)');
-      }
-      const ids = [...doc.prLines.keys()];
-      const used = await this.prLineUsage(m, ids, null, doc.id);
-      const over = ids.find((id) => (used.get(id) ?? 0) > doc.prLines.get(id)!.quantity);
-      if (over) {
-        throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
-      }
+    if (!doc.prLines.size) throw new BusinessError('GIR_EMPTY', 'The request has no lines');
+    if (phase === 'submit' && [...doc.prLines.values()].some(line => !line.poDone)) {
+      throw new BusinessError('PR_NOT_PO_DONE', 'A source PR is not fully ordered on approved POs (PO done)');
     }
-    if (doc.issue_type === 'AVAILABLE_STOCK' && lines.some((l) => l.salesContractLineId)) assertAvailableSalesRetired();
+    const ids = [...doc.prLines.keys()];
+    const used = await this.prLineUsage(m, ids, null, doc.id);
+    if (ids.some((id) => (used.get(id) ?? 0) > doc.prLines.get(id)!.quantity)) {
+      throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
+    }
     await this.checkQuota(m, doc.id);
-    if (doc.issue_type === 'AVAILABLE_STOCK') {
-      await this.assertWarehouseAllowed(m, doc.issue_type, doc.warehouse_id, true);
-      await this.checkAvailable(m, doc);
-    }
   }
 
-  private async insertLines(m: EntityManager, girId: number, lines: ResolvedLine[],
-    previous: { productId: number; salesContractLineId: number | null }[] = []) {
+  private async insertLines(m: EntityManager, girId: number, lines: ResolvedLine[]) {
     for (const l of lines) {
-      const existingReference = l.purchaseRequisitionLineId !== null ||
-        previous.some(line => line.productId === l.productId && line.salesContractLineId === l.salesContractLineId);
-      await ProductUsage.markUsed(m, l.productId, { stock: true, existingReference });
+      // The product is already referenced by its PR line.
+      await ProductUsage.markUsed(m, l.productId, { stock: true, existingReference: true });
       await m.query(
         `INSERT INTO goods_issue_request_lines (goods_issue_request_id, purchase_requisition_line_id, sales_contract_line_id, product_id, quantity)
          VALUES ($1, $2, $3, $4, $5)`,
@@ -574,16 +432,13 @@ export class GirService {
     }
   }
 
-  private async assertWarehouseAllowed(m: EntityManager, issueType: IssueType, warehouseId: number, existingReference = false) {
-    const [w] = await m.query(`SELECT is_active, allow_available_stock_issue FROM warehouses WHERE id = $1 FOR SHARE`, [warehouseId]);
-    if (!w || (!w.is_active && !existingReference)) throw new BusinessError('WAREHOUSE_NOT_FOUND', 'Warehouse not found or inactive');
-    if (issueType === 'AVAILABLE_STOCK' && !w.allow_available_stock_issue) {
-      throw new BusinessError('WAREHOUSE_NOT_ALLOWED_FOR_AVAILABLE_STOCK', 'This warehouse is not configured for available-stock issues');
-    }
+  private async assertWarehouseActive(m: EntityManager, warehouseId: number) {
+    const [w] = await m.query(`SELECT is_active FROM warehouses WHERE id = $1 FOR SHARE`, [warehouseId]);
+    if (!w?.is_active) throw new BusinessError('WAREHOUSE_NOT_FOUND', 'Warehouse not found or inactive');
   }
 
   /**
-   * HĐ-line quota of sales goods (A/B, 03 §10.1, CT2), at Submit and every approval step. Counts the GIRs holding the quota
+   * HĐ-line quota of sales goods (A, 03 §10.1, CT2), at Submit and at approval. Counts the GIRs holding the quota
    * (WAITING/REJECTED/APPROVED; COMPLETED → issued) plus this GIR itself (a DRAFT/REJECTED being submitted counts once).
    * The caller holds FOR UPDATE on those HĐ lines, so concurrent submits on one line are serialized.
    */
@@ -602,21 +457,6 @@ export class GirService {
     if (over) throw new BusinessError('SALES_CONTRACT_QUOTA_EXCEEDED', 'Requested quantity exceeds the sales contract line limit');
   }
 
-  /**
-   * AVAILABLE_STOCK: per product, requested ≤ available in the GIR's source scope (warehouse + source HĐ + source Sales),
-   * at submit and at both approval steps (CT13). The GIR reserves nothing; a drop meanwhile blocks the step.
-   */
-  private async checkAvailable(m: EntityManager, doc: GirHeader) {
-    const rows: { product_id: number; qty: string }[] = await m.query(
-      `SELECT product_id, SUM(quantity) AS qty FROM goods_issue_request_lines WHERE goods_issue_request_id = $1 GROUP BY product_id`,
-      [doc.id],
-    );
-    const available = await InventoryFacade.availableInScope(m, doc.warehouse_id, rows.map((r) => r.product_id), sourceScope(doc));
-    const short = rows.find((r) => Number(r.qty) > available.get(r.product_id)!);
-    if (short) {
-      throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', 'The stock source cannot cover the requested quantity', HttpStatus.CONFLICT);
-    }
-  }
 }
 
 /** Statuses that hold HĐ-line and PR-line quota (CT2); DRAFT and CANCELED never do. */
@@ -627,11 +467,3 @@ const USED_EXPR = `CASE WHEN g.execution_status = 'COMPLETED' THEN
     (SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
       WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED')
   ELSE l.quantity END`;
-
-/**
- * OA6.3a (D01, BA): B (sales goods from available stock) relied on the retired Sales product confirmation and is out of
- * MVP; it is blocked here and removed with the rest of AVAILABLE_STOCK in OA6.3b.
- */
-function assertAvailableSalesRetired(): never {
-  throw new BusinessError('GIR_AVAILABLE_STOCK_SALES_RETIRED', 'Sales goods can only be issued from the PR that bought them for this contract line');
-}

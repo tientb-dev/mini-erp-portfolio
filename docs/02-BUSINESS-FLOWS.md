@@ -54,6 +54,8 @@ Chung: PM tạo GIR, chọn HĐ `ACTIVE` và một kho; một GIR chỉ một ph
 8. GR được dòng GIR chưa `CANCELED` hiển thị làm GR tham chiếu thì không được Thu hồi (03 §2.2).
 
 ### B.2 Luồng B/D — trực tiếp từ tồn kho (`AVAILABLE_STOCK`)
+
+**OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
 1. Không cần PR. Chọn tồn theo **Kho → Sales nguồn → HĐ nguồn → Product** (CT16): một GIR chỉ **một HĐ nguồn → một HĐ đích**, một Sales nguồn và một kho; được chọn nhiều Product. Mượn từ HĐ nguồn, Sales hoặc kho khác → lập GIR riêng.
 2. Chỉ chọn kho có `allow_available_stock_issue`. Ví dụ hợp lệ: kho hàng thừa chờ bán; không hợp lệ: kho dự án, kho bảo hành/hàng hỏng.
 3. UI hiển thị tồn khả dụng theo kho, người phụ trách và Product. Luồng B: số lượng ≤ min(hạn mức giao dòng HĐ còn lại, tồn khả dụng); luồng D: ≤ tồn khả dụng. Được lưu `DRAFT` khi chưa đủ tồn; **bắt buộc đủ tồn khả dụng khi Gửi duyệt**, kiểm tra lại khi Sales nguồn đồng ý và khi Quản lý kho duyệt; GIR không giữ chỗ tồn; GI kiểm tra lại khi thực xuất.

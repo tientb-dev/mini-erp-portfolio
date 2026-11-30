@@ -1,5 +1,7 @@
 # ADR-0012: Dòng hàng bán, dòng vật tư và bốn luồng GIR
 
+> **OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
+
 - **Trạng thái:** Đã chấp nhận — 2026-11-13 (bổ sung cùng ngày: đóng CM1–CM6; đóng CT1, CT2, CT9)
 - **Sửa đổi:** ADR-0004 (thêm chiều người phụ trách nguồn hàng cho tồn kho), ADR-0009 (dòng PR/GIR tham chiếu `sales_contract_line_id`), ADR-0010 (phạm vi hạn mức; bước 1 của `AVAILABLE_STOCK`), 01 §3.4/§5/§6, 02 §A/§B/§C, 03 §1, §3, §5, §10.1.
 

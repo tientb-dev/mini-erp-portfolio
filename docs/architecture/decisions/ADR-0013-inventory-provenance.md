@@ -1,5 +1,7 @@
 # ADR-0013: Tồn kho có nguồn gốc (HĐ nguồn / Sales phụ trách / GR) và GR tham chiếu trên dòng GIR
 
+> **OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
+
 - **Trạng thái:** Nghiệp vụ **đã chốt** (2026-11-13/14; CT3, CT5, CT10–CT19). Thiết kế kỹ thuật §3–§6 **đề xuất, chờ review** — chưa có migration.
 - **Sửa đổi:** ADR-0004 (phần "Ngoài phạm vi: phân bổ theo HĐ"), ADR-0012 (người phụ trách nguồn hàng), 03 §1, §2.2, §3, §4, §5.
 

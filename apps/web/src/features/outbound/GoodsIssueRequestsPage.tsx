@@ -5,11 +5,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, FormControlLabel, Stack } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { DataTable, ErrorAlert, PageHeader } from '../../shared/components';
+import { DataTable, ErrorAlert, PageHeader, ApprovalStatusChip } from '../../shared/components';
 import { fmtDate } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { ExecutionChip } from './ExecutionChip';
-import { StepChip } from './StepChip';
 import { CreateGirDialog } from './CreateGirDialog';
 import { GirRow } from './types';
 
@@ -23,8 +22,8 @@ export function GoodsIssueRequestsPage() {
   if (openId) return <GirDetailView id={openId} onBack={() => setOpenId(null)} />;
   const columns: GridColDef<GirRow>[] = [
     { field: 'documentNumber', headerName: t('gir.number'), width: 170 },
-    { field: 'issueType', headerName: t('gir.type'), width: 160, valueFormatter: (v: string) => t(`gir.types.${v}`) },
-    { field: 'approvalStatus', headerName: t('common.status'), width: 190, renderCell: (p) => <StepChip d={p.row} /> },
+    { field: 'category', headerName: t('pr.category'), width: 140, valueFormatter: (v: string) => t(`category.${v}`) },
+    { field: 'approvalStatus', headerName: t('common.status'), width: 190, renderCell: (p) => <ApprovalStatusChip status={p.value} /> },
     { field: 'executionStatus', headerName: t('gir.execution'), width: 140, renderCell: (p) => <ExecutionChip status={p.value} /> },
     { field: 'salesContractNumber', headerName: t('gir.salesContract'), width: 160 },
     { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: 90 },

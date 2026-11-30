@@ -14,10 +14,9 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, sourceConfirm, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
-  /** Step 1 of an available-stock GIR: the source Sales confirms (same API call as approve, labelled "Xác nhận"). */ sourceConfirm?: boolean;
   context?: WorkflowActionContext;
   draftCandidates?: { approverId?: number | null; receiverId?: number | null; approverName?: string | null; receiverName?: string | null };
   contextChanged?: boolean;
@@ -81,10 +80,10 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const validCandidates = approvalCheck.data && receiptCheck.data && !approvalCheck.isFetching && !receiptCheck.isFetching;
   const sameAssignee = reassign && Boolean(replacementId) && Number(replacementId) === currentAssigneeId;
   const validReplacement = !sameAssignee && replacements.isSuccess && replacements.data && !replacements.isFetching;
-  const label = sourceConfirm ? t('gir.confirm') : receive ? t('pr.receive') : t(`doc.${action}`);
+  const label = receive ? t('pr.receive') : t(`doc.${action}`);
   const effect = action === 'approve' ? 'pr.approveHint' : receive ? 'pr.receiveHint' : `pr.confirmEffect.${action}`;
   return (
-    <FormDialog title={document ? t('doc.confirmAction', { action: label }) : sourceConfirm ? t('gir.confirmTitle') : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
+    <FormDialog title={document ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
       description={document && <>{document.type} {document.number}</>}
       submitLabel={label} submitAction={action === 'cancel' ? 'void' : action === 'reject' ? 'reject'
         : action === 'submit' ? 'submit' : action === 'recall' ? 'refresh' : 'confirm'}
@@ -119,7 +118,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
         <TextField label={t('gr.reason')} value={reason} onChange={(e) => setReason(e.target.value)} required={needsReason} multiline minRows={2} autoFocus
           helperText={action === 'complete' ? t('doc.completeHint') : undefined} />
       )}
-      {!document && (action === 'approve' || receive) && <Typography variant="body2">{t(sourceConfirm ? 'gir.confirmHint' : receive ? 'pr.receiveHint' : 'doc.approveHint')}</Typography>}
+      {!document && (action === 'approve' || receive) && <Typography variant="body2">{t(receive ? 'pr.receiveHint' : 'doc.approveHint')}</Typography>}
       {!document && action === 'cancel' && !approved && <Typography variant="body2">{t('doc.cancelHint')}</Typography>}
     </FormDialog>
   );

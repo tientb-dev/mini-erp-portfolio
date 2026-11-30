@@ -2,7 +2,7 @@ import type { HistoryEntry } from '../workflow';
 
 
 export interface GirRow {
-  id: number; documentNumber: string; issueType: string; approvalStatus: string; approvalStep: number | null; executionStatus: string;
+  id: number; documentNumber: string; category: string; approvalStatus: string; executionStatus: string;
   salesContractNumber: string | null; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string;
 }
 export interface PrLineOption {
@@ -10,18 +10,14 @@ export interface PrLineOption {
   quantity: string; receivedQuantity: string; remainingQuantity: number;
 }
 export interface GirLine {
-  /** A/C only, reference (03 §3a): first approved GR of the PR line and the quantity received for it. */
+  /** Reference (03 §3a): first approved GR of the PR line and the quantity received for it. */
   firstGoodsReceipt?: { goodsReceiptId: number; documentNumber: string; warehouseCode: string } | null; receivedQuantity?: number | null;
   id: number; purchaseRequisitionLineId?: number | null; prNumber: string | null; salesContractLineId: number | null; contractItem: string | null; contractQuantity: string | null; productId: number; partNumber: string;
   productName: string; isSerialTracked: boolean; uom: string; quantity: string; issuedQuantity: string; committedQuantity: string;
 }
-export interface StockSource {
-  sourceSalesContractId: number; sourceSalesContractNumber: string; sourceOwnerUserId: number; sourceOwnerName: string;
-  productId: number; partNumber: string; productName: string; available: number;
-}
 export interface GirDetail extends GirRow {
-  category: string; version: number; sourceSalesContractNumber: string | null; sourceOwnerName: string | null; purpose: string | null; warehouseId: number; salesContractId: number | null; createdBy: number; assignedApproverId: number | null;
-  warehouseApproverName: string | null; completionReason: string | null;
+  version: number; purpose: string | null; warehouseId: number; salesContractId: number | null; createdBy: number; assignedApproverId: number | null;
+  completionReason: string | null;
   lines: GirLine[]; goodsIssues: { id: number; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[];
 }
 export interface GiRow { id: number; documentNumber: string; approvalStatus: string; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }

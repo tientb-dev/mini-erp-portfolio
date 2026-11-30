@@ -1,6 +1,6 @@
 # OA6.3b – Đơn giản hóa nghiệp vụ xuất kho
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.3b. Thiết kế: [OA6.0 §3, §7](oa6.0-current-state-review.md) (D01, D09-N, D12-N). Branch `feat/document-business-refinement`.
+**Trạng thái: BA ACCEPTED OA6.3b.** Thiết kế: [OA6.0 §3, §7](oa6.0-current-state-review.md) (D01, D09-N, D12-N). Branch `feat/document-business-refinement`.
 
 ## 1. Phạm vi
 

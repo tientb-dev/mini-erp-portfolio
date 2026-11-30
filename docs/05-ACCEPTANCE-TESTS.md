@@ -176,6 +176,8 @@
 
 ## D. GIR hàng có sẵn / GI
 
+**OA6.3c:** ca FIFO (C73 và các ca phân bổ tự động) thay bằng chọn lô: lô sai dòng PR/HĐ/Product/kho bị từ chối (`STOCK_OUT_OF_SCOPE`), tổng lô ≠ số lượng xuất (`GI_LOT_SELECTION_MISMATCH`), lô thiếu tồn không tự bù (`INSUFFICIENT_AVAILABLE_STOCK`), nhiều lô trên một dòng, xuất nhiều đợt, SN đúng nguồn gốc, tranh chấp đồng thời trên một lô.
+
 **OA6.3b:** các ca GIR hàng có sẵn (B/D, `AVAILABLE_STOCK`, duyệt hai bước, nguồn HĐ/Sales) đã gỡ; ca GI giữ nguyên cho GIR theo PR. Ca mới: tạo GIR với `issueType`, nguồn hoặc Product/dòng HĐ nhập tay bị từ chối (400).
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|

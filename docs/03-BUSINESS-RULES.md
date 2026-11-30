@@ -164,6 +164,8 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Tình trạng nhập kho thuộc PO (§1), không hiển thị như trạng thái của GIR.
 
 ## 4. GI — đã chốt
+
+**OA6.3c (D01, D11-N):** mỗi lô ghi `purchase_requisition_line_id` khi Duyệt GR (chuỗi GR → GRR → PO → PR), cùng HĐ nguồn và Sales phụ trách như trước. GI chỉ xuất lô **của đúng dòng PR** của dòng GIR, cùng kho và Product; người dùng **chọn lô và số lượng** cho hàng không SN (một lô hợp lệ thì UI tự điền, người dùng xác nhận; nhiều lô thì chia số lượng), hàng SN chọn SN thuộc lô của dòng PR đó. **Không còn FIFO**, không tự lấy lô khác khi lô đã chọn thiếu. Giữ chỗ, giải phóng, khóa và đối soát dùng nguyên cơ chế `goods_issue_line_allocations`. Lô đang được GI chưa hủy chọn chặn Thu hồi GR (`GR_STOCK_IN_USE`) như SN. Migration `1734566400000-LotPurchaseRequisitionLine`.
 - Một GI lấy từ một GIR Đã duyệt, cùng kho; chọn một tập con dòng GIR, mỗi dòng GI tham chiếu một dòng GIR; không gộp.
 - Số lượng xuất nguyên dương; được xuất một phần, nhiều GI cho cùng GIR.
 - GI Chờ duyệt giữ chỗ số lượng và SN; GI Đã duyệt trừ tồn thực tế. Nháp/Bị từ chối không giữ chỗ.
@@ -177,6 +179,8 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - GI Đã duyệt bất biến, không Thu hồi/Hủy.
 
 ## 5. Tồn kho — đã chốt
+
+**OA6.3c:** quy tắc FIFO bên dưới được thay bằng chọn lô theo dòng PR (§4).
 - **Tồn thực tế** theo Kho + PN = tổng GR Đã duyệt − tổng GI Đã duyệt.
 - **Tồn khả dụng** theo Kho + PN = tồn thực tế − số lượng GI Chờ duyệt giữ chỗ.
 - Màn hình tồn kho phục vụ xem báo cáo; phép kiểm tồn khả dụng phục vụ lập/Gửi duyệt/Duyệt GI; không phải hai sổ tồn kho độc lập.

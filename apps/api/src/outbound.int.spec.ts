@@ -32,8 +32,47 @@ describe('Outbound: GIR → GI (integration)', () => {
 
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
-  const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send(body);
-  const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+  /**
+   * OA6.3c fixture: a GI line without `lots` or serials gets the oldest free lots of its PR line, as the UI pre-fills them
+   * (D11-N). Tests about lot choice pass `lots` explicitly. A line with no free lot is left empty (the API then refuses it).
+   */
+  const withLots = async (body: object) => {
+    const b = body as { lines?: { goodsIssueRequestLineId: number; quantity: number; goodsReceiptDetailIds?: number[]; lots?: unknown }[] };
+    if (!Array.isArray(b.lines)) return body;
+    const lines = [];
+    for (const l of b.lines) {
+      if (l.lots !== undefined || l.goodsReceiptDetailIds?.length) { lines.push(l); continue; }
+      const free: { id: number; free: string; serial: boolean }[] = await ds.query(
+        `SELECT lot.id, lot.on_hand_quantity - lot.reserved_quantity AS free, p.is_serial_tracked AS serial
+           FROM goods_issue_request_lines rl JOIN inventory_lots lot ON lot.purchase_requisition_line_id = rl.purchase_requisition_line_id
+           JOIN goods_issue_requests g ON g.id = rl.goods_issue_request_id AND g.warehouse_id = lot.warehouse_id
+           JOIN products p ON p.id = lot.product_id
+          WHERE rl.id = $1 AND lot.product_id = rl.product_id AND lot.on_hand_quantity > lot.reserved_quantity ORDER BY lot.approved_at, lot.id`,
+        [l.goodsIssueRequestLineId]);
+      if (free[0]?.serial) { lines.push(l); continue; }
+      const lots: { inventoryLotId: number; quantity: number }[] = [];
+      let need = l.quantity;
+      for (const lot of free) {
+        const take = Math.min(need, Number(lot.free));
+        if (take > 0) { lots.push({ inventoryLotId: lot.id, quantity: take }); need -= take; }
+      }
+      // Short: put the rest on the first lot so submit reports the shortage (the API never tops up from another lot).
+      if (need > 0 && lots.length) lots[0].quantity += need;
+      lines.push({ ...l, lots });
+    }
+    return { ...body, lines };
+  };
+  /** Keeps supertest's `.expect(status)` on the deferred GI request. */
+  const deferred = (p: Promise<request.Response>) => Object.assign(p, {
+    expect: (code: number) => p.then((r) => { if (r.status !== code) throw new Error(`expected ${code}, got ${r.status} ${JSON.stringify(r.body)}`); return r; }),
+  }) as unknown as request.Test;
+  const isGiWrite = (url: string) => url === '/goods-issues' || /^\/goods-issues\/\d+$/.test(url);
+  const post = (t: string, url: string, body: object = {}) => (isGiWrite(url)
+    ? deferred(withLots(body).then(async (b) => http().post(url).set(as(t)).send(b)))
+    : http().post(url).set(as(t)).send(body));
+  const patch = (t: string, url: string, body: object) => (isGiWrite(url)
+    ? deferred(withLots(body).then(async (b) => http().patch(url).set(as(t)).send(b)))
+    : http().patch(url).set(as(t)).send(body));
   const get = async (t: string, url: string) => (await http().get(url).set(as(t))).body;
 
   beforeAll(async () => {
@@ -100,7 +139,9 @@ describe('Outbound: GIR → GI (integration)', () => {
       await proc.actOnPr(pr.id, (await app.get(IdentityService).loadCurrentUser(id))!,
         username === 'pm-head' ? 'approve' : 'receive', await prContext(ds, pr.id));
     }
-    const prl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1`, [pr.id]);
+    const prl = await ds.query(`SELECT id, product_id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
+    received.push({ contractId: sc.id, routerQty: routerSns, cableQty, pr: { id: pr.id, poId: 0,
+      routerLine: prl.find((l: { product_id: number }) => l.product_id === router)?.id, cableLine: prl.find((l: { product_id: number }) => l.product_id === cable)?.id } });
     const [{ id: sup }] = await ds.query(`INSERT INTO suppliers (code, name) VALUES ($1, 'S') RETURNING id`, [`S${Math.random()}`]);
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await proc.submit('PO', po.id, pmUser, salesId);
@@ -156,8 +197,12 @@ describe('Outbound: GIR → GI (integration)', () => {
     ],
   });
 
+  /** PRs received through `receive()`, newest last: a GIR of that HĐ issues what was bought for it (OA6.3c, D01). */
+  const received: { contractId: number; routerQty: number; cableQty: number; pr: PoDonePr }[] = [];
   async function approvedGir(sc: Contract, routerQty: number, cableQty: number, warehouseId = hcm, pr?: PoDonePr) {
-    const source = pr ?? await poDonePr(sc, routerQty, cableQty);
+    const bought = [...received].reverse().find((r) => r.contractId === sc.id && r.routerQty >= routerQty && r.cableQty >= cableQty
+      && (routerQty > 0) <= (r.routerQty > 0) && (cableQty > 0) <= (r.cableQty > 0));
+    const source = pr ?? bought?.pr ?? await poDonePr(sc, routerQty, cableQty);
     const gir = (await post(pm, '/goods-issue-requests', prGirBody(sc, source, routerQty, cableQty, warehouseId)).expect(201)).body.id;
     await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
     await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
@@ -406,8 +451,9 @@ describe('Outbound: GIR → GI (integration)', () => {
   it('SN must match product + warehouse and not be reserved elsewhere (D06, D10)', async () => {
     const sc = await contract(5, 5);
     const [hcmSn] = await receive(hcm, 1, 0, sc);
+    const boughtForHcm = received.at(-1)!.pr;
     const [kthSn] = await receive(kth, 1, 0, sc);
-    const gir = await approvedGir(sc, 1, 0);
+    const gir = await approvedGir(sc, 1, 0, hcm, boughtForHcm);
     const line = (ids: number[]) => ({ goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 1, goodsReceiptDetailIds: ids }] });
     expect((await post(pm, '/goods-issues', line([kthSn]))).body.code).toBe('SN_NOT_AVAILABLE'); // wrong warehouse
     const g1 = (await post(pm, '/goods-issues', line([hcmSn])).expect(201)).body.id;
@@ -418,19 +464,23 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await status('goods_issues', g2)).toBe('DRAFT'); // rolled back
   });
 
-  it('two GIs competing for the last stock: exactly one reserves (D08) and failures roll back every line', async () => {
+  it('two GIs competing for the last stock of a lot: exactly one reserves (D08) and failures roll back every line', async () => {
+    const wh = await isolatedWarehouse('D08');
     const sc = await contract(50, 50);
-    await receive(kth, 0, 3, sc);
-    const avail = 3; // everything this HĐ owns in KTH
-    const g1 = await approvedGir(sc, 0, avail, kth);
-    const g2 = await approvedGir(sc, 0, avail, kth);
-    const gi1 = (await post(pm, '/goods-issues', { goodsIssueRequestId: g1.id, lines: [{ goodsIssueRequestLineId: g1.cableLine, quantity: avail }] })).body.id;
-    const gi2 = (await post(pm, '/goods-issues', { goodsIssueRequestId: g2.id, lines: [{ goodsIssueRequestLineId: g2.cableLine, quantity: avail }] })).body.id;
-    const before = await balance(kth, cable);
-    const results = await Promise.all([post(pm, `/goods-issues/${gi1}/submit`, { approverId: salesId }), post(pm, `/goods-issues/${gi2}/submit`, { approverId: salesId })]);
+    const { prLine, lots: [lot] } = await boughtLots(wh, sc, 6, [6], [[0, 3]]); // 6 bought, 3 received so far
+    const girs = [await prGir(sc, prLine, 3, wh), await prGir(sc, prLine, 3, wh)];
+    const gis: number[] = [];
+    for (const gir of girs) {
+      await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+      await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+      gis.push((await lotGi(gir, (await girLine(gir)).id, [[lot, 3]]).expect(201)).body.id);
+    }
+    const before = await balance(wh, cable);
+    const results = await Promise.all(gis.map((gi) => post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId })));
     expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
     expect(results.find((r) => r.status === 409)!.body.code).toBe('INSUFFICIENT_AVAILABLE_STOCK');
-    expect((await balance(kth, cable)).reserved).toBe(before.reserved + avail); // never over-reserved
+    expect((await balance(wh, cable)).reserved).toBe(before.reserved + 3); // never over-reserved
+    expect(await lotsOf(wh)).toEqual([{ id: lot, onHand: 3, reserved: 3 }]);
   });
 
   it('reject releases the reservation; cancel is only for Draft/Rejected (D07)', async () => {
@@ -473,138 +523,166 @@ describe('Outbound: GIR → GI (integration)', () => {
     return (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.cableLine, quantity: qty }] }).expect(201)).body.id as number;
   };
 
-  it('FIFO by GR approval time: submit allocates and reserves lots, approve consumes them without recomputing (C73)', async () => {
-    const wh = await isolatedWarehouse('FIFO1');
+  // ---------- OA6.3c: lot provenance and lot choice ----------
+
+  /** One cable PR line of `qty` ordered on POs `split`, received by one GR per entry of `receipts` (PO index, qty) in `wh`. */
+  async function boughtLots(wh: number, sc: Contract, qty: number, split: number[], receipts: [number, number][]) {
+    const { prLine, pos } = await prOnPos(sc, qty, split);
+    for (const [po, q] of receipts) await grFrom(pos[po].poId, pos[po].poLine, q, wh);
+    const lots: { id: number }[] = await ds.query(
+      `SELECT id FROM inventory_lots WHERE purchase_requisition_line_id = $1 AND warehouse_id = $2 ORDER BY approved_at, id`, [prLine, wh]);
+    return { prLine, lots: lots.map((l) => l.id) };
+  }
+  const lotGi = (girId: number, girLineId: number, lots: [number, number][]) =>
+    post(pm, '/goods-issues', { goodsIssueRequestId: girId, lines: [{ goodsIssueRequestLineId: girLineId, quantity: lots.reduce((s, [, q]) => s + q, 0),
+      lots: lots.map(([inventoryLotId, quantity]) => ({ inventoryLotId, quantity })) }] });
+
+  it('OA6.3c: a GR stamps each lot with the PR line it was bought for (GR → GRR → PO → PR), keeping the source HĐ and responsible Sales', async () => {
+    const wh = await isolatedWarehouse('LOT0');
     const sc = await contract(50, 50);
-    await receive(wh, 0, 3, sc); // GR1 approved first
-    await receive(wh, 0, 5, sc); // GR2 approved later
-    const [lot1, lot2] = await lotsOf(wh);
+    const { prLine, lots } = await boughtLots(wh, sc, 8, [3, 5], [[0, 3], [1, 5]]); // one PR line, two POs, two GRs
+    expect(lots).toHaveLength(2);
+    const rows = await ds.query(`SELECT purchase_requisition_line_id AS pr, source_sales_contract_id AS sc, owner_user_id AS owner, received_quantity AS q
+      FROM inventory_lots WHERE id = ANY($1) ORDER BY id`, [lots]);
+    expect(rows).toEqual([{ pr: prLine, sc: sc.id, owner: salesId, q: '3.000' }, { pr: prLine, sc: sc.id, owner: salesId, q: '5.000' }]);
+    const via = await ds.query(`SELECT DISTINCT pol.purchase_requisition_line_id AS pr FROM inventory_lots l JOIN goods_receipt_lines grl ON grl.id = l.goods_receipt_line_id
+      JOIN goods_receipt_request_lines rl ON rl.id = grl.goods_receipt_request_line_id JOIN purchase_order_lines pol ON pol.id = rl.purchase_order_line_id WHERE l.id = ANY($1)`, [lots]);
+    expect(via).toEqual([{ pr: prLine }]);
+  });
 
-    const gi = await cableGi(wh, 4, sc);
-    expect(await allocationsOf(gi)).toEqual([]); // Draft allocates nothing
+  it('OA6.3c: submit reserves exactly the chosen lots (one line over several lots), approve consumes them; partial and repeated issues', async () => {
+    const wh = await isolatedWarehouse('LOT1');
+    const sc = await contract(50, 50);
+    const { prLine, lots: [lot1, lot2] } = await boughtLots(wh, sc, 8, [3, 5], [[0, 3], [1, 5]]);
+    const gir = await prGir(sc, prLine, 8, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const { id: line } = await girLine(gir);
+    expect((await get(pm, `/goods-issue-request-lines/${line}/available-lots`)).map((l: { inventoryLotId: number; availableQuantity: string }) =>
+      [l.inventoryLotId, Number(l.availableQuantity)])).toEqual([[lot1, 3], [lot2, 5]]);
+
+    // The newer lot first, on purpose: no FIFO.
+    const gi = (await lotGi(gir, line, [[lot2, 4], [lot1, 1]]).expect(201)).body.id;
+    expect((await get(pm, `/goods-issues/${gi}`)).lines[0].lots.map((l: { inventoryLotId: number; quantity: string }) => [l.inventoryLotId, Number(l.quantity)]))
+      .toEqual([[lot1, 1], [lot2, 4]]);
+    expect(await allocationsOf(gi)).toEqual([]); // a DRAFT reserves nothing
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
-    expect(await allocationsOf(gi)).toEqual([[lot1.id, 3], [lot2.id, 1]]); // 3 from GR1, then 1 from GR2
-    expect(await lotsOf(wh)).toEqual([{ ...lot1, reserved: 3 }, { ...lot2, reserved: 1 }]);
-
-    // Make GR2 look older: approve must still consume the lots reserved at submit.
-    await ds.query(`UPDATE inventory_lots SET approved_at = approved_at - interval '1 day' WHERE id = $1`, [lot2.id]);
+    expect(await allocationsOf(gi)).toEqual([[lot1, 1], [lot2, 4]]);
+    await ds.query(`UPDATE inventory_lots SET approved_at = approved_at - interval '1 day' WHERE id = $1`, [lot2]);
     await post(sales, `/goods-issues/${gi}/approve`).expect(204);
-    const after = new Map((await lotsOf(wh)).map((l: { id: number }) => [l.id, l]));
-    expect(after.get(lot1.id)).toEqual({ id: lot1.id, onHand: 0, reserved: 0 });
-    expect(after.get(lot2.id)).toEqual({ id: lot2.id, onHand: 4, reserved: 0 });
-    expect(await allocationsOf(gi)).toEqual([[lot1.id, 3], [lot2.id, 1]]); // kept as the issue trail
+    expect(await lotsOf(wh)).toEqual(expect.arrayContaining([{ id: lot1, onHand: 2, reserved: 0 }, { id: lot2, onHand: 1, reserved: 0 }]));
+
+    // Second partial issue from what is left; the rest stays in stock.
+    const gi2 = (await lotGi(gir, line, [[lot1, 2]]).expect(201)).body.id;
+    await post(pm, `/goods-issues/${gi2}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issues/${gi2}/approve`).expect(204);
+    expect(await lotsOf(wh)).toEqual(expect.arrayContaining([{ id: lot1, onHand: 0, reserved: 0 }, { id: lot2, onHand: 1, reserved: 0 }]));
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
-  it('reject and recall release exactly the allocated lots; a later GI allocates again by FIFO', async () => {
-    const wh = await isolatedWarehouse('FIFO2');
+  it('OA6.3c: the chosen lot must be of this PR line, product and warehouse; selections must add up; a short lot is never topped up', async () => {
+    const wh = await isolatedWarehouse('LOT2');
+    const other = await isolatedWarehouse('LOT2B');
     const sc = await contract(50, 50);
-    await receive(wh, 0, 2, sc);
-    await receive(wh, 0, 4, sc);
-    const [lot1, lot2] = await lotsOf(wh);
-    const gi = await cableGi(wh, 3, sc);
+    const { prLine, lots: [mine] } = await boughtLots(wh, sc, 4, [4], [[0, 2]]);
+    const twin = await boughtLots(wh, sc, 5, [5], [[0, 5]]); // same HĐ line and product, another PR line
+    const elsewhere = await boughtLots(other, sc, 3, [3], [[0, 3]]);
+    const [routerSn] = await receive(wh, 1, 0, sc);
+    const [{ lot: routerLot }] = await ds.query(`SELECT l.id AS lot FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id WHERE d.id = $1`, [routerSn]);
+    const gir = await prGir(sc, prLine, 4, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const { id: line } = await girLine(gir);
+    for (const lot of [twin.lots[0], elsewhere.lots[0], routerLot]) {
+      expect((await lotGi(gir, line, [[lot, 1]])).body.code).toBe('STOCK_OUT_OF_SCOPE');
+    }
+    const bad = (lots: object[], quantity = 2) => post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity, lots }] });
+    expect((await bad([])).body.code).toBe('GI_LOT_SELECTION_MISMATCH');
+    expect((await bad([{ inventoryLotId: mine, quantity: 1 }])).body.code).toBe('GI_LOT_SELECTION_MISMATCH'); // 1 ≠ 2
+    expect((await bad([{ inventoryLotId: mine, quantity: 1 }, { inventoryLotId: mine, quantity: 1 }])).body.code).toBe('GI_LOT_SELECTION_MISMATCH');
+    expect((await post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity: 1, goodsReceiptDetailIds: [routerSn],
+      lots: [{ inventoryLotId: mine, quantity: 1 }] }] })).body.code).toBe('SERIAL_NOT_TRACKED');
+    expect((await get(pm, `/goods-issue-request-lines/${line}/available-lots`)).map((l: { inventoryLotId: number }) => l.inventoryLotId)).toEqual([mine]);
+
+    // 3 chosen on a lot holding 2: refused at submit, nothing reserved, the twin lot (5 free) is never used.
+    const short = (await lotGi(gir, line, [[mine, 3]]).expect(201)).body.id;
+    const res = await post(pm, `/goods-issues/${short}/submit`, { approverId: salesId });
+    expect([res.status, res.body.code]).toEqual([409, 'INSUFFICIENT_AVAILABLE_STOCK']);
+    expect(await status('goods_issues', short)).toBe('DRAFT');
+    expect(await allocationsOf(short)).toEqual([]);
+    // A lot changed under a DRAFT (e.g. edited data) is re-checked at submit, under the lock.
+    const later = (await lotGi(gir, line, [[mine, 1]]).expect(201)).body.id;
+    await ds.query(`UPDATE goods_issue_line_lots SET inventory_lot_id = $2 WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [later, twin.lots[0]]);
+    expect((await post(pm, `/goods-issues/${later}/submit`, { approverId: salesId })).body.code).toBe('STOCK_OUT_OF_SCOPE');
+    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+  });
+
+  it('OA6.3c: serials are offered and accepted only from lots of the GIR line PR line; they reserve their own lot', async () => {
+    const wh = await isolatedWarehouse('LOT3');
+    const sc = await contract(5, 5);
+    const [older] = await receive(wh, 1, 0, sc);
+    const bought = received.at(-1)!.pr;
+    const [foreign] = await receive(wh, 1, 0, sc); // same HĐ line and product, another PR
+    const gir = await approvedGir(sc, 1, 0, wh, bought);
+    const offered = (await get(pm, `/goods-issue-request-lines/${gir.routerLine}/available-serials`)).map((s: { goodsReceiptDetailId: number }) => s.goodsReceiptDetailId);
+    expect(offered).toEqual([older]);
+    const serialGi = (ids: number[]) => post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 1, goodsReceiptDetailIds: ids }] });
+    expect((await serialGi([foreign])).body.code).toBe('STOCK_OUT_OF_SCOPE');
+    const gi = (await serialGi([older]).expect(201)).body.id;
+    await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
+    const [{ lot }] = await ds.query(`SELECT l.id AS lot FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id WHERE d.id = $1`, [older]);
+    expect(await allocationsOf(gi)).toEqual([[lot, 1]]);
+    expect(await serialStatus(foreign)).toBe('IN_STOCK');
+    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+  });
+
+  it('OA6.3c: reject/recall release exactly the reserved lots and keep the choice; concurrent GIs on one lot never over-reserve it', async () => {
+    const wh = await isolatedWarehouse('LOT4');
+    const sc = await contract(50, 50);
+    const { prLine, lots: [lot] } = await boughtLots(wh, sc, 6, [6], [[0, 6]]);
+    const gir = await prGir(sc, prLine, 6, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const { id: line } = await girLine(gir);
+    const gi = (await lotGi(gir, line, [[lot, 2]]).expect(201)).body.id;
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
     await post(sales, `/goods-issues/${gi}/reject`, { reason: 'x' }).expect(204);
     expect(await allocationsOf(gi)).toEqual([]);
-    expect(await lotsOf(wh)).toEqual([lot1, lot2]);
-
-    const gi2 = await cableGi(wh, 5, sc);
-    await post(pm, `/goods-issues/${gi2}/submit`, { approverId: salesId }).expect(204);
-    expect(await allocationsOf(gi2)).toEqual([[lot1.id, 2], [lot2.id, 3]]);
-    await post(pm, `/goods-issues/${gi2}/recall`, { reason: 'y' }).expect(204);
-    expect(await lotsOf(wh)).toEqual([lot1, lot2]);
-    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
-  });
-
-  it('serial lines are allocated to the lots their serials came from, not FIFO', async () => {
-    const wh = await isolatedWarehouse('FIFO3');
-    const sc = await contract(5, 5);
-    await receive(wh, 1, 0, sc); // older router lot
-    const [newer] = await receive(wh, 1, 0, sc);
-    const gir = await approvedGir(sc, 1, 0, wh);
-    const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 1, goodsReceiptDetailIds: [newer] }] }).expect(201)).body.id;
+    expect(await lotsOf(wh)).toEqual([{ id: lot, onHand: 6, reserved: 0 }]);
+    expect((await get(pm, `/goods-issues/${gi}`)).lines[0].lots).toHaveLength(1); // the choice stays for a resubmit
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
-    const [{ lot }] = await ds.query(`SELECT l.id AS lot FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id WHERE d.id = $1`, [newer]);
-    expect(await allocationsOf(gi)).toEqual([[lot, 1]]);
-    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
-  });
+    await post(pm, `/goods-issues/${gi}/recall`, { reason: 'y' }).expect(204);
+    expect(await lotsOf(wh)).toEqual([{ id: lot, onHand: 6, reserved: 0 }]);
 
-  it('scope: only lots of the allowed source HĐ / sales are allocated; serials outside the scope are refused (C74)', async () => {
-    const wh = await isolatedWarehouse('FIFO4');
-    await receive(wh, 0, 3); // HĐ-X, older
-    await receive(wh, 1, 4); // HĐ-Y, newer
-    const lots: { id: number; source_sales_contract_id: number; product_id: number }[] = await ds.query(
-      `SELECT id, source_sales_contract_id, product_id FROM inventory_lots WHERE warehouse_id = $1 ORDER BY approved_at, id`, [wh]);
-    const [x, y] = lots.filter((l) => l.product_id === cable);
-    const gi = await cableGi(wh, 2, await contract(50, 50));
-    const [{ id: lineId }] = await ds.query(`SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1`, [gi]);
-    const allocateIn = (scope: { sourceSalesContractId?: number }, item: { productId: number; quantity: number; serialDetailIds: number[] }) =>
-      ds.transaction(async (m) => {
-        await InventoryFacade.reserve(m, wh, [{ ...item, sourceLineId: lineId }], scope);
-        const rows = await m.query(`SELECT inventory_lot_id AS lot, quantity FROM goods_issue_line_allocations WHERE goods_issue_line_id = $1`, [lineId]);
-        throw Object.assign(new Error('rollback'), { rows });
-      }).catch((e: Error & { rows?: { lot: number; quantity: string }[] }) => {
-        if (e.message !== 'rollback') throw e;
-        return e.rows!.map((r) => [r.lot, Number(r.quantity)]);
-      });
-
-    expect(await allocateIn({}, { productId: cable, quantity: 2, serialDetailIds: [] })).toEqual([[x.id, 2]]); // FIFO over everything
-    expect(await allocateIn({ sourceSalesContractId: y.source_sales_contract_id }, { productId: cable, quantity: 2, serialDetailIds: [] }))
-      .toEqual([[y.id, 2]]); // HĐ-X lot is older but out of scope
-    await expect(allocateIn({ sourceSalesContractId: x.source_sales_contract_id }, { productId: cable, quantity: 4, serialDetailIds: [] }))
-      .rejects.toMatchObject({ code: 'INSUFFICIENT_AVAILABLE_STOCK' }); // 3 in scope, never borrows from HĐ-Y
-    const [ySn] = await ds.query(`SELECT d.id FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
-                                   WHERE l.warehouse_id = $1 AND l.product_id = $2`, [wh, router]);
-    await expect(allocateIn({ sourceSalesContractId: x.source_sales_contract_id }, { productId: router, quantity: 1, serialDetailIds: [ySn.id] }))
-      .rejects.toMatchObject({ code: 'STOCK_OUT_OF_SCOPE' });
-    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
-  });
-
-  it('concurrent submits on the same lots never over-reserve a lot and allocate disjoint quantities', async () => {
-    const wh = await isolatedWarehouse('FIFO5');
-    const sc = await contract(50, 50);
-    await receive(wh, 0, 3, sc);
-    await receive(wh, 0, 3, sc);
-    const gis = [await cableGi(wh, 2, sc), await cableGi(wh, 2, sc), await cableGi(wh, 2, sc), await cableGi(wh, 2, sc)];
+    const gis = [];
+    for (let i = 0; i < 3; i++) gis.push((await lotGi(gir, line, [[lot, 2]]).expect(201)).body.id);
+    await ds.query(`UPDATE goods_issue_request_lines SET quantity = 12 WHERE id = $1`, [line]); // room for 4 GIs of 2 (GIR remaining is not the subject here)
+    gis.push((await lotGi(gir, line, [[lot, 2]]).expect(201)).body.id);
+    await post(pm, `/goods-issues/${gi}/cancel`).expect(204);
     const res = await Promise.all(gis.map((g) => post(pm, `/goods-issues/${g}/submit`, { approverId: salesId })));
-    expect(res.map((r) => r.status).sort()).toEqual([204, 204, 204, 409]); // 6 in stock, 4 × 2 requested
+    expect(res.map((r) => r.status).sort()).toEqual([204, 204, 204, 409]); // 6 free, 4 × 2 chosen
+    expect(res.find((r) => r.status === 409)!.body.code).toBe('INSUFFICIENT_AVAILABLE_STOCK');
+    expect(await lotsOf(wh)).toEqual([{ id: lot, onHand: 6, reserved: 6 }]);
     const ok = gis.filter((_g, i) => res[i].status === 204);
-    const total = (await Promise.all(ok.map(allocationsOf))).flat().reduce((s: number, [, q]: number[]) => s + q, 0);
-    expect(total).toBe(6);
-    expect((await lotsOf(wh)).map((l: { onHand: number; reserved: number }) => [l.onHand, l.reserved])).toEqual([[3, 3], [3, 3]]);
-    // Approve and reject concurrently: lots end consistent.
     await Promise.all([post(sales, `/goods-issues/${ok[0]}/approve`), post(sales, `/goods-issues/${ok[1]}/reject`, { reason: 'x' }), post(sales, `/goods-issues/${ok[2]}/approve`)]);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
-  it('GI inherits the GIR source: a GIR of HĐ-B never issues stock bought for HĐ-A, even when the warehouse has it (C69)', async () => {
+  it('GI of an HĐ never issues stock bought for another HĐ, even when the warehouse has it (C69)', async () => {
     const wh = await isolatedWarehouse('SRC1');
     const a = await contract(50, 50);
     const b = await contract(50, 50);
     const [snA] = await receive(wh, 1, 5, a); // all stock in the warehouse belongs to HĐ-A
-    const bulk = await cableGi(wh, 2, b);
-    const res = await post(pm, `/goods-issues/${bulk}/submit`, { approverId: salesId });
-    expect([res.status, res.body.code]).toEqual([409, 'INSUFFICIENT_AVAILABLE_STOCK']);
-    expect(await status('goods_issues', bulk)).toBe('DRAFT'); // nothing reserved, rolled back
-    expect(await allocationsOf(bulk)).toEqual([]);
-
-    const girB = await approvedGir(b, 1, 0, wh);
-    const serial = (await post(pm, '/goods-issues', { goodsIssueRequestId: girB.id, lines: [{ goodsIssueRequestLineId: girB.routerLine, quantity: 1, goodsReceiptDetailIds: [snA] }] })
-      .expect(201)).body.id;
-    const res2 = await post(pm, `/goods-issues/${serial}/submit`, { approverId: salesId });
-    expect([res2.status, res2.body.code]).toEqual([409, 'STOCK_OUT_OF_SCOPE']);
+    const fromA = received.at(-1)!.pr;
+    const girB = await approvedGir(b, 1, 2, wh);
+    expect((await get(pm, `/goods-issue-request-lines/${girB.cableLine}/available-lots`))).toEqual([]);
+    expect((await post(pm, '/goods-issues', { goodsIssueRequestId: girB.id, lines: [{ goodsIssueRequestLineId: girB.cableLine, quantity: 2 }] })).body.code)
+      .toBe('GI_LOT_SELECTION_MISMATCH'); // no lot of its PR line to choose
+    const [lotA] = await ds.query(`SELECT id FROM inventory_lots WHERE purchase_requisition_line_id = $1`, [fromA.cableLine]);
+    expect((await lotGi(girB.id, girB.cableLine, [[lotA.id, 2]])).body.code).toBe('STOCK_OUT_OF_SCOPE');
+    expect((await post(pm, '/goods-issues', { goodsIssueRequestId: girB.id, lines: [{ goodsIssueRequestLineId: girB.routerLine, quantity: 1, goodsReceiptDetailIds: [snA] }] }))
+      .body.code).toBe('STOCK_OUT_OF_SCOPE');
     expect(await serialStatus(snA)).toBe('IN_STOCK');
-
-    // Partly in scope: HĐ-B owns 1 of the 3 requested; the 5 of HĐ-A are never used to top it up.
-    await receive(wh, 0, 1, b);
-    const short = await cableGi(wh, 3, b);
-    expect((await post(pm, `/goods-issues/${short}/submit`, { approverId: salesId })).body.code).toBe('INSUFFICIENT_AVAILABLE_STOCK');
-    const ok = await cableGi(wh, 1, b);
-    await post(pm, `/goods-issues/${ok}/submit`, { approverId: salesId }).expect(204);
-    const [{ source }] = await ds.query(
-      `SELECT DISTINCT l.source_sales_contract_id AS source FROM goods_issue_line_allocations a JOIN inventory_lots l ON l.id = a.inventory_lot_id
-         JOIN goods_issue_lines gl ON gl.id = a.goods_issue_line_id WHERE gl.goods_issue_id = $1`, [ok]);
-    expect(source).toBe(b.id);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
@@ -877,34 +955,29 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
-  it('blocked while the lot is reserved or issued by a GI, allowed again once the reservation is released; never re-allocated (C80–C82, CT14)', async () => {
+  it('a GR whose PR line has a live GI cannot be recalled, whether the lot is reserved or issued; a canceled GI lifts it (C80–C82, CT11, CT14)', async () => {
+    // OA6.3c: a GI only takes lots of its own PR line, so the PR-line rule (CT11, GR_LINKED_TO_GOODS_ISSUE) is met before
+    // the lot rule (GR_STOCK_IN_USE), which stays as a second guard.
     const wh = await isolatedWarehouse('RC2');
     const sc = await contract(100, 100);
-    const { gr } = await receiveGr(wh, 0, 5, sc);
-    await receive(wh, 0, 50, sc); // plenty of other stock of the same HĐ and product: still blocked, lots are what count
-    const gir = await approvedGir(sc, 0, 2, wh);
-    const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.cableLine, quantity: 1 }] }).expect(201)).body.id;
-    await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204); // FIFO reserves on the GR's lot
+    const { prLine, pos: [po1] } = await prOnPos(sc, 5, [5]);
+    const gr = await grFrom(po1.poId, po1.poLine, 5, wh);
+    const [{ id: lot }] = await ds.query(`SELECT id FROM inventory_lots WHERE purchase_requisition_line_id = $1`, [prLine]);
+    const gir = await prGir(sc, prLine, 2, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const gi = (await lotGi(gir, (await girLine(gir)).id, [[lot, 1]]).expect(201)).body.id;
+    await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
     const blocked = await recallGr(gr);
-    expect([blocked.status, blocked.body.code]).toEqual([409, 'GR_STOCK_IN_USE']); // C80
+    expect([blocked.status, blocked.body.code]).toEqual([409, 'GR_LINKED_TO_GOODS_ISSUE']); // C80
     expect((await grState(gr)).status).toBe('APPROVED');
-    await post(sales, `/goods-issues/${gi}/reject`, { reason: 'x' }).expect(204); // C82: reservation released
+    await post(sales, `/goods-issues/${gi}/reject`, { reason: 'x' }).expect(204); // C82: reservation released, GI still live
+    expect((await recallGr(gr)).body.code).toBe('GR_LINKED_TO_GOODS_ISSUE');
+    await post(pm, `/goods-issues/${gi}/cancel`).expect(204);
+    expect((await recallGr(gr)).body.code).toBe('GR_REFERENCED_BY_GIR'); // still the first GR shown on the live GIR
+    await post(pm, `/goods-issue-requests/${gir}/recall`, { reason: 'x' }).expect(204);
+    await post(pm, `/goods-issue-requests/${gir}/cancel`).expect(204);
     await recallGr(gr).expect(204);
-    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
-
-    // C81: once issued from a lot, its GR can never be recalled, even with stock left elsewhere.
-    const { gr: gr2 } = await receiveGr(wh, 0, 5, sc); // newest lot; drain the older one first
-    const gir2 = await approvedGir(sc, 0, 45, wh);
-    const big = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir2.id, lines: [{ goodsIssueRequestLineId: gir2.cableLine, quantity: 45 }] }).expect(201)).body.id;
-    await post(pm, `/goods-issues/${big}/submit`, { approverId: salesId }).expect(204);
-    await post(sales, `/goods-issues/${big}/approve`).expect(204); // 50 older + 5 newest: FIFO takes 45 from the older lot only
-    await recallGr(gr2).expect(204); // untouched lot: fine
-    const { gr: gr3 } = await receiveGr(wh, 0, 5, sc);
-    const gir3 = await approvedGir(sc, 0, 7, wh); // 5 left on the older lot + 2 from gr3
-    const take = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir3.id, lines: [{ goodsIssueRequestLineId: gir3.cableLine, quantity: 7 }] }).expect(201)).body.id;
-    await post(pm, `/goods-issues/${take}/submit`, { approverId: salesId }).expect(204);
-    await post(sales, `/goods-issues/${take}/approve`).expect(204);
-    expect((await recallGr(gr3)).body.code).toBe('GR_STOCK_IN_USE');
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
@@ -915,9 +988,12 @@ describe('Outbound: GIR → GI (integration)', () => {
     const gir = await approvedGir(sc, 1, 0, wh);
     const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 1, goodsReceiptDetailIds: [sn] }] })
       .expect(201)).body.id;
-    expect((await recallGr(gr)).body.code).toBe('GR_STOCK_IN_USE'); // B23: a DRAFT GI holds the serial
+    expect((await recallGr(gr)).body.code).toBe('GR_LINKED_TO_GOODS_ISSUE'); // B23: a DRAFT GI on its PR line (CT11 first since OA6.3c)
     expect(await serialStatus(sn)).toBe('IN_STOCK'); // never removed from the GI automatically
     await post(pm, `/goods-issues/${gi}/cancel`).expect(204);
+    expect((await recallGr(gr)).body.code).toBe('GR_REFERENCED_BY_GIR'); // still the first GR shown on the live GIR
+    await post(pm, `/goods-issue-requests/${gir.id}/recall`, { reason: 'x' }).expect(204);
+    await post(pm, `/goods-issue-requests/${gir.id}/cancel`).expect(204);
     await recallGr(gr).expect(204); // B24
     expect(await ds.query(`SELECT count(*)::int AS n FROM goods_issue_serials WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [gi]))
       .toEqual([{ n: 1 }]); // the canceled GI keeps its serial row for the trail
@@ -954,7 +1030,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.cableLine, quantity: 3 }] }).expect(201)).body.id;
     const [r, s] = await Promise.all([recallGr(gr), post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId })]);
     expect([r.status, s.status].sort()).toEqual([204, 409]);
-    if (r.status === 409) expect(r.body.code).toBe('GR_STOCK_IN_USE');
+    if (r.status === 409) expect(r.body.code).toBe('GR_LINKED_TO_GOODS_ISSUE'); // the DRAFT GI already links the PR line (CT11)
     else expect(s.body.code).toBe('INSUFFICIENT_AVAILABLE_STOCK');
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });

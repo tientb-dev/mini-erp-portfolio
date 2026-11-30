@@ -1,20 +1,22 @@
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
-import { InventoryFacade, IssueItem, StockScope } from '../inventory/inventory.service';
+import { InventoryFacade, IssueItem } from '../inventory/inventory.service';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
 /**
- * Stock source a GI inherits from its GIR (ADR-0013; the GI user never picks it): only lots whose source HĐ is the GIR's HĐ
- * ("mua HĐ nào xuất HĐ đó"). The warehouse is always the GIR's.
+ * A GI line issues the goods bought for its GIR line's PR line ("mua cho nhu cầu nào xuất đúng nhu cầu đó", OA6.3c):
+ * bulk lines name the lots and quantities (`lots`), serial lines name the serials; both must come from lots of that PR
+ * line in the GIR warehouse. The warehouse is always the GIR's.
  */
-export function sourceScope(gir: { sales_contract_id: number }): StockScope {
-  return { sourceSalesContractId: gir.sales_contract_id };
-}
+export interface GiLineInput { goodsIssueRequestLineId: number; quantity: number; goodsReceiptDetailIds?: number[]; lots?: { inventoryLotId: number; quantity: number }[] }
 
-export interface GiLineInput { goodsIssueRequestLineId: number; quantity: number; goodsReceiptDetailIds?: number[] }
+/** Lot columns shown when picking or reviewing lots. */
+const LOT_COLUMNS = `lot.id AS "inventoryLotId", gr.document_number AS "goodsReceiptNumber", lot.approved_at AS "receivedAt",
+  lot.received_quantity AS "receivedQuantity", lot.on_hand_quantity - lot.reserved_quantity AS "availableQuantity"`;
+const LOT_JOINS = `JOIN goods_receipt_lines grl ON grl.id = lot.goods_receipt_line_id JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id`;
 
 /**
  * GI (03 §4): from an APPROVED, not completed GIR, same warehouse. Submit reserves quantity + SNs, approve issues
@@ -48,6 +50,7 @@ export class GiService {
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       wf.assertVersion(doc, version);
       await m.query(`DELETE FROM goods_issue_serials WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [id]);
+      await m.query(`DELETE FROM goods_issue_line_lots WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [id]);
       await m.query(`DELETE FROM goods_issue_lines WHERE goods_issue_id = $1`, [id]);
       await this.writeLines(m, id, head.goods_issue_request_id, gir.warehouse_id, lines);
       await m.query(`UPDATE goods_issues SET version = version + 1, updated_at = now() WHERE id = $1`, [id]);
@@ -61,7 +64,6 @@ export class GiService {
       const head = await this.peek(m, id);
       const gir = await this.lockOpenGir(m, head.goods_issue_request_id, user);
       const doc = await wf.lockDocument(m, 'GI', id);
-      const scope = sourceScope(gir); // before any write: no fallback to warehouse + product
       const items = await this.items(m, id);
       if (!items.length) throw new BusinessError('GI_EMPTY', 'The goods issue has no lines');
       for (const i of items) {
@@ -71,7 +73,7 @@ export class GiService {
       }
       await wf.submit(m, 'GI', doc, user, approverId); // creator, status and approver eligibility first
       await this.checkGirRemaining(m, id, false);
-      await InventoryFacade.reserve(m, doc.warehouse_id!, items, scope);
+      await InventoryFacade.reserve(m, doc.warehouse_id!, items);
     });
   }
 
@@ -112,25 +114,44 @@ export class GiService {
     return wf.eligibleApprovers(this.ds.manager, 'GI', doc.created_by, doc.warehouse_id);
   }
 
-  /** IN_STOCK serials for a GIR line's product at the GIR warehouse, inside the GIR's stock source (selection candidates). */
+  /** IN_STOCK serials of lots bought for the GIR line's PR line in the GIR warehouse (selection candidates). */
   async availableSerials(user: CurrentUser, girLineId: number) {
+    const line = await this.girLine(user, girLineId);
+    return this.ds.query(
+      `SELECT s.goods_receipt_detail_id AS "goodsReceiptDetailId", s.serial_number AS "serialNumber", lot.id AS "inventoryLotId",
+              gr.document_number AS "goodsReceiptNumber"
+         FROM inventory_serials s
+         JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
+         JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id ${LOT_JOINS}
+        WHERE s.product_id = $1 AND s.warehouse_id = $2 AND s.status = 'IN_STOCK' AND lot.purchase_requisition_line_id = $3
+        ORDER BY s.serial_number`,
+      [line.product_id, line.warehouse_id, line.purchase_requisition_line_id],
+    );
+  }
+
+  /**
+   * Lots bought for the GIR line's PR line in the GIR warehouse with free quantity (on hand − reserved), oldest first
+   * (D11-N: the UI pre-fills a single lot, the user confirms). Read-only: submit re-checks under locks.
+   */
+  async availableLots(user: CurrentUser, girLineId: number) {
+    const line = await this.girLine(user, girLineId);
+    return this.ds.query(
+      `SELECT ${LOT_COLUMNS} FROM inventory_lots lot ${LOT_JOINS}
+        WHERE lot.warehouse_id = $1 AND lot.product_id = $2 AND lot.purchase_requisition_line_id = $3 AND lot.on_hand_quantity > lot.reserved_quantity
+        ORDER BY lot.approved_at, lot.id`,
+      [line.warehouse_id, line.product_id, line.purchase_requisition_line_id],
+    );
+  }
+
+  private async girLine(user: CurrentUser, girLineId: number) {
     const [line] = await this.ds.query(
-      `SELECT l.product_id, g.warehouse_id, g.sales_contract_id
+      `SELECT l.product_id, l.purchase_requisition_line_id, g.warehouse_id
          FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id WHERE l.id = $1`,
       [girLineId],
     );
     if (!line) throw new NotFoundException();
     wf.assertWarehouse(user, line.warehouse_id);
-    const scope = sourceScope(line);
-    return this.ds.query(
-      `SELECT s.goods_receipt_detail_id AS "goodsReceiptDetailId", s.serial_number AS "serialNumber" FROM inventory_serials s
-         JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
-         JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id
-        WHERE s.product_id = $1 AND s.warehouse_id = $2 AND s.status = 'IN_STOCK'
-          AND lot.source_sales_contract_id = $3
-        ORDER BY s.serial_number`,
-      [line.product_id, line.warehouse_id, scope.sourceSalesContractId],
-    );
+    return line as { product_id: number; purchase_requisition_line_id: number; warehouse_id: number };
   }
 
   list(user: CurrentUser, assignedToMe: boolean) {
@@ -169,7 +190,11 @@ export class GiService {
       `SELECT l.id, l.goods_issue_request_line_id AS "goodsIssueRequestLineId", p.part_number AS "partNumber", p.name AS "productName",
               p.is_serial_tracked AS "isSerialTracked", u.code AS uom, l.quantity,
               COALESCE((SELECT json_agg(json_build_object('goodsReceiptDetailId', s.goods_receipt_detail_id, 'serialNumber', s.serial_number) ORDER BY s.id)
-                          FROM goods_issue_serials s WHERE s.goods_issue_line_id = l.id), '[]') AS serials
+                          FROM goods_issue_serials s WHERE s.goods_issue_line_id = l.id), '[]') AS serials,
+              COALESCE((SELECT json_agg(json_build_object('inventoryLotId', lot.id, 'quantity', x.quantity, 'goodsReceiptNumber', gr.document_number,
+                                                          'receivedAt', lot.approved_at) ORDER BY lot.approved_at, lot.id)
+                          FROM goods_issue_line_lots x JOIN inventory_lots lot ON lot.id = x.inventory_lot_id ${LOT_JOINS}
+                         WHERE x.goods_issue_line_id = l.id), '[]') AS lots
          FROM goods_issue_lines l JOIN products p ON p.id = l.product_id JOIN units_of_measure u ON u.id = p.unit_of_measure_id
         WHERE l.goods_issue_id = $1 ORDER BY l.id`,
       [id],
@@ -208,7 +233,7 @@ export class GiService {
     for (const l of lines) {
       if (!Number.isInteger(l.quantity) || l.quantity <= 0) throw new BusinessError('INVALID_QUANTITY', 'Issue quantity must be a positive whole number');
       const [gl] = await m.query(
-        `SELECT l.product_id, p.is_serial_tracked FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id
+        `SELECT l.product_id, l.purchase_requisition_line_id, p.is_serial_tracked FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id
           WHERE l.id = $1 AND l.goods_issue_request_id = $2`,
         [l.goodsIssueRequestLineId, girId],
       );
@@ -218,14 +243,20 @@ export class GiService {
         `INSERT INTO goods_issue_lines (goods_issue_id, goods_issue_request_line_id, product_id, quantity) VALUES ($1, $2, $3, $4) RETURNING id`,
         [giId, l.goodsIssueRequestLineId, gl.product_id, l.quantity],
       );
+      if (!gl.is_serial_tracked) {
+        await this.writeLots(m, line.id, gl, warehouseId, l);
+        continue;
+      }
+      if (l.lots?.length) throw new BusinessError('GI_LOT_SELECTION_MISMATCH', 'Serial-tracked lines take their lots from the chosen serials');
       const detailIds = [...new Set(l.goodsReceiptDetailIds ?? [])];
-      if (!gl.is_serial_tracked && detailIds.length) throw new BusinessError('SERIAL_NOT_TRACKED', 'This product is not serial tracked');
       if (detailIds.length > l.quantity) throw new BusinessError('GI_SERIAL_COUNT_MISMATCH', 'More serial numbers selected than the quantity');
       if (!detailIds.length) continue;
       // FOR SHARE on the serials: serializes with GR recall and with other GIs reserving them (B26).
-      const serials: { goods_receipt_detail_id: number; serial_number: string; product_id: number; warehouse_id: number; status: string }[] = await m.query(
-        `SELECT goods_receipt_detail_id, serial_number, product_id, warehouse_id, status FROM inventory_serials
-          WHERE goods_receipt_detail_id = ANY($1) ORDER BY id FOR SHARE`,
+      const serials: { goods_receipt_detail_id: number; serial_number: string; product_id: number; warehouse_id: number; status: string; pr_line: number }[] = await m.query(
+        `SELECT s.goods_receipt_detail_id, s.serial_number, s.product_id, s.warehouse_id, s.status, lot.purchase_requisition_line_id AS pr_line
+           FROM inventory_serials s JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
+           JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id
+          WHERE s.goods_receipt_detail_id = ANY($1) ORDER BY s.id FOR SHARE OF s`,
         [detailIds],
       );
       for (const d of detailIds) {
@@ -234,10 +265,38 @@ export class GiService {
         if (!s || s.product_id !== gl.product_id || s.warehouse_id !== warehouseId || s.status !== 'IN_STOCK') {
           throw new BusinessError('SN_NOT_AVAILABLE', `Serial ${s?.serial_number ?? `#${d}`} is not available for this product in this warehouse`, HttpStatus.CONFLICT);
         }
+        if (s.pr_line !== gl.purchase_requisition_line_id) {
+          throw new BusinessError('STOCK_OUT_OF_SCOPE', `Serial ${s.serial_number} was not bought for this PR line`, HttpStatus.CONFLICT);
+        }
         await m.query(`INSERT INTO goods_issue_serials (goods_issue_line_id, goods_receipt_detail_id, serial_number) VALUES ($1, $2, $3)`, [
           line.id, d, s.serial_number,
         ]);
       }
+    }
+  }
+
+  /**
+   * Bulk line: the chosen lots (distinct, whole quantities adding up to the line) must be lots of this warehouse, product and
+   * PR line. Free quantity is only checked at submit, under the lot locks (a DRAFT reserves nothing).
+   */
+  private async writeLots(m: EntityManager, giLineId: number, gl: { product_id: number; purchase_requisition_line_id: number },
+    warehouseId: number, l: GiLineInput) {
+    const lots = l.lots ?? [];
+    const ids = lots.map((x) => x.inventoryLotId);
+    if (l.goodsReceiptDetailIds?.length) throw new BusinessError('SERIAL_NOT_TRACKED', 'This product is not serial tracked');
+    if (!lots.length || new Set(ids).size !== ids.length || lots.some((x) => !Number.isInteger(x.quantity) || x.quantity <= 0)
+      || lots.reduce((sum, x) => sum + x.quantity, 0) !== l.quantity) {
+      throw new BusinessError('GI_LOT_SELECTION_MISMATCH', `GIR line ${l.goodsIssueRequestLineId}: choose lots whose quantities add up to ${l.quantity}`);
+    }
+    const valid: { id: number }[] = await m.query(
+      `SELECT id FROM inventory_lots WHERE id = ANY($1) AND warehouse_id = $2 AND product_id = $3 AND purchase_requisition_line_id = $4`,
+      [ids, warehouseId, gl.product_id, gl.purchase_requisition_line_id],
+    );
+    if (valid.length !== ids.length) {
+      throw new BusinessError('STOCK_OUT_OF_SCOPE', `GIR line ${l.goodsIssueRequestLineId}: a chosen lot was not bought for this PR line in this warehouse`, HttpStatus.CONFLICT);
+    }
+    for (const x of lots) {
+      await m.query(`INSERT INTO goods_issue_line_lots (goods_issue_line_id, inventory_lot_id, quantity) VALUES ($1, $2, $3)`, [giLineId, x.inventoryLotId, x.quantity]);
     }
   }
 
@@ -258,14 +317,20 @@ export class GiService {
   }
 
   private async items(m: EntityManager, giId: number): Promise<(IssueItem & { serialTracked: boolean })[]> {
-    const rows: { id: number; product_id: number; quantity: string; is_serial_tracked: boolean; details: number[] | null }[] = await m.query(
-      `SELECT l.id, l.product_id, l.quantity, p.is_serial_tracked,
-              (SELECT array_agg(s.goods_receipt_detail_id ORDER BY s.goods_receipt_detail_id) FROM goods_issue_serials s WHERE s.goods_issue_line_id = l.id) AS details
-         FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1 ORDER BY l.id`,
+    const rows: { id: number; product_id: number; quantity: string; is_serial_tracked: boolean; details: number[] | null; pr_line: number;
+      lots: { lotId: number; quantity: number }[] | null }[] = await m.query(
+      `SELECT l.id, l.product_id, l.quantity, p.is_serial_tracked, rl.purchase_requisition_line_id AS pr_line,
+              (SELECT array_agg(s.goods_receipt_detail_id ORDER BY s.goods_receipt_detail_id) FROM goods_issue_serials s WHERE s.goods_issue_line_id = l.id) AS details,
+              (SELECT json_agg(json_build_object('lotId', x.inventory_lot_id, 'quantity', x.quantity::int) ORDER BY x.inventory_lot_id)
+                 FROM goods_issue_line_lots x WHERE x.goods_issue_line_id = l.id) AS lots
+         FROM goods_issue_lines l JOIN products p ON p.id = l.product_id
+         JOIN goods_issue_request_lines rl ON rl.id = l.goods_issue_request_line_id
+        WHERE l.goods_issue_id = $1 ORDER BY l.id`,
       [giId],
     );
     return rows.map((r) => ({
       productId: r.product_id, quantity: Number(r.quantity), sourceLineId: r.id, serialTracked: r.is_serial_tracked, serialDetailIds: r.details ?? [],
+      purchaseRequisitionLineId: r.pr_line, lots: r.lots ?? [],
     }));
   }
 }

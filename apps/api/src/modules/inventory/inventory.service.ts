@@ -12,6 +12,8 @@ export interface ReceiptLine {
   sourceDocumentType: string;
   /** GR line id; also the lot key. */
   sourceLineId: number;
+  /** PR line the goods were bought for (OA6.3c): GI may only issue the lot for this PR line. */
+  purchaseRequisitionLineId: number;
   sourceSalesContractId: number;
   ownerUserId: number;
   serials: { goodsReceiptDetailId: number; serialNumber: string; normalizedSerialNumber: string }[];
@@ -41,9 +43,10 @@ export class InventoryFacade {
       );
       // approved_at = now(): same transaction timestamp as goods_receipts.approved_at. Unique GR line guards double counting.
       await m.query(
-        `INSERT INTO inventory_lots (warehouse_id, product_id, goods_receipt_line_id, source_sales_contract_id, owner_user_id, approved_at, received_quantity, on_hand_quantity)
-         VALUES ($1, $2, $3, $4, $5, now(), $6, $6)`,
-        [l.warehouseId, l.productId, l.sourceLineId, l.sourceSalesContractId, l.ownerUserId, l.quantity],
+        `INSERT INTO inventory_lots (warehouse_id, product_id, goods_receipt_line_id, purchase_requisition_line_id, source_sales_contract_id,
+           owner_user_id, approved_at, received_quantity, on_hand_quantity)
+         VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $7)`,
+        [l.warehouseId, l.productId, l.sourceLineId, l.purchaseRequisitionLineId, l.sourceSalesContractId, l.ownerUserId, l.quantity],
       );
       for (const s of l.serials) {
         let serialId: number;
@@ -109,6 +112,18 @@ export class InventoryFacade {
     if (onGi) {
       throw new BusinessError('GR_STOCK_IN_USE', `A serial of this receipt is on ${onGi.document_number}; cancel it or remove the serial first`, HttpStatus.CONFLICT);
     }
+    // OA6.3c: a lot chosen on a GI that is not canceled blocks the recall like a serial does; canceled GIs drop their choice.
+    const lotIds = locked.map((l) => l.id);
+    const [lotOnGi] = await m.query(
+      `SELECT gi.document_number FROM goods_issue_line_lots x JOIN goods_issue_lines gl ON gl.id = x.goods_issue_line_id
+         JOIN goods_issues gi ON gi.id = gl.goods_issue_id AND gi.approval_status <> 'CANCELED'
+        WHERE x.inventory_lot_id = ANY($1) LIMIT 1`,
+      [lotIds],
+    );
+    if (lotOnGi) {
+      throw new BusinessError('GR_STOCK_IN_USE', `A lot of this receipt is chosen on ${lotOnGi.document_number}; cancel it first`, HttpStatus.CONFLICT);
+    }
+    await m.query(`DELETE FROM goods_issue_line_lots WHERE inventory_lot_id = ANY($1)`, [lotIds]);
     const ids = serials.map((s) => s.id);
     await m.query(`DELETE FROM inventory_serial_transactions WHERE inventory_serial_id = ANY($1)`, [ids]);
     await m.query(`DELETE FROM inventory_serials WHERE id = ANY($1)`, [ids]);
@@ -171,7 +186,7 @@ export class InventoryFacade {
    * GI submit (03 §4, §7): lock balances, verify available ≥ quantity, reserve quantity; lock serials, verify
    * IN_STOCK at the right warehouse + product, mark RESERVED. All-or-nothing inside the caller's transaction.
    */
-  static async reserve(m: EntityManager, warehouseId: number, items: IssueItem[], scope: StockScope = {}): Promise<void> {
+  static async reserve(m: EntityManager, warehouseId: number, items: IssueItem[]): Promise<void> {
     const need = sumByProduct(items);
     const available = await this.lockBalances(m, warehouseId, [...need.keys()]);
     for (const [productId, qty] of need) {
@@ -195,62 +210,57 @@ export class InventoryFacade {
     for (const [productId, qty] of need) {
       await m.query(`UPDATE inventories SET reserved_quantity = reserved_quantity + $3 WHERE warehouse_id = $1 AND product_id = $2`, [warehouseId, productId, qty]);
     }
-    await this.allocate(m, warehouseId, items, scope);
+    await this.allocate(m, warehouseId, items);
   }
 
   /**
-   * Allocates each GI line to lots and reserves them (ADR-0013 §3). Bulk lines: FIFO by GR approval time (approved_at, id)
-   * over the lots inside `scope`; serial lines: the lots their serials were received in, which must be inside `scope`.
-   * Lots are locked FOR UPDATE in (approved_at, id) order, always after the inventories rows of the same product, so
-   * concurrent GIs on the same product are serialized by the balance lock.
+   * Reserves the lots of each GI line (ADR-0013 §3, OA6.3c). Bulk lines: exactly the lots and quantities the user picked;
+   * serial lines: the lots their serials were received in. Never FIFO, never another lot when one falls short. Every lot
+   * must still be in this warehouse, of the line's product and bought for the line's PR line, with enough free quantity.
+   * Lots are locked FOR UPDATE in (approved_at, id) order, after the inventories rows (same order as release/issue), so
+   * concurrent GIs on one lot are serialized.
    */
-  private static async allocate(m: EntityManager, warehouseId: number, items: IssueItem[], scope: StockScope) {
-    const products = [...new Set(items.map((i) => i.productId))].sort((a, b) => a - b);
-    for (const productId of products) {
-      const lots: { id: number; source_sales_contract_id: number; owner_user_id: number; free: string }[] = await m.query(
-        `SELECT id, source_sales_contract_id, owner_user_id, on_hand_quantity - reserved_quantity AS free FROM inventory_lots
-          WHERE warehouse_id = $1 AND product_id = $2 AND on_hand_quantity > reserved_quantity ORDER BY approved_at, id FOR UPDATE`,
-        [warehouseId, productId],
-      );
-      const inScope = (l: (typeof lots)[number]) =>
-        scope.sourceSalesContractId === undefined || l.source_sales_contract_id === scope.sourceSalesContractId;
-      const free = new Map(lots.map((l) => [l.id, Number(l.free)]));
-      const plan: { lineId: number; lotId: number; qty: number }[] = [];
-      for (const i of items.filter((x) => x.productId === productId)) {
-        if (i.serialDetailIds.length) {
-          const bySerial: { lot_id: number; n: string }[] = await m.query(
-            `SELECT l.id AS lot_id, COUNT(*) AS n FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
-              WHERE d.id = ANY($1) GROUP BY l.id ORDER BY l.id`,
-            [i.serialDetailIds],
-          );
-          for (const r of bySerial) {
-            const lot = lots.find((l) => l.id === r.lot_id);
-            const n = Number(r.n);
-            if (!lot || !inScope(lot) || free.get(lot.id)! < n) {
-              throw new BusinessError('STOCK_OUT_OF_SCOPE', `Selected serials of product ${productId} are outside the allowed stock source`, HttpStatus.CONFLICT);
-            }
-            free.set(lot.id, free.get(lot.id)! - n);
-            plan.push({ lineId: i.sourceLineId, lotId: lot.id, qty: n });
-          }
-        } else {
-          let need = i.quantity;
-          for (const lot of lots.filter(inScope)) {
-            const take = Math.min(need, free.get(lot.id)!);
-            if (take <= 0) continue;
-            free.set(lot.id, free.get(lot.id)! - take);
-            plan.push({ lineId: i.sourceLineId, lotId: lot.id, qty: take });
-            need -= take;
-            if (need === 0) break;
-          }
-          if (need > 0) {
-            throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Available stock of product ${productId} in the allowed source is short by ${need}`, HttpStatus.CONFLICT);
-          }
-        }
+  private static async allocate(m: EntityManager, warehouseId: number, items: IssueItem[]) {
+    const plan: { lineId: number; lotId: number; qty: number; productId: number; prLine: number }[] = [];
+    for (const i of items) {
+      if (i.purchaseRequisitionLineId === undefined) throw new Error('Allocation needs the PR line of the GI line');
+      const base = { lineId: i.sourceLineId, productId: i.productId, prLine: i.purchaseRequisitionLineId };
+      if (i.serialDetailIds.length) {
+        const bySerial: { lot_id: number; n: string }[] = await m.query(
+          `SELECT l.id AS lot_id, COUNT(*) AS n FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
+            WHERE d.id = ANY($1) GROUP BY l.id ORDER BY l.id`,
+          [i.serialDetailIds],
+        );
+        for (const r of bySerial) plan.push({ ...base, lotId: r.lot_id, qty: Number(r.n) });
+        continue;
       }
-      for (const p of plan) {
-        await m.query(`INSERT INTO goods_issue_line_allocations (goods_issue_line_id, inventory_lot_id, quantity) VALUES ($1, $2, $3)`, [p.lineId, p.lotId, p.qty]);
-        await m.query(`UPDATE inventory_lots SET reserved_quantity = reserved_quantity + $2 WHERE id = $1`, [p.lotId, p.qty]);
+      const lots = i.lots ?? [];
+      if (!lots.length || lots.reduce((sum, l) => sum + l.quantity, 0) !== i.quantity) {
+        throw new BusinessError('GI_LOT_SELECTION_MISMATCH', `GI line ${i.sourceLineId}: the chosen lots must cover exactly ${i.quantity}`);
       }
+      for (const l of lots) plan.push({ ...base, lotId: l.lotId, qty: l.quantity });
+    }
+    const lotIds = [...new Set(plan.map((x) => x.lotId))];
+    const rows: { id: number; warehouse_id: number; product_id: number; purchase_requisition_line_id: number; free: string; gr: string }[] = await m.query(
+      `SELECT l.id, l.warehouse_id, l.product_id, l.purchase_requisition_line_id, l.on_hand_quantity - l.reserved_quantity AS free, gr.document_number AS gr
+         FROM inventory_lots l JOIN goods_receipt_lines grl ON grl.id = l.goods_receipt_line_id JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
+        WHERE l.id = ANY($1) ORDER BY l.approved_at, l.id FOR UPDATE OF l`,
+      [lotIds],
+    );
+    const free = new Map(rows.map((r) => [r.id, Number(r.free)]));
+    for (const x of plan) {
+      const lot = rows.find((r) => r.id === x.lotId);
+      if (!lot || lot.warehouse_id !== warehouseId || lot.product_id !== x.productId || lot.purchase_requisition_line_id !== x.prLine) {
+        throw new BusinessError('STOCK_OUT_OF_SCOPE', `GI line ${x.lineId}: lot #${x.lotId} was not bought for this PR line in this warehouse`, HttpStatus.CONFLICT);
+      }
+      if (free.get(lot.id)! < x.qty) {
+        throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Lot of ${lot.gr} has ${free.get(lot.id)} available, ${x.qty} chosen`, HttpStatus.CONFLICT);
+      }
+      free.set(lot.id, free.get(lot.id)! - x.qty);
+    }
+    for (const x of plan) {
+      await m.query(`INSERT INTO goods_issue_line_allocations (goods_issue_line_id, inventory_lot_id, quantity) VALUES ($1, $2, $3)`, [x.lineId, x.lotId, x.qty]);
+      await m.query(`UPDATE inventory_lots SET reserved_quantity = reserved_quantity + $2 WHERE id = $1`, [x.lotId, x.qty]);
     }
   }
 
@@ -295,7 +305,7 @@ export class InventoryFacade {
 
   /**
    * GI approve: reserved → issued. Decreases on hand and reserved on the balance and on the lots allocated at submit
-   * (FIFO is not recomputed), writes OUT movements; serials become ISSUED (kept forever). Allocations stay as the issue trail.
+   * (never recomputed), writes OUT movements; serials become ISSUED (kept forever). Allocations stay as the issue trail.
    */
   static async issue(m: EntityManager, warehouseId: number, items: IssueItem[]): Promise<void> {
     const need = sumByProduct(items);
@@ -337,11 +347,14 @@ export class InventoryFacade {
   }
 }
 
-/** Stock a GI may take (ADR-0013): always warehouse + product; optionally one source HĐ and/or one responsible sales. */
-/** Lots a GI may use: those bought for the GIR's HĐ (OA6.3b: no other source). */
-export interface StockScope { sourceSalesContractId?: number }
-
-export interface IssueItem { productId: number; quantity: number; sourceLineId: number; serialDetailIds: number[] }
+/**
+ * One GI line. `purchaseRequisitionLineId` (of its GIR line) and `lots` (the user's pick for bulk lines) are needed to
+ * reserve; release and issue follow the stored allocations.
+ */
+export interface IssueItem {
+  productId: number; quantity: number; sourceLineId: number; serialDetailIds: number[];
+  purchaseRequisitionLineId?: number; lots?: { lotId: number; quantity: number }[];
+}
 
 function sumByProduct(items: IssueItem[]): Map<number, number> {
   const map = new Map<number, number>();

@@ -23,6 +23,10 @@ export interface GirDetail extends GirRow {
 export interface GiRow { id: number; documentNumber: string; approvalStatus: string; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
 export interface GiDetail extends GiRow {
   version: number; goodsIssueRequestId: number; girExecutionStatus: string; createdBy: number; assignedApproverId: number | null;
-  lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[] }[];
+  lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[];
+    lots: { inventoryLotId: number; quantity: string; goodsReceiptNumber: string; receivedAt: string }[] }[];
   history: HistoryEntry[];
 }
+
+/** A lot bought for a GIR line's PR line in the GIR warehouse, with free quantity (OA6.3c). */
+export interface AvailableLot { inventoryLotId: number; goodsReceiptNumber: string; receivedAt: string; receivedQuantity: string; availableQuantity: string }

@@ -415,8 +415,8 @@ describe('Inbound chain and GR (integration)', () => {
   it('a GR line cannot get a second lot (unique) and a lot needs positive quantity', async () => {
     const [lot] = await ds.query(`SELECT * FROM inventory_lots LIMIT 1`);
     await expect(ds.query(
-      `INSERT INTO inventory_lots (warehouse_id, product_id, goods_receipt_line_id, source_sales_contract_id, owner_user_id, approved_at, received_quantity)
-       VALUES ($1, $2, $3, $4, $5, now(), 1)`, [lot.warehouse_id, lot.product_id, lot.goods_receipt_line_id, lot.source_sales_contract_id, lot.owner_user_id],
+      `INSERT INTO inventory_lots (warehouse_id, product_id, goods_receipt_line_id, purchase_requisition_line_id, source_sales_contract_id, owner_user_id, approved_at, received_quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, now(), 1)`, [lot.warehouse_id, lot.product_id, lot.goods_receipt_line_id, lot.purchase_requisition_line_id, lot.source_sales_contract_id, lot.owner_user_id],
     )).rejects.toThrow(/duplicate key/);
   });
 

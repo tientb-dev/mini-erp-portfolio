@@ -34,10 +34,17 @@ class SubmitGirDto {
 class CompleteDto {
   @ApiPropertyOptional({ description: 'Required when issued < requested' }) @IsOptional() @IsString() reason?: string;
 }
+class GiLotDto {
+  @ApiProperty() @IsInt() inventoryLotId!: number;
+  @ApiProperty() @IsPositive() quantity!: number;
+}
 class GiLineDto {
   @ApiProperty() @IsInt() goodsIssueRequestLineId!: number;
   @ApiProperty() @IsPositive() quantity!: number;
-  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @IsInt({ each: true }) goodsReceiptDetailIds?: number[];
+  @ApiPropertyOptional({ type: [Number], description: 'Serial-tracked lines: the chosen serials (their lots must be of the PR line)' })
+  @IsOptional() @IsArray() @IsInt({ each: true }) goodsReceiptDetailIds?: number[];
+  @ApiPropertyOptional({ type: [GiLotDto], description: 'Bulk lines: lots of the PR line and quantities, adding up to quantity (OA6.3c)' })
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => GiLotDto) lots?: GiLotDto[];
 }
 class CreateGiDto {
   @ApiProperty() @IsInt() goodsIssueRequestId!: number;
@@ -155,6 +162,13 @@ export class OutboundController {
   @RequirePermissions('GI.VIEW')
   getGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.gi.get(req.user, id);
+  }
+
+  /** Lots of the GIR line's PR line with free quantity, oldest first (OA6.3c). */
+  @Get('goods-issue-request-lines/:id/available-lots')
+  @RequirePermissions('GI.CREATE')
+  availableLots(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.gi.availableLots(req.user, id);
   }
 
   @Get('goods-issue-request-lines/:id/available-serials')

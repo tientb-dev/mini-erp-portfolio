@@ -472,7 +472,10 @@ const vi = {
   gi: {
     title: 'Phiếu xuất kho', number: 'Số PXK', gir: 'Đề nghị xuất kho (GIR)', create: 'Tạo phiếu xuất', tabIssues: 'Phiếu xuất',
     none: 'Chưa có phiếu xuất nào.', createHint: 'Nhập số lượng xuất từng dòng; hàng quản lý SN chọn đúng số SN đang có trong kho.',
-    remaining: 'Còn được xuất {{remaining}} {{uom}}', issueQuantity: 'Số lượng xuất', serials: 'SN ({{selected}}/{{max}})',
+    remaining: 'Còn được xuất {{remaining}} {{uom}}', issueQuantity: 'Số lượng xuất',
+    noLot: 'Chưa có lô nào nhập theo dòng PR của đề nghị này trong kho, hoặc các lô đã được giữ hết.', lotLabel: '{{gr}} · nhập {{date}} · khả dụng {{available}} {{uom}}',
+    singleLot: 'Lô duy nhất hợp lệ (tự điền): {{lot}}', lotShort: 'Số lượng vượt tồn khả dụng của lô.', lotHint: 'Chia {{quantity}} {{uom}} cho các lô cần xuất.',
+    lotMismatch: 'Tổng số lượng các lô phải bằng {{quantity}} {{uom}}.', lotQuantity: 'Xuất từ lô', lots: 'Lô', serials: 'SN ({{selected}}/{{max}})',
     listHint: 'Phiếu xuất được tạo từ màn hình đề nghị xuất đã duyệt.', empty: 'Chưa có phiếu xuất kho.', completeGir: 'Xác nhận hoàn thành xuất GIR',
   },
   errors: {
@@ -1132,7 +1135,10 @@ const en: typeof vi = {
   gi: {
     title: 'Goods issue', number: 'GI number', gir: 'Issue request (GIR)', create: 'Create goods issue', tabIssues: 'Goods issues',
     none: 'No goods issues yet.', createHint: 'Enter the quantity per line; serial-tracked items need exactly that many in-stock serials.',
-    remaining: '{{remaining}} {{uom}} left to issue', issueQuantity: 'Issue quantity', serials: 'Serials ({{selected}}/{{max}})',
+    remaining: '{{remaining}} {{uom}} left to issue', issueQuantity: 'Issue quantity',
+    noLot: 'No lot received for the PR line of this request line in this warehouse, or all lots are already held.', lotLabel: '{{gr}} · received {{date}} · {{available}} {{uom}} available',
+    singleLot: 'Only valid lot (pre-filled): {{lot}}', lotShort: 'The quantity exceeds what the lot has available.', lotHint: 'Split {{quantity}} {{uom}} over the lots to issue from.',
+    lotMismatch: 'The lot quantities must add up to {{quantity}} {{uom}}.', lotQuantity: 'Issue from lot', lots: 'Lots', serials: 'Serials ({{selected}}/{{max}})',
     listHint: 'Goods issues are created from an approved issue request.', empty: 'No goods issues yet.', completeGir: 'Confirm GIR issue completed',
   },
   errors: {

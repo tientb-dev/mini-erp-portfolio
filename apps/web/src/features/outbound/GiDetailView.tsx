@@ -54,6 +54,7 @@ export function GiDetailView({ id, onBack }: { id: number; onBack: () => void })
                   <Typography variant="h2" component="h3">{l.partNumber}: {l.productName}</Typography>
                   <Typography variant="body2" color="text.secondary">{t('gr.quantity')}: {num(l.quantity)} {l.uom}</Typography>
                   {l.isSerialTracked && <Typography variant="body2">SN: {l.serials.map((s) => s.serialNumber).join(', ') || '—'}</Typography>}
+                  {!l.isSerialTracked && <Typography variant="body2">{t('gi.lots')}: {l.lots.map((x) => `${x.goodsReceiptNumber} (${num(x.quantity)})`).join(', ') || '—'}</Typography>}
                 </Stack>
               ))}
             </>

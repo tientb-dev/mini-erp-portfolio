@@ -104,3 +104,49 @@ describe('GIR without the retired available-stock flow (OA6.3b)', () => {
     expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
   });
 });
+
+describe('GI lot choice (OA6.3c)', () => {
+  const girWith = (id: number) => ({ id, documentNumber: `GIR-2026-00000${id}`, category: 'SALES_GOODS', approvalStatus: 'APPROVED', executionStatus: 'NOT_STARTED',
+    salesContractNumber: 'SC-1', warehouseCode: 'HCM', createdByName: 'PM', assignedApproverName: 'A', createdAt: '2026-11-14T00:00:00Z', version: 3, warehouseId: 1,
+    salesContractId: 1, createdBy: 2, assignedApproverId: 3, completionReason: null, purpose: null, goodsIssues: [], history: [],
+    lines: [{ id: 41, prNumber: 'PR-1', salesContractLineId: 1, contractItem: 'Cable', contractQuantity: '10', productId: 5, partNumber: 'CB-1', productName: 'Cable',
+      isSerialTracked: false, uom: 'PCS', quantity: '10', issuedQuantity: '0', committedQuantity: '0', firstGoodsReceipt: null, receivedQuantity: 8 }] });
+  const lot = (id: number, gr: string, available: string) => ({ inventoryLotId: id, goodsReceiptNumber: gr, receivedAt: '2026-11-20T00:00:00Z', receivedQuantity: available, availableQuantity: available });
+  const open = async (lots: unknown[]) => {
+    const gir = girWith(4);
+    const posts = mockApi({ '/auth/me': me(['GIR.VIEW', 'GI.CREATE']), '/goods-issue-request-lines/41/available-lots': lots, '/goods-issue-requests/4': gir, '/goods-issue-requests': [gir] });
+    wrap(<GoodsIssueRequestsPage />);
+    fireEvent.click(await screen.findByText('GIR-2026-000004'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo phiếu xuất' }));
+    fireEvent.change(await screen.findByLabelText('Số lượng xuất'), { target: { value: '4' } });
+    return posts;
+  };
+  const submit = () => screen.getAllByRole('button', { name: 'Tạo phiếu xuất' }).at(-1)! as HTMLButtonElement;
+
+  it('one valid lot is pre-filled with the whole quantity and posted on confirm', async () => {
+    const posts = await open([lot(7, 'GR-2026-000007', '5')]);
+    expect(await screen.findByText(/Lô duy nhất hợp lệ \(tự điền\): GR-2026-000007/)).toBeTruthy();
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    fireEvent.click(submit());
+    await waitFor(() => expect(posts).toEqual([{ url: '/goods-issues', body: { goodsIssueRequestId: 4,
+      lines: [{ goodsIssueRequestLineId: 41, quantity: 4, lots: [{ inventoryLotId: 7, quantity: 4 }] }] } }]));
+  });
+
+  it('several lots: the user splits the quantity; a split that does not add up blocks creation', async () => {
+    const posts = await open([lot(7, 'GR-2026-000007', '3'), lot(8, 'GR-2026-000008', '5')]);
+    fireEvent.change(await screen.findByLabelText('Xuất từ lô GR-2026-000008'), { target: { value: '2' } });
+    expect((await screen.findByRole('alert')).textContent).toContain('phải bằng 4');
+    expect(submit().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Xuất từ lô GR-2026-000007'), { target: { value: '2' } });
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    fireEvent.click(submit());
+    await waitFor(() => expect(posts).toEqual([{ url: '/goods-issues', body: { goodsIssueRequestId: 4,
+      lines: [{ goodsIssueRequestLineId: 41, quantity: 4, lots: [{ inventoryLotId: 7, quantity: 2 }, { inventoryLotId: 8, quantity: 2 }] }] } }]));
+  });
+
+  it('no valid lot: says why and cannot create', async () => {
+    await open([]);
+    expect(await screen.findByText(/Chưa có lô nào nhập theo dòng PR/)).toBeTruthy();
+    expect(submit().disabled).toBe(true);
+  });
+});

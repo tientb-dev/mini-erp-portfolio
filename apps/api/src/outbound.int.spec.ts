@@ -108,13 +108,16 @@ describe('Outbound: GIR → GI (integration)', () => {
   async function contract(routerQty: number, cableQty: number) {
     const svc = app.get(SalesContractsService);
     const [{ id: cust }] = await ds.query(`INSERT INTO customers (code, name) VALUES ($1, 'C') RETURNING id`, [`C${Math.random()}`]);
-    const sc = await svc.create(pmUser, cust, salesId, [
-      { itemCode: 'R', itemName: 'Router', unitOfMeasureId: pcs, quantity: routerQty },
-      { itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: cableQty },
-    ]);
+    const doc = { intent: 'DRAFT' as const, name: 'Outbound fixture', contractDate: '2026-11-30', customerId: cust, responsibleSalesUserId: salesId,
+      responsiblePmUserId: pmUser.id, lines: [
+        { itemCode: 'R', itemName: 'Router', unitOfMeasureId: pcs, quantity: routerQty },
+        { itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: cableQty },
+      ] };
+    const sc = await svc.create(pmUser, { ...doc, requestKey: crypto.randomUUID() });
     await attachContractFile(ds, sc.id);
-    await svc.activate(pmUser, sc.id);
-    await ds.query(`UPDATE sales_contracts SET responsible_pm_user_id = $2 WHERE id = $1`, [sc.id, pmUser.id]);
+    const saved = await svc.get(pmUser, sc.id);
+    await svc.save(pmUser, sc.id, saved.version, { ...doc, intent: 'ACTIVATE',
+      lines: saved.lines.map((l: { id: number }, i: number) => ({ ...doc.lines[i], id: l.id })) });
     const [r, c] = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     return { id: sc.id, routerLine: r.id as number, cableLine: c.id as number };
   }

@@ -1,3 +1,4 @@
+import { scBody, activateContract } from './test-utils';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -56,10 +57,10 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
   /** ACTIVE HĐ (created by admin, owner NULL) with `salesId` as responsible Sales. */
   const contract = async (salesId: number) => {
     await includeAssignmentCandidate(ds, 'SALES', salesId);
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId,
-      lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 50 }] }).expect(201)).body.id as number;
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId,
+      lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 50 }] })).expect(201)).body.id as number;
     await attachContractFile(ds, sc);
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, admin, sc);
     const lineId = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines[0].id as number;
     return { sc, lineId };
   };
@@ -506,7 +507,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       })]);
       await includeAssignmentCandidate(ds, 'PM', pm.id);
       await put(admin, `/sales-contracts/${sc}/responsible-pm`, await pmAssignment(ds, sc, pm.id)).expect(204);
-      const transfer = await pmAssignment(ds, sc, null);
+      const transfer = await pmAssignment(ds, sc, adminId); // OA6.5a: an ACTIVE HĐ keeps a PM, so the PM is handed over
       const [{ id: head }] = await ds.query("SELECT id FROM users WHERE username = 'sales-head'");
       const [{ id: receiver }] = await ds.query("SELECT id FROM users WHERE username = 'purchaser'");
       await configure('SALES', [head, adminId]);

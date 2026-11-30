@@ -72,11 +72,13 @@ async function main() {
     const session = randomUUID();
     const contractFile = await sales.stageFile(creator, session, { originalname: 'hop-dong-demo.pdf', mimetype: 'application/pdf',
       buffer: Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n') });
-    const sc = await sales.create(creator, customer, salesUser.id, [
-      { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
-      { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
-    ], undefined, { fileId: contractFile.id, session });
-    await sales.activate(creator, sc.id);
+    // OA6.5a: created and activated in one save (Chốt from the Create page); the PM must be in SC_RESPONSIBLE_PM.
+    const sc = await sales.create(creator, { requestKey: randomUUID(), intent: 'ACTIVATE', name: 'Cung cấp thiết bị mạng văn phòng (demo)',
+      customerId: customer, responsibleSalesUserId: salesUser.id, responsiblePmUserId: await userId('pm'),
+      contractDate: new Date().toISOString().slice(0, 10), externalNumber: 'HD-DEMO-001', file: { fileId: contractFile.id, session }, lines: [
+        { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
+        { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
+      ] });
     const scLines = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
@@ -117,7 +119,7 @@ async function main() {
     await inbound.submitGr(gr.id, creator, approver.id);
     await inbound.approveGr(gr.id, approver);
 
-    console.log(`Demo ready: ${sc.documentNumber} (products confirmed); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
+    console.log(`Demo ready: ${sc.documentNumber} (ACTIVE, PM + file); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
   } finally {
     await app.close();
   }

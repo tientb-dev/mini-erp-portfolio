@@ -1,3 +1,4 @@
+import { scBody, activateContract } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { access, mkdtemp, rm } from 'node:fs/promises';
@@ -26,7 +27,9 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const get = (t: string, url: string) => http().get(url).set(as(t));
   const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send(body);
-  const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+  /** OA6.5a Edit-page save: a draft without lines carrying `body` (version, file intent, ...). */
+  const patch = (t: string, url: string, body: object) =>
+    http().put(url).set(as(t)).send({ ...scBody({ customerId, responsibleSalesUserId: writer.id, ...body }), requestKey: undefined });
   const line = { itemCode: 'X', itemName: 'Item', unitOfMeasureId: pcs, quantity: 1 };
 
   const unit = async () => (await post(admin, '/admin/org-units', { code: `F62-${++seq}`, name: `Unit ${seq}` }).expect(201)).body.id as number;
@@ -68,28 +71,28 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
   });
 
   it('draft without file saves; activation needs the file (API too); a draft created with a staged file activates', async () => {
-    const bare = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line] }).expect(201)).body.id;
+    const bare = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line] })).expect(201)).body.id;
     expect((await detail(bare)).contractFile).toBeNull();
-    expect((await post(writer.token, `/sales-contracts/${bare}/activate`).expect(422)).body.code).toBe('CONTRACT_FILE_REQUIRED');
+    expect((await activateContract(app, ds, writer.token, bare, { status: 422 })).body.code).toBe('CONTRACT_FILE_REQUIRED');
     expect(await detail(bare)).toMatchObject({ status: 'DRAFT', version: 1 });
 
     const session = randomUUID();
     const staged = (await stage(writer.token, session).expect(201)).body;
     expect(staged).toMatchObject({ name: 'Hợp đồng.pdf', mediaType: 'application/pdf', size: pdf.length });
-    const sc = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line],
-      fileId: staged.id, fileSession: session }).expect(201)).body.id;
+    const sc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line],
+      fileId: staged.id, fileSession: session })).expect(201)).body.id;
     expect((await detail(sc)).contractFile).toEqual({ id: staged.id, name: 'Hợp đồng.pdf', mediaType: 'application/pdf', size: pdf.length });
     const [created] = (await ds.query(`SELECT metadata FROM approval_histories WHERE document_type = 'SALES_CONTRACT' AND document_id = $1
       AND action = 'CREATE'`, [sc]));
     expect(created.metadata.after.header.contractFile).toMatchObject({ id: staged.id });
-    await post(writer.token, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, writer.token, sc);
     const res = await get(writer.token, `/sales-contracts/${sc}/files/${staged.id}`).expect(200);
     expect(res.headers['cache-control']).toBe('private, no-store');
     expect(Buffer.from(res.body as Buffer).equals(pdf)).toBe(true);
   });
 
   it('DRAFT: add, replace, remove with version and History; failures keep the current file; old files stay downloadable', async () => {
-    const sc = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line] }).expect(201)).body.id;
+    const sc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line] })).expect(201)).body.id;
     const v = async () => (await detail(sc)).version as number;
     const save = (body: object, token = writer.token) => patch(token, `/sales-contracts/${sc}`, { customerId, ...body });
     const s1 = randomUUID();
@@ -134,8 +137,8 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
   it('ACTIVE/CANCELED keep the file read-only; download follows VIEW + scope (404 outside, 403 without VIEW); staging needs CREATE and validates', async () => {
     const session = randomUUID();
     const f = (await stage(writer.token, session).expect(201)).body;
-    const sc = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line], fileId: f.id, fileSession: session }).expect(201)).body.id;
-    await post(writer.token, `/sales-contracts/${sc}/activate`).expect(204);
+    const sc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line], fileId: f.id, fileSession: session })).expect(201)).body.id;
+    await activateContract(app, ds, writer.token, sc);
     const g = (await stage(writer.token, session).expect(201)).body;
     for (const fileId of [g.id, null]) {
       expect((await patch(writer.token, `/sales-contracts/${sc}`, { customerId, version: (await detail(sc)).version, fileId, fileSession: session })
@@ -149,7 +152,7 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
     await get(outsider.token, url).expect(404);
     await get(noView.token, url).expect(403);
     await get(reader.token, `/sales-contracts/${sc}/files/999999`).expect(404);
-    const otherSc = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line] }).expect(201)).body.id;
+    const otherSc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line] })).expect(201)).body.id;
     await get(writer.token, `/sales-contracts/${otherSc}/files/${f.id}`).expect(404); // file of another contract
 
     await post(writer.token, `/sales-contracts/${sc}/cancel`, { version: (await detail(sc)).version, reason: 'Withdrawn' }).expect(204);
@@ -167,8 +170,8 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
     const current = (await stage(writer.token, session).expect(201)).body;
     const replaced = (await stage(writer.token, session).expect(201)).body;
     const abandoned = (await stage(writer.token, session).expect(201)).body;
-    const sc = (await post(writer.token, '/sales-contracts', { customerId, responsibleSalesUserId: writer.id, lines: [line],
-      fileId: replaced.id, fileSession: session }).expect(201)).body.id;
+    const sc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line],
+      fileId: replaced.id, fileSession: session })).expect(201)).body.id;
     await patch(writer.token, `/sales-contracts/${sc}`, { customerId, version: 1, fileId: current.id, fileSession: session }).expect(204);
     const keys = { current: await keyOf(current.id), replaced: await keyOf(replaced.id), abandoned: await keyOf(abandoned.id) };
     await ds.query("UPDATE document_dossier_files SET expires_at = now() - interval '1 hour' WHERE id = $1", [abandoned.id]);

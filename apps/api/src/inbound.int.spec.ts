@@ -1,3 +1,4 @@
+import { scBody, activateContract } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -57,12 +58,12 @@ describe('Inbound chain and GR (integration)', () => {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
     const sup = (await post(creator, '/suppliers', { code: `S-${tag}`, name: 'Supplier' }).expect(201)).body.id;
-    const sc = (await post(creator, '/sales-contracts', {
+    const sc = (await post(creator, '/sales-contracts', scBody({
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'R', itemName: 'Router', unitOfMeasureId: pcs, quantity: 100 }, { itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: 100 }],
-    }).expect(201)).body.id;
+    })).expect(201)).body.id;
     await attachContractFile(ds, sc);
-    await post(creator, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, creator, sc);
     const scLines = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
     const pr = (await post(creator, '/purchase-requisitions', {
       salesContractId: sc,
@@ -108,7 +109,7 @@ describe('Inbound chain and GR (integration)', () => {
 
   it('rejects referencing a DRAFT sales contract (G03)', async () => {
     const cust = (await post(creator, '/customers', { code: 'C-DRAFT', name: 'X' })).body.id;
-    const sc = (await post(creator, '/sales-contracts', { customerId: cust, responsibleSalesUserId: salesUserId, lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 1 }] })).body.id;
+    const sc = (await post(creator, '/sales-contracts', scBody({ customerId: cust, responsibleSalesUserId: salesUserId, lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 1 }] }))).body.id;
     const [line] = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
     const res = await post(creator, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: line.id, productId: snProductId, quantity: 1 }] });
     expect(res.status).toBe(422);
@@ -254,12 +255,12 @@ describe('Inbound chain and GR (integration)', () => {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
     const sup = (await post(creator, '/suppliers', { code: `S-${tag}`, name: 'Supplier' }).expect(201)).body.id;
-    const sc = (await post(creator, '/sales-contracts', {
+    const sc = (await post(creator, '/sales-contracts', scBody({
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 10 }, { itemCode: 'B', itemName: 'B', unitOfMeasureId: pcs, quantity: 5 }],
-    }).expect(201)).body.id;
+    })).expect(201)).body.id;
     await attachContractFile(ds, sc);
-    await post(creator, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, creator, sc);
     const scLines = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
     const pr = (await post(creator, '/purchase-requisitions', {
       salesContractId: sc,

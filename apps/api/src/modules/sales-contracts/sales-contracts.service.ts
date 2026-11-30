@@ -1,7 +1,7 @@
+import { createHash } from 'node:crypto';
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
-import { ProductUsage } from '../master-data/product-usage';
 import { DataScope, ScopeDraft, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, loadDataScopes, matchesDraft, ownerOrgUnit, scopeFilter } from '../identity/data-scope';
 import { appendActivity, documentPage, insertNote } from '../document-records/document-records';
 import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
@@ -14,12 +14,29 @@ import { DossierStorage, IncomingDossierFile } from '../document-dossier/dossier
 /** Contract file change (OA6.2 D02): `fileId` null removes, a number claims a file staged under `session`. */
 export interface ScFileInput { fileId: number | null; session?: string }
 
-export interface ScLineInput { id?: number; productId?: number | null; temporaryProductId?: number | null; itemDescription?: string | null; itemCode: string; itemName: string; unitOfMeasureId: number; quantity: number }
+export interface ScLineInput { id?: number; itemCode: string; itemName: string; itemDescription?: string | null; note?: string | null; unitOfMeasureId: number; quantity: number }
 
-/** HĐ list filters/sort/paging; all optional, so old callers (pickers) keep getting every contract as an array. */
+/** Whole-document save from the Create/Edit page (Phase 5.2.3); intent ACTIVATE also performs Chốt in the same transaction. */
+export interface ScDocumentInput {
+  intent: 'DRAFT' | 'ACTIVATE';
+  name: string; customerId: number; responsibleSalesUserId: number; contractDate: string;
+  externalNumber?: string | null; expectedDeliveryDate?: string | null; description?: string | null;
+  /** undefined keeps the PM; a change needs SALES_CONTRACT.ASSIGN_PM (P4). */
+  responsiblePmUserId?: number | null; pmReason?: string;
+  file?: ScFileInput; lines: ScLineInput[];
+}
+
+/** Business error tied to a header field or a line cell (fieldIssue in Problem Details, COMMON-EDITABLE-GRID-002). */
+export class ScFieldError extends BusinessError {
+  constructor(code: string, detail: string, readonly fieldIssue: { field: string; index?: number }, status = HttpStatus.UNPROCESSABLE_ENTITY) {
+    super(code, detail, status);
+  }
+}
+
+/** HĐ list filters/sort/paging; without `page` the plain array is returned. */
 export interface ScListQuery {
-  q?: string; status?: string; responsibleSalesUserId?: number; customerId?: number;
-  sort?: 'createdAt' | 'documentNumber'; order?: 'asc' | 'desc'; page?: number; pageSize?: number;
+  q?: string; status?: string; responsibleSalesUserId?: number; customerId?: number; contractDateFrom?: string; contractDateTo?: string;
+  sort?: 'createdAt' | 'documentNumber' | 'contractDate'; order?: 'asc' | 'desc'; page?: number; pageSize?: number;
 }
 
 const VIEW = 'SALES_CONTRACT.VIEW';
@@ -157,10 +174,10 @@ export class SalesContractsService {
   constructor(private readonly ds: DataSource, private readonly storage: DossierStorage) {}
 
   assignmentCandidates(user: CurrentUser, query: { q?: string; candidateId?: number; page?: number; pageSize?: number },
-    context: { ownerOrgUnitId?: number | null } | { id: number; slot: Slot; version: number }) {
+    context: { ownerOrgUnitId?: number | null; slot?: Slot; responsibleSalesUserId?: number | null } | { id: number; slot: Slot; version: number }) {
     return readSnapshot(this.ds, async m => {
       const actor = await loadDataScope(m, user.id);
-      const slot = 'id' in context ? context.slot : 'SALES';
+      const slot = context.slot ?? 'SALES';
       const action = slot === 'SALES' ? CREATE : ASSIGN_PM;
       let project: (userId: number) => ScopeDraft;
       if ('id' in context) {
@@ -171,7 +188,9 @@ export class SalesContractsService {
       } else {
         if (!hasPermission(actor, VIEW) || !hasPermission(actor, action)) throw new ForbiddenException();
         const owner = await ownerOrgUnit(m, user.id, context.ownerOrgUnitId);
-        project = userId => ({ creatorId: user.id, orgUnitId: owner, responsibleIds: [userId] });
+        // Create page (P4): the PM is projected next to the Sales already chosen on the form.
+        const sales = 'responsibleSalesUserId' in context ? context.responsibleSalesUserId ?? null : null;
+        project = userId => ({ creatorId: user.id, orgUnitId: owner, responsibleIds: slot === 'SALES' ? [userId] : [sales, userId] });
       }
       const options = await eligibleGroupOptions(m, GROUP[slot], query.q, query.candidateId);
       const scopes = new Map((await loadDataScopes(m, options.map(option => option.id))).map(scope => [scope.userId, scope]));
@@ -206,63 +225,120 @@ export class SalesContractsService {
     }
   }
 
-  create(user: CurrentUser, customerId: number, responsibleSalesUserId: number | null, lines: ScLineInput[], ownerOrgUnitId?: number | null, file?: ScFileInput) {
+  /**
+   * Create page save (Phase 5.2.3): header, lines, PM and file in one transaction, optionally activated in the same
+   * transaction. Idempotent per creator and `requestKey`: a retry with the same payload returns the same contract, the
+   * same key with other data is rejected (fingerprint).
+   */
+  create(user: CurrentUser, doc: ScDocumentInput & { ownerOrgUnitId?: number | null; requestKey: string }) {
+    const requestKey = doc.requestKey.toLowerCase(); // PostgreSQL UUID equality ignores case.
+    const { requestKey: _key, ...payload } = doc;
+    const fingerprint = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      const owner = await ownerOrgUnit(m, user.id, ownerOrgUnitId);
-      // F-OA0-03: CREATE and VIEW scope on the projected contract.
-      const draft = { creatorId: user.id, responsibleIds: [responsibleSalesUserId], orgUnitId: owner };
-      if (!canAccessDraft(s, VIEW, CREATE, draft)) {
-        throw new ForbiddenException(`Missing permission: ${CREATE}`);
+      await m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [user.id, 'SC:create:' + requestKey]);
+      const [existing] = await m.query(`SELECT id, document_number AS "documentNumber", create_request_fingerprint AS fingerprint
+        FROM sales_contracts WHERE created_by = $1 AND create_request_key = $2`, [user.id, requestKey]);
+      if (existing) {
+        await assertCanRead(m, await loadDataScope(m, user.id), VIEW, SC_SOURCE, existing.id);
+        if (existing.fingerprint !== fingerprint) throw new BusinessError('SC_REQUEST_REUSED', 'The request key was already used for different data', HttpStatus.CONFLICT);
+        return { id: existing.id as number, documentNumber: existing.documentNumber as string };
       }
-      await CatalogFacade.assertActive(m, 'customer', customerId);
-      await this.assertCandidate(m, 'SALES', responsibleSalesUserId, draft);
+      const s = await loadDataScope(m, user.id, true);
+      const owner = await ownerOrgUnit(m, user.id, doc.ownerOrgUnitId);
+      const header = await this.headerValues(m, doc);
+      const pm = doc.responsiblePmUserId ?? null;
+      // F-OA0-03: CREATE and VIEW scope on the projected contract.
+      const draft = { creatorId: user.id, responsibleIds: [header.salesId, pm], orgUnitId: owner };
+      if (!canAccessDraft(s, VIEW, CREATE, draft)) throw new ForbiddenException(`Missing permission: ${CREATE}`);
+      await this.assertCandidate(m, 'SALES', header.salesId, draft);
+      if (pm !== null) {
+        // P4: choosing the PM on Create needs ASSIGN_PM on the projected contract, like assigning on a saved one.
+        if (!canAccessDraft(s, VIEW, ASSIGN_PM, draft)) throw new ForbiddenException(`Missing permission: ${ASSIGN_PM}`);
+        await this.assertCandidate(m, 'PM', pm, draft);
+      }
+      const lines = this.normalizeLines(doc.lines);
       const number = await wf.nextDocumentNumber(m, 'SC');
-      const [sc] = await m.query(
-        `INSERT INTO sales_contracts (document_number, customer_id, responsible_sales_user_id, created_by, owner_org_unit_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [number, customerId, responsibleSalesUserId, user.id, owner],
-      );
-      for (const l of lines) await this.insertLine(m, sc.id, l);
-      if (file?.fileId) await this.setFile(m, user, sc.id, null, file);
+      const [sc] = await this.uniqueExternalNumber(() => m.query(
+        `INSERT INTO sales_contracts (document_number, name, customer_id, responsible_sales_user_id, responsible_pm_user_id, contract_date,
+           external_number, expected_delivery_date, description, created_by, owner_org_unit_id, create_request_key, create_request_fingerprint)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+        [number, header.name, header.customerId, header.salesId, pm, header.contractDate, header.externalNumber,
+          header.expectedDeliveryDate, header.description, user.id, owner, requestKey, fingerprint],
+      ));
+      for (const [index, l] of lines.entries()) await this.insertLine(m, sc.id, l, index);
+      if (doc.file?.fileId) await this.setFile(m, user, sc.id, null, doc.file);
       await appendActivity(m, 'SALES_CONTRACT', sc.id, 'CREATE', user.id, undefined, { nextStatus: 'DRAFT', metadata: { after: await this.state(m, sc.id) } });
+      if (doc.intent === 'ACTIVATE') await this.activateIn(m, user, sc.id);
       return { id: sc.id as number, documentNumber: number };
     });
   }
 
   /**
-   * Sales edits a DRAFT contract: customer and lines (03 §9.1). Lines with `id` are updated in place so their ids
-   * stay valid; new lines are inserted; omitted lines are deleted unless still referenced.
-   * ACTIVE contracts are locked; PR/GIR only reference ACTIVE ones, so a DRAFT is never referenced by them.
+   * Edit page save of a DRAFT (Phase 5.2.3): the whole document in one transaction. Lines with `id` keep their id,
+   * new lines are inserted, omitted lines are deleted. `responsiblePmUserId` undefined keeps the PM (no ASSIGN_PM
+   * needed); a different value needs ASSIGN_PM and, when replacing a saved PM, a reason. `file` undefined keeps it.
    */
-  /** `responsibleSalesUserId`: undefined keeps the current value, null clears it, a number assigns it (validated). */
-  /** `lines`: undefined keeps the lines untouched (header-only edit); an array replaces them as described above. */
-  update(user: CurrentUser, id: number, version: number, customerId: number, responsibleSalesUserId: number | null | undefined, lines?: ScLineInput[], file?: ScFileInput) {
+  save(user: CurrentUser, id: number, version: number, doc: ScDocumentInput) {
     return this.ds.transaction(async (m) => {
       const { s, sc: current } = await this.lockDraft(m, user, id, version);
       const before = await this.state(m, id);
-      if (current.customer_id !== customerId) await CatalogFacade.assertActive(m, 'customer', customerId);
-      const changesSales = responsibleSalesUserId !== undefined && responsibleSalesUserId !== current.responsible_sales_user_id;
-      if (changesSales) {
+      const header = await this.headerValues(m, doc, current.customer_id);
+      const pm = doc.responsiblePmUserId === undefined ? current.responsible_pm_user_id : doc.responsiblePmUserId;
+      const after: ScopeDraft = { creatorId: current.created_by, orgUnitId: current.owner_org_unit_id, responsibleIds: [header.salesId, pm] };
+      if (header.salesId !== current.responsible_sales_user_id) {
         // Prospective scope: changing the responsible Sales must not leave the actor without VIEW/CREATE scope.
-        const after = assignmentDraft(current, 'SALES', responsibleSalesUserId);
         this.assertProspectiveActor(s, CREATE, after);
-        await this.assertCandidate(m, 'SALES', responsibleSalesUserId, after);
+        await this.assertCandidate(m, 'SALES', header.salesId, after);
       }
-      if (lines) {
-        await wf.deleteOmittedLines(m, 'sales_contract_lines', 'sales_contract_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
-        for (const l of lines) {
-          if (l.id) await this.updateLine(m, id, l.id, l);
-          else await this.insertLine(m, id, l);
-        }
+      const pmReason = doc.pmReason?.trim() || undefined;
+      if (pm !== current.responsible_pm_user_id) {
+        await assertCanAct(m, s, VIEW, ASSIGN_PM, SC_SOURCE, id);
+        this.assertProspectiveActor(s, ASSIGN_PM, after);
+        if (current.responsible_pm_user_id !== null && !pmReason) throw new ScFieldError('REASON_REQUIRED', 'Provide a reason for changing the assigned PM', { field: 'pmReason' });
+        await this.assertCandidate(m, 'PM', pm, after);
       }
-      await m.query(
-        `UPDATE sales_contracts SET customer_id = $2, responsible_sales_user_id = CASE WHEN $5 THEN $4::int ELSE responsible_sales_user_id END,
-                version = version + 1, updated_by = $3, updated_at = now() WHERE id = $1`,
-        [id, customerId, user.id, responsibleSalesUserId ?? null, changesSales],
-      );
-      if (file) await this.setFile(m, user, id, current.contract_file_id, file);
-      await this.recordChanges(m, id, user.id, before);
+      const lines = this.normalizeLines(doc.lines);
+      await wf.deleteOmittedLines(m, 'sales_contract_lines', 'sales_contract_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
+      for (const [index, l] of lines.entries()) {
+        if (l.id) await this.updateLine(m, id, l.id, l, index);
+        else await this.insertLine(m, id, l, index);
+      }
+      await this.uniqueExternalNumber(() => m.query(
+        `UPDATE sales_contracts SET name = $2, customer_id = $3, responsible_sales_user_id = $4, responsible_pm_user_id = $5,
+           contract_date = $6, external_number = $7, expected_delivery_date = $8, description = $9,
+           version = version + 1, updated_by = $10, updated_at = now() WHERE id = $1`,
+        [id, header.name, header.customerId, header.salesId, pm, header.contractDate, header.externalNumber,
+          header.expectedDeliveryDate, header.description, user.id],
+      ));
+      if (doc.file) await this.setFile(m, user, id, current.contract_file_id, doc.file);
+      await this.recordChanges(m, id, user.id, before, pmReason);
+      if (doc.intent === 'ACTIVATE') await this.activateIn(m, user, id);
     });
+  }
+
+  /** Trimmed header values; the customer is re-checked only when it changes (one inactivated later stays valid on a draft). */
+  private async headerValues(m: EntityManager, doc: ScDocumentInput, currentCustomerId?: number) {
+    const name = doc.name.trim();
+    if (!name) throw new ScFieldError('SC_NAME_REQUIRED', 'Enter the contract name', { field: 'name' });
+    if (doc.customerId !== currentCustomerId) await CatalogFacade.assertActive(m, 'customer', doc.customerId);
+    return {
+      name, customerId: doc.customerId, salesId: doc.responsibleSalesUserId, contractDate: doc.contractDate,
+      externalNumber: doc.externalNumber?.trim() || null, expectedDeliveryDate: doc.expectedDeliveryDate ?? null,
+      description: doc.description?.trim() || null,
+    };
+  }
+
+  /** The external contract number is unique case-insensitively, canceled contracts included (unique index, no pre-read). */
+  private async uniqueExternalNumber<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (err) {
+      const e = err as { driverError?: { code?: string; constraint?: string } };
+      if (e.driverError?.code === '23505' && e.driverError.constraint === 'uq_sales_contract_external_number') {
+        throw new ScFieldError('SC_EXTERNAL_NUMBER_DUPLICATE', 'Another contract already uses this contract number', { field: 'externalNumber' }, HttpStatus.CONFLICT);
+      }
+      throw err;
+    }
   }
 
   assignResponsiblePm(user: CurrentUser, id: number, version: number, userId: number | null, reason?: string | null) {
@@ -270,6 +346,8 @@ export class SalesContractsService {
       const { s, sc } = await this.lockForAction(m, user, id, ASSIGN_PM);
       this.assertAssignmentContext(user, sc, 'PM', version);
       if (sc.responsible_pm_user_id === userId) return;
+      // An ACTIVE contract always has a PM (required at Chốt); it can be reassigned, not removed.
+      if (sc.status === 'ACTIVE' && userId === null) throw new BusinessError('RESPONSIBLE_PM_REQUIRED', 'An active contract keeps a responsible PM');
       const after = assignmentDraft(sc, 'PM', userId);
       this.assertProspectiveActor(s, ASSIGN_PM, after);
       const note = reason?.trim();
@@ -298,48 +376,6 @@ export class SalesContractsService {
     if (sc.version !== version) throw new BusinessError('STALE_VERSION', 'The document was changed by someone else; reload and retry', HttpStatus.CONFLICT);
   }
 
-  /** Adds one line to a DRAFT contract (each line is saved on its own). */
-  addLine(user: CurrentUser, id: number, version: number, line: ScLineInput) {
-    return this.ds.transaction(async (m) => {
-      await this.lockDraft(m, user, id, version);
-      const before = await this.state(m, id);
-      const lineId = await this.insertLine(m, id, line);
-      await this.touch(m, id, user);
-      await this.recordChanges(m, id, user.id, before);
-      return { id: lineId };
-    });
-  }
-
-  /** Edits one line of a DRAFT contract by its id. */
-  editLine(user: CurrentUser, lineId: number, version: number, line: ScLineInput) {
-    return this.ds.transaction(async (m) => {
-      const id = await this.lineContract(m, lineId);
-      await this.lockDraft(m, user, id, version);
-      const before = await this.state(m, id);
-      await this.updateLine(m, id, lineId, line);
-      await this.touch(m, id, user);
-      await this.recordChanges(m, id, user.id, before);
-    });
-  }
-
-  /** Deletes one line of a DRAFT contract. */
-  deleteLine(user: CurrentUser, lineId: number, version: number) {
-    return this.ds.transaction(async (m) => {
-      const id = await this.lineContract(m, lineId);
-      await this.lockDraft(m, user, id, version);
-      const before = await this.state(m, id);
-      await m.query(`DELETE FROM sales_contract_lines WHERE id = $1`, [lineId]);
-      await this.touch(m, id, user);
-      await this.recordChanges(m, id, user.id, before);
-    });
-  }
-
-  /** Contract of a line; 0 when the line is unknown, so `lockForAction` answers 403 (no VIEW) or 404 like any id. */
-  private async lineContract(m: EntityManager, lineId: number): Promise<number> {
-    const [l] = await m.query(`SELECT sales_contract_id AS id FROM sales_contract_lines WHERE id = $1`, [lineId]);
-    return l?.id ?? 0;
-  }
-
   /**
    * Action boundary (OA3.2 F02): `grants` gate shared before any row lock → contract FOR UPDATE (serializes with
    * activate/cancel and PR/GIR creation, FOR SHARE in lockActiveLines) → VIEW + CREATE scope on the locked row.
@@ -366,79 +402,70 @@ export class SalesContractsService {
     return locked;
   }
 
-  private touch(m: EntityManager, id: number, user: CurrentUser) {
-    return m.query(`UPDATE sales_contracts SET version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
-  }
-
-  private async lineValues(m: EntityManager, line: ScLineInput, existing?: ScLineInput) {
-    const keepSource = line.productId === undefined && line.temporaryProductId === undefined;
-    const productId = (keepSource ? existing?.productId : line.productId) ?? null;
-    const temporaryProductId = (keepSource ? existing?.temporaryProductId : line.temporaryProductId) ?? null;
-    if (productId !== null && temporaryProductId !== null) {
-      throw new BusinessError('SC_LINE_MULTIPLE_CATALOG_SOURCES', 'A contract line can reference only one catalog item');
-    }
-    let snapshot = {
-      code: line.itemCode,
-      name: line.itemName,
-      description: line.itemDescription === undefined ? existing?.itemDescription ?? null : line.itemDescription,
-      unitOfMeasureId: line.unitOfMeasureId,
-    };
-    if (productId !== null || temporaryProductId !== null) {
-      if (existing && productId === existing.productId && temporaryProductId === existing.temporaryProductId) {
-        snapshot = { code: existing.itemCode, name: existing.itemName, description: snapshot.description,
-          unitOfMeasureId: productId === null ? line.unitOfMeasureId : existing.unitOfMeasureId };
-      } else {
-        const item = await CatalogFacade.contractItem(m, productId, temporaryProductId);
-        if (!item) throw new BusinessError('SC_LINE_CATALOG_ITEM_NOT_FOUND', 'Catalog item was not found or is inactive');
-        snapshot = { ...item, description: line.itemDescription === undefined ? item.description : line.itemDescription, unitOfMeasureId: item.unitOfMeasureId ?? line.unitOfMeasureId };
-        if (productId !== null) await ProductUsage.markUsed(m, productId, { stock: false });
+  /** Trimmed lines; every entered line must be valid, even on a draft (03 §9.2). */
+  private normalizeLines(lines: ScLineInput[]): ScLineInput[] {
+    const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
+    const dup = ids.find((x, i) => ids.indexOf(x) !== i);
+    if (dup !== undefined) throw new BusinessError('DUPLICATE_LINE', `Line ${dup} appears more than once`);
+    return lines.map((l, index) => {
+      const itemCode = l.itemCode.trim();
+      const itemName = l.itemName.trim();
+      if (!itemCode) throw new ScFieldError('SC_LINE_CODE_REQUIRED', 'Enter the item code', { index, field: 'itemCode' });
+      if (!itemName) throw new ScFieldError('SC_LINE_NAME_REQUIRED', 'Enter the item name', { index, field: 'itemName' });
+      if (!/^\d{1,15}(\.\d{1,3})?$/.test(String(l.quantity)) || Number(l.quantity) <= 0) {
+        throw new ScFieldError('SC_LINE_QUANTITY_INVALID', 'Enter a positive quantity with up to 3 decimal places', { index, field: 'quantity' });
       }
-    }
-    if (existing?.unitOfMeasureId !== snapshot.unitOfMeasureId) await CatalogFacade.assertActive(m, 'uom', snapshot.unitOfMeasureId);
-    return [snapshot.code, snapshot.name, snapshot.description, snapshot.unitOfMeasureId, line.quantity, productId, temporaryProductId];
+      return { ...l, itemCode, itemName, itemDescription: l.itemDescription?.trim() || null, note: l.note?.trim() || null };
+    });
   }
 
-  private async insertLine(m: EntityManager, id: number, line: ScLineInput): Promise<number> {
-    const values = await this.lineValues(m, line);
+  private async insertLine(m: EntityManager, id: number, line: ScLineInput, index: number): Promise<number> {
+    await this.assertUom(m, line.unitOfMeasureId, index);
     const [row] = await m.query(
-      `INSERT INTO sales_contract_lines
-         (sales_contract_id, item_code, item_name, item_description, unit_of_measure_id, quantity, product_id, temporary_product_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, [id, ...values],
+      `INSERT INTO sales_contract_lines (sales_contract_id, item_code, item_name, item_description, note, unit_of_measure_id, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [id, line.itemCode, line.itemName, line.itemDescription, line.note, line.unitOfMeasureId, line.quantity],
     );
     return row.id;
   }
 
-  private async updateLine(m: EntityManager, id: number, lineId: number, line: ScLineInput) {
-    const [existing] = await m.query(
-      `SELECT item_code AS "itemCode", item_name AS "itemName", item_description AS "itemDescription",
-         unit_of_measure_id AS "unitOfMeasureId", product_id AS "productId", temporary_product_id AS "temporaryProductId"
-       FROM sales_contract_lines WHERE id = $1 AND sales_contract_id = $2`, [lineId, id],
-    );
-    if (!existing) throw new BusinessError('LINE_NOT_EDITABLE', `Line ${lineId} cannot be updated`, HttpStatus.CONFLICT);
-    const values = await this.lineValues(m, line, existing);
+  private async updateLine(m: EntityManager, id: number, lineId: number, line: ScLineInput, index: number) {
+    const [existing] = await m.query(`SELECT unit_of_measure_id AS uom FROM sales_contract_lines WHERE id = $1 AND sales_contract_id = $2`, [lineId, id]);
+    if (!existing) throw new ScFieldError('LINE_NOT_EDITABLE', `Line ${lineId} is not on this contract`, { index, field: 'id' }, HttpStatus.CONFLICT);
+    // A UoM inactivated after it was saved on this line stays valid; a newly chosen one must be active.
+    if (existing.uom !== line.unitOfMeasureId) await this.assertUom(m, line.unitOfMeasureId, index);
     wf.assertLineUpdated(await m.query(
-      `UPDATE sales_contract_lines SET item_code = $3, item_name = $4, item_description = $5, unit_of_measure_id = $6,
-         quantity = $7, product_id = $8, temporary_product_id = $9 WHERE id = $1 AND sales_contract_id = $2`,
-      [lineId, id, ...values],
+      `UPDATE sales_contract_lines SET item_code = $3, item_name = $4, item_description = $5, note = $6, unit_of_measure_id = $7, quantity = $8
+        WHERE id = $1 AND sales_contract_id = $2`,
+      [lineId, id, line.itemCode, line.itemName, line.itemDescription, line.note, line.unitOfMeasureId, line.quantity],
     ), lineId);
   }
 
-  /** DRAFT → ACTIVE; ACTIVE never returns to DRAFT (H2). Requires a responsible sales, which is locked from then on (CT17). */
-  activate(user: CurrentUser, id: number) {
-    return this.ds.transaction(async (m) => {
-      const { sc } = await this.lockForAction(m, user, id);
-      if (sc.status !== 'DRAFT') throw new BusinessError('INVALID_STATUS', 'Only DRAFT sales contracts can be activated', HttpStatus.CONFLICT);
-      this.assertDraftOwner(user, sc);
-      const [{ hasLines }] = await m.query(`SELECT EXISTS (SELECT 1 FROM sales_contract_lines WHERE sales_contract_id = $1) AS "hasLines"`, [id]);
-      // Assumption (OPEN-QUESTIONS §3, confirmed by the user for PR #16): activation needs at least one line.
-      if (!hasLines) throw new BusinessError('SALES_CONTRACT_NO_LINES', 'Add at least one line before activating the contract');
-      if (sc.responsible_sales_user_id === null) throw new BusinessError('RESPONSIBLE_SALES_REQUIRED', 'Assign a responsible sales before activating the contract');
-      await this.assertCandidate(m, 'SALES', sc.responsible_sales_user_id, assignmentDraft(sc, 'SALES', sc.responsible_sales_user_id));
-      if (sc.contract_file_id === null) throw new BusinessError('CONTRACT_FILE_REQUIRED', 'Attach the contract file before activating the contract');
-      await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
-      await appendActivity(m, 'SALES_CONTRACT', id, 'ACTIVATE', user.id, undefined, { previousStatus: 'DRAFT', nextStatus: 'ACTIVE',
-        metadata: { before: { status: 'DRAFT', version: sc.version }, after: { status: 'ACTIVE', version: sc.version + 1 } } });
-    });
+  private async assertUom(m: EntityManager, uomId: number, index: number) {
+    try {
+      await CatalogFacade.assertActive(m, 'uom', uomId);
+    } catch (err) {
+      if (err instanceof BusinessError) throw new ScFieldError(err.code, err.message, { index, field: 'unitOfMeasureId' }, err.getStatus());
+      throw err;
+    }
+  }
+
+  /**
+   * DRAFT → ACTIVE inside a save (Phase 5.2.3: Chốt from Create/Edit); ACTIVE never returns to DRAFT (H2). Requires a line,
+   * an eligible responsible Sales and PM, and the contract file (D02). The caller holds the contract lock.
+   */
+  private async activateIn(m: EntityManager, user: CurrentUser, id: number) {
+    const [sc]: ScAssignmentRow[] = await m.query(`SELECT ${assignmentColumns} FROM sales_contracts WHERE id = $1`, [id]);
+    const [{ hasLines }] = await m.query(`SELECT EXISTS (SELECT 1 FROM sales_contract_lines WHERE sales_contract_id = $1) AS "hasLines"`, [id]);
+    if (!hasLines) throw new BusinessError('SALES_CONTRACT_NO_LINES', 'Add at least one line before activating the contract');
+    await this.assertCandidate(m, 'SALES', sc.responsible_sales_user_id, assignmentDraft(sc, 'SALES', sc.responsible_sales_user_id));
+    if (sc.responsible_pm_user_id === null) throw new ScFieldError('RESPONSIBLE_PM_REQUIRED', 'Assign a responsible PM before activating the contract', { field: 'responsiblePmUserId' });
+    await this.assertCandidate(m, 'PM', sc.responsible_pm_user_id, assignmentDraft(sc, 'PM', sc.responsible_pm_user_id));
+    if (sc.contract_file_id === null) throw new ScFieldError('CONTRACT_FILE_REQUIRED', 'Attach the contract file before activating the contract', { field: 'file' });
+    // One save = one version step: the save (or Create) already set the version this Chốt commits with.
+    await m.query(`UPDATE sales_contracts SET status = 'ACTIVE', updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
+    await appendActivity(m, 'SALES_CONTRACT', id, 'ACTIVATE', user.id, undefined, { previousStatus: 'DRAFT', nextStatus: 'ACTIVE',
+      metadata: { before: { status: 'DRAFT' }, after: { status: 'ACTIVE' }, version: sc.version } });
   }
 
   /** Only DRAFT/ACTIVE contracts with no PR/GIR that is not CANCELED (H2, 03 §9.1); reason, version and History (OA6 D03). */
@@ -451,13 +478,7 @@ export class SalesContractsService {
       if (sc.version !== version) throw new BusinessError('STALE_VERSION', 'The document was changed by someone else; reload and retry', HttpStatus.CONFLICT);
       const note = reason.trim();
       if (!note) throw new BusinessError('REASON_REQUIRED', 'Provide a reason for canceling the contract');
-      // shortcut: reads Procurement/Outbound tables directly (reverse of the module graph) until they expose a usage count.
-      const [ref] = await m.query(
-        `SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED'
-         UNION ALL SELECT 1 FROM goods_issue_requests WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`,
-        [id],
-      );
-      if (ref) throw new BusinessError('SALES_CONTRACT_IN_USE', 'The contract is referenced by a PR or GIR that is not canceled', HttpStatus.CONFLICT);
+      if (await this.inUse(m, id)) throw new BusinessError('SALES_CONTRACT_IN_USE', 'The contract is referenced by a PR or GIR that is not canceled', HttpStatus.CONFLICT);
       await m.query(`UPDATE sales_contracts SET status = 'CANCELED', version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1`, [id, user.id]);
       await appendActivity(m, 'SALES_CONTRACT', id, 'CANCEL', user.id, note, { previousStatus: sc.status, nextStatus: 'CANCELED',
         metadata: { before: { status: sc.status, version: sc.version }, after: { status: 'CANCELED', version: sc.version + 1 } } });
@@ -520,39 +541,49 @@ export class SalesContractsService {
     });
   }
 
-  /** Business state kept in History (OA6 D05): header values and line snapshots. */
+  /** Business state kept in History (OA6 D05, OA6.5a): header values, PM, file and line snapshots. */
   private async state(m: EntityManager, id: number): Promise<ScState> {
     const [header] = await m.query(
-      `SELECT s.status, s.customer_id AS "customerId", c.name AS "customerName",
-              s.responsible_sales_user_id AS "responsibleSalesUserId", u.full_name AS "responsibleSalesName", ${fileJson} AS "contractFile"
+      `SELECT s.status, s.name, s.external_number AS "externalNumber", s.contract_date::text AS "contractDate",
+              s.expected_delivery_date::text AS "expectedDeliveryDate", s.description,
+              s.customer_id AS "customerId", c.name AS "customerName",
+              s.responsible_sales_user_id AS "responsibleSalesUserId", u.full_name AS "responsibleSalesName",
+              s.responsible_pm_user_id AS "responsiblePmUserId", pm.full_name AS "responsiblePmName", ${fileJson} AS "contractFile"
          FROM sales_contracts s JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = s.responsible_sales_user_id
-         LEFT JOIN document_dossier_files f ON f.id = s.contract_file_id
+         LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id LEFT JOIN document_dossier_files f ON f.id = s.contract_file_id
         WHERE s.id = $1`, [id]);
     const lines = await m.query(
-      `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription",
-              l.unit_of_measure_id AS "unitOfMeasureId", uom.code AS "unitOfMeasureCode", l.quantity,
-              l.product_id AS "productId", l.temporary_product_id AS "temporaryProductId"
+      `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription", l.note,
+              l.unit_of_measure_id AS "unitOfMeasureId", uom.code AS "unitOfMeasureCode", l.quantity
          FROM sales_contract_lines l JOIN units_of_measure uom ON uom.id = l.unit_of_measure_id
         WHERE l.sales_contract_id = $1 ORDER BY l.id`, [id]);
     return { header, lines };
   }
 
-  /** One activity per business change since `before`, same transaction: header fields, then deleted/added/edited lines. */
-  private async recordChanges(m: EntityManager, id: number, actorId: number, before: ScState) {
+  /**
+   * One activity per business change since `before`, same transaction: header fields, PM (with its reason), file, then
+   * deleted/added/edited lines. Nothing is recorded for a save that changed nothing.
+   */
+  private async recordChanges(m: EntityManager, id: number, actorId: number, before: ScState, pmReason?: string) {
     const after = await this.state(m, id);
-    const record = (action: string, metadata: Record<string, unknown>) =>
-      appendActivity(m, 'SALES_CONTRACT', id, action, actorId, undefined, { metadata });
-    const { contractFile: fileBefore, ...headerBefore } = before.header;
-    const { contractFile: fileAfter, ...headerAfter } = after.header;
-    const header = diff(headerBefore, headerAfter);
+    const record = (action: string, metadata: Record<string, unknown>, note?: string) =>
+      appendActivity(m, 'SALES_CONTRACT', id, action, actorId, note, { metadata });
+    const split = ({ contractFile, responsiblePmUserId, responsiblePmName, ...header }: Record<string, unknown>) =>
+      ({ file: contractFile, pm: { responsiblePmUserId, responsiblePmName }, header });
+    const was = split(before.header);
+    const now = split(after.header);
+    const header = diff(was.header, now.header);
     if (header) await record('UPDATE_HEADER', header);
-    if (JSON.stringify(fileBefore) !== JSON.stringify(fileAfter)) {
-      await record('CONTRACT_FILE', { fileAction: fileAfter ? (fileBefore ? 'REPLACE' : 'UPLOAD') : 'REMOVE',
-        before: { contractFile: fileBefore }, after: { contractFile: fileAfter } });
+    const pm = diff(was.pm, now.pm);
+    if (pm) await record('ASSIGN_PM', pm, pmReason);
+    if (JSON.stringify(was.file) !== JSON.stringify(now.file)) {
+      let fileAction = 'REMOVE';
+      if (now.file) fileAction = was.file ? 'REPLACE' : 'UPLOAD';
+      await record('CONTRACT_FILE', { fileAction, before: { contractFile: was.file }, after: { contractFile: now.file } });
     }
-    const now = new Map(after.lines.map((l) => [l.id, l]));
+    const current = new Map(after.lines.map((l) => [l.id, l]));
     const old = new Map(before.lines.map((l) => [l.id, l]));
-    for (const l of before.lines) if (!now.has(l.id)) await record('DELETE_LINE', { lineId: l.id, before: l });
+    for (const l of before.lines) if (!current.has(l.id)) await record('DELETE_LINE', { lineId: l.id, before: l });
     for (const l of after.lines) {
       const o = old.get(l.id);
       if (!o) { await record('ADD_LINE', { lineId: l.id, after: l }); continue; }
@@ -561,7 +592,7 @@ export class SalesContractsService {
     }
   }
 
-  /** Server-side search/filter/sort; with `page` it returns `{ items, total }`, otherwise the plain array (pickers). */
+  /** Server-side search/filter/sort; with `page` it returns `{ items, total }`, otherwise the plain array. */
   list(user: CurrentUser, f: ScListQuery = {}) {
     return readSnapshot(this.ds, (m) => this.listIn(m, user, f));
   }
@@ -577,19 +608,26 @@ export class SalesContractsService {
     params.push(...scope.params);
     const add = (sql: (n: string) => string, v: unknown) => { params.push(v); where.push(sql(`$${params.length}`)); };
     // strpos instead of ILIKE: no wildcard escaping needed for user input.
-    if (f.q?.trim()) add((n) => `(strpos(lower(s.document_number), lower(${n})) > 0 OR strpos(lower(c.name), lower(${n})) > 0)`, f.q.trim());
+    if (f.q?.trim()) {
+      const match = (n: string) => ['s.document_number', 's.external_number', 's.name', 'c.name'].map((col) => `strpos(lower(${col}), lower(${n})) > 0`);
+      add((n) => `(${match(n).join(' OR ')})`, f.q.trim());
+    }
     if (f.status) add((n) => `s.status = ${n}`, f.status);
     if (f.responsibleSalesUserId) add((n) => `s.responsible_sales_user_id = ${n}`, f.responsibleSalesUserId);
     if (f.customerId) add((n) => `s.customer_id = ${n}`, f.customerId);
-    const from = `FROM sales_contracts s JOIN customers c ON c.id = s.customer_id JOIN users u ON u.id = s.created_by
-         LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id LEFT JOIN org_units ou ON ou.id = s.owner_org_unit_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
-    const order = `${f.sort === 'documentNumber' ? 's.document_number' : 's.created_at'} ${f.order === 'asc' ? 'ASC' : 'DESC'}, s.id DESC`;
+    if (f.contractDateFrom) add((n) => `s.contract_date >= ${n}::date`, f.contractDateFrom);
+    if (f.contractDateTo) add((n) => `s.contract_date <= ${n}::date`, f.contractDateTo);
+    const from = `FROM sales_contracts s JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN users rs ON rs.id = s.responsible_sales_user_id WHERE ${where.join(' AND ')}`;
+    const sortColumn = { documentNumber: 's.document_number', contractDate: 's.contract_date', createdAt: 's.created_at' }[f.sort ?? 'createdAt'];
+    const order = `${sortColumn} ${f.order === 'asc' ? 'ASC' : 'DESC'}, s.id DESC`;
     const size = f.pageSize ?? 25;
     const rows = await m.query<(ScActionScope & Record<string, unknown>)[]>(
-      `SELECT s.id, s.document_number AS "documentNumber", s.status, s.version, s.customer_id AS "customerId", c.name AS "customerName", s.created_at AS "createdAt",
+      `SELECT s.id, s.document_number AS "documentNumber", s.external_number AS "externalNumber", s.name, s.status, s.version,
+              s.customer_id AS "customerId", c.name AS "customerName", s.contract_date::text AS "contractDate",
+              s.expected_delivery_date::text AS "expectedDeliveryDate", s.created_at AS "createdAt",
               s.created_by AS "createdBy", s.owner_org_unit_id AS "ownerOrgUnitId",
-              ou.code || ' · ' || ou.name AS "ownerOrgUnitName",
-              u.full_name AS "createdByName", s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
+              s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
               (SELECT COUNT(*)::int FROM sales_contract_lines l WHERE l.sales_contract_id = s.id) AS "lineCount"
          ${from} ORDER BY ${order} ${f.page ? `LIMIT ${size} OFFSET ${(f.page - 1) * size}` : ''}`,
       params,
@@ -605,10 +643,30 @@ export class SalesContractsService {
   private actionPermissions(access: DataScope, sc: ScActionScope) {
     const draftOwner = sc.createdBy === access.userId || sc.responsibleSalesUserId === access.userId;
     return [CREATE, ASSIGN_PM].filter(permission =>
-      (permission !== ASSIGN_PM || sc.status !== 'CANCELED') && (![CREATE, ASSIGN_PM].includes(permission) || sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
+      (permission !== ASSIGN_PM || sc.status !== 'CANCELED') && (sc.status !== 'DRAFT' || draftOwner) && matchesDraft(access, permission, {
         creatorId: sc.createdBy, orgUnitId: sc.ownerOrgUnitId,
         responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId],
       }));
+  }
+
+  /**
+   * P3: whether the viewer can cancel now, and why not. Same order as `cancel` (permission/scope/H-01, status, references);
+   * a reference is reported only as IN_USE, never which PR/GIR (they may be outside the viewer's scope).
+   */
+  private async cancelBlock(m: EntityManager, id: number, status: string, actions: string[]): Promise<string | null> {
+    if (!actions.includes(CREATE)) return 'NOT_ALLOWED';
+    if (status === 'CANCELED') return 'INVALID_STATUS';
+    return (await this.inUse(m, id)) ? 'SALES_CONTRACT_IN_USE' : null;
+  }
+
+  // shortcut: reads Procurement/Outbound tables directly (reverse of the module graph) until they expose a usage count.
+  private async inUse(m: EntityManager, id: number): Promise<boolean> {
+    const [ref] = await m.query(
+      `SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED'
+       UNION ALL SELECT 1 FROM goods_issue_requests WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`,
+      [id],
+    );
+    return Boolean(ref);
   }
 
   get(user: CurrentUser, id: number) {
@@ -616,8 +674,9 @@ export class SalesContractsService {
       const access = await loadDataScope(m, user.id);
       await assertCanRead(m, access, VIEW, SC_SOURCE, id);
       const [sc] = await m.query(
-        `SELECT s.id, s.document_number AS "documentNumber", s.status, s.version, s.customer_id AS "customerId",
-                c.code AS "customerCode", c.name AS "customerName",
+        `SELECT s.id, s.document_number AS "documentNumber", s.name, s.external_number AS "externalNumber",
+                s.contract_date::text AS "contractDate", s.expected_delivery_date::text AS "expectedDeliveryDate", s.description,
+                s.status, s.version, s.customer_id AS "customerId", c.code AS "customerCode", c.name AS "customerName",
                 s.created_by AS "createdBy", u.full_name AS "createdByName", s.created_at AS "createdAt",
                 s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
                 pm.full_name AS "responsiblePmName",
@@ -634,12 +693,18 @@ export class SalesContractsService {
         responsibleIds: [sc.responsibleSalesUserId, sc.responsiblePmUserId] };
       const eligible = async (slot: Slot, userId: number | null) => {
         if (userId === null) return null;
-        const { access } = await loadCandidateAccess(m, GROUP[slot], userId);
-        return Boolean(access && eligibleOnContract(access, slot, draft));
+        const { access: candidate } = await loadCandidateAccess(m, GROUP[slot], userId);
+        return Boolean(candidate && eligibleOnContract(candidate, slot, draft));
       };
       const responsibleSalesEligible = await eligible('SALES', sc.responsibleSalesUserId);
       const responsiblePmEligible = await eligible('PM', sc.responsiblePmUserId);
-      return { ...sc, responsibleSalesEligible, responsiblePmEligible, actionPermissions: this.actionPermissions(access, sc), lines: await this.linesIn(m, id) };
+      const actionPermissions = this.actionPermissions(access, sc);
+      const cancelBlockedReason = await this.cancelBlock(m, id, sc.status, actionPermissions);
+      // Same rule as the PR source picker (prOptions): ACTIVE, the viewer is its responsible Sales/PM and may create PRs.
+      const canCreatePr = sc.status === 'ACTIVE' && hasPermission(access, 'PR.CREATE') && hasPermission(access, 'PR.VIEW')
+        && [sc.responsibleSalesUserId, sc.responsiblePmUserId].includes(user.id);
+      return { ...sc, responsibleSalesEligible, responsiblePmEligible, actionPermissions,
+        canCancel: cancelBlockedReason === null, cancelBlockedReason, canCreatePr, lines: await this.linesIn(m, id) };
     });
   }
 
@@ -653,15 +718,13 @@ export class SalesContractsService {
 
   private linesIn(m: EntityManager, id: number) {
     return m.query(
-      `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription", l.product_id AS "productId",
-              l.temporary_product_id AS "temporaryProductId", l.unit_of_measure_id AS "unitOfMeasureId", uom.name AS "uomName",
-              uom.code AS "uomCode", l.quantity
+      `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription", l.note,
+              l.unit_of_measure_id AS "unitOfMeasureId", uom.name AS "uomName", uom.code AS "uomCode", l.quantity
          FROM sales_contract_lines l JOIN units_of_measure uom ON uom.id = l.unit_of_measure_id
         WHERE l.sales_contract_id = $1 ORDER BY l.id`,
       [id],
     );
   }
-
 }
 
 interface ScState { header: Record<string, unknown>; lines: ({ id: number } & Record<string, unknown>)[] }

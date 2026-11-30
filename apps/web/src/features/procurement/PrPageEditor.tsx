@@ -339,7 +339,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
     </FormDialog>}
     {picker && <ProductPicker onClose={() => setPicker(false)} onConfirm={items => {
       setPicker(false);
-      setEditing({ lines: items.map(item => fromPickedProduct(item, contractLines.data ?? [])), strict: false });
+      setEditing({ lines: items.map(item => fromPickedProduct(item)), strict: false });
     }} />}
     {editing && <PrLineEditor initial={editing.lines} strict={editing.strict} salesGoods={category === 'SALES_GOODS'}
       backendMessage={editing.backendMessage} fieldIssue={editing.fieldIssue} contract={contract} route={route || String(detail?.creatorRoute ?? '')}

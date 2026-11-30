@@ -1,3 +1,4 @@
+import { scBody, activateContract } from './test-utils';
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
@@ -48,9 +49,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
   });
 
   async function activeContract(qty = 10, salesId?: number) {
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId ?? (await get(admin, '/auth/me')).body.id, lines: [{ itemCode: 'SW', itemName: 'Switch 24 port', unitOfMeasureId: pcs, quantity: qty }] }).expect(201)).body.id;
+    const adminId = (await get(admin, '/auth/me')).body.id as number;
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId ?? adminId, lines: [{ itemCode: 'SW', itemName: 'Switch 24 port', unitOfMeasureId: pcs, quantity: qty }] })).expect(201)).body.id;
     await attachContractFile(ds, sc);
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, admin, sc);
     const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
     return { sc: sc as number, lineId: line.id as number };
   }
@@ -349,7 +351,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
   });
 
   it('HĐ: unknown customer is rejected; detail returns lines; cancel blocked while a PR is not canceled (03 §9.1)', async () => {
-    expect((await post(admin, '/sales-contracts', { customerId: 999999, lines: [{ itemCode: 'X', itemName: 'X', unitOfMeasureId: pcs, quantity: 1 }] })).body.code).toBe('CUSTOMER_NOT_FOUND');
+    expect((await post(admin, '/sales-contracts', scBody({ customerId: 999999, responsibleSalesUserId: (await get(admin, '/auth/me')).body.id, lines: [{ itemCode: 'X', itemName: 'X', unitOfMeasureId: pcs, quantity: 1 }] }))).body.code).toBe('CUSTOMER_NOT_FOUND');
     const { sc, lineId } = await activeContract();
     const detail = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body;
     expect(detail).toMatchObject({ status: 'ACTIVE', customerName: 'Customer 1' });
@@ -435,6 +437,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const pmId = (await get(pm, '/auth/me')).body.id;
     const approverId = (await get(pmHead, '/auth/me')).body.id;
     const requestBody = { salesContractId: sc, category: 'MATERIAL', lines: [{ productId, quantity: 1 }] };
+    // OA6.5a: Chốt requires a PM (the fixture assigns pm); hand it to admin first so pm starts unassigned.
+    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, (await get(admin, '/auth/me')).body.id)).expect(204);
     await post(pm, '/purchase-requisitions', requestBody).expect(404);
     await post(receiver, '/purchase-requisitions', requestBody).expect(403);
     const pmPath = `/sales-contracts/${sc}/responsible-pm`;

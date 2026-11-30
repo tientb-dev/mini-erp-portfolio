@@ -1,8 +1,9 @@
+import { scBody, activateContract } from './test-utils';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID as pcs, attachContractFile } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID as pcs, attachContractFile, scSaveBody } from './test-utils';
 
 const PW = 'initial passphrase 1';
 const VIEW = 'SALES_CONTRACT.VIEW';
@@ -20,7 +21,15 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const get = (t: string, url: string) => http().get(url).set(as(t));
   const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send(body);
-  const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+  /** OA6.5a: users by token, so a created HĐ defaults to its creator as responsible Sales (required since Phase 5.2.3). */
+  const ids = new Map<string, number>();
+  /** Edit-page save as `t`; the body is the saved contract (read as admin) with `changes`. */
+  /** Not a thenable (an async helper would resolve the supertest request): `.expect(status)` or `.response()`. */
+  const save = (t: string, id: number, changes: Record<string, unknown> = {}) => {
+    const response = async () => http().put(`/sales-contracts/${id}`).set(as(t)).send(await scSaveBody(app, admin, id, changes));
+    return { response, expect: async (status: number) => { const r = await response(); expect(r.status).toBe(status); return r; } };
+  };
+  const savedLines = async (id: number) => (await scSaveBody(app, admin, id)).lines as Record<string, unknown>[];
   const line = { itemCode: 'X', itemName: 'Item', unitOfMeasureId: pcs, quantity: 1 };
 
   const unit = async (parentId?: number) => {
@@ -40,15 +49,18 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     expect(res.status).toBe(201);
     await ds.query('UPDATE users SET must_change_password = false WHERE id = $1', [res.body.id]);
     await includeAssignmentCandidate(ds, 'SALES', res.body.id);
-    return { id: res.body.id as number, token: await login(app, `u33-${i}`, PW) };
+    const token = await login(app, `u33-${i}`, PW);
+    ids.set(token, res.body.id);
+    return { id: res.body.id as number, token };
   };
-  const create = (t: string, body: object = {}) => post(t, '/sales-contracts', { customerId, lines: [line], ...body });
+  const create = (t: string, body: object = {}) => post(t, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: ids.get(t), lines: [line], ...body }));
   const detail = async (id: number) => (await get(admin, `/sales-contracts/${id}`).expect(200)).body;
   const owner = async (id: number) => (await ds.query('SELECT owner_org_unit_id AS o FROM sales_contracts WHERE id = $1', [id]))[0].o as number | null;
 
   beforeAll(async () => {
     ({ app, ds } = await bootTestApp());
     admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+    ids.set(admin, (await ds.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]))[0].id);
     titleId = (await post(admin, '/admin/job-titles', { code: 'T33', name: 'Title 33' }).expect(201)).body.id;
     customerId = (await post(admin, '/customers', { code: 'C33', name: 'Scope customer' }).expect(201)).body.id;
   }, 120_000);
@@ -73,10 +85,9 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     expect(await owner(orphan)).toBeNull();
     expect((await create(none.token, { ownerOrgUnitId: a }).expect(422)).body.code).toBe('OWNER_ORG_UNIT_INVALID');
 
-    // Immutable: PATCH does not accept the field; membership changes do not move existing contracts (no backfill).
-    const d = await detail(primary);
-    await patch(multi.token, `/sales-contracts/${primary}`, { version: d.version, customerId, ownerOrgUnitId: b }).expect(400);
-    await patch(multi.token, `/sales-contracts/${primary}`, { version: d.version, customerId }).expect(204);
+    // Immutable: the save does not accept the field; membership changes do not move existing contracts (no backfill).
+    await (await save(multi.token, primary, { ownerOrgUnitId: b })).expect(400);
+    await (await save(multi.token, primary)).expect(204);
     expect(await owner(primary)).toBe(a);
   });
 
@@ -145,17 +156,15 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     const outsider = await employee([orgWriter], [elsewhere]);
     const viewOnly = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['CREATOR'] })], [u]);
     const sc = (await create(creator.token).expect(201)).body.id as number;
-    const [lineId] = (await detail(sc)).lines.map((l: { id: number }) => l.id);
     const v = async () => (await detail(sc)).version as number;
 
     const attempts = async (t: string, status: number, code?: string) => {
       const version = await v();
       const results = [
-        await patch(t, `/sales-contracts/${sc}`, { version, customerId }),
-        await post(t, `/sales-contracts/${sc}/lines`, { ...line, version }),
-        await patch(t, `/sales-contract-lines/${lineId}`, { ...line, version }),
-        await http().delete(`/sales-contract-lines/${lineId}?version=${version}`).set(as(t)),
-        await post(t, `/sales-contracts/${sc}/activate`),
+        await save(t, sc).response(),
+        await save(t, sc, { lines: [...await savedLines(sc), { ...line, itemCode: 'Z' }] }).response(),
+        await save(t, sc, { lines: [] }).response(),
+        await save(t, sc, { intent: 'ACTIVATE' }).response(),
         await post(t, `/sales-contracts/${sc}/cancel`, { version, reason: "x" }),
       ];
       for (const r of results) {
@@ -167,19 +176,19 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     await attempts(viewOnly.token, 403); // VIEW ok, CREATE scope does not match
     await attempts(colleague.token, 403, 'SALES_CONTRACT_NOT_OWNER'); // scope ok, Business Rule fails
     await attempts(admin, 403, 'SALES_CONTRACT_NOT_OWNER'); // ADMIN ALL, no Business Rule bypass
-    await http().delete(`/sales-contract-lines/999999?version=1`).set(as(colleague.token)).expect(404);
+    await http().put('/sales-contracts/999999').set(as(colleague.token)).send(await scSaveBody(app, admin, sc)).expect(404);
     expect((await detail(sc)).lines).toHaveLength(1);
 
     // The responsible Sales may act once assigned (same unit, so the colleague keeps scope after the change).
-    await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId, responsibleSalesUserId: colleague.id }).expect(204);
-    await post(colleague.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201);
+    await (await save(creator.token, sc, { responsibleSalesUserId: colleague.id })).expect(204);
+    await (await save(colleague.token, sc, { lines: [...await savedLines(sc), { ...line, itemCode: 'Y' }] })).expect(204);
     await attachContractFile(ds, sc);
-    await post(colleague.token, `/sales-contracts/${sc}/activate`).expect(204);
+    await activateContract(app, ds, colleague.token, sc);
     // ACTIVE: cancel needs scope only (H-01 is a DRAFT rule); outside scope still 404.
     await post(outsider.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(404);
     await post(viewOnly.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(403);
     // F01: only the creator/responsible condition is waived; status rules stay (PR/GIR in use: procurement.int.spec).
-    await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId }).expect(409); // ACTIVE stays locked
+    await (await save(creator.token, sc)).expect(409); // ACTIVE stays locked
     await post(admin, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(204); // in scope, not owner
     expect((await post(creator.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
@@ -189,18 +198,17 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     const resp = await employee([respRole]);
     const peer = await employee([respRole]);
     // CREATE: only a contract the creator will be responsible for matches RESPONSIBLE.
-    await create(resp.token).expect(403);
     await create(resp.token, { responsibleSalesUserId: peer.id }).expect(403);
     const sc = (await create(resp.token, { responsibleSalesUserId: resp.id }).expect(201)).body.id as number;
     const before = await detail(sc);
-    const res = await patch(resp.token, `/sales-contracts/${sc}`, { version: before.version, customerId, responsibleSalesUserId: peer.id }).expect(403);
+    const res = await (await save(resp.token, sc, { responsibleSalesUserId: peer.id })).expect(403);
     expect(res.body.code).toBe('SCOPE_WOULD_BE_LOST');
     expect(await detail(sc)).toMatchObject({ version: before.version, responsibleSalesUserId: resp.id });
 
     // CREATOR scope keeps access after handing the contract to someone else.
     const creatorScoped = await employee([await role([VIEW, CREATE], { [VIEW]: ['CREATOR'], [CREATE]: ['CREATOR'] })]);
     const own = (await create(creatorScoped.token, { responsibleSalesUserId: creatorScoped.id }).expect(201)).body.id as number;
-    await patch(creatorScoped.token, `/sales-contracts/${own}`, { version: (await detail(own)).version, customerId, responsibleSalesUserId: peer.id }).expect(204);
+    await (await save(creatorScoped.token, own, { responsibleSalesUserId: peer.id })).expect(204);
     expect((await detail(own)).responsibleSalesUserId).toBe(peer.id);
   });
 
@@ -213,7 +221,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     const scA = (await create(admin, { responsibleSalesUserId: narrow.id }).expect(201)).body.id as number;
     const scB = (await create(admin, { responsibleSalesUserId: wide.id }).expect(201)).body.id as number;
     for (const id of [scA, scB]) await attachContractFile(ds, id);
-    for (const id of [scA, scB]) await post(admin, `/sales-contracts/${id}/activate`).expect(204); // admin is the creator
+    for (const id of [scA, scB]) await activateContract(app, ds, admin, id); // admin is the creator
     await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND scope_type = 'RESPONSIBLE'`, [creatorView]);
     // Responsible but VIEW scope CREATOR only: not offered.
     expect(await picker(narrow.token)).not.toContain(scA);
@@ -233,20 +241,21 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const u = await unit();
       const roleId = await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] });
       const actor = await employee([roleId], [await unit(), u]);
-      const sc = (await create(actor.token, { ownerOrgUnitId: u }).expect(201)).body.id as number;
+      const sc = (await create(actor.token, { ownerOrgUnitId: u, responsibleSalesUserId: ids.get(admin) }).expect(201)).body.id as number; // actor: creator only
       return { u, roleId, actor, sc };
     };
 
     it('revocation first: the HĐ action queues behind the role writer and, after its commit, writes nothing (404)', async () => {
       const { roleId, actor, sc } = await setup();
       const before = await detail(sc);
+      const body = await scSaveBody(app, admin, sc);
       // An in-flight reader holds the gate shared, so the writer queues (exclusive) and the action queues behind it.
       const held = await holdLock(ds, `SELECT pg_advisory_xact_lock_shared(hashtext('grants'))`);
       const writer = setScope(roleId, actor.id, 'RESPONSIBLE').then(r => r);
       let action: PromiseLike<request.Response>;
       try {
         const writerPid = await waitForBlockedBackend(ds, held.pid, 'grant-write');
-        action = patch(actor.token, `/sales-contracts/${sc}`, { version: before.version, customerId }).then(r => r);
+        action = http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send(body).then(r => r);
         await waitForBlockedBackend(ds, writerPid, 'grant-read');
       } finally {
         await held.release();
@@ -259,9 +268,10 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     it('action first: the membership writer waits for the action (gate before row lock); access is gone after commit', async () => {
       const { u, actor, sc } = await setup();
       const before = await detail(sc);
+      const body = await scSaveBody(app, admin, sc);
       // Hold the HĐ row: the action takes the gate shared, then blocks on FOR UPDATE while holding it.
       const held = await holdLock(ds, 'SELECT 1 FROM sales_contracts WHERE id = $1 FOR UPDATE', [sc]);
-      const action = patch(actor.token, `/sales-contracts/${sc}`, { version: before.version, customerId }).then(r => r);
+      const action = http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send(body).then(r => r);
       let writer: PromiseLike<request.Response>;
       try {
         const actionPid = await waitForBlockedBackend(ds, held.pid, 'sales_contracts');
@@ -274,7 +284,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       expect((await action).status).toBe(204); // checked under a scope that was still valid
       expect((await writer).status).toBe(204);
       expect((await detail(sc)).version).toBe(before.version + 1);
-      await patch(actor.token, `/sales-contracts/${sc}`, { version: before.version + 1, customerId }).expect(404);
+      await http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send({ ...body, version: before.version + 1 }).expect(404);
       await get(actor.token, `/sales-contracts/${sc}`).expect(404);
     });
 
@@ -282,13 +292,14 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const { roleId, actor, sc } = await setup();
       for (let round = 0; round < 3; round++) {
         const scope = round % 2 ? 'ORG_UNIT' : 'RESPONSIBLE';
+        const body = await scSaveBody(app, admin, sc);
         const results = await Promise.all([
           setScope(roleId, actor.id, scope),
-          post(actor.token, `/sales-contracts/${sc}/lines`, { ...line, version: (await detail(sc)).version }),
+          http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send({ ...body, lines: [...body.lines, line] }),
           get(actor.token, `/sales-contracts/${sc}`),
         ]);
         expect(results[0].status).toBe(204);
-        for (const r of results.slice(1)) expect([200, 201, 404, 409]).toContain(r.status);
+        for (const r of results.slice(1)) expect([200, 204, 404, 409]).toContain(r.status);
       }
       // After the last committed revocation (RESPONSIBLE, actor is not responsible) access is gone.
       expect((await setScope(roleId, actor.id, 'RESPONSIBLE')).status).toBe(204);
@@ -313,7 +324,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
 
       await post(reader.token, url, { body: '  draft note  ' }).expect(204); // VIEW only: no CREATE needed
       await attachContractFile(ds, sc);
-      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      await activateContract(app, ds, creator.token, sc);
       await post(reader.token, url, { body: 'active note' }).expect(204);
       await cancel(creator.token, sc, (await detail(sc)).version).expect(204);
       await post(reader.token, url, { body: 'canceled note' }).expect(204);
@@ -350,13 +361,14 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const [lineId] = (await detail(sc)).lines.map((l: { id: number }) => l.id);
       const v = async () => (await detail(sc)).version as number;
 
-      await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId: other }).expect(204);
-      await patch(creator.token, `/sales-contracts/${sc}`, { version: await v(), customerId: other }).expect(204); // no change → no entry
-      const added = (await post(creator.token, `/sales-contracts/${sc}/lines`, { ...line, itemCode: 'Y', version: await v() }).expect(201)).body.id;
-      await patch(creator.token, `/sales-contract-lines/${lineId}`, { ...line, quantity: 3, version: await v() }).expect(204);
-      await http().delete(`/sales-contract-lines/${added}?version=${await v()}`).set(as(creator.token)).expect(204);
+      await (await save(creator.token, sc, { customerId: other })).expect(204);
+      await (await save(creator.token, sc)).expect(204); // no change → no entry
+      await (await save(creator.token, sc, { lines: [...await savedLines(sc), { ...line, itemCode: 'Y' }] })).expect(204);
+      const added = (await detail(sc)).lines[1].id as number;
+      await (await save(creator.token, sc, { lines: (await savedLines(sc)).map(l => (l.id === lineId ? { ...l, quantity: 3 } : l)) })).expect(204);
+      await (await save(creator.token, sc, { lines: (await savedLines(sc)).filter(l => l.id !== added) })).expect(204);
       await attachContractFile(ds, sc);
-      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      await activateContract(app, ds, creator.token, sc);
       const version = await v();
       await cancel(creator.token, sc, version, '  Customer withdrew  ').expect(204);
       expect(await v()).toBe(version + 1);
@@ -402,7 +414,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['ORG_UNIT'] })], [u]);
       const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
       await attachContractFile(ds, sc);
-      await post(creator.token, `/sales-contracts/${sc}/activate`).expect(204);
+      await activateContract(app, ds, creator.token, sc);
       const v = (await detail(sc)).version as number;
 
       await ds.query(`CREATE FUNCTION oa61_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN

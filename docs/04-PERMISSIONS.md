@@ -21,7 +21,7 @@
 | Vai trò | Trách nhiệm |
 |---|---|
 | Sales | Tạo, sửa, chốt (`ACTIVE`), hủy HĐ theo `SALES_CONTRACT.CREATE` và scope. Chỉ định/đổi **Sales phụ trách HĐ** khi HĐ `DRAFT`, khóa từ `ACTIVE` (CT17). Người được chỉ định phải đang hoạt động và có `SALES_CONTRACT.CREATE`. Xem HĐ theo VIEW và scope hiệu lực. Ma trận khởi tạo cấp `PR.VIEW` với CREATOR, RESPONSIBLE, ASSIGNED. Xác nhận/từ chối Product được phép giao theo quy tắc dòng HĐ. |
-| PM | Tạo GIR từ dòng PR (Product kế thừa từ PR). Quyền đề xuất/xác nhận mã giao (`SALES_CONTRACT.PROPOSE_PRODUCT`/`CONFIRM_PRODUCT`) đã gỡ tại OA6.3a |
+| PM | Được chỉ định PM phụ trách HĐ khi thuộc nhóm `SC_RESPONSIBLE_PM`; người có `SALES_CONTRACT.ASSIGN_PM` chọn PM ngay trên form Create/Edit HĐ nháp (OA6.5a P4), API lưu HĐ không cho đổi PM khi thiếu quyền này. Tạo GIR từ dòng PR (Product kế thừa từ PR). Quyền đề xuất/xác nhận mã giao (`SALES_CONTRACT.PROPOSE_PRODUCT`/`CONFIRM_PRODUCT`) đã gỡ tại OA6.3a |
 | Quản lý kho | Phụ trách GI; duyệt GIR (một cấp); "Xác nhận hoàn thành xuất" GIR |
 Phân công duyệt các loại chứng từ khác giữ nguyên theo tài liệu này. GIR chỉ lập theo PR nguồn (A/C), một cấp duyệt; quyền tạo/sửa/duyệt PR, GIR và phạm vi kho áp dụng như nhau cho hàng bán và vật tư. **OA6.3b:** luồng `AVAILABLE_STOCK`, bước Sales nguồn và quyền `GIR.SALES_CONFIRM` đã gỡ.
 

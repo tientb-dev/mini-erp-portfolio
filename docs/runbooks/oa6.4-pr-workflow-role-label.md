@@ -1,6 +1,6 @@
 # OA6.4 – Chuẩn hóa nhãn workflow PR
 
-**Trạng thái:** Chờ BA ACCEPTED OA6.4. Thiết kế: [OA6.0 §4](oa6.0-current-state-review.md) (D04, D10-N). Branch `feat/document-business-refinement`.
+**Trạng thái:** BA ACCEPTED OA6.4 (2026-11-30). Thiết kế: [OA6.0 §4](oa6.0-current-state-review.md) (D04, D10-N). Branch `feat/document-business-refinement`.
 
 ## Thay đổi
 

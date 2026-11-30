@@ -1,3 +1,5 @@
+import { activateContract } from './test-utils';
+import { scBody } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -59,10 +61,10 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
     const { id: customerId } = (await post('/customers', { code: 'PD-CUSTOMER', name: 'Dossier fixture' }).expect(201)).body;
     productId = (await post('/products', { brandId: 1, partNumber: 'PD-PRODUCT', name: 'Dossier fixture',
       unitOfMeasureId: 1, isSerialTracked: false }).expect(201)).body.id;
-    salesContractId = (await post('/sales-contracts', { customerId, responsibleSalesUserId: actor,
-      lines: [{ itemCode: 'PD-PRODUCT', itemName: 'Dossier fixture', unitOfMeasureId: 1, quantity: 50 }] }).expect(201)).body.id;
+    salesContractId = (await post('/sales-contracts', scBody({ customerId, responsibleSalesUserId: actor,
+      lines: [{ itemCode: 'PD-PRODUCT', itemName: 'Dossier fixture', unitOfMeasureId: 1, quantity: 50 }] })).expect(201)).body.id;
     await attachContractFile(ds, salesContractId);
-    await post(`/sales-contracts/${salesContractId}/activate`).expect(204);
+    await activateContract(app, ds, admin, salesContractId);
     salesContractLineId = (await get(`/sales-contracts/${salesContractId}`).expect(200)).body.lines[0].id;
     types = await Promise.all(['A', 'B', 'C', 'D'].map(async code =>
       (await post('/dossier-types', { code: 'PD-' + code, name: 'Fixture ' + code }).expect(201)).body.id));

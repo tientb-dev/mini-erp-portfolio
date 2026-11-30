@@ -1,6 +1,6 @@
 # Handover OA6.5 – UI Hợp đồng bán
 
-Dành cho session mới triển khai OA6.5. Trạng thái tại lúc bàn giao: OA6.0–OA6.3c BA ACCEPTED, OA6.4 chờ BA ACCEPTED.
+Dành cho session mới triển khai OA6.5. Trạng thái tại lúc bàn giao: OA6.0–OA6.4 BA ACCEPTED (OA6.4: 2026-11-30).
 
 ## 1. Git
 

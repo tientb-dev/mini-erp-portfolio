@@ -1,15 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Collapse, IconButton, LinearProgress, List, ListItemButton, ListItemText, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Autocomplete, Box, Collapse, IconButton, LinearProgress, List, ListItemButton, ListItemText, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import ExpandAllIcon from '@mui/icons-material/KeyboardDoubleArrowDown';
 import CollapseAllIcon from '@mui/icons-material/KeyboardDoubleArrowUp';
 import { api, ApiError } from '../../services/api-client';
 import { fillMedia } from '../../config/theme';
-import { ActionResultDialog, ActiveChip, DetailTabs, ErrorAlert, FormDialog, ListPageLayout } from '../../shared/components';
+import { ActionResultDialog, ActiveChip, DetailTabs, ErrorAlert, FormDialog, ImpactConfirmDialog, ListPageLayout } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActivityHistoryTable, type ActivityEntry } from '../../shared/components/ActivityHistoryTable';
@@ -31,6 +31,29 @@ interface OrgUnit {
 const PATH = '/admin/org-units';
 const CODE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,49}$/;
 const label = (u: Pick<UnitRef, 'code' | 'name'>) => `${u.code} · ${u.name}`;
+
+/** Units from the root down to `id` (inclusive), from the loaded tree. */
+export function pathTo(nodes: OrgNode[], id: number | null): OrgNode[] {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const path: OrgNode[] = [];
+  for (let n = id === null ? undefined : byId.get(id); n && !path.includes(n); n = n.parentId === null ? undefined : byId.get(n.parentId)) path.unshift(n);
+  return path;
+}
+
+/** Depth-first tree order with depth, so a flat list reads like the tree. */
+export function treeOrder(children: Map<number | null, OrgNode[]>): { node: OrgNode; depth: number }[] {
+  const out: { node: OrgNode; depth: number }[] = [];
+  const walk = (parent: number | null, depth: number) => {
+    for (const node of [...(children.get(parent) ?? [])].sort((a, b) => a.code.localeCompare(b.code))) { out.push({ node, depth }); walk(node.id, depth + 1); }
+  };
+  walk(null, 0);
+  return out;
+}
+
+// F29: the page remounts per selected unit (AppShell keys pages by id), so the open branches live for the session here.
+let rememberedExpanded = new Set<number>();
+/** Test isolation only: forget the remembered open branches. */
+export const forgetOrgTreeState = () => { rememberedExpanded = new Set(); };
 
 /** Ids of `id` and every unit below it. */
 function subtree(children: Map<number | null, OrgNode[]>, id: number) {
@@ -56,7 +79,21 @@ export function OrgUnitsPage({ initialId }: { initialId?: number }) {
     return map;
   }, [nodes]);
   const [q, setQ] = useState('');
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [expanded, setExpandedState] = useState<Set<number>>(() => new Set(rememberedExpanded));
+  const setExpanded = (next: Set<number> | ((previous: Set<number>) => Set<number>)) => setExpandedState(previous => {
+    const value = typeof next === 'function' ? next(previous) : next;
+    rememberedExpanded = value;
+    return value;
+  });
+  // F29: a deep link or a selection always shows the selected unit: open its ancestors and bring it into view.
+  const revealed = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!initialId || !nodes.length || revealed.current === initialId) return;
+    revealed.current = initialId;
+    const ancestors = pathTo(nodes, initialId).slice(0, -1).map(n => n.id);
+    if (ancestors.some(id => !expanded.has(id))) setExpanded(previous => new Set([...previous, ...ancestors]));
+    requestAnimationFrame(() => document.querySelector(`[data-org-node="${initialId}"]`)?.scrollIntoView?.({ block: 'nearest' }));
+  }, [initialId, nodes]);
   const [dialog, setDialog] = useState<{ parentId: number | null } | { edit: OrgUnit }>();
   const [result, setResult] = useState<ActionResult>();
   const term = q.trim().toLowerCase();
@@ -83,7 +120,7 @@ export function OrgUnitsPage({ initialId }: { initialId?: number }) {
     .map(n => {
       const kids = (children.get(n.id) ?? []).filter(c => !shown || shown.has(c.id));
       return <Box key={n.id} component="li" sx={{ listStyle: 'none' }}>
-        <ListItemButton dense selected={n.id === initialId} onClick={() => navigate(`/org-units/${n.id}`)}
+        <ListItemButton dense selected={n.id === initialId} data-org-node={n.id} onClick={() => navigate(`/org-units/${n.id}`)}
           sx={{ pl: 1 + depth * 2, color: n.isActive ? undefined : 'text.disabled' }}>
           <IconButton size="small" edge="start" aria-label={t(open(n.id) ? 'orgUnits.collapse' : 'orgUnits.expand', { code: n.code })}
             sx={{ visibility: kids.length ? 'visible' : 'hidden', mr: 0.5 }} onClick={event => { event.stopPropagation(); toggle(n.id); }}>
@@ -147,9 +184,11 @@ export function OrgUnitsPage({ initialId }: { initialId?: number }) {
 /** F01: the native-looking tooltip only when the text is cut by the ellipsis. */
 function OverflowTooltip({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
+  // F30: measure through a ref; with enterDelay the event's currentTarget is already null when onOpen runs.
+  const ref = useRef<HTMLSpanElement>(null);
   return <Tooltip title={text} open={open} onClose={() => setOpen(false)} enterDelay={400}
-    onOpen={event => { const el = event.currentTarget as HTMLElement; setOpen(el.scrollWidth > el.clientWidth); }}>
-    <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Box>
+    onOpen={() => { const el = ref.current; setOpen(Boolean(el && el.scrollWidth > el.clientWidth)); }}>
+    <Box ref={ref} component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</Box>
   </Tooltip>;
 }
 
@@ -240,7 +279,20 @@ function OrgUnitDialog({ nodes, subtreeOf, unit, parentId, onClose, onSaved, onF
     || value.headUserId !== (unit?.headUserId ?? null);
   // Active units only, and never the unit itself or its subtree (cycle); the server re-checks both.
   const blocked = unit ? subtreeOf(unit.id) : new Set<number>();
-  const options = nodes.filter(n => !blocked.has(n.id) && (n.isActive || n.id === value.parentId));
+  const children = useMemo(() => {
+    const map = new Map<number | null, OrgNode[]>();
+    for (const n of nodes) map.set(n.parentId, [...(map.get(n.parentId) ?? []), n]);
+    return map;
+  }, [nodes]);
+  const pathLabel = (id: number | null) => pathTo(nodes, id).map(n => n.code).join(' › ');
+  // F17: tree order with depth and path; same validity rules as before (no self/subtree; inactive only if already the parent).
+  type ParentOption = { id: number | null; code: string; name: string; depth: number; path: string; isActive: boolean };
+  // Stable identities: a new option object per render would reset the typed search text (Autocomplete sees a new value).
+  const parentOptions = useMemo<ParentOption[]>(() => [{ id: null, code: '', name: t('orgUnits.root'), depth: 0, path: '', isActive: true },
+    ...treeOrder(children).filter(({ node }) => !blocked.has(node.id) && (node.isActive || node.id === unit?.parent?.id))
+      .map(({ node, depth }) => ({ id: node.id, code: node.code, name: node.name, depth, isActive: node.isActive,
+        path: pathTo(nodes, node.parentId).map(n => n.code).join(' › ') }))], [children, nodes, unit?.id, unit?.parent?.id, t]);
+  const optionLabel = (o: ParentOption) => o.id === null ? o.name : label(o);
   const action = t(unit ? 'doc.saveEdit' : 'master.addAction');
   const target = () => label({ code: value.code.trim(), name: value.name.trim() });
   const save = useMutation({
@@ -264,6 +316,7 @@ function OrgUnitDialog({ nodes, subtreeOf, unit, parentId, onClose, onSaved, onF
   };
   const ready = !issues.code && !issues.name && !issues.description;
   const shownIssue = (key: keyof typeof issues) => (touched || save.isError) ? issues[key] : undefined;
+  const branch = blocked;
   const parentName = (id: number | null) => { const p = nodes.find(n => n.id === id); return p ? label(p) : t('orgUnits.root'); };
   const edit = (changes: Partial<typeof value>) => { setValue({ ...value, ...changes }); setTouched(true); save.reset(); };
   const title = unit ? t('master.edit', { name: t('orgUnits.entity') }) : parentId ? t('orgUnits.addChildTitle') : t('master.create', { name: t('orgUnits.entity') });
@@ -278,14 +331,26 @@ function OrgUnitDialog({ nodes, subtreeOf, unit, parentId, onClose, onSaved, onF
               error={Boolean(shownIssue('code'))} helperText={shownIssue('code')} onChange={e => edit({ code: e.target.value })} />}</DocumentFormCell>
           <DocumentFormCell span={8}><TextField fullWidth size="small" required label={t('orgUnits.name')} value={value.name} disabled={save.isPending}
             error={Boolean(shownIssue('name'))} helperText={shownIssue('name')} onChange={e => edit({ name: e.target.value })} /></DocumentFormCell>
-          <DocumentFormCell span={6}><TextField select fullWidth size="small" label={t('orgUnits.parent')} value={value.parentId ?? ''} disabled={save.isPending}
-            onChange={e => edit({ parentId: e.target.value === '' ? null : Number(e.target.value) })}>
-            <MenuItem value="">{t('orgUnits.root')}</MenuItem>
-            {options.map(n => <MenuItem key={n.id} value={n.id}>{label(n)}</MenuItem>)}
-          </TextField></DocumentFormCell>
+          <DocumentFormCell span={6}><Autocomplete size="small" disableClearable options={parentOptions} disabled={save.isPending}
+            value={parentOptions.find(o => o.id === value.parentId) ?? parentOptions[0]} getOptionLabel={optionLabel}
+            isOptionEqualToValue={(a, b) => a.id === b.id} noOptionsText={t('orgUnits.parentNoMatch')}
+            filterOptions={(list, { inputValue }) => {
+              const q = inputValue.trim().toLocaleLowerCase();
+              return !q ? list : list.filter(o => [o.code, o.name, o.path].some(v => v.toLocaleLowerCase().includes(q)));
+            }}
+            onChange={(_e, o) => edit({ parentId: o.id })}
+            renderOption={({ key, ...props }, o) => <li key={key} {...props}>
+              <Box sx={{ pl: o.depth * 2, minWidth: 0, width: '100%' }} title={optionLabel(o)}>
+                <Typography variant="body2" noWrap>{optionLabel(o)}{!o.isActive && ` (${t('orgUnits.inactiveMark')})`}</Typography>
+                {o.path && <Typography variant="caption" color="text.secondary" noWrap component="div">{o.path}</Typography>}
+              </Box>
+            </li>}
+            renderInput={params => <TextField {...params} label={t('orgUnits.parent')} placeholder={t('orgUnits.parentSearch')}
+              helperText={value.parentId ? pathLabel(value.parentId) : undefined} />} /></DocumentFormCell>
           <DocumentFormCell span={6}>{unit
+            // F34: an unset head reads "Chưa chỉ định" instead of an empty box.
             ? <TextField select fullWidth size="small" label={t('orgUnits.head')} value={value.headUserId ?? ''} disabled={save.isPending}
-                helperText={t('orgUnits.headPending')} onChange={e => edit({ headUserId: e.target.value === '' ? null : Number(e.target.value) })}>
+                slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} helperText={t('orgUnits.headPending')} onChange={e => edit({ headUserId: e.target.value === '' ? null : Number(e.target.value) })}>
                 <MenuItem value="">{t('orgUnits.headNone')}</MenuItem>
                 {headOptions.map(m => <MenuItem key={m.id} value={m.id}>{personLabel(m)}</MenuItem>)}
               </TextField>
@@ -297,13 +362,21 @@ function OrgUnitDialog({ nodes, subtreeOf, unit, parentId, onClose, onSaved, onF
           </Stack></DocumentFormCell>}
         </DocumentFormGrid>
       </FormDialog>
-      {confirmMove && unit && <FormDialog title={t('orgUnits.moveTitle')} description={label(unit)} submitLabel={t('orgUnits.moveConfirm')} submitAction="confirm"
-        pending={save.isPending} canSubmit error={null} onClose={() => setConfirmMove(false)} onSubmit={() => save.mutate()}>
-        <Stack spacing={1}>
-          <Typography variant="body2">{t('orgUnits.moveFromTo', { from: parentName(unit.parent?.id ?? null), to: parentName(value.parentId) })}</Typography>
-          <Typography variant="body2" color="warning.main">{t('orgUnits.moveWarning')}</Typography>
-        </Stack>
-      </FormDialog>}
+      {confirmMove && unit && <ImpactConfirmDialog title={t('orgUnits.moveTitle')} target={label(unit)}
+        summary={[t('orgUnits.moveSummary'), (value.name.trim() !== unit.name || value.description !== (unit.description ?? '') || value.headUserId !== unit.headUserId) && t('orgUnits.moveInfo')]}
+        note={t('orgUnits.moveWarning')} noteSeverity="warning"
+        sections={[
+          { key: 'position', title: t('orgUnits.movePosition'), content: <Stack spacing={0.5} data-move-position>
+            <Typography variant="body2"><b>{t('orgUnits.moveBefore')}:</b> {[pathLabel(unit.parent?.id ?? null) || t('orgUnits.root'), unit.code].join(' › ')}</Typography>
+            <Typography variant="body2"><b>{t('orgUnits.moveAfter')}:</b> {[pathLabel(value.parentId) || t('orgUnits.root'), unit.code].join(' › ')}</Typography>
+            <Typography variant="body2" color="text.secondary">{t('orgUnits.moveFromTo', { from: parentName(unit.parent?.id ?? null), to: parentName(value.parentId) })}</Typography>
+          </Stack> },
+          { key: 'branch', title: t('orgUnits.moveBranch'), content: <Typography variant="body2" data-move-branch>
+            {t('orgUnits.moveBranchCounts', { units: branch.size - 1, members: [...branch].reduce((sum, id) => sum + (nodes.find(n => n.id === id)?.memberCount ?? 0), 0) })}
+          </Typography> },
+        ]}
+        submitLabel={t('orgUnits.moveConfirm')} submitAction="confirm" pending={save.isPending}
+        onConfirm={() => save.mutate()} onClose={() => setConfirmMove(false)} />}
     </>
   );
 }

@@ -99,16 +99,18 @@ async function fetchPeople(url: string, signal: AbortSignal, type?: PersonPageTy
   return api<Page>(url, { signal });
 }
 
-export function PersonPickerField({ label, path, pageType, id, fieldId, name, onChange, required, disabled, warning }: {
+export function PersonPickerField({ label, path, pageType, id, fieldId, name, onChange, required, disabled, warning, error, helperText, placeholder }: {
   label: string; path: string; fieldId?: string; pageType?: PersonPageType; id: string; name?: string | null;
   onChange: (id: string, name: string) => void; required?: boolean; disabled?: boolean; warning?: string;
+  /** Field validation (red border, label and helper) instead of the warning alert. */ error?: string;
+  helperText?: string; placeholder?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return <Stack spacing={0.5}>
     {disabled ? <ReadOnlyField id={fieldId} label={label} value={name || (id ? '#' + id : '')} /> :
-    <TextField id={fieldId} label={label} value={name || (id ? '#' + id : '')} required={required}
-      placeholder={t('assignmentUi.open', { label: label.toLocaleLowerCase('vi') })} slotProps={{ input: { readOnly: true,
+    <TextField id={fieldId} label={label} value={name || (id ? '#' + id : '')} required={required} error={Boolean(error)} helperText={error ?? helperText}
+      placeholder={placeholder ?? t('assignmentUi.open', { label: label.toLocaleLowerCase('vi') })} slotProps={{ input: { readOnly: true,
         endAdornment: <InputAdornment position="end">
           {id && pageType !== 'reassign' && <Tooltip title={t('assignmentUi.clearHint')}><IconButton size="small" aria-label={t('assignmentUi.clear', { label })}
             onClick={() => onChange('', '')}><Close fontSize="small" /></IconButton></Tooltip>}

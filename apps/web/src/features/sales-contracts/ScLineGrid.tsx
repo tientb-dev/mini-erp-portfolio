@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Checkbox, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import Search from '@mui/icons-material/Search';
 import { DuplicateCodeWarning, findDuplicateCodeRows, FormDialog, GridText, ScrollTable } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
+import { BulkDeleteRows } from '../../shared/components/BulkDeleteRows';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { ValidationMessage, ValidationTooltip } from '../../shared/components/DocumentValidation';
 import { ProductPicker, type PickerProduct } from '../../shared/components/ProductPicker';
@@ -40,6 +41,22 @@ export function firstIssue(lines: ScDraftLine[], issues: Map<string, LineIssues>
   return undefined;
 }
 
+/** Name, requirement and note: compact in the row; focused, the field floats above the rows below (up to 8 lines) so long text is readable and editable. */
+function LongText({ id, value, label, max, error, onChange }: {
+  id: string; value: string; label: string; max: number; error: boolean; onChange: (value: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return <Box sx={{ position: 'relative', height: 40 }}>
+    <TextField id={id} size="small" fullWidth multiline maxRows={focused ? 8 : 1} value={value} error={error}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      slotProps={{ htmlInput: { maxLength: max, 'aria-label': label } }}
+      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: focused ? 6 : 'auto', bgcolor: 'background.paper', borderRadius: 1,
+        boxShadow: focused ? 4 : 'none', // Same 40px as the one-line cells: the theme pads multiline root and textarea separately.
+        '& .MuiInputBase-root.MuiInputBase-multiline': { p: '9px 12px', minHeight: 40, boxSizing: 'border-box' }, '& .MuiInputBase-root.MuiInputBase-multiline textarea.MuiInputBase-input': { padding: 0, lineHeight: '22px' }, '& textarea': focused ? { overflow: 'auto' } : { overflow: 'hidden !important', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } }}
+      onChange={e => onChange(e.target.value)} />
+  </Box>;
+}
+
 /**
  * HĐ items grid (COMMON-EDITABLE-GRID-001/002): one row per line, typed in place; changes only touch editor state. The
  * magnifier fills code, name, requirement and UoM from the catalog (no FK is kept, S05) and keeps quantity and note.
@@ -51,6 +68,9 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
   const [picking, setPicking] = useState<number | null>(null);
   const [overwrite, setOverwrite] = useState<{ index: number; item: PickerProduct } | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const live = new Set([...selected].filter(key => lines.some(l => l.key === key))); // rows removed elsewhere drop out
+  const toggle = (key: string, on: boolean) => setSelected(previous => { const next = new Set(previous); if (on) next.add(key); else next.delete(key); return next; });
   const duplicates = findDuplicateCodeRows(lines.map((line, i) => ({ id: i, itemCode: line.itemCode })));
   const issueCount = [...issues.values()].reduce((n, row) => n + Object.keys(row).length, 0);
   const set = (index: number, patch: Partial<ScDraftLine>) => onChange?.(lines.map((line, i) => (i === index ? { ...line, ...patch } : line)));
@@ -70,6 +90,8 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
     return issue ? <ValidationTooltip title={t(issue, { defaultValue: issue })}>{input(true)}</ValidationTooltip> : input(false);
   };
   const text = (line: ScDraftLine, index: number, field: 'itemCode' | 'itemName' | 'itemDescription' | 'note', max: number, label: string) =>
+    field !== 'itemCode' ? cell(line, index, field, error => <LongText id={cellId(line.key, field)} value={line[field]} max={max} error={error}
+      label={`${label} ${index + 1}`} onChange={value => set(index, { [field]: value })} />) :
     cell(line, index, field, error => <TextField id={cellId(line.key, field)} size="small" fullWidth value={line[field]} error={error}
       slotProps={{ htmlInput: { maxLength: max, 'aria-label': `${label} ${index + 1}` },
         ...(field === 'itemCode' && { input: { endAdornment: <InputAdornment position="end" sx={{ gap: 0.25 }}>
@@ -79,15 +101,20 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
         </InputAdornment> } }) }}
       onChange={e => set(index, { [field]: e.target.value })} />);
 
-  const widths = [52, 230, 260, 240, 130, 130, 200, ...(editable ? [64] : [])];
+  const widths = [...(editable ? [52] : []), 52, 210, 320, 320, 120, 120, 280, ...(editable ? [100] : [])];
   return <Stack spacing={1}>
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minHeight: 36 }}>
       <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>{t('scDoc.lineCount', { count: lines.length })}</Typography>
       <Stack sx={{ flex: 1, minWidth: 0 }}>{editable && <ValidationMessage warning={issueCount > 0}>{issueCount > 0 ? t('scDoc.lineErrors', { count: issueCount }) : ''}</ValidationMessage>}</Stack>
+      {editable && <BulkDeleteRows selected={live} onDelete={keys => { onChange?.(lines.filter(l => !keys.has(l.key))); setSelected(new Set()); }} />}
       {editable && <ActionButton action="add" onClick={add}>{t('scDoc.addLine')}</ActionButton>}
     </Stack>
     <ScrollTable label={t('scDoc.tabLines')} columnWidths={widths} maxHeight="clamp(200px, calc(100dvh - 380px), 640px)">
       <TableHead><TableRow>
+        {editable && <TableCell padding="checkbox"><Checkbox size="small" disabled={!lines.length}
+          checked={lines.length > 0 && live.size === lines.length} indeterminate={live.size > 0 && live.size < lines.length}
+          slotProps={{ input: { 'aria-label': t('scDoc.selectAll') } }}
+          onChange={e => setSelected(e.target.checked ? new Set(lines.map(l => l.key)) : new Set())} /></TableCell>}
         <TableCell align="right">{t('scDoc.lineNo')}</TableCell>
         <TableCell>{t('scDoc.itemCode')}{editable && ' *'}</TableCell>
         <TableCell>{t('scDoc.itemName')}{editable && ' *'}</TableCell>
@@ -102,7 +129,9 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
           <Typography variant="body2" color="text.secondary">{t(editable ? 'scDoc.noLinesEdit' : 'scDoc.noLines')}</Typography>
         </TableCell></TableRow>}
         {lines.map((line, index) => editable ? (
-          <TableRow key={line.key} sx={{ '& td': { py: '4px' } }}>
+          <TableRow key={line.key} selected={live.has(line.key)} sx={{ '& td': { py: '4px' }, '& td:not([data-grid-actions])': { overflow: 'visible' } }}>
+            <TableCell padding="checkbox"><Checkbox size="small" checked={live.has(line.key)}
+              slotProps={{ input: { 'aria-label': t('scDoc.selectLine', { n: index + 1 }) } }} onChange={e => toggle(line.key, e.target.checked)} /></TableCell>
             <TableCell align="right">{index + 1}</TableCell>
             <TableCell>{text(line, index, 'itemCode', 100, t('scDoc.itemCode'))}</TableCell>
             <TableCell>{text(line, index, 'itemName', 300, t('scDoc.itemName'))}</TableCell>

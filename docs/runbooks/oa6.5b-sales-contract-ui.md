@@ -30,3 +30,18 @@
 3. Grid ở 1366 cuộn ngang (tổng độ rộng cột ~1300px) để không ép cột hẹp; cột Thao tác sticky phải.
 4. Xóa dòng dùng Confirm Dialog (giống PR), chỉ đổi state editor.
 5. File vừa chọn nhưng chưa lưu tải về từ bản cục bộ trên trình duyệt (chưa có API tải file staging HĐ).
+
+## 5. UI Polish (BA review 12 screenshot tại `23b8e7f`, chấp nhận 6 deviation §4)
+
+| Mã | Xử lý |
+|---|---|
+| F01 | Độ rộng cột theo BA (160/180/280/220/160/130/150/80/110/120), nội dung dài có tooltip (`GridText`); Trạng thái cố định phải (`common-grid-actions`, grid render đủ cột bằng `columnBufferPx`), nên đứng cuối sau Ngày tạo; placeholder “Tìm kiếm hợp đồng...”. |
+| F02 | Cột Tên/Mô tả/Ghi chú 320/320/280, Thao tác 100; Tên/Mô tả/Ghi chú một dòng 40px, khi focus nổi lên trên các dòng dưới (tối đa 8 dòng) để xem/sửa đầy đủ, không đổi chiều cao dòng; checkbox chọn dòng + `BulkDeleteRows` (chỉ đổi state editor); View không có checkbox/thao tác. |
+| F03 | “Phân công lại” dạng text primary kèm icon, cùng hàng label PM, căn phải; ô PM giữ đủ rộng; Edit/View cùng bố cục. |
+| F04 | Sales: viền/label/helper đỏ (`PersonPickerField` thêm `error`/`helperText`), không còn Alert vàng; PM chưa chọn có chú thích “Bắt buộc khi chốt”; thiếu PM/file khi chốt báo tại trường. |
+| F05 | Đổi “Mã PR”. Ngày trống do seed-demo không truyền ngày (mapping API đúng): seed bổ sung ngày đề nghị/ngày cần hàng; giá trị trống hiển thị “—” muted. |
+| F06 | “Chưa có đơn vị” muted (`ReadOnlyField muted`); placeholder “Chọn Sales phụ trách”, “Chọn PM phụ trách” (`PersonPickerField placeholder`); file đã đính kèm chỉ hiện dung lượng; lý do khóa Hủy: “Không thể hủy hợp đồng do đang được sử dụng trong chứng từ khác.” |
+
+Kiểm thử: Vitest web 213/213 (HĐ thêm kiểm xóa hàng loạt, lỗi trường Sales, chú thích PM); web build, API build, `git diff --check` đạt. Screenshot `docs/screenshots/oa6.5b-polish/`: `01-list-1366`, `02-lines-edit-1366`, `03-lines-edit-1920`, `04-view-reassign-pm-1366`, `05-validation-general-1366`, `06-tab-pr-1366`.
+
+Deviation polish: (1) Mã HĐ chưa cố định trái – DataGrid (bản community, cuộn ảo) không giữ được cột sticky trái; Trạng thái cố định phải nên chuyển ra cuối. (2) seed-demo dùng số hợp đồng sinh mỗi lần chạy (`HD-DEMO-xxxxxxxx`) để chạy lại được với ràng buộc unique. (3) Common chỉ mở rộng tùy chọn, không đổi mặc định: `PersonPickerField` (`error`, `helperText`, `placeholder`), `ReadOnlyField` (`muted`), `OwnerOrgUnitField` dùng `muted` cho “Chưa có đơn vị” (cũng áp dụng ở PR).

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Link, Stack } from '@mui/material';
+import { Box, Link, Stack } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
@@ -26,20 +26,22 @@ export function ScPrsTab({ contractId, documentNumber, canCreate }: { contractId
   const [page, setPage] = useState({ page: 0, pageSize: 25 });
   const params = useMemo(() => new URLSearchParams({ salesContractId: String(contractId), page: String(page.page + 1), size: String(page.pageSize) }), [contractId, page]);
   const prs = useServerList<PrRow>('/purchase-requisitions', params);
-  const date = (v: string | null) => (v ? formatDocumentDate(v, i18n.language) : '');
+  // A value the PR does not have yet reads as a muted dash, not as data.
+  const dash = <Box component="span" sx={{ color: 'text.disabled' }}>—</Box>;
+  const date = (v: string | null) => (v ? formatDocumentDate(v, i18n.language) : dash);
   const columns: GridColDef<PrRow>[] = [
-    { field: 'documentNumber', headerName: t('pr.number'), width: 160, sortable: false,
+    { field: 'documentNumber', headerName: t('scDoc.prCode'), width: 160, sortable: false,
       renderCell: p => <Link component={RouterLink} to={pagePath('purchaseRequisitions', p.row.id)}>{p.value}</Link> },
-    { field: 'name', headerName: t('scDoc.prName'), flex: 1, minWidth: 180, sortable: false },
+    { field: 'name', headerName: t('scDoc.prName'), flex: 1, minWidth: 180, sortable: false, renderCell: p => p.value || dash },
     { field: 'category', headerName: t('pr.category'), width: 110, sortable: false, valueFormatter: (v: string) => t(`category.${v}`) },
     { field: 'requesterName', headerName: t('scDoc.prRequester'), width: 160, sortable: false },
-    { field: 'requisitionDate', headerName: t('scDoc.prDate'), width: 120, sortable: false, valueFormatter: date },
-    { field: 'requiredDate', headerName: t('scDoc.prRequired'), width: 120, sortable: false, valueFormatter: date },
+    { field: 'requisitionDate', headerName: t('scDoc.prDate'), width: 120, sortable: false, renderCell: p => date(p.value) },
+    { field: 'requiredDate', headerName: t('scDoc.prRequired'), width: 120, sortable: false, renderCell: p => date(p.value) },
     { field: 'total', headerName: t('scDoc.prTotal'), width: 150, type: 'number', sortable: false,
-      valueFormatter: (v: string | null, row) => (v == null ? '' : displayDocumentNumber(String(v), i18n.language, row.currencyDecimalPlaces ?? 0, true)) },
+      renderCell: p => (p.value == null ? dash : displayDocumentNumber(String(p.value), i18n.language, p.row.currencyDecimalPlaces ?? 0, true)) },
     { field: 'currencyCode', headerName: t('scDoc.prCurrency'), width: 90, sortable: false },
     { field: 'approvalStatus', headerName: t('common.status'), width: 150, sortable: false, renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    { field: 'assignedApproverName', headerName: t('scDoc.prAssignee'), width: 170, sortable: false },
+    { field: 'assignedApproverName', headerName: t('scDoc.prAssignee'), width: 170, sortable: false, renderCell: p => p.value || dash },
   ];
   const createPath = `${pagePath('purchaseRequisitions')}/new?` + new URLSearchParams({ salesContractId: String(contractId), salesContractNumber: documentNumber });
   return <Stack spacing={1.5}>

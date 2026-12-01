@@ -51,6 +51,9 @@ async function main() {
     await ds.query(`INSERT INTO tax_rates (code, name, rate) VALUES ('DEMO-ZERO', 'Demo zero tax', 0) ON CONFLICT (code) DO NOTHING`);
     const taxRateId = (await one("SELECT id FROM tax_rates WHERE code = 'DEMO-ZERO'", [])).id;
     const prPricing = { supplierId: supplier, taxRateId, unitPrice: '100000' };
+    // OA6.5b F05: demo PRs carry their business dates (requisition today, goods needed in 30 days).
+    const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const prDates = { requisitionDate: iso(0), requiredDate: iso(30) };
 
     const salesUser = await identity.loadCurrentUser(await userId('sales'));
     if (!salesUser) throw new Error('Seed the active demo Sales user first');
@@ -75,7 +78,7 @@ async function main() {
     // OA6.5a: created and activated in one save (Chốt from the Create page); the PM must be in SC_RESPONSIBLE_PM.
     const sc = await sales.create(creator, { requestKey: randomUUID(), intent: 'ACTIVATE', name: 'Cung cấp thiết bị mạng văn phòng (demo)',
       customerId: customer, responsibleSalesUserId: salesUser.id, responsiblePmUserId: await userId('pm'),
-      contractDate: new Date().toISOString().slice(0, 10), externalNumber: 'HD-DEMO-001', file: { fileId: contractFile.id, session }, lines: [
+      contractDate: new Date().toISOString().slice(0, 10), externalNumber: 'HD-DEMO-' + randomUUID().slice(0, 8).toUpperCase(), file: { fileId: contractFile.id, session }, lines: [
         { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
         { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
       ] });
@@ -83,7 +86,7 @@ async function main() {
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
       { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition' });
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(pr.id);
     const prLines = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
     const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
@@ -98,7 +101,7 @@ async function main() {
     const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
       { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition' });
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(stockPr.id);
     const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
     const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));

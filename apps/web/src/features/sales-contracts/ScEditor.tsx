@@ -2,7 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import EditOutlined from '@mui/icons-material/EditOutlined';
 import { api, ApiError, catalogSelectionPath } from '../../services/api-client';
 import { ActionResultDialog, DetailPageLayout, DetailTabs, FormDialog, PageBreadcrumbs } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
@@ -269,15 +270,17 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
       {headerErrors[field] && <Typography variant="caption" color="error">{headerErrors[field]}</Typography>}</Stack>
     : readonly(t(`scDoc.${field}`), date(d?.[field]));
 
-  const pmField = pmEditable
-    ? <PersonPickerField fieldId="sc-pm" label={t('scDoc.pm')} path={candidates('PM')} id={form.pmId} name={form.pmName}
-        warning={headerErrors.responsiblePmUserId ?? (pmCheck.isSuccess && !pmCheck.isFetching && pmCheck.data === null ? t('errors.PR_PM_NOT_ELIGIBLE') : undefined)}
-        onChange={(pmId, pmName) => change({ pmId, pmName, ...(!pmId && { pmReason: '' }) })} />
-    : <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>{readonly(t('scDoc.pm'), d?.responsiblePmName, false, 'sc-pm')}</Box>
-        {d?.status === 'ACTIVE' && can(ASSIGN_PM) && <ActionButton action="edit" variant="outlined" sx={{ mt: 0.25, flexShrink: 0 }} onClick={() => setPmDialog(true)}>
-          {t('scDoc.reassignPm')}</ActionButton>}
-      </Stack>;
+  const pmIneligible = pmCheck.isSuccess && !pmCheck.isFetching && pmCheck.data === null ? t('errors.PR_PM_NOT_ELIGIBLE') : undefined;
+  // F03: the reassign action sits on the label line, right-aligned, so the field keeps its full width in Edit and View.
+  const pmField = <Box sx={{ position: 'relative' }}>
+    {pmEditable
+      ? <PersonPickerField fieldId="sc-pm" label={t('scDoc.pm')} path={candidates('PM')} id={form.pmId} name={form.pmName} placeholder={t('scDoc.pickPm')}
+          error={headerErrors.responsiblePmUserId ?? pmIneligible} helperText={form.pmId ? undefined : t('scDoc.requiredOnActivate')}
+          onChange={(pmId, pmName) => change({ pmId, pmName, ...(!pmId && { pmReason: '' }) })} />
+      : readonly(t('scDoc.pm'), d?.responsiblePmName, false, 'sc-pm')}
+    {d?.status === 'ACTIVE' && can(ASSIGN_PM) && <Button size="small" startIcon={<EditOutlined fontSize="small" />} onClick={() => setPmDialog(true)}
+      sx={{ position: 'absolute', top: -10, right: 0, minHeight: 0, py: 0.25, px: 0.75 }}>{t('scDoc.reassign')}</Button>}
+  </Box>;
 
   const fileField = <Stack spacing={0.25} id="sc-file" tabIndex={-1} sx={{ outline: 'none' }}>
     <Typography variant="caption" sx={{ fontWeight: 600, color: headerErrors.file ? 'error.main' : 'text.secondary' }}>{t('scDoc.file')}</Typography>
@@ -295,7 +298,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
         }} />
     </Box>
     <Typography variant="caption" color={headerErrors.file ? 'error' : 'text.secondary'}>
-      {headerErrors.file ?? [form.file && fileSize(form.file.size), editable && t('scDoc.fileHint')].filter(Boolean).join(' · ')}</Typography>
+      {headerErrors.file ?? (form.file ? fileSize(form.file.size) : editable ? t('scDoc.fileHint') : '')}</Typography>
     <ErrorAlert error={upload.error} />
   </Stack>;
 
@@ -317,8 +320,8 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     <DocumentFormCell span={3}>{dateField('expectedDeliveryDate', false)}</DocumentFormCell>
 
     <DocumentFormCell span={4}>{editable ? <PersonPickerField fieldId="sc-sales" required label={t('sc.responsibleSales')} path={candidates('SALES')}
-      id={form.salesId} name={form.salesName}
-      warning={headerErrors.responsibleSalesUserId ?? (salesCheck.isSuccess && !salesCheck.isFetching && salesCheck.data === null ? t('errors.RESPONSIBLE_SALES_INVALID') : undefined)}
+      id={form.salesId} name={form.salesName} placeholder={t('scDoc.pickSales')}
+      error={headerErrors.responsibleSalesUserId ?? (salesCheck.isSuccess && !salesCheck.isFetching && salesCheck.data === null ? t('errors.RESPONSIBLE_SALES_INVALID') : undefined)}
       onChange={(salesId, salesName) => change({ salesId, salesName })} /> : readonly(t('sc.responsibleSales'), d?.responsibleSalesName)}</DocumentFormCell>
     <DocumentFormCell span={4}><Stack spacing={1}>{pmField}
       {needsPmReason && <TextField id="sc-pmReason" required label={t('scDoc.pmReason')} value={form.pmReason} {...err('pmReason')}

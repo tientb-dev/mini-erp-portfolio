@@ -587,7 +587,7 @@ const vi = {
     confirmActivate: 'Xác nhận chốt hợp đồng', activateEffect: 'Sau khi chốt, thông tin chung, hàng hóa và file bị khóa; hợp đồng không quay lại Nháp. PR và đề nghị xuất chỉ tạo được từ hợp đồng đã chốt.',
     activateNew: 'Hợp đồng mới sẽ được tạo và chốt ngay.',
     confirmCancel: 'Xác nhận hủy hợp đồng', cancelEffect: 'Hợp đồng chuyển sang Đã hủy, không dùng được cho PR/đề nghị xuất và không hoàn tác được.', cancelReason: 'Lý do hủy',
-    cancelBlocked: { NOT_ALLOWED: 'Bạn không có quyền hủy hợp đồng này.', INVALID_STATUS: 'Hợp đồng đã hủy.', SALES_CONTRACT_IN_USE: 'Không hủy được: hợp đồng đang được PR hoặc đề nghị xuất chưa hủy tham chiếu.' },
+    cancelBlocked: { NOT_ALLOWED: 'Bạn không có quyền hủy hợp đồng này.', INVALID_STATUS: 'Hợp đồng đã hủy.', SALES_CONTRACT_IN_USE: 'Không thể hủy hợp đồng do đang được sử dụng trong chứng từ khác.' },
     result: {
       create: 'Đã tạo hợp đồng {{number}}.', save: 'Đã lưu hợp đồng {{number}}.', activate: 'Đã chốt hợp đồng {{number}}.', cancel: 'Đã hủy hợp đồng {{number}}.',
       saveFailed: 'Không thể lưu hợp đồng {{number}}.', activateFailed: 'Không thể chốt hợp đồng {{number}}.', cancelFailed: 'Không thể hủy hợp đồng {{number}}.',
@@ -595,7 +595,7 @@ const vi = {
     },
     statusAfter: 'Hợp đồng chuyển sang trạng thái {{status}}.',
     emptyCreate: 'Chưa có hợp đồng bán phù hợp. Bấm "Tạo hợp đồng" để tạo mới.', dateFrom: 'Ngày HĐ từ', dateTo: 'Ngày HĐ đến', invalidRange: 'Ngày bắt đầu không được sau ngày kết thúc.',
-    createPr: 'Tạo PR', search: 'Nhập mã HĐ, số hợp đồng, tên hợp đồng hoặc khách hàng', createdAt: 'Ngày tạo',
+    createPr: 'Tạo PR', search: 'Tìm kiếm hợp đồng...', prCode: 'Mã PR', selectAll: 'Chọn tất cả dòng', selectLine: 'Chọn dòng {{n}}', requiredOnActivate: 'Bắt buộc khi chốt', pickSales: 'Chọn Sales phụ trách', pickPm: 'Chọn PM phụ trách', reassign: 'Phân công lại', createdAt: 'Ngày tạo',
     prRequester: 'Người đề nghị', prDate: 'Ngày đề nghị', prRequired: 'Ngày cần hàng', prTotal: 'Tổng thanh toán', prCurrency: 'Tiền tệ', prAssignee: 'Người đang xử lý', prName: 'Tên PR',
     noteLabel: 'Nội dung ghi chú', sendNote: 'Gửi ghi chú', noNotes: 'Chưa có ghi chú.',
     history: {
@@ -1294,7 +1294,7 @@ const en: typeof vi = {
     confirmActivate: 'Confirm activation', activateEffect: 'Once active, the header, items and file are locked and the contract never returns to Draft. PRs and issue requests need an active contract.',
     activateNew: 'The new contract is created and activated at once.',
     confirmCancel: 'Confirm cancellation', cancelEffect: 'The contract becomes Canceled, cannot be used for PRs or issue requests, and this cannot be undone.', cancelReason: 'Reason',
-    cancelBlocked: { NOT_ALLOWED: 'You may not cancel this contract.', INVALID_STATUS: 'The contract is canceled.', SALES_CONTRACT_IN_USE: 'Cannot cancel: a PR or issue request that is not canceled references this contract.' },
+    cancelBlocked: { NOT_ALLOWED: 'You may not cancel this contract.', INVALID_STATUS: 'The contract is canceled.', SALES_CONTRACT_IN_USE: 'The contract cannot be canceled because another document uses it.' },
     result: {
       create: 'Contract {{number}} created.', save: 'Contract {{number}} saved.', activate: 'Contract {{number}} activated.', cancel: 'Contract {{number}} canceled.',
       saveFailed: 'Could not save contract {{number}}.', activateFailed: 'Could not activate contract {{number}}.', cancelFailed: 'Could not cancel contract {{number}}.',
@@ -1302,7 +1302,7 @@ const en: typeof vi = {
     },
     statusAfter: 'The contract is now {{status}}.',
     emptyCreate: 'No matching sales contracts. Use "New contract" to create one.', dateFrom: 'Contract date from', dateTo: 'Contract date to', invalidRange: 'The start date must not be after the end date.',
-    createPr: 'New PR', search: 'Enter contract ID, number, name or customer', createdAt: 'Created',
+    createPr: 'New PR', search: 'Search contracts...', prCode: 'PR ID', selectAll: 'Select all lines', selectLine: 'Select line {{n}}', requiredOnActivate: 'Required to activate', pickSales: 'Choose responsible sales', pickPm: 'Choose responsible PM', reassign: 'Reassign', createdAt: 'Created',
     prRequester: 'Requester', prDate: 'Requisition date', prRequired: 'Required date', prTotal: 'Total', prCurrency: 'Currency', prAssignee: 'Current handler', prName: 'PR name',
     noteLabel: 'Note', sendNote: 'Send note', noNotes: 'No notes yet.',
     history: {

@@ -84,7 +84,7 @@ function ScListView() {
   const columns: GridColDef<ScRow>[] = [
     {
       // On a phone the name moves under the code, so code, name, status fit without scrolling.
-      field: 'documentNumber', headerName: t('scDoc.code'), width: 150, ...(narrow ? { flex: 1, minWidth: 140 } : {}),
+      field: 'documentNumber', headerName: t('scDoc.code'), width: 160, ...(narrow ? { flex: 1, minWidth: 140 } : {}),
       renderCell: (p) => (
         <Stack sx={{ justifyContent: 'center', height: '100%', minWidth: 0 }}>
           <Link component={RouterLink} to={toDetail(p.row.id)} onClick={stop} sx={{ fontWeight: 600, lineHeight: 1.4 }}>{p.value}</Link>
@@ -92,15 +92,16 @@ function ScListView() {
         </Stack>
       ),
     },
-    { field: 'externalNumber', headerName: t('scDoc.externalNumber'), width: 140, sortable: false, renderCell: (p) => <GridText value={p.value ?? ''} /> },
-    { field: 'name', headerName: t('scDoc.name'), flex: 1, minWidth: 200, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
-    { field: 'customerName', headerName: t('sc.customer'), width: 180, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
+    { field: 'externalNumber', headerName: t('scDoc.externalNumber'), width: 180, sortable: false, renderCell: (p) => <GridText value={p.value ?? ''} /> },
+    { field: 'name', headerName: t('scDoc.name'), width: 280, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
+    { field: 'customerName', headerName: t('sc.customer'), width: 220, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
     { field: 'responsibleSalesName', headerName: t('sc.responsibleSales'), width: 160, sortable: false, renderCell: (p) => <GridText value={p.value ?? ''} /> },
-    { field: 'contractDate', headerName: t('scDoc.contractDate'), width: 120, valueFormatter: day },
-    { field: 'expectedDeliveryDate', headerName: t('scDoc.expectedDeliveryDate'), width: 130, sortable: false, valueFormatter: day },
+    { field: 'contractDate', headerName: t('scDoc.contractDate'), width: 130, valueFormatter: day },
+    { field: 'expectedDeliveryDate', headerName: t('scDoc.expectedDeliveryDate'), width: 150, sortable: false, valueFormatter: day },
     { field: 'lineCount', headerName: t('sc.lineCount'), type: 'number', width: 80, sortable: false },
-    { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 110, sortable: false, renderCell: (p) => <ScStatusChip status={p.value} /> },
-    { field: 'createdAt', headerName: t('scDoc.createdAt'), width: 110, renderCell: (p) => <Tooltip title={fmtDate(p.value)}><span>{fmtDay(p.value)}</span></Tooltip> },
+    { field: 'createdAt', headerName: t('scDoc.createdAt'), width: 120, renderCell: (p) => <Tooltip title={fmtDate(p.value)}><span>{fmtDay(p.value)}</span></Tooltip> },
+    // Status stays in view on the right (common-grid-actions) and is therefore the last column.
+    { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 110, sortable: false, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions', renderCell: (p) => <ScStatusChip status={p.value} /> },
   ];
   // Stable references: DataGrid treats a new sortModel object as a sort change and jumps back to page 1 (server mode).
   const sortModel = useMemo<GridSortModel>(() => [{ field: sort, sort: order }], [sort, order]);
@@ -125,6 +126,8 @@ function ScListView() {
         fill rows={error ? [] : list.data?.items ?? []} rowCount={error ? 0 : list.data?.total ?? 0} columns={columns} loading={list.isFetching || list.isPlaceholderData} error={list.error}
         emptyHint={t(manage ? 'scDoc.emptyCreate' : 'sc.empty')}
         paginationMode="server" sortingMode="server" disableColumnFilter
+        // All 10 columns stay rendered, so the sticky status column (right) is always present.
+        columnBufferPx={2400}
         paginationModel={paginationModel}
         onPaginationModelChange={(m) => update({ page: m.page + 1, pageSize: m.pageSize === PAGE_SIZE ? null : m.pageSize, ...(m.pageSize !== pageSize && { page: null }) })}
         sortModel={sortModel} sortingOrder={['desc', 'asc']}

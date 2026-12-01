@@ -114,12 +114,18 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
   it('Chốt checks PM, file and at least one line on the client, opens the failing tab and sends nothing', async () => {
     const posts = mockApi({ '/auth/me': me(SALES), ...common });
     renderAt('/sales-contracts/new');
+    expect(await screen.findByText('Bắt buộc khi chốt')).toBeTruthy(); // PM helper before any check
     fireEvent.click(await screen.findByRole('button', { name: 'Chốt hợp đồng' }));
     expect(screen.getByRole('tab', { name: /Thông tin chung \*/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByText('Bắt buộc nhập').length).toBeGreaterThan(0);
+    // F04: Sales is a field error (red border/label/helper), not a warning alert; PM tells it is needed only to activate.
+    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByRole('alert')).toBeNull();
     await fillHeader();
     fireEvent.click(screen.getByRole('button', { name: 'Chốt hợp đồng' }));
     expect(screen.getByText('Chọn PM phụ trách để chốt.')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('false'); // chosen
+    expect(screen.getByRole('textbox', { name: /PM phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Đính kèm file hợp đồng để chốt.')).toBeTruthy();
     expect(posts).toHaveLength(0);
   });
@@ -139,8 +145,15 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xóa dòng 1' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xóa dòng 1' }));
     expect(screen.queryByRole('textbox', { name: 'Mã hàng theo HĐ 1' })).toBeNull();
+    // F02: bulk delete of the selected lines only changes the editor state.
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn dòng 1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn dòng 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa (2)' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xóa hàng hóa' }));
+    expect(screen.getAllByRole('textbox', { name: /^Mã hàng theo HĐ \d+$/ })).toHaveLength(1);
     expect(posts).toHaveLength(0);
-  });
+  }, 20_000);
 
   it('the magnifier opens the single-select picker and fills the line after confirming the overwrite; quantity stays', async () => {
     mockApi({ '/auth/me': me(SALES), ...common, '/product-picker/main': { items: [
@@ -225,12 +238,12 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B',
       contractFile: { id: 3, name: 'hd.pdf', mediaType: 'application/pdf', size: 2048 }, canCancel: false, cancelBlockedReason: 'SALES_CONTRACT_IN_USE' }) });
     renderAt('/sales-contracts/4');
-    await screen.findByRole('button', { name: 'Phân công lại PM' });
+    await screen.findByRole('button', { name: 'Phân công lại' });
     expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chốt hợp đồng' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm dòng' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Hủy hợp đồng' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/đang được PR hoặc đề nghị xuất chưa hủy tham chiếu/)).toBeTruthy();
+    expect(screen.getByText('Không thể hủy hợp đồng do đang được sử dụng trong chứng từ khác.')).toBeTruthy();
     expect(screen.getByText('hd.pdf')).toBeTruthy();
     tab(/Hàng hóa/);
     expect(screen.queryByRole('textbox', { name: 'Mã hàng theo HĐ 1' })).toBeNull();

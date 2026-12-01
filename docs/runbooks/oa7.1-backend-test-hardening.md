@@ -1,6 +1,6 @@
 # OA7.1 – Backend & Test Hardening
 
-**Trạng thái:** Chờ BA review. Branch `feat/technical-debt-hardening`, baseline `1027d61` (OA7.0 BA ACCEPTED).
+**Trạng thái:** BA ACCEPTED tại `04b5b73`. Baseline `1027d61` (OA7.0 BA ACCEPTED).
 **Phạm vi:** TD-A1/B2, TD-B1, TD-A2, TD-A5, TD-A3, TD-D4 theo [OA7.0 §6](oa7.0-technical-debt-review.md#6-quyết-định-ba-chốt-scope). Không thêm migration, không đổi API contract, permission hay nghiệp vụ. Không đổi Web.
 
 ## 1. Kết quả theo TD

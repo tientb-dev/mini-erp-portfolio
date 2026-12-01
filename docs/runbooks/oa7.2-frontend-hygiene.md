@@ -1,6 +1,6 @@
 # OA7.2 – Frontend Hygiene
 
-**Trạng thái:** Chờ BA review. Branch `feat/technical-debt-hardening`, baseline `04b5b73` (OA7.1 BA ACCEPTED).
+**Trạng thái:** BA ACCEPTED tại `b615e3c`. Baseline `04b5b73` (OA7.1 BA ACCEPTED).
 **Phạm vi:** TD-C1, TD-C2, TD-B3, TD-C3 (Emotion) theo [OA7.0 §6](oa7.0-technical-debt-review.md#6-quyết-định-ba-chốt-scope). Chỉ đổi Web. Không đổi nghiệp vụ, permission, API hay thiết kế UI.
 
 ## 1. Kết quả theo TD

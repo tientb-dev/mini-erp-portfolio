@@ -1,6 +1,6 @@
 # OA7.3 – Security Review & Closure
 
-**Trạng thái:** Chờ BA nghiệm thu cuối trước khi merge PR. Branch `feat/technical-debt-hardening`, baseline `b615e3c` (OA7.2 BA ACCEPTED).
+**Trạng thái:** BA ACCEPTED tại `4a949f2`. OA7 CLOSED khi PR #25 merge vào `main`. Branch `feat/technical-debt-hardening`, baseline `b615e3c` (OA7.2 BA ACCEPTED).
 **Ý nghĩa:** OA7 là phase cuối của **Organization & Authorization (OA0–OA7)**, không phải kết thúc toàn bộ mini ERP (xem §7).
 
 ## 1. Security review
@@ -75,7 +75,24 @@ Ghi nhận: placeholder do caller tự đặt mà không truyền `muted` (ví d
 | D6 security review + closure | Runbook này | OA7.3 |
 | A6, A7, C4, C5, C6, D1, D3, D5 | Backlog (§6) | — |
 
-## 5. Đối chiếu quyết định D01–D08 (OA6.0 §9)
+## 5. Đối chiếu quyết định
+
+### 5.1 Quyết định OA7.0 (D01–D08)
+
+Đánh số theo [OA7.0](oa7.0-technical-debt-review.md): D01 là roadmap (§6), D02–D08 là bảy mục ở §4 theo thứ tự.
+
+| D | Quyết định BA | Thực hiện |
+|---|---|---|
+| D01 | Roadmap OA7.1 → OA7.2 → OA7.3, dừng review sau mỗi checkpoint | Đúng thứ tự; BA Accepted `04b5b73`, `b615e3c`, `4a949f2` |
+| D02 | Nhận toàn bộ P1/P2, P3 chuyển backlog | Mọi P1/P2 xử lý (§4); P3 ở §6 |
+| D03 | TD-A1 dựng schema một lần, reset giữa các suite | Template database + clone mỗi suite (OA7.1), guard host cục bộ (OA7.3 S1) |
+| D04 | TD-C2 `ReadOnlyField` mặc định "—" muted | OA7.2; UAT §2 |
+| D05 | TD-C1 i18n cả WorkflowConfigurationPage và chuỗi rải rác | OA7.2 |
+| D06 | TD-A3 giữ Inbound → Outbound, ghi ARCHITECTURE; Hủy HĐ sửa nếu phù hợp | Cả hai giữ shortcut có lý do (facade ngược tạo vòng phụ thuộc, dấu tham chiếu cần migration), BA chấp nhận deviation |
+| D07 | Không Clean Reset cuối OA7 | Không thực hiện |
+| D08 | TD-C4, TD-C5, TD-C6, chunk Vite vào backlog | §6 |
+
+### 5.2 Quyết định OA6.0 (D01–D08, OA6.0 §9)
 
 | D | Quyết định | Trạng thái sau OA7 |
 |---|---|---|

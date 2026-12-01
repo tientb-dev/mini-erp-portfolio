@@ -752,7 +752,7 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 
 ### 11.0 Trạng thái triển khai
 
-**OA7 · Technical Review — chờ BA nghiệm thu cuối.** Phase cuối của Organization & Authorization (OA0–OA7), **không** phải kết thúc toàn bộ mini ERP. OA7.0 scope, OA7.1 Backend & Test Hardening, OA7.2 Frontend Hygiene BA Accepted; OA7.3 Security Review & Closure trên `feat/technical-debt-hardening`. Backlog và kế hoạch tiếp theo: [Runbook OA7.3](../runbooks/oa7.3-security-review-closure.md)
+**OA7 · Technical Review — BA ACCEPTED, CLOSED (PR #25).** Phase cuối của Organization & Authorization (OA0–OA7), **không** phải kết thúc toàn bộ mini ERP. OA7.0–OA7.3 BA Accepted (OA7.3 tại `4a949f2`), từ `feat/technical-debt-hardening`. Backlog và kế hoạch tiếp theo: [Runbook OA7.3](../runbooks/oa7.3-security-review-closure.md)
 
 **OA6 · Business Integration — chờ Clean Reset và đóng.** OA6.0–OA6.5b (gồm UI Polish) BA Accepted trên `feat/document-business-refinement`: Notes/History/Hủy có lý do (OA6.1), file HĐ (OA6.2), gỡ mã giao và luồng B/D, nguồn gốc lô theo dòng PR (OA6.3), `assignee_role_label` (OA6.4), HĐ lưu toàn chứng từ + UI Full Page (OA6.5). OA6.6: regression, UAT, Clean Reset Dev/Test một lần (D07). [Runbook OA6.6](../runbooks/oa6.6-regression-uat-closure.md)
 

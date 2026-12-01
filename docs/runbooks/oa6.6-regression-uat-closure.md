@@ -1,6 +1,6 @@
 # OA6.6 – Regression, UAT và đóng OA6
 
-**Trạng thái:** Regression và UAT đạt; **chờ người dùng xác nhận Clean Reset** (§5) trước khi xóa bất kỳ dữ liệu nào. Chưa push, chưa merge. Branch `feat/document-business-refinement`.
+**Trạng thái:** BA ACCEPTED OA6.6 bước 1–4 (`d3779f6`, gồm deviation và technical debt). Clean Reset đã thực hiện theo phạm vi người dùng xác nhận (§7). OA6 đóng khi PR được merge. Branch `feat/document-business-refinement`.
 Nghiệm thu trước đó: OA6.0–OA6.5a, OA6.5b + UI Polish (`811fc6c`) BA ACCEPTED.
 
 ## 1. Chỉnh sửa cuối UI HĐ – PM
@@ -31,7 +31,7 @@ Nghiệm thu trước đó: OA6.0–OA6.5a, OA6.5b + UI Polish (`811fc6c`) BA AC
 2. History của phân công lại PM khi ACTIVE chỉ có id + version (UI hiện “version: 1 → 2”) → API ghi thêm `responsiblePmName` trước/sau (giữ id/version), UI ẩn `version`. Không đổi nghiệp vụ.
 3. `pageType="reassign"` của PersonPickerField đổi định dạng API ứng viên, không dùng được cho PM HĐ → thêm prop `clearable`.
 
-## 5. Clean Reset Dev/Test – phạm vi cần xác nhận (CHƯA THỰC HIỆN)
+## 5. Clean Reset Dev/Test – phạm vi (đã xác nhận, thực hiện ở §7)
 
 Đã xác minh (chỉ đọc):
 
@@ -62,3 +62,13 @@ Phương án (thực hiện chỉ khi người dùng xác nhận):
 - Spec down/up liệt kê migration thủ công; mỗi migration mới phải cập nhật ba spec.
 - Cảnh báo Vite chunk > 500 kB và cảnh báo Emotion `:nth-child` (có sẵn).
 - `ReadOnlyField` chỉ muted khi truyền `muted`; chưa thống nhất cho mọi giá trị trống toàn hệ thống.
+
+## 7. Biên bản Clean Reset (2026-12-01)
+
+1. Dừng Vite/API còn chạy (cổng 5180/3100). Xác minh: container `mini-erp-portfolio-postgres-1` (project `D:\Personal projects\mini-erp-portfolio`, volume `mini-erp-portfolio_pgdata`), DB `mini_erp`/`mini_erp_test` owner `mini_erp`, không có session; storage `.local/dossiers` (0 file), `.local/dossiers-test` (32 file).
+2. `DROP/CREATE DATABASE` `mini_erp`, `mini_erp_test` (owner `mini_erp`); `mini_erp_e2e` giữ OID 35507; volume, container, instance native và môi trường khác không đổi. Xóa nội dung `.local/dossiers-test`.
+3. Migration: Dev 39/39, Test 39/39. Dev `pnpm seed` chạy hai lần (idempotent).
+4. Full API regression: 27 suite, **357/357 pass** (suite tự dựng lại schema Test).
+5. Test dựng lại sạch sau regression: DROP/CREATE `mini_erp_test`, 39 migration, `seed --fixture-users`, cờ đổi mật khẩu tắt bằng fixture SQL (chỉ Test, như `bootTestApp`), nhóm ứng viên cấu hình qua API: `SC_RESPONSIBLE_SALES` (role SALES, ADMIN), `SC_RESPONSIBLE_PM` (PM, ADMIN), `PR_APPROVE_SALES` (sales-head), `PR_APPROVE_PM` (pm-head), `PR_RECEIVE` (purchaser). Storage Test trống.
+6. Smoke: Test – đăng nhập sales/pm/purchaser/warehouse/sales-head, danh sách HĐ/PR/ĐNXK, danh mục, ứng viên Sales/PM đều 200, không tạo dữ liệu. Dev – admin đăng nhập, bị yêu cầu đổi mật khẩu lần đầu (BA-N-15), API khởi động không lỗi.
+7. Trạng thái cuối: Dev 39 migration, 1 user (`admin`), 0 HĐ/PR/sản phẩm/khách hàng/file; Test 39 migration, 8 user fixture, 7 thành viên nhóm ứng viên, 0 dữ liệu nghiệp vụ; cả hai storage trống. Web không đổi source nên không chạy lại Vitest/build.

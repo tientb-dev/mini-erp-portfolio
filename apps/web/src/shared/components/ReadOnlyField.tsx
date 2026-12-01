@@ -6,12 +6,14 @@ import { tokens } from '../../config/theme';
  * text #334155, light border; selectable and copyable; never the disabled style; no required mark, dropdown or clear.
  */
 export function ReadOnlyField({ value, muted, ...props }: Pick<TextFieldProps, 'label' | 'multiline' | 'minRows' | 'id' | 'helperText'> & {
-  value: string;
-  /** The value is a placeholder (e.g. "no unit"), not data: muted text. */ muted?: boolean;
+  /** null, undefined or '' shows a muted "—" (OA7.2 TD-C2); any other value, '0' included, is shown as is. */
+  value: string | null | undefined;
+  /** Overrides the muted style, e.g. a caller placeholder such as "no unit" is not data. Default: muted only when empty. */ muted?: boolean;
 }) {
-  return <TextField {...props} value={value || '—'} size="small" fullWidth
+  const empty = value == null || value === '';
+  return <TextField {...props} value={empty ? '—' : value} size="small" fullWidth
     slotProps={{ input: { readOnly: true }, inputLabel: { shrink: true } }}
-    sx={{ '& .MuiOutlinedInput-root': { bgcolor: tokens.surfaceAlt, color: muted ? 'text.disabled' : tokens.readOnlyText },
+    sx={{ '& .MuiOutlinedInput-root': { bgcolor: tokens.surfaceAlt, color: (muted ?? empty) ? 'text.disabled' : tokens.readOnlyText },
       '& .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline':
         { borderColor: tokens.readOnlyBorder, borderWidth: 1 } }} />;
 }

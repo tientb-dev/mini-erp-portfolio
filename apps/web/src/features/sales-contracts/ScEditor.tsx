@@ -162,7 +162,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     if (!form.customerId) headerErrors.customerId = t('scDoc.required');
     if (!form.salesId) headerErrors.responsibleSalesUserId = t('scDoc.required');
     if (!form.contractDate || !validDates.contractDate) headerErrors.contractDate = t('scDoc.required');
-    if (!validDates.expectedDeliveryDate) headerErrors.expectedDeliveryDate = t('common.invalidDate', { defaultValue: 'Ngày không hợp lệ' });
+    if (!validDates.expectedDeliveryDate) headerErrors.expectedDeliveryDate = t('common.invalidDate');
     if (needsPmReason && !form.pmReason.trim()) headerErrors.pmReason = t('scDoc.required');
     if (checked === 'ACTIVATE') {
       if (!form.pmId) headerErrors.responsiblePmUserId = t('scDoc.needPm');
@@ -393,7 +393,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
         slotProps={{ htmlInput: { maxLength: 4000 } }} onChange={e => setCancelReason(e.target.value)} />
     </FormDialog>}
     {reassign && d && <FormDialog title={t('scDoc.confirmReassign')} description={`${d.documentNumber} · ${d.name}`}
-      submitLabel={t('common.confirm', { defaultValue: 'Xác nhận' })} submitAction="confirm" pageGuardsNavigation dirty={Boolean(reassignReason)}
+      submitLabel={t('common.confirm')} submitAction="confirm" pageGuardsNavigation dirty={Boolean(reassignReason)}
       canSubmit={Boolean(reassignReason.trim())} pending={reassignPm.isPending} error={null} onClose={() => setReassign(null)} onSubmit={() => reassignPm.mutate()}>
       <Typography><strong>{t('scDoc.pm')}:</strong> {d.responsiblePmName ?? '—'} → {reassign.name}</Typography>
       <TextField label={t('scDoc.pmReason')} required multiline minRows={2} value={reassignReason} autoFocus

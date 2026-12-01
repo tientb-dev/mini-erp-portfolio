@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import './env';
+import { randomUUID } from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
@@ -12,7 +13,7 @@ import { env } from './env';
 /**
  * Demo data via the real services (same rules as the API). Requires `pnpm seed`, the demo Sales user in
  * SC_RESPONSIBLE_SALES, and eligible users in PR_APPROVE_SALES and PR_RECEIVE. Each run creates:
- *  - HĐ (ACTIVE) with Sales-confirmed products per line,
+ *  - HĐ (ACTIVE) with a contract file and two lines (products are mapped on the PR),
  *  - PR → PO → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
  */
@@ -50,6 +51,9 @@ async function main() {
     await ds.query(`INSERT INTO tax_rates (code, name, rate) VALUES ('DEMO-ZERO', 'Demo zero tax', 0) ON CONFLICT (code) DO NOTHING`);
     const taxRateId = (await one("SELECT id FROM tax_rates WHERE code = 'DEMO-ZERO'", [])).id;
     const prPricing = { supplierId: supplier, taxRateId, unitPrice: '100000' };
+    // OA6.5b F05: demo PRs carry their business dates (requisition today, goods needed in 30 days).
+    const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const prDates = { requisitionDate: iso(0), requiredDate: iso(30) };
 
     const salesUser = await identity.loadCurrentUser(await userId('sales'));
     if (!salesUser) throw new Error('Seed the active demo Sales user first');
@@ -67,16 +71,22 @@ async function main() {
       await proc.actOnPr(id, (await identity.loadCurrentUser(approverId))!, 'approve', await getContext('APPROVAL'));
       await proc.actOnPr(id, (await identity.loadCurrentUser(receiverId))!, 'receive', await getContext('RECEIPT'));
     }
-    const sc = await sales.create(creator, customer, salesUser.id, [
-      { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
-      { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
-    ]);
-    await sales.activate(creator, sc.id);
+    // OA6.2: activation needs the contract file, staged and claimed like any upload.
+    const session = randomUUID();
+    const contractFile = await sales.stageFile(creator, session, { originalname: 'hop-dong-demo.pdf', mimetype: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n') });
+    // OA6.5a: created and activated in one save (Chốt from the Create page); the PM must be in SC_RESPONSIBLE_PM.
+    const sc = await sales.create(creator, { requestKey: randomUUID(), intent: 'ACTIVATE', name: 'Cung cấp thiết bị mạng văn phòng (demo)',
+      customerId: customer, responsibleSalesUserId: salesUser.id, responsiblePmUserId: await userId('pm'),
+      contractDate: new Date().toISOString().slice(0, 10), externalNumber: 'HD-DEMO-' + randomUUID().slice(0, 8).toUpperCase(), file: { fileId: contractFile.id, session }, lines: [
+        { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
+        { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
+      ] });
     const scLines = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
       { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition' });
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(pr.id);
     const prLines = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
     const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
@@ -86,17 +96,12 @@ async function main() {
     const grr = await inbound.createGrr(creator, po.id, hcm, poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await inbound.submitGrr(grr.id, creator, approver.id);
     await inbound.approveGrr(grr.id, approver);
-    // Sales confirms the products allowed for delivery on each HĐ line (PM proposes, Sales decides).
-    for (const [line, product] of [[scLines[0].id, router], [scLines[1].id, cable]]) {
-      const p = await sales.propose(creator, line, product, "Đúng hàng theo hợp đồng");
-      await sales.decide(approver, p.id, true, "PL-01");
-    }
 
     // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
     const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
       { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition' });
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(stockPr.id);
     const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
     const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
@@ -117,7 +122,7 @@ async function main() {
     await inbound.submitGr(gr.id, creator, approver.id);
     await inbound.approveGr(gr.id, approver);
 
-    console.log(`Demo ready: ${sc.documentNumber} (products confirmed); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
+    console.log(`Demo ready: ${sc.documentNumber} (ACTIVE, PM + file); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
   } finally {
     await app.close();
   }

@@ -1,323 +1,312 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { SalesContractsPage } from '.';
 
-const SALES = ['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE', 'CUSTOMER.VIEW'];
-const row = (id: number, status: string, documentNumber = `SC-2026-00000${id}`) => ({
-  id, documentNumber, status, version: 2, customerId: 8, customerName: 'Customer 1', createdByName: 'Sales', createdAt: '2026-11-13T00:00:00Z',
-  actionPermissions: ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'],
-  pendingProposals: 0, lineCount: 1, responsibleSalesUserId: 2, responsibleSalesName: 'Sales A',
+const SALES = ['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE', 'SALES_CONTRACT.ASSIGN_PM', 'CUSTOMER.VIEW', 'PR.VIEW', 'PR.CREATE'];
+const ALL = ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.ASSIGN_PM'];
+const row = (id: number, status: string) => ({
+  id, documentNumber: `SC-2026-00000${id}`, externalNumber: 'HD-01', name: 'Cung cấp thiết bị', status, version: 2, customerId: 8, customerName: 'Customer 1',
+  contractDate: '2026-11-30', expectedDeliveryDate: '2027-01-15', createdAt: '2026-11-13T00:00:00Z', actionPermissions: ALL,
+  lineCount: 1, responsibleSalesUserId: 2, responsibleSalesName: 'Sales A',
 });
-const line = { id: 12, itemCode: 'SW', itemName: 'Switch', uomName: 'Cái', unitOfMeasureId: 1, uomCode: 'PCS', quantity: '10.000', products: [] };
-const detail = (status: string, extra: object = {}) => ({ ...row(4, status), customerCode: 'C1', createdBy: 2, updatedAt: null, updatedByName: null, lines: [line], ...extra });
-const common = { '/customers': [{ id: 8, code: 'C1', name: 'Customer 1' }], '/units-of-measure': [{ id: 1, code: 'PCS', name: 'Cái' }, { id: 2, code: 'BOX', name: 'Hộp' }],
+const line = { id: 12, itemCode: 'SW', itemName: 'Switch', itemDescription: null, note: null, uomName: 'Cái', unitOfMeasureId: 1, uomCode: 'PCS', quantity: '10.000' };
+const detail = (status: string, extra: object = {}) => ({
+  ...row(4, status), description: null, customerCode: 'C1', createdBy: 2, createdByName: 'Sales A', updatedAt: null, updatedByName: null,
+  ownerOrgUnitId: null, ownerOrgUnitName: null, responsiblePmUserId: null, responsiblePmName: null, contractFile: null, lines: [line],
+  canCancel: true, cancelBlockedReason: null, canCreatePr: false, ...extra,
+});
+const page = <T,>(items: T[]) => ({ items, total: items.length, nextCursor: null });
+const common = {
+  '/customers': [{ id: 8, code: 'C1', name: 'Customer 1' }], '/units-of-measure': [{ id: 1, code: 'PCS', name: 'Cái' }, { id: 2, code: 'BOX', name: 'Hộp' }],
   '/sales-contracts/responsible-sales-filter': [{ id: 2, fullName: 'Sales A' }],
-  '/sales-contracts/assignment-candidates': { items: [{ id: 2, fullName: 'Sales A' }], total: 1 } };
+  '/sales-contracts/assignment-candidates?slot=SALES': { items: [{ id: 2, fullName: 'Sales A', employeeCode: 'S2' }], total: 1 },
+  '/sales-contracts/assignment-candidates?slot=PM': { items: [{ id: 5, fullName: 'PM B', employeeCode: 'P5' }], total: 1 },
+  '/sales-contracts/4/assignment-candidates?slot=SALES': { items: [{ id: 2, fullName: 'Sales A', employeeCode: 'S2' }], total: 1 },
+  '/sales-contracts/4/assignment-candidates?slot=PM': { items: [{ id: 5, fullName: 'PM B', employeeCode: 'P5' }, { id: 6, fullName: 'PM C', employeeCode: 'P6' }], total: 2 },
+  '/sales-contracts/4/notes': page([]), '/sales-contracts/4/history': page([]),
+};
 
-function Where() { return <span data-testid="where">{useLocation().pathname + useLocation().search}</span>; }
-function Detail() { return <SalesContractsPage initialId={Number(useParams().id)} />; }
+function Where() { const l = useLocation(); return <span data-testid="where">{l.pathname + l.search}</span>; }
+function Detail() { const { id } = useParams(); return <SalesContractsPage initialId={id === 'new' ? 0 : Number(id)} />; }
 const renderAt = (url: string) => wrap(
   <><Routes><Route path="/sales-contracts" element={<SalesContractsPage />} /><Route path="/sales-contracts/:id" element={<Detail />} /></Routes><Where /></>, url);
 const fetched = () => vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u).replace(/^https?:\/\/[^/]+/, ''));
-const pick = async (label: RegExp | string, option: string) => {
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
-  fireEvent.click(await screen.findByRole('option', { name: option }));
+const tab = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+const choosePerson = async (field: string, person: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `Chọn ${field}` }));
+  const dialog = within(await screen.findByRole('dialog', { name: new RegExp(field) }));
+  fireEvent.click(await dialog.findByRole('radio', { name: person }));
+  fireEvent.click(dialog.getByRole('button', { name: /Chọn|Xác nhận/ }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: new RegExp(field) })).toBeNull());
+};
+const fillHeader = async () => {
+  fireEvent.change(await screen.findByRole('textbox', { name: /Tên hợp đồng/ }), { target: { value: 'Cung cấp thiết bị' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: /Khách hàng/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'C1: Customer 1' }));
+  await choosePerson('Sales phụ trách', 'Sales A');
+};
+const addLine = async (code: string, quantity: string) => {
+  tab(/Hàng hóa/);
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
+  const n = screen.getAllByRole('textbox', { name: /^Mã hàng theo HĐ \d+$/ }).length;
+  fireEvent.change(screen.getByRole('textbox', { name: `Mã hàng theo HĐ ${n}` }), { target: { value: code } });
+  fireEvent.change(screen.getByRole('textbox', { name: `Tên hàng theo HĐ ${n}` }), { target: { value: `Item ${code}` } });
+  fireEvent.change(screen.getByRole('textbox', { name: `Số lượng ${n}` }), { target: { value: quantity } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: `ĐVT ${n}` }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Cái' }));
 };
 
-describe('Sales contract list', () => {
-  it('requests paginated search and filter results from the server', async () => {
+describe('Sales contract list (W1)', () => {
+  it('shows the Phase 5.2.3 columns without an actions column and opens the contract from its code', async () => {
     mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [row(4, 'DRAFT')], total: 1 }, ...common });
-    renderAt('/sales-contracts');
-    await screen.findByRole('link', { name: 'SC-2026-000004' });
-    expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25');
-
-    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm kiếm' }), { target: { value: 'cust' } });
-    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=cust&page=1&pageSize=25'));
-    await pick('Trạng thái', 'Nháp');
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts?q=cust&status=DRAFT'));
-    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=cust&status=DRAFT&page=1&pageSize=25'));
-  });
-
-  it('links the contract number and opens the row without navigating from the action menu', async () => {
-    mockApi({
-      '/auth/me': me(SALES), '/sales-contracts?': { items: [row(4, 'DRAFT')], total: 1 },
-      '/sales-contracts/4': detail('DRAFT'), ...common,
-    });
     renderAt('/sales-contracts');
     const link = await screen.findByRole('link', { name: 'SC-2026-000004' });
     expect(link.getAttribute('href')).toBe('/sales-contracts/4');
-    fireEvent.click(screen.getByRole('button', { name: 'Thao tác SC-2026-000004' }));
-    expect(await screen.findByRole('menuitem', { name: 'Hủy hợp đồng' })).toBeTruthy();
-    expect(screen.getByTestId('where').textContent).toBe('/sales-contracts');
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-
-    fireEvent.click(screen.getByText('Customer 1'));
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts/4'));
+    for (const header of ['Mã HĐ', 'Số hợp đồng', 'Tên hợp đồng', 'Khách hàng', 'Sales phụ trách']) expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull();
+    expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm kiếm' }), { target: { value: 'hd-01' } });
+    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=hd-01&page=1&pageSize=25'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ngày HĐ từ' }), { target: { value: '01/11/2026' } });
+    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=hd-01&contractDateFrom=2026-11-01&page=1&pageSize=25'));
   });
 
-  it('a viewer without SALES_CONTRACT.CREATE gets no create button and only "Xem chi tiết" in the row menu', async () => {
-    mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW']), '/sales-contracts?': { items: [row(4, 'DRAFT')], total: 1 } });
+  it('the empty state suggests creating only with SALES_CONTRACT.CREATE (F12)', async () => {
+    mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [], total: 0 }, ...common });
+    const view = renderAt('/sales-contracts');
+    expect(await screen.findByText(/Bấm "Tạo hợp đồng" để tạo mới/)).toBeTruthy();
+    view.unmount();
+    vi.restoreAllMocks();
+    mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW']), '/sales-contracts?': { items: [], total: 0 } });
     renderAt('/sales-contracts');
-    await screen.findByRole('link', { name: 'SC-2026-000004' });
+    expect(await screen.findByText('Không tìm thấy hợp đồng bán phù hợp trong phạm vi bạn được xem.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tạo hợp đồng' })).toBeNull();
-    expect(await screen.findByRole('combobox', { name: 'Sales phụ trách' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Thao tác SC-2026-000004' }));
-    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Xem chi tiết']);
   });
+});
 
-  it('creates a header-only DRAFT and opens it', async () => {
-    const ownerOrgUnits = [{ id: 11, code: 'SALES', name: 'Sales', isPrimary: true }, { id: 12, code: 'OPS', name: 'Operations', isPrimary: false }];
-    const posts = mockApi({ '/auth/me': { ...me(SALES), ownerOrgUnits }, '/sales-contracts?': { items: [], total: 0 }, '/sales-contracts/99': detail('DRAFT', { id: 99, lines: [] }), ...common });
-    renderAt('/sales-contracts');
-    fireEvent.click(await screen.findByRole('button', { name: 'Tạo hợp đồng' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByLabelText(/Mã hàng/)).toBeNull(); // no item lines in the create dialog
-    await pick(/Khách hàng/, 'C1: Customer 1');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Chọn Sales phụ trách' }));
-    const picker = within(await screen.findByRole('dialog', { name: /Sales phụ trách/ }));
-    fireEvent.click(await picker.findByRole('radio', { name: 'Sales A' }));
-    fireEvent.click(picker.getByRole('button', { name: 'Xác nhận' }));
-    expect(within(dialog).getByRole('combobox', { name: 'Đơn vị chịu trách nhiệm' }).textContent).toBe('SALES · Sales');
-    await pick('Đơn vị chịu trách nhiệm', 'OPS · Operations');
-    const submit = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Tạo hợp đồng' });
-    await waitFor(() => {
-      expect(fetched()).toContain('/sales-contracts/assignment-candidates?ownerOrgUnitId=12&candidateId=2&pageSize=1');
-      expect(submit.disabled).toBe(false);
-    });
-    fireEvent.click(submit);
-    await waitFor(() => expect(posts).toEqual([{ url: '/sales-contracts', body: { customerId: 8, responsibleSalesUserId: 2, ownerOrgUnitId: 12 } }]));
+describe('Sales contract Create page (W2, W3, W5)', () => {
+  it('has only General and Items tabs, defaults the contract date to today and saves the whole draft once, then opens it (U01)', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/99': detail('DRAFT', { id: 99, documentNumber: 'SC-2026-000099' }), ...common });
+    renderAt('/sales-contracts/new');
+    await screen.findByRole('textbox', { name: /Tên hợp đồng/ });
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Thông tin chung', 'Hàng hóa (0)']);
+    const now = new Date();
+    expect((screen.getByRole('textbox', { name: /Ngày hợp đồng/ }) as HTMLInputElement).value)
+      .toBe([now.getDate(), now.getMonth() + 1].map(v => String(v).padStart(2, '0')).join('/') + '/' + now.getFullYear());
+    await fillHeader();
+    await addLine('SW-1', '2,5');
+    const save = screen.getByRole('button', { name: 'Lưu nháp' });
+    fireEvent.click(save);
+    fireEvent.click(save); // double click: one request
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts/99'));
-    expect(await screen.findByText('Hợp đồng chưa có hàng hóa. Bấm "Thêm hàng hóa" để nhập từng dòng theo hợp đồng đã ký.')).toBeTruthy();
+    const created = posts.filter(p => p.url === '/sales-contracts');
+    expect(created).toHaveLength(1);
+    expect(created[0].body).toMatchObject({ intent: 'DRAFT', name: 'Cung cấp thiết bị', customerId: 8, responsibleSalesUserId: 2, externalNumber: null,
+      lines: [{ itemCode: 'SW-1', itemName: 'Item SW-1', unitOfMeasureId: 1, quantity: 2.5, itemDescription: null, note: null }] });
+    expect((created[0].body as { requestKey: string }).requestKey).toMatch(/^[0-9a-f-]{36}$/);
+    expect(created[0].body).not.toHaveProperty('responsiblePmUserId');
+    expect(await screen.findByText(/Đã tạo hợp đồng/)).toBeTruthy();
+    expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull();
+  }, 20_000);
+
+  it('Chốt checks PM, file and at least one line on the client, opens the failing tab and sends nothing', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), ...common });
+    renderAt('/sales-contracts/new');
+    expect(await screen.findByText('Bắt buộc khi chốt')).toBeTruthy(); // PM helper before any check
+    fireEvent.click(await screen.findByRole('button', { name: 'Chốt hợp đồng' }));
+    expect(screen.getByRole('tab', { name: /Thông tin chung \*/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getAllByText('Bắt buộc nhập').length).toBeGreaterThan(0);
+    // F04: Sales is a field error (red border/label/helper), not a warning alert; PM tells it is needed only to activate.
+    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await fillHeader();
+    fireEvent.click(screen.getByRole('button', { name: 'Chốt hợp đồng' }));
+    expect(screen.getByText('Chọn PM phụ trách để chốt.')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('false'); // chosen
+    expect(screen.getByRole('textbox', { name: /PM phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Đính kèm file hợp đồng để chốt.')).toBeTruthy();
+    expect(posts).toHaveLength(0);
   });
+
+  it('validates lines inline without dialogs and focuses the first failing cell; delete only changes the editor state', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), ...common });
+    renderAt('/sales-contracts/new');
+    await fillHeader();
+    tab(/Hàng hóa/);
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Mã hàng theo HĐ 1'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Mã hàng theo HĐ 1' }), { target: { value: 'A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Tên hàng theo HĐ 1'));
+    expect(screen.getByText(/3 ô cần sửa/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Hàng hóa \(1\) \*/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa dòng 1' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xóa dòng 1' }));
+    expect(screen.queryByRole('textbox', { name: 'Mã hàng theo HĐ 1' })).toBeNull();
+    // F02: bulk delete of the selected lines only changes the editor state.
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn dòng 1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn dòng 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa (2)' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xóa hàng hóa' }));
+    expect(screen.getAllByRole('textbox', { name: /^Mã hàng theo HĐ \d+$/ })).toHaveLength(1);
+    expect(posts).toHaveLength(0);
+  }, 20_000);
+
+  it('the magnifier opens the single-select picker and fills the line after confirming the overwrite; quantity stays', async () => {
+    mockApi({ '/auth/me': me(SALES), ...common, '/product-picker/main': { items: [
+      { id: 7, code: 'RT-1', name: 'Router', description: 'AX3000', unitOfMeasureId: 2, uom: 'Hộp', brand: 'B' },
+      { id: 8, code: 'RT-2', name: 'Router 2', unitOfMeasureId: 1, uom: 'Cái', brand: 'B' }], total: 2 }, '/brands': [] });
+    renderAt('/sales-contracts/new');
+    await screen.findByRole('textbox', { name: /Tên hợp đồng/ });
+    await addLine('OLD', '3');
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn từ danh mục cho dòng 1' }));
+    const picker = within(await screen.findByRole('dialog', { name: /Chọn hàng hóa|danh mục/i }));
+    expect(picker.queryByRole('checkbox', { name: /Chọn tất cả|trang/i })).toBeNull(); // single: no page checkbox
+    fireEvent.click(await picker.findByRole('checkbox', { name: 'RT-1' }));
+    fireEvent.click(picker.getByRole('checkbox', { name: 'RT-2' }));
+    fireEvent.click(picker.getByRole('button', { name: /Xác nhận \(1\)/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /Ghi đè/ })).getByRole('button', { name: 'Ghi đè' }));
+    expect((screen.getByRole('textbox', { name: 'Mã hàng theo HĐ 1' }) as HTMLInputElement).value).toBe('RT-2');
+    expect((screen.getByRole('textbox', { name: 'Tên hàng theo HĐ 1' }) as HTMLInputElement).value).toBe('Router 2');
+    expect((screen.getByRole('textbox', { name: 'Số lượng 1' }) as HTMLInputElement).value).toBe('3');
+  });
+
+  it('a server fieldIssue opens its tab and cell; a duplicate contract number shows at the field; a retry keeps the request key', async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const responses = [
+      { status: 422, body: { code: 'SC_LINE_QUANTITY_INVALID', detail: 'x', fieldIssue: { index: 0, field: 'quantity' } } },
+      { status: 409, body: { code: 'SC_EXTERNAL_NUMBER_DUPLICATE', detail: 'x', fieldIssue: { field: 'externalNumber' } } },
+    ];
+    mockApi({ '/auth/me': me(SALES), ...common });
+    const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = String(input).replace(/^https?:\/\/[^/]+/, '');
+      if (init?.method === 'POST' && url === '/sales-contracts') {
+        calls.push({ url, body: JSON.parse(String(init.body)) });
+        const r = responses.shift()!;
+        return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/problem+json' } });
+      }
+      return base(input, init);
+    });
+    renderAt('/sales-contracts/new');
+    await fillHeader();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Số hợp đồng' }), { target: { value: 'HD-01' } });
+    await addLine('A', '1');
+    tab(/Thông tin chung/);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Hàng hóa \(1\) \*/ }).getAttribute('aria-selected')).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    expect(await screen.findByText('Số hợp đồng đã được dùng cho hợp đồng khác.')).toBeTruthy();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body.requestKey).toBe(calls[0].body.requestKey); // same payload → same key
+    expect((screen.getByRole('textbox', { name: 'Số hợp đồng' }) as HTMLInputElement).value).toBe('HD-01'); // input kept
+  }, 20_000);
 });
 
-describe('Sales contract list pagination (regression: Next jumped back to page 1)', () => {
-  const page = (ids: number[]) => ({ items: ids.map((id) => row(id, 'DRAFT', `SC-P-${String(id).padStart(3, '0')}`)), total: 30 });
-  it('Next loads page 2 and stays there; URL, rows and label agree', async () => {
-    mockApi({
-      '/auth/me': me(SALES), ...common,
-      '/sales-contracts?page=1': page(Array.from({ length: 25 }, (_, i) => 30 - i)),
-      '/sales-contracts?page=2': page([5, 4, 3, 2, 1]),
-    });
-    renderAt('/sales-contracts');
-    await screen.findByRole('link', { name: 'SC-P-030' });
-    fireEvent.click(screen.getByRole('button', { name: /Tới trang tiếp theo|next page/i }));
-    expect(await screen.findByRole('link', { name: 'SC-P-005' })).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 50)); // the grid's debounced reset used to fire here
-    expect(screen.getByTestId('where').textContent).toBe('/sales-contracts?page=2');
-    expect(screen.queryByRole('link', { name: 'SC-P-030' })).toBeNull();
-    expect(screen.getByText(/^26–30 (trên|of) 30$/)).toBeTruthy();
-    const calls = fetched().filter((u) => u.startsWith('/sales-contracts?'));
-    expect(calls.at(-1)).toBe('/sales-contracts?page=2&pageSize=25'); // no request back to page 1 after page 2
-  });
-});
-
-describe('Sales contract detail', () => {
-  it('shows breadcrumbs, a Back arrow to the list and the Hàng hóa tab with its count', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+describe('Sales contract Edit and View (W2, W4, W5)', () => {
+  it('a DRAFT opens in Edit; changing the saved PM asks for a reason; the save sends version, line ids and the reason', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT', { responsiblePmUserId: 5, responsiblePmName: 'PM B' }), ...common });
     renderAt('/sales-contracts/4');
-    expect(await screen.findByRole('heading', { name: 'SC-2026-000004' })).toBeTruthy();
-    const crumbs = screen.getByRole('navigation', { name: 'Vị trí trang' });
-    expect(within(crumbs).getByRole('link', { name: 'Trang chủ' }).getAttribute('href')).toBe('/');
-    expect(within(crumbs).getByRole('link', { name: 'Hợp đồng bán' }).getAttribute('href')).toMatch(/^\/sales-contracts/);
-    expect(within(crumbs).getByText('SC-2026-000004').getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: 'Quay lại danh sách' }).getAttribute('href')).toMatch(/^\/sales-contracts/);
-    expect(screen.getByRole('tab', { name: 'Hàng hóa (1)', selected: true })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: 'Đề nghị mua hàng (PR)' })).toBeNull(); // no PR.VIEW
+    expect((await screen.findByRole('textbox', { name: /Tên hợp đồng/ }) as HTMLInputElement).value).toBe('Cung cấp thiết bị');
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Thông tin chung', 'Hàng hóa (1)', 'Đề nghị mua hàng (PR)', 'Ghi chú', 'Lịch sử']);
+    expect(screen.queryByText(/Người tạo/)).toBeNull(); // P7: metadata lives in History
+    await choosePerson('PM phụ trách', 'PM C');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    expect(await screen.findByText('Bắt buộc nhập')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: /Lý do đổi PM/ }), { target: { value: 'Workload' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(posts.find(p => p.url === '/sales-contracts/4')).toBeTruthy());
+    expect(posts.find(p => p.url === '/sales-contracts/4')!.body).toMatchObject({ intent: 'DRAFT', version: 2, responsiblePmUserId: 6, pmReason: 'Workload',
+      lines: [{ id: 12, itemCode: 'SW', quantity: 10 }] });
   });
 
-  it('adds a free-entry line with a catalog UoM and sends the version', async () => {
-    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+  it('without ASSIGN_PM the PM is read-only and is not sent', async () => {
+    const posts = mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE', 'CUSTOMER.VIEW']),
+      '/sales-contracts/4': detail('DRAFT', { actionPermissions: ['SALES_CONTRACT.CREATE'], responsiblePmUserId: 5, responsiblePmName: 'PM B' }), ...common });
     renderAt('/sales-contracts/4');
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm hàng hóa' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/Mã hàng theo HĐ/), { target: { value: 'RT' } });
-    fireEvent.change(within(dialog).getByLabelText(/Tên hàng theo HĐ/), { target: { value: 'Router' } });
-    await pick(/Đơn vị tính/, 'Hộp (BOX)');
-    fireEvent.change(within(dialog).getByLabelText(/Số lượng/), { target: { value: '3' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu hàng hóa' }));
-    await waitFor(() => expect(posts).toEqual([{ url: '/sales-contracts/4/lines', body: { itemCode: 'RT', itemName: 'Router', productId: null, temporaryProductId: null, itemDescription: null, unitOfMeasureId: 2, quantity: 3, version: 2 } }]));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+    await screen.findByText('Bạn không có quyền phân công PM; PM hiện tại được giữ nguyên.');
+    expect(screen.queryByRole('button', { name: 'Chọn PM phụ trách' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(posts.find(p => p.url === '/sales-contracts/4')).toBeTruthy());
+    expect(posts.find(p => p.url === '/sales-contracts/4')!.body).not.toHaveProperty('responsiblePmUserId');
   });
 
-  it('edits one line by its id and deletes after confirmation', async () => {
-    const posts = mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+  it('an ACTIVE contract is read-only: no save, PM picked in its field (no clear), Hủy locked with the server reason (U02)', async () => {
+    mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B',
+      contractFile: { id: 3, name: 'hd.pdf', mediaType: 'application/pdf', size: 2048 }, canCancel: false, cancelBlockedReason: 'SALES_CONTRACT_IN_USE' }) });
     renderAt('/sales-contracts/4');
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hàng hóa' }));
-    const qty = await screen.findByLabelText(/Số lượng/);
-    expect((qty as HTMLInputElement).value).toBe('10');
-    fireEvent.change(qty, { target: { value: '12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    await waitFor(() => expect(posts).toEqual([{ url: '/sales-contract-lines/12', body: { itemCode: 'SW', itemName: 'Switch', productId: null, temporaryProductId: null, itemDescription: null, unitOfMeasureId: 1, quantity: 12, version: 2 } }]));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa hàng hóa' }));
-    const confirm = await screen.findByRole('dialog');
-    expect(posts).toHaveLength(1); // nothing deleted before confirming
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Xóa hàng hóa' }));
-    await waitFor(() => expect(posts.at(-1)).toEqual({ url: '/sales-contract-lines/12?version=2', body: {} }));
+    await screen.findByRole('button', { name: 'Chọn PM phụ trách' });
+    expect(screen.queryByRole('button', { name: 'Xóa lựa chọn PM phụ trách' })).toBeNull(); // an ACTIVE contract keeps a PM
+    expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chốt hợp đồng' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thêm dòng' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Hủy hợp đồng' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Không thể hủy hợp đồng do đang được sử dụng trong chứng từ khác.')).toBeTruthy();
+    expect(screen.getByText('hd.pdf')).toBeTruthy();
+    tab(/Hàng hóa/);
+    expect(screen.queryByRole('textbox', { name: 'Mã hàng theo HĐ 1' })).toBeNull();
+    expect(screen.getByText('SW')).toBeTruthy();
   });
 
-  it('keeps the dialog and its input when the API fails', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
-    const ok = vi.mocked(globalThis.fetch).getMockImplementation()!;
-    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => (init?.method === 'PATCH'
-      ? new Response(JSON.stringify({ code: 'STALE_VERSION', detail: 'stale' }), { status: 409 }) : ok(input, init)));
+  it('ACTIVE: choosing another PM asks old → new with a required reason and saves it through the PM assignment API', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B' }) });
     renderAt('/sales-contracts/4');
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hàng hóa' }));
-    fireEvent.change(await screen.findByLabelText(/Số lượng/), { target: { value: '15' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Dữ liệu đã được người khác thay đổi');
-    fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }));
-    expect(((await screen.findByLabelText(/Số lượng/)) as HTMLInputElement).value).toBe('15');
+    await screen.findByRole('button', { name: 'Chọn PM phụ trách' });
+    await choosePerson('PM phụ trách', 'PM C');
+    const dialog = within(await screen.findByRole('dialog', { name: /Xác nhận phân công lại PM/ }));
+    expect(dialog.getByText(/PM B → PM C/)).toBeTruthy();
+    const confirm = dialog.getByRole('button', { name: 'Xác nhận' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(dialog.getByRole('textbox', { name: /Lý do đổi PM/ }), { target: { value: 'Workload' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(posts).toContainEqual({ url: '/sales-contracts/4/responsible-pm', body: { version: 2, userId: 6, reason: 'Workload' } }));
   });
 
-  it('asks before discarding unsaved input (Hủy bỏ / X)', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+  it('Hủy needs a reason in the confirm dialog and sends it with the version', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B' }) });
     renderAt('/sales-contracts/4');
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm hàng hóa' }));
-    fireEvent.change(await screen.findByLabelText(/Mã hàng theo HĐ/), { target: { value: 'X' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục sửa' }));
-    expect((screen.getByLabelText(/Mã hàng theo HĐ/) as HTMLInputElement).value).toBe('X');
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
-    await waitFor(() => expect(screen.queryByLabelText(/Mã hàng theo HĐ/)).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Hủy hợp đồng' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Xác nhận hủy hợp đồng/ }));
+    expect(dialog.getByText('SC-2026-000004 · Cung cấp thiết bị')).toBeTruthy();
+    const submit = dialog.getByRole('button', { name: 'Hủy hợp đồng' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(dialog.getByRole('textbox', { name: /Lý do hủy/ }), { target: { value: 'Customer withdrew' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(posts).toContainEqual({ url: '/sales-contracts/4/cancel', body: { version: 2, reason: 'Customer withdrew' } }));
   });
 
-  it('an ACTIVE contract has no header edit and no line add/edit/delete', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('ACTIVE'), ...common });
-    renderAt('/sales-contracts/4');
-    await screen.findByRole('heading', { name: 'SC-2026-000004' });
-    for (const name of ['Sửa thông tin', 'Thêm hàng hóa', 'Sửa hàng hóa', 'Xóa hàng hóa', 'Chốt hợp đồng']) expect(screen.queryByRole('button', { name })).toBeNull();
-    const bar = screen.getByRole('region', { name: 'Thao tác quyết định' });
-    expect(within(bar).getByRole('button', { name: 'Hủy hợp đồng' })).toBeTruthy(); // Hủy lives in the footer, not the header
-  });
-
-  it('lists the PRs of the contract by sales_contract_id with links, for PR.VIEW', async () => {
-    mockApi({
-      '/auth/me': me([...SALES, 'PR.VIEW']), '/sales-contracts/4': detail('ACTIVE'),
-      '/purchase-requisitions?salesContractId=4': [{ id: 7, documentNumber: 'PR-2026-000007', approvalStatus: 'APPROVED', category: 'SALES_GOODS', createdAt: '2026-11-14T00:00:00Z', createdByName: 'PM' }],
-    });
+  it('PR tab pages on the server and offers Tạo PR by canCreatePr, which opens the PR create page for this contract', async () => {
+    mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { canCreatePr: true }),
+      '/purchase-requisitions?': { items: [{ id: 30, documentNumber: 'PR-2026-000030', name: 'Mua switch', category: 'SALES_GOODS', requesterName: 'Sales A',
+        requisitionDate: '2026-11-30', requiredDate: null, total: '1000000', currencyCode: 'VND', currencyDecimalPlaces: 0, approvalStatus: 'DRAFT', assignedApproverName: null }], total: 1 },
+      '/sales-contracts/4/history': page([{ id: 1, action: 'UPDATE_HEADER', reason: null, nextStatus: null, createdAt: '2026-11-30T01:00:00Z', actorName: 'Sales A',
+        metadata: { before: { name: 'Old', contractDate: '2026-11-01' }, after: { name: 'New', contractDate: '2026-11-30' } } }]) });
     renderAt('/sales-contracts/4');
     fireEvent.click(await screen.findByRole('tab', { name: 'Đề nghị mua hàng (PR)' }));
-    expect((await screen.findByRole('link', { name: 'PR-2026-000007' })).getAttribute('href')).toBe('/purchase-requisitions/7');
-    expect(fetched()).toContain('/purchase-requisitions?salesContractId=4');
-  });
-});
-
-describe('Sales contract design rules (PR #17)', () => {
-  it('every row has one ⋯ menu listing only the actions that can run now', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [row(4, 'DRAFT'), row(5, 'ACTIVE'), row(6, 'CANCELED')], total: 3 }, ...common });
-    renderAt('/sales-contracts');
-    await screen.findByRole('link', { name: 'SC-2026-000005' });
-    for (const n of [4, 5, 6]) expect(screen.getByRole('button', { name: `Thao tác SC-2026-00000${n}` })).toBeTruthy();
-    expect(screen.getAllByText('13/11/2026')).toHaveLength(3); // dd/MM/yyyy, time in the tooltip
-
-    const menu = async (n: number) => {
-      fireEvent.click(screen.getByRole('button', { name: `Thao tác SC-2026-00000${n}` }));
-      const items = await screen.findAllByRole('menuitem');
-      const state = items.map((m) => m.textContent);
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-      return state;
-    };
-    expect(await menu(4)).toEqual(['Xem chi tiết', 'Sửa thông tin', 'Chốt hợp đồng', 'Hủy hợp đồng']);
-    expect(await menu(5)).toEqual(['Xem chi tiết', 'Hủy hợp đồng']); // ACTIVE: no edit, no activate
-    expect(await menu(6)).toEqual(['Xem chi tiết']); // CANCELED
+    expect((await screen.findByRole('link', { name: 'PR-2026-000030' })).getAttribute('href')).toBe('/purchase-requisitions/30');
+    expect(fetched()).toContain('/purchase-requisitions?salesContractId=4&page=1&size=25');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo PR' }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/purchase-requisitions/new?salesContractId=4&salesContractNumber=SC-2026-000004'));
   });
 
-  it('a draft that cannot be activated yet (no lines / no responsible sales) has no "Chốt" in the row menu', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [{ ...row(4, 'DRAFT'), lineCount: 0 }, { ...row(5, 'DRAFT'), responsibleSalesUserId: null }], total: 2 }, ...common });
-    renderAt('/sales-contracts');
-    for (const n of [4, 5]) {
-      fireEvent.click(await screen.findByRole('button', { name: `Thao tác SC-2026-00000${n}` }));
-      expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Xem chi tiết', 'Sửa thông tin', 'Hủy hợp đồng']);
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    }
-  });
-
-  it('the footer holds Hủy (outlined, red), Sửa thông tin and Chốt (contained, last) for a draft; the header has no actions', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
-    renderAt('/sales-contracts/4');
-    const bar = await screen.findByRole('region', { name: 'Thao tác quyết định' });
-    const names = within(bar).getAllByRole('button').map((b) => b.textContent);
-    expect(names[0]).toBe('Hủy hợp đồng');
-    expect(names.at(-1)).toBe('Chốt hợp đồng');
-    expect(names).toHaveLength(3);
-    expect(within(bar).getByRole('button', { name: 'Hủy hợp đồng' }).className).toMatch(/MuiButton-outlined .*MuiButton-colorError/);
-    expect(screen.getAllByRole('button', { name: 'Hủy hợp đồng' })).toHaveLength(1); // not repeated in the header
-  });
-
-  it('"Làm mới" resets keyword, filters, sort and page, keeps the page size and queries again; Back restores the filters', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [row(4, 'DRAFT')], total: 1 }, ...common });
-    function Back() { const nav = useNavigate(); return <button onClick={() => nav(-1)}>history-back</button>; }
-    wrap(<><Routes><Route path="/sales-contracts" element={<SalesContractsPage />} /></Routes><Where /><Back /></>,
-      '/sales-contracts?q=cust&status=DRAFT&customerId=8&sort=documentNumber&order=asc&pageSize=50&page=2');
-    const refresh = await screen.findByRole('button', { name: 'Làm mới' }) as HTMLButtonElement;
-    expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).toBeNull();
-    expect((screen.getByRole('textbox', { name: 'Tìm kiếm' }) as HTMLInputElement).value).toBe('cust');
-    // Disabled only while a refresh (or the first load) runs.
-    await waitFor(() => expect(refresh.disabled).toBe(false));
-    const before = fetched().length;
-    fireEvent.click(refresh);
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts?pageSize=50'));
-    expect((screen.getByRole('textbox', { name: 'Tìm kiếm' }) as HTMLInputElement).value).toBe('');
-    await waitFor(() => expect(fetched().length).toBeGreaterThan(before));
-    await waitFor(() => expect(fetched().at(-1)).toContain('pageSize=50&page=1'));
-    await new Promise((r) => setTimeout(r, 500)); // past the search debounce: it must not bring the cleared filters back
-    expect(screen.getByTestId('where').textContent).toBe('/sales-contracts?pageSize=50');
-    expect((screen.getByRole('button', { name: 'Làm mới' }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByText('history-back'));
-    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Tìm kiếm' }) as HTMLInputElement).value).toBe('cust'));
-    expect(screen.getByTestId('where').textContent).toContain('q=cust&status=DRAFT');
-  });
-
-  it('Chốt hợp đồng sits in the bottom bar and is disabled with the reason the server would give', async () => {
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT', { lines: [] }), ...common });
-    renderAt('/sales-contracts/4');
-    const bar = await screen.findByRole('region', { name: 'Thao tác quyết định' });
-    expect((within(bar).getByRole('button', { name: 'Chốt hợp đồng' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(within(bar).getByText('Cần ít nhất một dòng hàng hóa để chốt.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Thêm hàng hóa' }).className).toContain('MuiButton-contained');
-  });
-
-  it('shows the PR tab only with PR.VIEW, regardless of responsible sales', async () => {
-    mockApi({ '/auth/me': me([...SALES, 'PR.VIEW']), '/sales-contracts/4': detail('ACTIVE', { responsibleSalesUserId: 2 }), '/purchase-requisitions?salesContractId=4': [] });
-    const { unmount } = renderAt('/sales-contracts/4');
-    expect(await screen.findByRole('tab', { name: 'Đề nghị mua hàng (PR)' })).toBeTruthy(); // me() has id 1
-    unmount();
-    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('ACTIVE', { responsibleSalesUserId: 1 }) });
-    renderAt('/sales-contracts/4');
-    await screen.findByRole('tab', { name: 'Hàng hóa (1)' });
-    expect(screen.queryByRole('tab', { name: 'Đề nghị mua hàng (PR)' })).toBeNull();
-  });
-});
-
-describe('Sales contract product proposals', () => {
-  const withProposal = detail('ACTIVE', {
-    lines: [{ ...line, products: [{ id: 21, productId: 5, partNumber: 'PN-1', name: 'Switch 24', status: 'PENDING', reason: 'Thay thế', decisionNote: null, proposedByName: 'PM', decidedByName: null, decidedAt: null }] }],
-  });
-
-  it('Sales sees confirm/reject on a pending proposal and confirms with a note', async () => {
-    const posts = mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CONFIRM_PRODUCT']), '/sales-contracts/4': withProposal });
-    renderAt('/sales-contracts/4');
-    await screen.findByText('PN-1: Switch 24');
-    expect(screen.queryByRole('button', { name: 'Đề xuất mã hàng' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-    fireEvent.change(await screen.findByLabelText('Ghi chú hoặc số phụ lục'), { target: { value: 'PL-01' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Xác nhận' }).at(-1)!);
-    await waitFor(() => expect(posts).toEqual([{ url: '/product-proposals/21/approve', body: { note: 'PL-01' } }]));
-  });
-
-  it('PM can propose but never confirm in place of Sales (04 §2)', async () => {
-    mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.PROPOSE_PRODUCT']), '/sales-contracts/4': withProposal });
-    renderAt('/sales-contracts/4');
-    await screen.findByText('PN-1: Switch 24');
-    expect(screen.getByRole('button', { name: 'Đề xuất mã hàng' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull();
+  it('Notes and History tabs', async () => {
+    const posts = mockApi({ '/auth/me': me(['SALES_CONTRACT.VIEW']), ...common, '/sales-contracts/4': detail('ACTIVE', { actionPermissions: [] }),
+      '/sales-contracts/4/history': page([{ id: 1, action: 'UPDATE_HEADER', reason: null, nextStatus: null, createdAt: '2026-11-30T01:00:00Z', actorName: 'Sales A',
+        metadata: { before: { name: 'Old', contractDate: '2026-11-01' }, after: { name: 'New', contractDate: '2026-11-30' } } },
+        { id: 2, action: 'CANCEL', reason: 'Withdrawn', nextStatus: 'CANCELED', createdAt: '2026-11-30T02:00:00Z', actorName: 'Sales A', metadata: {} }]) });
+    renderAt('/sales-contracts/4?tab=notes');
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nội dung ghi chú' }), { target: { value: 'Gọi khách' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi ghi chú' }));
+    await waitFor(() => expect(posts).toContainEqual({ url: '/sales-contracts/4/notes', body: { body: 'Gọi khách' } }));
+    tab(/Lịch sử/);
+    expect(await screen.findByText('Sửa thông tin chung')).toBeTruthy();
+    expect(screen.getByText(/Old → New/)).toBeTruthy();
+    expect(screen.getByText(/01\/11\/2026 → 30\/11\/2026/)).toBeTruthy();
+    expect(screen.getByText(/Withdrawn/)).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Vòng' })).toBeNull();
+    expect(screen.getByText(/Tạo lúc .* bởi Sales A/)).toBeTruthy();
   });
 });

@@ -127,10 +127,12 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Người tạo GR thực hiện Thu hồi khi thỏa quyền và điều kiện; cần lý do (theo §6).
 
 ## 3. GIR: hai loại nguồn, bốn luồng — đã chốt (cập nhật 2026-11-13, ADR-0012)
+
+**OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
 - **Mọi GIR bắt buộc HĐ `ACTIVE` ở cấp chứng từ** và một kho. Mỗi dòng GIR có phân loại tường minh hàng bán/vật tư; MVP không trộn hai loại trong một GIR.
 - Bốn luồng:
   - **A. Hàng bán theo PR**: nguồn là dòng PR hàng bán thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR và hạn mức giao còn lại của dòng HĐ.
-  - **B. Hàng bán trực tiếp** (`AVAILABLE_STOCK`): không cần PR; bắt buộc dòng HĐ và Product được Sales xác nhận; kiểm soát hạn mức giao dòng HĐ.
+  - **B. Hàng bán trực tiếp** (`AVAILABLE_STOCK`): **ngừng từ OA6.3a** (D01: xuất tồn cho HĐ khác ngoài MVP). Backend từ chối tạo và Gửi duyệt (`GIR_AVAILABLE_STOCK_SALES_RETIRED`); gỡ hẳn ở OA6.3b.
   - **C. Vật tư theo PR**: nguồn là dòng PR vật tư thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR; không áp hạn mức dòng HĐ. Mục đích sử dụng (đã chốt, CT9): chỉ tham khảo, có thể kế thừa từ PR, không bắt buộc nhập lại, không là điều kiện hạn mức hay phê duyệt.
   - **D. Vật tư trực tiếp** (`AVAILABLE_STOCK`): không cần PR/dòng HĐ; vẫn gắn HĐ; **bắt buộc ghi mục đích sử dụng**; không áp hạn mức PR/HĐ.
 - **Hàng bán (A, B) dùng chung hạn mức giao của dòng HĐ** (§10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
@@ -138,7 +140,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **`PO done`** (CT1 và giới hạn PR #19): GIR A/C chỉ lấy dòng mã chính của PR Done. Tất cả dòng mã chính của PR phải có tổng lượng PO `APPROVED` bằng đúng lượng yêu cầu trên từng dòng. Một dòng PR có thể mua qua nhiều PO, cộng dồn theo ID dòng và giới hạn theo §1. Backend áp dụng điều kiện này cho picker và mỗi lần Gửi duyệt GIR A/C. GIR A/C có thể lập và duyệt trước khi nhận hàng.
 - **Mất `PO done`** (đã chốt 2026-11-13): `PO done` là **điều kiện để Gửi duyệt** GIR A/C, kiểm tra tại backend ở mỗi lần Gửi duyệt (GIR `DRAFT`, và GIR `REJECTED` sửa rồi Gửi duyệt lại), không chỉ khi hiển thị danh sách PR. PR không còn `PO done` → chặn Gửi duyệt. GIR **đã Gửi duyệt hợp lệ** không bị tự động Hủy, Thu hồi hay đổi trạng thái khi PR mất `PO done` sau đó; tiếp tục theo workflow và hạn mức hiện hữu (không hồi tố). PR đạt lại `PO done` → được Gửi duyệt.
 - **Lượng đã nhập tham khảo (A, C):** cộng số lượng GR `APPROVED` theo chuỗi dòng PR → dòng PO → dòng GRR → dòng GR; chưa nhập hiển thị 0. Không ghép theo Product; **không dùng làm hạn mức GIR**.
-- Dòng hàng bán tham chiếu `sales_contract_line_id` và một Product. **Chặn Gửi duyệt** nếu Product chưa được Sales xác nhận cho dòng HĐ đó (§9.2); GIR `DRAFT` được lưu với Product chưa xác nhận. Sau khi Sales xác nhận, PM chủ động Gửi duyệt. Dòng vật tư không áp dụng điều kiện này và không chiếm hạn mức dòng HĐ.
+- Dòng hàng bán (A) tham chiếu dòng PR nguồn; `sales_contract_line_id` và Product kế thừa từ dòng PR (mapping tại PR). Không còn điều kiện Sales xác nhận Product (OA6.3a, D01).
 - Không tự suy ra, tự gán hoặc tự gộp dòng HĐ/dòng PR theo Product.
 - **Luồng theo PR (A, C):** phê duyệt một cấp (mặc định 03 §6); không áp dụng duyệt hai bước của `AVAILABLE_STOCK`. `issue_type` của luồng A/C: `PURCHASE_REQUISITION` (CT10); loại `SALES_CONTRACT` cũ ngừng dùng.
 - **`AVAILABLE_STOCK` (B, D):** dùng hàng có sẵn trong kho hợp lệ để phục vụ HĐ.
@@ -162,6 +164,8 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Tình trạng nhập kho thuộc PO (§1), không hiển thị như trạng thái của GIR.
 
 ## 4. GI — đã chốt
+
+**OA6.3c (D01, D11-N):** mỗi lô ghi `purchase_requisition_line_id` khi Duyệt GR (chuỗi GR → GRR → PO → PR), cùng HĐ nguồn và Sales phụ trách như trước. GI chỉ xuất lô **của đúng dòng PR** của dòng GIR, cùng kho và Product; người dùng **chọn lô và số lượng** cho hàng không SN (một lô hợp lệ thì UI tự điền, người dùng xác nhận; nhiều lô thì chia số lượng), hàng SN chọn SN thuộc lô của dòng PR đó. **Không còn FIFO**, không tự lấy lô khác khi lô đã chọn thiếu. Giữ chỗ, giải phóng, khóa và đối soát dùng nguyên cơ chế `goods_issue_line_allocations`. Lô đang được GI chưa hủy chọn chặn Thu hồi GR (`GR_STOCK_IN_USE`) như SN. Migration `1734566400000-LotPurchaseRequisitionLine`.
 - Một GI lấy từ một GIR Đã duyệt, cùng kho; chọn một tập con dòng GIR, mỗi dòng GI tham chiếu một dòng GIR; không gộp.
 - Số lượng xuất nguyên dương; được xuất một phần, nhiều GI cho cùng GIR.
 - GI Chờ duyệt giữ chỗ số lượng và SN; GI Đã duyệt trừ tồn thực tế. Nháp/Bị từ chối không giữ chỗ.
@@ -175,6 +179,8 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - GI Đã duyệt bất biến, không Thu hồi/Hủy.
 
 ## 5. Tồn kho — đã chốt
+
+**OA6.3c:** quy tắc FIFO bên dưới được thay bằng chọn lô theo dòng PR (§4).
 - **Tồn thực tế** theo Kho + PN = tổng GR Đã duyệt − tổng GI Đã duyệt.
 - **Tồn khả dụng** theo Kho + PN = tồn thực tế − số lượng GI Chờ duyệt giữ chỗ.
 - Màn hình tồn kho phục vụ xem báo cáo; phép kiểm tồn khả dụng phục vụ lập/Gửi duyệt/Duyệt GI; không phải hai sổ tồn kho độc lập.
@@ -223,21 +229,23 @@ Thiết kế Phase 5.2.3 đã được BA chốt và áp dụng khi Phase B tri�
 **OA4.0 BA Accepted.** Nhóm Sales/PM phụ trách dùng khi phân công; chốt HĐ kiểm lại eligibility của Sales. PM ứng viên cần PR.CREATE và PR.VIEW có scope hiệu lực không rỗng, cùng HĐ.VIEW khớp HĐ dự kiến. Chỉ định PM dùng `SALES_CONTRACT.ASSIGN_PM` và HĐ.VIEW, kiểm scope trước/sau. DRAFT theo H-01, ACTIVE cho phép đổi PM, CANCELED cấm. Có thể gỡ PM; mọi thay đổi có version và audit, đổi/gỡ PM đã lưu cần lý do. Quy tắc này áp vào HĐ tại OA4.2. OA4.5 bỏ pool PR cũ, cấu hình ứng viên theo nhóm Vai trò và Người dùng. [D01, D02, D06](runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt)
 
 - Trạng thái: `DRAFT`, `ACTIVE`, `CANCELED`. Không có workflow phê duyệt HĐ; không dùng `approval_status`.
-- Tên HĐ, khách hàng, Sales phụ trách và ngày HĐ bắt buộc khi lưu nháp/chốt. Ngày HĐ mặc định hôm nay khi tạo mới. Số hợp đồng thực tế, ngày giao dự kiến, diễn giải và một file hợp đồng tùy chọn. Hệ thống cấp mã HĐ bất biến khi lưu lần đầu và quản lý audit. HĐ legacy vẫn xem được; nháp legacy phải bổ sung trường bắt buộc khi ghi.
-- Lưu nháp chấp nhận grid trống, mọi dòng đã nhập phải hợp lệ. Chốt (`DRAFT` → `ACTIVE`) cần ít nhất một dòng hợp lệ, có xác nhận và lưu toàn bộ nội dung cùng chuyển trạng thái trong một transaction. Lưu nháp cũng ghi thông tin chung, dòng và liên kết file trong một transaction.
+- **OA6.5a (Phase 5.2.3, BA chốt 2026-11-30).** Bắt buộc khi lưu nháp và chốt: tên HĐ, khách hàng, Sales phụ trách, ngày HĐ (mặc định hôm nay khi tạo). Tùy chọn: số hợp đồng thực tế, ngày giao dự kiến, diễn giải. Số hợp đồng thực tế trim đầu cuối, rỗng chuẩn hóa thành null, duy nhất toàn hệ thống không phân biệt hoa/thường (unique index DB, lỗi `SC_EXTERNAL_NUMBER_DUPLICATE`), HĐ đã hủy vẫn giữ số và không tái sử dụng. PM phụ trách và một file hợp đồng: tùy chọn khi lưu nháp, **bắt buộc khi chốt** (D02, P4). `DRAFT` thêm/thay/xóa file theo quyền sửa HĐ, Data Scope và H-01, cùng transaction với thông tin HĐ, kiểm version và ghi History; `ACTIVE`/`CANCELED` chỉ tải theo VIEW + scope. File được thay vẫn lưu và tải được qua History. Dùng giới hạn dung lượng/định dạng của Common. Hệ thống cấp mã HĐ duy nhất, bất biến khi lưu lần đầu và quản lý audit. Không có dữ liệu legacy: migration dừng nếu còn HĐ cũ (Clean Reset OA6.6).
+- Lưu nháp chấp nhận grid trống, mọi dòng đã nhập phải hợp lệ. Create/Edit lưu **toàn chứng từ** (thông tin chung, dòng, PM, file) trong một transaction với intent `DRAFT` hoặc `ACTIVATE`; Chốt trực tiếp từ Create/Edit, cần ít nhất một dòng, Sales và PM hợp lệ, có file; lỗi bất kỳ rollback toàn bộ. Edit giữ ID dòng hiện có, kiểm version (409 `STALE_VERSION`). Create idempotent theo người tạo + request key (cùng payload trả cùng HĐ, payload khác 409 `SC_REQUEST_REUSED`). Không còn API lưu từng dòng. Lỗi trường trả `fieldIssue` (trường header hoặc chỉ số dòng + trường).
+- **PM trên form (P4):** Create/Edit `DRAFT` chọn/đổi PM trong cùng lần lưu, cần `SALES_CONTRACT.ASSIGN_PM` + scope trên HĐ dự kiến và ứng viên hợp lệ của `SC_RESPONSIBLE_PM`; không gửi PM thì giữ nguyên (người không có ASSIGN_PM vẫn lưu được các trường khác). Thay PM đã lưu cần lý do, ghi History `ASSIGN_PM`. `ACTIVE` giữ nghiệp vụ phân công lại riêng (lý do, version, audit) và không được gỡ PM; `CANCELED` cấm.
+- **Khả năng hủy (P3):** chi tiết HĐ trả `canCancel` và `cancelBlockedReason` (`NOT_ALLOWED` | `INVALID_STATUS` | `SALES_CONTRACT_IN_USE`), không nêu PR/GIR cụ thể; backend vẫn kiểm lại khi hủy. Chi tiết cũng trả `canCreatePr` (ACTIVE, người xem là Sales/PM phụ trách và có PR.CREATE + PR.VIEW).
 - **Sales phụ trách HĐ** (đã chốt 2026-11-14, CT5/CT17): bắt buộc chỉ định; chỉnh được khi HĐ `DRAFT` theo phân quyền sửa HĐ; **khóa từ khi `ACTIVE`** (HĐ không có trạng thái `APPROVED` — mốc khóa là chốt HĐ). MVP không chuyển giao tồn giữa Sales.
 - Chỉ HĐ `ACTIVE` được tham chiếu khi tạo PR/GIR.
 - HĐ `ACTIVE` khóa nội dung nghiệp vụ. Từ OA4.2, phân công PM là ngoại lệ theo D02. HĐ đã được PR/GIR tham chiếu khóa khách hàng, PN, UoM, số lượng và điều khoản liên quan, kể cả khi chưa chốt.
 - HĐ không quay lại `DRAFT` sau khi `ACTIVE`.
 - Hủy chuyển `DRAFT` hoặc `ACTIVE` sang `CANCELED` khi người thao tác có VIEW và CREATE khớp scope và HĐ không còn PR/GIR chưa hủy tham chiếu. Với `DRAFT`, H-01 yêu cầu người tạo hoặc Sales phụ trách. HĐ đã hủy trả `INVALID_STATUS` khi yêu cầu hủy lại. `ACTIVE` và `CANCELED` khóa thông tin chung, hàng hóa và file. File tải theo quyền xem; PR không kế thừa file. Người có quyền xem được thêm ghi chú append-only ở mọi trạng thái.
-- Lý do và lịch sử hủy là yêu cầu tài liệu Phase 5.2.3. Endpoint hủy ở OA3 chỉ đổi trạng thái. BA chuyển việc bổ sung lý do và lịch sử sang OA6.
+- **OA6.1:** hủy bắt buộc lý do (DRAFT và ACTIVE), kiểm và tăng `version`, ghi History `CANCEL` cùng transaction; quyền, scope, H-01 và `SALES_CONTRACT_IN_USE` giữ nguyên (D03). Ghi chú append-only cho người có VIEW trong scope ở mọi trạng thái (D08). History ghi tạo HĐ, sửa thông tin chung, thêm/sửa/xóa dòng (snapshot, trước/sau), chốt, hủy và phân công PM (D05); không backfill lịch sử cũ.
 - Ngoài MVP: phụ lục, điều chỉnh HĐ đã chốt, versioning.
 
 ### 9.2 Dòng HĐ
-- Mỗi dòng HĐ có ID riêng và lưu nguyên thông tin hàng hóa khách hàng ký. Mã/tên là text bắt buộc, ĐVT chọn từ danh mục, số lượng dương tối đa ba chữ số thập phân; mô tả và ghi chú tùy chọn. Trùng mã chỉ cảnh báo. Xem SC-LINE-INPUT-001 trong [ADR-0017](architecture/decisions/ADR-0017-pr-business-completion.md) về nhập nhanh.
+- Mỗi dòng HĐ có ID riêng và chỉ lưu thông tin hàng hóa theo hợp đồng (S05): mã, tên, mô tả, ghi chú dòng, số lượng, ĐVT; **không** lưu FK Product/Mã tạm (OA6.5a). Mã/tên là text bắt buộc (trim), ĐVT chọn từ danh mục, số lượng dương tối đa ba chữ số thập phân; mô tả và ghi chú tùy chọn. Trùng mã chỉ cảnh báo. Danh mục chỉ dùng để nhập nhanh (SC-LINE-INPUT-001, [ADR-0017](architecture/decisions/ADR-0017-pr-business-completion.md)); PR map dòng HĐ bằng ID dòng.
 - PR xác định mã nội bộ và liên kết nhu cầu theo ID dòng HĐ. Chứng từ sau kế thừa liên kết nguồn phù hợp.
-- Luồng đề xuất/xác nhận mã giao còn tồn tại trong baseline kỹ thuật. Thiết kế HĐ mới bỏ luồng này. Xem ADR-0009 về dependency ĐNXK.
-#### Hành vi legacy của baseline
+- **OA6.3a (D01, D09):** luồng đề xuất/xác nhận mã giao đã gỡ (bảng `sales_contract_line_products`, quyền `SALES_CONTRACT.PROPOSE_PRODUCT`/`CONFIRM_PRODUCT`, API, UI). Mã nội bộ xác định tại dòng PR; GIR kế thừa qua dòng PR nguồn, không mapping lại.
+#### Hành vi legacy của baseline (đã gỡ tại OA6.3a, giữ để tra cứu)
 
 - Đề xuất mapping dòng HĐ ↔ Product có trạng thái `PENDING` → `APPROVED` | `REJECTED` (PM tạo, Sales quyết định). Đây là trạng thái của đề xuất, không phải `approval_status` chứng từ.
 - Không cho thu hồi xác nhận (`APPROVED`) đang được dòng GIR hàng bán chưa `CANCELED` sử dụng. Dòng GIR vật tư cùng Product không tính là sử dụng xác nhận này.

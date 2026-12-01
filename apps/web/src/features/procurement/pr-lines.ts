@@ -4,7 +4,6 @@ import { trimDecimal } from '../../shared/utils/format';
 
 export interface ContractLine {
   id: number; itemCode: string; itemName: string; itemDescription?: string; quantity: string;
-  productId?: number | null; temporaryProductId?: number | null;
 }
 export interface PrLine {
   key: string; id?: number; productId?: number | null; temporaryProductId?: number | null;
@@ -22,13 +21,12 @@ export function fromSavedPrLine(line: DocLine): PrLine {
     unitPrice: trimDecimal(saved.unitPrice ?? '0'), taxRate: trimDecimal(saved.taxRate ?? ''),
     salesContractLineId: saved.salesContractLineId ?? line.sourceLineId, ref: line.ref ?? '' };
 }
-export function fromPickedProduct(item: PickerProduct, contract: ContractLine[]): PrLine {
-  const matches = contract.filter(line => (item.source === 'main' ? line.productId : line.temporaryProductId) === item.id);
+/** OA6.5a (S05): HĐ lines hold no catalog id, so the HĐ line is always mapped by the user (by line id). */
+export function fromPickedProduct(item: PickerProduct): PrLine {
   return { key: crypto.randomUUID(), [item.source === 'main' ? 'productId' : 'temporaryProductId']: item.id,
     partNumber: item.code, productName: item.name, requirementDescription: item.description ?? '',
     brandId: item.brandId, brandName: item.brand, unitOfMeasureId: item.unitOfMeasureId, uom: item.uom ?? '',
-    quantity: '1', unitPrice: '0', taxRate: '', salesContractLineId: matches.length === 1 ? matches[0].id : null,
-    ref: matches.length === 1 ? matches[0].itemName : '' };
+    quantity: '1', unitPrice: '0', taxRate: '', salesContractLineId: null, ref: '' };
 }
 export const decimalInput = (value: string, places: number) => new RegExp(`^\\d+(?:\\.\\d{1,${places}})?$`).test(value);
 export const positiveDecimal = (value: string) => /[1-9]/.test(value);

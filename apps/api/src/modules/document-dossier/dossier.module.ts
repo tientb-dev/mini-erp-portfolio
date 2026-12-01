@@ -61,5 +61,5 @@ class DossierController {
 }
 
 @Module({ controllers: [DossierController], providers: [DossierService, DossierStorage, DossierDocuments],
-  exports: [DossierDocuments] })
+  exports: [DossierDocuments, DossierStorage] })
 export class DossierModule {}

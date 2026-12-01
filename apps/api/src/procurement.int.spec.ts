@@ -1,6 +1,7 @@
+import { scBody, activateContract } from './test-utils';
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
-import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup } from './test-utils';
+import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -11,7 +12,7 @@ import { appendActivity } from './modules/document-records/document-records';
 import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
 import { prContext, prSubmission } from './test-utils';
 
-/** HĐ lifecycle, product proposals, PR/PO/GRR workflow actions and role permissions, against real PostgreSQL. */
+/** HĐ lifecycle, PR/PO/GRR workflow actions and role permissions, against real PostgreSQL. */
 describe('Sales contracts and procurement documents (integration)', () => {
   let app: INestApplication;
   let ds: DataSource;
@@ -48,8 +49,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
   });
 
   async function activeContract(qty = 10, salesId?: number) {
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId ?? (await get(admin, '/auth/me')).body.id, lines: [{ itemCode: 'SW', itemName: 'Switch 24 port', unitOfMeasureId: pcs, quantity: qty }] }).expect(201)).body.id;
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    const adminId = (await get(admin, '/auth/me')).body.id as number;
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId ?? adminId, lines: [{ itemCode: 'SW', itemName: 'Switch 24 port', unitOfMeasureId: pcs, quantity: qty }] })).expect(201)).body.id;
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, admin, sc);
     const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
     return { sc: sc as number, lineId: line.id as number };
   }
@@ -277,9 +280,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const runner = ds.createQueryRunner();
     await runner.startTransaction();
     try {
-      // Replaying this older migration predates the USER activity target (OA1.2): hide those rows inside the rolled-back transaction.
+      // Replaying this older migration predates the USER (OA1.2) and SALES_CONTRACT History (OA6.1) rows: hide them inside the rolled-back transaction.
       await runner.query(`ALTER TABLE approval_histories DISABLE TRIGGER protect_document_activity_rows;
-        DELETE FROM approval_histories WHERE document_type = 'USER';
+        DELETE FROM approval_histories WHERE document_type IN ('USER', 'SALES_CONTRACT');
         ALTER TABLE approval_histories ENABLE TRIGGER protect_document_activity_rows`);
       const migration = new CommonDocumentRecords1732492800000();
       await migration.down(runner);
@@ -348,32 +351,28 @@ describe('Sales contracts and procurement documents (integration)', () => {
   });
 
   it('HĐ: unknown customer is rejected; detail returns lines; cancel blocked while a PR is not canceled (03 §9.1)', async () => {
-    expect((await post(admin, '/sales-contracts', { customerId: 999999, lines: [{ itemCode: 'X', itemName: 'X', unitOfMeasureId: pcs, quantity: 1 }] })).body.code).toBe('CUSTOMER_NOT_FOUND');
+    expect((await post(admin, '/sales-contracts', scBody({ customerId: 999999, responsibleSalesUserId: (await get(admin, '/auth/me')).body.id, lines: [{ itemCode: 'X', itemName: 'X', unitOfMeasureId: pcs, quantity: 1 }] }))).body.code).toBe('CUSTOMER_NOT_FOUND');
     const { sc, lineId } = await activeContract();
     const detail = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body;
     expect(detail).toMatchObject({ status: 'ACTIVE', customerName: 'Customer 1' });
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 2 }] }).expect(201)).body.id;
-    expect((await post(admin, `/sales-contracts/${sc}/cancel`).expect(409)).body.code).toBe('SALES_CONTRACT_IN_USE');
+    expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('SALES_CONTRACT_IN_USE');
     await post(admin, `/purchase-requisitions/${pr}/cancel`, await prContext(ds, pr)).expect(204);
-    await post(admin, `/sales-contracts/${sc}/cancel`).expect(204);
-    expect((await post(admin, `/sales-contracts/${sc}/cancel`).expect(409)).body.code).toBe('INVALID_STATUS');
+    await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(204);
+    expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
-  it('Proposal: PM proposes, Sales confirms; roles cannot act outside their permissions', async () => {
-    const pm = await login(app, 'pm', 'role-users-test');
+  it('OA6.3a: the proposal permissions are gone from the catalog, roles and sessions', async () => {
+    const legacy = ['SALES_CONTRACT.PROPOSE_PRODUCT', 'SALES_CONTRACT.CONFIRM_PRODUCT'];
+    expect(await ds.query('SELECT code FROM permissions WHERE code = ANY($1)', [legacy])).toEqual([]);
+    for (const username of ['sales', 'pm']) {
+      const token = await login(app, username, 'role-users-test');
+      expect((await get(token, '/auth/me').expect(200)).body.permissions).not.toEqual(expect.arrayContaining([expect.stringMatching(/_PRODUCT$/)]));
+    }
+    const catalog = (await get(admin, '/admin/permissions').expect(200)).body;
+    expect(JSON.stringify(catalog)).not.toMatch(/PROPOSE_PRODUCT|CONFIRM_PRODUCT/);
     const sales = await login(app, 'sales', 'role-users-test');
-    const { sc, lineId } = await activeContract(10, (await get(sales, '/auth/me')).body.id);
-    await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Outside scope' }).expect(404);
-    const pmId = (await get(pm, '/auth/me')).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, pmId)).expect(204);
-    const proposal = (await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'Hàng thay thế' }).expect(201)).body.id;
-    await post(pm, `/product-proposals/${proposal}/approve`).expect(403); // PM cannot confirm in place of Sales (04 §2)
-    await post(sales, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'x' }).expect(403);
-    await post(sales, `/product-proposals/${proposal}/approve`, { note: 'PL-01' }).expect(204);
-    await get(pm, `/sales-contracts/${sc}`).expect(200);
-    const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
-    expect(line.products[0]).toMatchObject({ status: 'APPROVED', decisionNote: 'PL-01', decidedByName: 'Nhân viên Sales' });
-    await post(sales, '/purchase-requisitions', { salesContractId: sc, lines: [] }).expect(400);
+    await post(sales, '/purchase-requisitions', { salesContractId: 1, lines: [] }).expect(400);
   });
 
   it('PR: list/detail, reject needs a reason, rejected PR can be canceled', async () => {
@@ -438,6 +437,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const pmId = (await get(pm, '/auth/me')).body.id;
     const approverId = (await get(pmHead, '/auth/me')).body.id;
     const requestBody = { salesContractId: sc, category: 'MATERIAL', lines: [{ productId, quantity: 1 }] };
+    // OA6.5a: Chốt requires a PM (the fixture assigns pm); hand it to admin first so pm starts unassigned.
+    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, (await get(admin, '/auth/me')).body.id)).expect(204);
     await post(pm, '/purchase-requisitions', requestBody).expect(404);
     await post(receiver, '/purchase-requisitions', requestBody).expect(403);
     const pmPath = `/sales-contracts/${sc}/responsible-pm`;

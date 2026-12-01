@@ -1,5 +1,7 @@
 # ADR-0015 — Phê duyệt và tiếp nhận Đề nghị mua hàng
 
+> **OA6.4 (D04, D10-N):** cột nút workflow PR `pr_workflow_nodes.department` đổi tên thành `assignee_role_label` (API `assigneeRoleLabel`, UI "Vai trò"): snapshot tên Role cấp quyền bước cho người được giao, ghi khi Gửi duyệt và khi Phân công lại; không suy ra lại từ Candidate Group hay Role hiện tại. Dòng "Người tạo" vẫn hiển thị Role hiện tại (D10-N). Migration `1734652800000-PrWorkflowAssigneeRoleLabel`.
+
 > **Sửa đổi bởi [ADR-0018](ADR-0018-organization-authorization.md)** (đã chấp nhận): pool chuyển sang nhóm ứng viên Role + User (OA4); bỏ đọc PR ngầm theo `PR.CREATE/APPROVE/RECEIVE` (OA3). Quy tắc workflow và Reassign giữ nguyên.
 
 > **OA4.0 BA Accepted.** Giữ hai Creator Route SALES/PM. Purchasing tiếp nhận PR theo phân công và không tạo/sửa PR thay người tạo. Kiểm nhóm duyệt/tiếp nhận live khi xử lý, giữ lựa chọn nháp hết eligibility kèm cảnh báo, kiểm lựa chọn mới lúc lưu và cả hai lúc submit/resubmit. Nếu receiver mất eligibility trước Approve, chuyển bước như hiện hành, giữ assignment/task và quy tắc badge, phục hồi bằng Recall/Reassign hiện có. OA4.5 gỡ API quản trị pool và bảng legacy theo D05. OA4.2 đã chuyển phân công PM sang `PUT /sales-contracts/:id/responsible-pm`. [Quyết định OA4.0](../../runbooks/oa4.0-current-state-review.md#5-quyết-định-ba-đã-duyệt) · [OA4.2](../../runbooks/oa4.2-ba-review.md)

@@ -14,7 +14,7 @@ export function OwnerOrgUnitField({ units = [], value, onChange, name, invalid }
   const selected = units.find(unit => unit.id === value);
   const label = t('scope.owner');
   if (!onChange || units.length <= 1) {
-    return <ReadOnlyField label={label} value={name ?? (selected ? selected.code + ' · ' + selected.name : t('scope.noOwner'))} />;
+    return <ReadOnlyField label={label} muted={!name && !selected} value={name ?? (selected ? selected.code + ' · ' + selected.name : t('scope.noOwner'))} />;
   }
   return <TextField select fullWidth label={label} value={selected?.id ?? ''} error={invalid}
     onChange={event => onChange(Number(event.target.value))}>

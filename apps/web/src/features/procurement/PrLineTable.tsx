@@ -241,7 +241,7 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
       {lines.find(line => line.key === remove)?.partNumber}
     </FormDialog>}
     {picker && <ProductPicker onClose={() => setPicker(false)} onConfirm={items => {
-      setLines(previous => [...previous, ...items.map(item => fromPickedProduct(item, contractLines))]); setPicker(false);
+      setLines(previous => [...previous, ...items.map(item => fromPickedProduct(item))]); setPicker(false);
     }} />}
   </Fragment>;
 }

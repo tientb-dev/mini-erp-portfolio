@@ -16,11 +16,11 @@ const scoped = (code: string) => Object.keys(OA3_DEFAULT_SCOPES[code] ?? {});
 export const ROLES: Record<string, { name: string; username: string; fullName: string; permissions: string[] }> = {
   SALES: {
     name: 'Sales', username: 'sales', fullName: 'Nhân viên Sales',
-    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'SALES_CONTRACT.CONFIRM_PRODUCT', 'GIR.VIEW', 'GIR.SALES_CONFIRM', ...scoped('SALES')],
+    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'GIR.VIEW', ...scoped('SALES')],
   },
   PM: {
     name: 'PM', username: 'pm', fullName: 'Quản lý dự án (PM)',
-    permissions: [...COMMON, 'SALES_CONTRACT.PROPOSE_PRODUCT', 'GIR.VIEW', 'GIR.CREATE', 'INVENTORY.VIEW', ...scoped('PM')],
+    permissions: [...COMMON, 'GIR.VIEW', 'GIR.CREATE', 'INVENTORY.VIEW', ...scoped('PM')],
   },
   PURCHASING: {
     name: 'Mua hàng', username: 'purchaser', fullName: 'Nhân viên mua hàng',

@@ -77,8 +77,8 @@
 | C05 | GIR `CANCELED` | Không chiếm hạn mức dòng HĐ |
 | C06 | Hai dòng HĐ cùng PN | Hạn mức tính riêng theo `sales_contract_line_id`, không cộng gộp |
 | C07 | Hai GIR Gửi duyệt đồng thời trên cùng dòng HĐ, tổng vượt hạn mức | Chỉ một thành công |
-| C08 | GIR `DRAFT` với Product chưa được Sales xác nhận cho dòng HĐ | Lưu được; Gửi duyệt bị chặn |
-| C09 | Sales xác nhận Product cho dòng HĐ | GIR không tự Gửi duyệt; PM Gửi duyệt được |
+| C08 | GIR `DRAFT` với Product chưa được Sales xác nhận cho dòng HĐ | ~~Lưu được; Gửi duyệt bị chặn~~ Gỡ tại OA6.3a (D01) |
+| C09 | Sales xác nhận Product cho dòng HĐ | ~~GIR không tự Gửi duyệt; PM Gửi duyệt được~~ Gỡ tại OA6.3a (D01) |
 | C10 | GIR tham chiếu HĐ `DRAFT` hoặc `CANCELED` | Không cho phép |
 | C11 | Quản lý kho xác nhận hoàn thành xuất khi còn GI `DRAFT` hoặc `WAITING_FOR_APPROVE` | Chặn; GI không bị tự Hủy |
 | C12 | GIR 10, GI `APPROVED` 6, GI khác `CANCELED` 2; xác nhận hoàn thành xuất | GIR `COMPLETED`, `approval_status` vẫn `APPROVED`; chiếm hạn mức 6; giải phóng 4 |
@@ -95,12 +95,12 @@
 | C23 | Luồng D: GIR `AVAILABLE_STOCK` vật tư chọn HĐ `ACTIVE`, kho, người phụ trách và vật tư, có mục đích sử dụng | Cho phép; dòng không có `sales_contract_line_id`; GIR gắn HĐ |
 | C23a | Luồng D không ghi mục đích sử dụng | Không cho phép |
 | C24 | Luồng D chọn vật tư nhập từ PR của HĐ khác (hoặc không qua PR nào của HĐ này) | Cho phép (khi người phụ trách đồng ý) |
-| C25 | Dòng GIR vật tư dùng Product chưa từng được Sales xác nhận cho dòng HĐ nào | Gửi duyệt không bị chặn bởi điều kiện xác nhận Product |
+| C25 | Dòng GIR vật tư dùng Product chưa từng được Sales xác nhận cho dòng HĐ nào | ~~Gửi duyệt không bị chặn bởi điều kiện xác nhận Product~~ Gỡ tại OA6.3a (D01) |
 | C26 | Dòng HĐ 10 đã có GIR hàng bán 10; tạo GIR vật tư (C hoặc D) cùng Product | Không bị chặn bởi hạn mức dòng HĐ; hạn mức dòng HĐ vẫn 10/10 |
 | C27 | GIR vật tư chọn Product trùng Product đã xác nhận cho một dòng HĐ | Không tự gán `sales_contract_line_id`, không trừ hạn mức dòng HĐ đó |
 | C28 | Dòng GIR hàng bán (A hoặc B) không có dòng HĐ | Không cho phép |
 | C29 | GIR vật tư tham chiếu HĐ `DRAFT` hoặc `CANCELED` | Không cho phép |
-| C30 | Sales thu hồi xác nhận Product chỉ được dòng GIR vật tư chưa `CANCELED` dùng | Không bị chặn bởi dòng vật tư (G12 chỉ xét dòng hàng bán) |
+| C30 | Sales thu hồi xác nhận Product chỉ được dòng GIR vật tư chưa `CANCELED` dùng | ~~Không bị chặn bởi dòng vật tư (G12 chỉ xét dòng hàng bán)~~ Gỡ tại OA6.3a (D01) |
 | C31 | GIR vật tư Gửi duyệt/Duyệt; GI xuất vật tư có SN | Theo quy tắc duyệt, người tạo không tự duyệt, phạm vi kho, SN, tồn khả dụng như GIR hàng bán |
 | C32 | GIR trộn dòng hàng bán và dòng vật tư | Không cho phép trong MVP |
 | C33 | Luồng A/C: PR chưa `PO done` | Không xuất hiện khi lập GIR theo PR |
@@ -114,7 +114,7 @@
 | C40 | Dòng HĐ 10; GIR luồng A 6; GIR luồng B cùng dòng HĐ đề nghị 5 | Chặn — A và B dùng chung hạn mức giao dòng HĐ |
 | C41 | GIR luồng A và luồng B Gửi duyệt đồng thời trên cùng dòng HĐ, tổng vượt hạn mức | Chỉ một thành công |
 | C42 | Luồng C: dòng PR vật tư 5, GIR đề nghị 5 | Chỉ kiểm soát hạn mức dòng PR; không đụng hạn mức dòng HĐ |
-| C43 | Luồng A với Product chưa được Sales xác nhận cho dòng HĐ | Lưu `DRAFT` được; Gửi duyệt bị chặn |
+| C43 | Luồng A với Product chưa được Sales xác nhận cho dòng HĐ | ~~Lưu `DRAFT` được; Gửi duyệt bị chặn~~ Gỡ tại OA6.3a (D01) |
 | C44 | Luồng A/C | Phê duyệt một cấp; không có bước người phụ trách nguồn hàng |
 | C45 | PR 2 dòng; dòng 1 có PO `APPROVED` đủ, dòng 2 có PO `APPROVED` 6/10 | Chưa `PO done`; PR không xuất hiện khi lập GIR theo PR |
 | C46 | Dòng PR 10 mua qua PO-1 `APPROVED` 4 và PO-2 `APPROVED` 6; các dòng khác đủ | `PO done` |
@@ -175,6 +175,10 @@
 | C88 | GIR B/D đủ tồn khi Gửi duyệt; tồn giảm trước khi Quản lý kho duyệt | Chặn Duyệt; GIR giữ Chờ duyệt |
 
 ## D. GIR hàng có sẵn / GI
+
+**OA6.3c:** ca FIFO (C73 và các ca phân bổ tự động) thay bằng chọn lô: lô sai dòng PR/HĐ/Product/kho bị từ chối (`STOCK_OUT_OF_SCOPE`), tổng lô ≠ số lượng xuất (`GI_LOT_SELECTION_MISMATCH`), lô thiếu tồn không tự bù (`INSUFFICIENT_AVAILABLE_STOCK`), nhiều lô trên một dòng, xuất nhiều đợt, SN đúng nguồn gốc, tranh chấp đồng thời trên một lô.
+
+**OA6.3b:** các ca GIR hàng có sẵn (B/D, `AVAILABLE_STOCK`, duyệt hai bước, nguồn HĐ/Sales) đã gỡ; ca GI giữ nguyên cho GIR theo PR. Ca mới: tạo GIR với `issueType`, nguồn hoặc Product/dòng HĐ nhập tay bị từ chối (400).
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | D01 | GIR `AVAILABLE_STOCK` không chọn HĐ, hoặc dòng hàng bán (luồng B) không chọn dòng HĐ | Không cho phép; không cần PR/PO. Luồng D (vật tư) không cần dòng HĐ (C23) |
@@ -218,7 +222,7 @@
 | E08 | Gửi duyệt: người duyệt được tự điền theo role/bước; người tạo đổi sang người khác đủ điều kiện | Cho phép |
 | E09 | Gửi duyệt chọn người duyệt không đủ quyền (hoặc không có kho tương ứng) | Backend chặn |
 | E10 | Không có người duyệt mặc định, có nhiều người hợp lệ | Bắt buộc người tạo chọn |
-| E11 | PM tự xác nhận Product cho dòng HĐ | Chặn — chỉ Sales |
+| E11 | PM tự xác nhận Product cho dòng HĐ | ~~Chặn — chỉ Sales~~ Gỡ tại OA6.3a (D01) |
 | E12 | Người dùng mở chứng từ không đủ quyền thao tác | Thấy lý do rõ ràng trên UI |
 | E13 | Người có quyền duyệt nhưng không phải người được giao duyệt chứng từ | Không thấy trong "Chờ tôi duyệt", không nhận thông báo, Duyệt bị chặn |
 | E14 | Sửa tên dịch (`en`) của Product đã được dùng | Chặn |
@@ -233,13 +237,13 @@
 | G03 | Tạo PR tham chiếu HĐ `DRAFT` | Không cho phép |
 | G04 | Sửa khách hàng/PN/UoM/số lượng của HĐ đã được PR/GIR tham chiếu | Chặn |
 | G05 | Dòng HĐ chưa có Product chính thức | Cho phép |
-| G06 (legacy) | PM đề xuất Product thay thế cho dòng HĐ, có lý do; Sales xác nhận | Lưu người xác nhận, thời điểm, ghi chú/số phụ lục; dòng HĐ có thêm Product được phép giao |
+| G06 (legacy) | PM đề xuất Product thay thế cho dòng HĐ, có lý do; Sales xác nhận | ~~Lưu người xác nhận, thời điểm, ghi chú/số phụ lục; dòng HĐ có thêm Product được phép giao~~ Gỡ tại OA6.3a (D01) |
 | G07 (legacy) | Sales từ chối đề xuất | Product không được phép giao cho dòng HĐ |
 | G08 | Hủy HĐ `ACTIVE`, kể cả khi mọi PR/GIR tham chiếu đã `CANCELED` | Chặn |
 | G09 | Hủy HĐ `DRAFT` với quyền hợp lệ và có lý do | Chuyển `CANCELED` và ghi lý do vào lịch sử |
 | G10 | Chuyển HĐ `ACTIVE` về `DRAFT` | Không cho phép |
 | G11 (legacy) | Đề xuất Product: PM tạo → `PENDING`; Sales duyệt → `APPROVED` hoặc từ chối → `REJECTED` | Chỉ Product `APPROVED` cho phép Gửi duyệt GIR |
-| G12 (legacy) | Sales thu hồi xác nhận Product đang được dòng GIR hàng bán chưa `CANCELED` dùng | Chặn |
+| G12 (legacy) | Sales thu hồi xác nhận Product đang được dòng GIR hàng bán chưa `CANCELED` dùng | ~~Chặn~~ Gỡ tại OA6.3a (D01) |
 | G13 | Product chỉ có đề xuất `PENDING`/`REJECTED` cho dòng HĐ, chưa có chứng từ khác | Chưa tính là "đã sử dụng" — mã/tên/UoM vẫn sửa được |
 
 ## H. Đánh số, hủy, Product

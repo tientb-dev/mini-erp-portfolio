@@ -21,7 +21,8 @@ interface Filters { q: string; brand: string; page: GridPaginationModel; sort: G
 const defaults = (): Filters => ({ q: '', brand: '', page: { page: 0, pageSize: 25 }, sort: [{ field: 'code', sort: 'asc' }] });
 const keyOf = (source: Source, id: number) => source + ':' + id;
 
-export function ProductPicker({ onClose, onConfirm }: { onClose: () => void; onConfirm: (items: PickerProduct[]) => void }) {
+/** Multi-select by default (PR). `single`: one item, picking another replaces it and there is no page checkbox (HĐ quick fill). */
+export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => void; onConfirm: (items: PickerProduct[]) => void; single?: boolean }) {
   const { t } = useTranslation();
   const [source, setSource] = useState<Source>('main');
   const [filters, setFilters] = useState({ main: defaults(), temporary: defaults() });
@@ -38,8 +39,8 @@ export function ProductPicker({ onClose, onConfirm }: { onClose: () => void; onC
   function change(value: Partial<Filters>) { setFilters(previous => ({ ...previous, [source]: { ...previous[source], ...value } })); }
   function select(values: PickerProduct[], checked: boolean) {
     setPicked(previous => {
-      const next = new Map(previous);
-      for (const item of values) {
+      const next = single && checked ? new Map<string, PickerProduct>() : new Map(previous);
+      for (const item of single && checked ? values.slice(-1) : values) {
         const key = keyOf(source, item.id);
         if (checked) next.set(key, { ...item, source }); else next.delete(key);
       }
@@ -47,7 +48,8 @@ export function ProductPicker({ onClose, onConfirm }: { onClose: () => void; onC
     });
   }
   const columns: GridColDef<PickerProduct>[] = [
-    pickerSelectionColumn<PickerProduct>(row => picked.has(keyOf(source, row.id)), select, row => row.code, rows.isFetching || q !== f.q),
+    { ...pickerSelectionColumn<PickerProduct>(row => picked.has(keyOf(source, row.id)), select, row => row.code, rows.isFetching || q !== f.q),
+      ...(single && { renderHeader: () => null }) },
     { field: 'code', headerName: t('prPhase.itemCode'), width: 180, renderCell: p => <GridText value={p.row.code} tabIndex={p.tabIndex} /> },
     { field: 'name', headerName: t('product.name'), minWidth: 235, flex: 2 },
     ...(source === 'main' ? [{ field: 'brand', headerName: t('prPhase.brand'), minWidth: 150, flex: 1 }, { field: 'uom', headerName: t('product.uom'), width: 140 }]

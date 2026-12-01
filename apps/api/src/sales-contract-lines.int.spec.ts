@@ -1,10 +1,11 @@
+import { scBody, activateContract } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { SalesContractLineUom1732320000000 } from './database/migrations/1732320000000-SalesContractLineUom';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment, attachContractFile, scSaveBody } from './test-utils';
 
-/** PR #16: header-only DRAFT, one line saved per call, UoM from the catalog, list search/filter/paging. */
+/** HĐ lines (OA6.5a): saved with the whole document, contract item only (S05), UoM from the catalog; list search/filter/paging. */
 describe('Sales contract lines (integration)', () => {
   let app: INestApplication;
   let ds: DataSource;
@@ -18,9 +19,20 @@ describe('Sales contract lines (integration)', () => {
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send(body);
   const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+  /** Edit-page save as `t` (body read as Sales, who sees every contract of this suite). */
+  /** Not a thenable (an async helper would resolve the supertest request): `.expect(status)` or `.response()`. */
+  const save = (t: string, sc: number, changes: Record<string, unknown> = {}) => ({
+    expect: async (status: number) => {
+      const r = await http().put(`/sales-contracts/${sc}`).set(as(t)).send(await scSaveBody(app, sales, sc, changes));
+      expect([r.status, r.body.code]).toEqual([status, r.body.code]);
+      return r;
+    },
+  });
   const del = (t: string, url: string) => http().delete(url).set(as(t));
+  const savedLines = async (sc: number) => (await scSaveBody(app, sales, sc)).lines as Record<string, unknown>[];
   const get = (t: string, url: string) => http().get(url).set(as(t));
   const line = (itemCode: string, quantity = 1, unitOfMeasureId = pcs) => ({ itemCode, itemName: `Item ${itemCode}`, unitOfMeasureId, quantity });
+  const create = (body: object = {}) => post(sales, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId, ...body }));
   const version = async (sc: number) => (await get(sales, `/sales-contracts/${sc}`).expect(200)).body.version as number;
 
   beforeAll(async () => {
@@ -116,38 +128,21 @@ describe('Sales contract lines (integration)', () => {
     expect((await get(admin, '/brands').expect(200)).body).toContainEqual(expect.objectContaining({ id, description: 'Initial' }));
   });
 
-  it('PR19: saves three line sources, duplicate codes and historical snapshots without creating delivery approvals', async () => {
+  it('S05: a line keeps only the contract item (code, name, description, note, quantity, UoM); catalog references are rejected', async () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
-    const product = (await post(admin, '/products', { partNumber: 'MIXED', name: 'Main product', description: 'Main snapshot',
-      unitOfMeasureId: pcs, brandId: 1 }).expect(201)).body;
-    const temporary = (await post(admin, '/temporary-products', { code: 'MIXED', name: 'Temporary product', description: 'Original' }).expect(201)).body;
-    const free = { ...line('MIXED'), itemDescription: 'Free snapshot' };
-    const sc = (await post(sales, '/sales-contracts', { customerId, lines: [
-      { ...line('Ignored'), productId: product.id },
-      { ...line('Ignored'), temporaryProductId: temporary.id },
-      free,
-    ] }).expect(201)).body.id;
-    const detailBefore = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body;
-    const [mainLine, temporaryLine, freeLine] = detailBefore.lines;
-    expect(mainLine).toMatchObject({ itemCode: 'MIXED', itemName: 'Main product', productId: product.id,
-      itemDescription: 'Main snapshot', temporaryProductId: null, products: [] });
-    expect(temporaryLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Original', productId: null, temporaryProductId: temporary.id, products: [] });
-    expect(freeLine).toMatchObject({ itemCode: 'MIXED', itemDescription: 'Free snapshot', productId: null, temporaryProductId: null, products: [] });
-    expect((await get(sales, '/products').expect(200)).body.filter((p: { partNumber: string }) => p.partNumber === 'MIXED')).toHaveLength(1);
-    expect((await get(sales, '/temporary-products').expect(200)).body.filter((p: { code: string }) => p.code === 'MIXED')).toHaveLength(1);
-
-    await patch(admin, `/temporary-products/${temporary.id}`, { code: 'CHANGED', name: 'Changed', description: 'Updated' }).expect(200);
-    await patch(admin, `/products/${product.id}`, { description: 'Changed' }).expect(200);
-    expect((await get(sales, `/sales-contracts/${sc}`).expect(200)).body.lines).toEqual(detailBefore.lines);
-    const bad = { ...free, productId: product.id, temporaryProductId: temporary.id, version: detailBefore.version };
-    await post(sales, `/sales-contracts/${sc}/lines`, bad).expect(422);
-    await expect(ds.query('UPDATE sales_contract_lines SET product_id=$2 WHERE id=$1',
-      [temporaryLine.id, product.id])).rejects.toMatchObject({ code: '23514' });
-    await patch(sales, `/sales-contract-lines/${temporaryLine.id}`, { ...line('CHANGED', 2), temporaryProductId: temporary.id, itemDescription: 'Contract requirement',
-      version: detailBefore.version }).expect(204);
-    const changed = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body.lines[1];
-    expect((await get(sales, '/temporary-products').expect(200)).body).toContainEqual(expect.objectContaining({ id: temporary.id, description: 'Updated' }));
-    expect(changed).toMatchObject({ id: temporaryLine.id, itemCode: 'MIXED', itemDescription: 'Contract requirement', quantity: '2.000' });
+    const product = (await post(admin, '/products', { partNumber: 'MIXED', name: 'Main product', unitOfMeasureId: pcs, brandId: 1 }).expect(201)).body;
+    const temporary = (await post(admin, '/temporary-products', { code: 'MIXED', name: 'Temporary product' }).expect(201)).body;
+    await create({ lines: [{ ...line('A'), productId: product.id }] }).expect(400);
+    await create({ lines: [{ ...line('A'), temporaryProductId: temporary.id }] }).expect(400);
+    const sc = (await create({ lines: [{ ...line('MIXED'), itemDescription: '  Spec  ', note: '  Deliver in Q1 ' }, { ...line('MIXED'), itemDescription: ' ', note: '' }] }).expect(201)).body.id;
+    const { lines } = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body;
+    // Duplicate codes are allowed (soft warning in the UI); blank optional texts are stored as null.
+    expect(lines).toEqual([
+      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: 'Spec', note: 'Deliver in Q1', unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1.000' },
+      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: null, note: null, unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1.000' },
+    ]);
+    const columns = await ds.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'sales_contract_lines' AND column_name IN ('product_id', 'temporary_product_id')");
+    expect(columns).toEqual([]);
   });
 
   it('Phase 1.1: edits catalogs by permission and sets explicit active status', async () => {
@@ -197,10 +192,7 @@ describe('Sales contract lines (integration)', () => {
     const rate = await add('/tax-rates', { code: 'STATUS-TAX', name: 'Tax', rate: '0' });
     const currency = await add('/currencies', { code: 'ZUA', name: 'Foreign', exchangeRate: '2', decimalPlaces: 2 });
     const warehouse = await add('/warehouses', { code: 'STATUS-W', name: 'Warehouse' });
-    const sc = (await post(sales, '/sales-contracts', { customerId: customer, lines: [
-      { ...line('STATUS-P', 1, uom), productId: product },
-      { ...line('STATUS-T', 1, uom), temporaryProductId: temp },
-    ] }).expect(201)).body.id;
+    const sc = (await create({ customerId: customer, lines: [line('STATUS-P', 1, uom), line('STATUS-T', 1, uom)] }).expect(201)).body.id;
     expect((await setStatus('/brands', brand, false, 422)).body.code).toBe('CATALOG_HAS_ACTIVE_PRODUCTS');
     expect((await setStatus('/units-of-measure', uom, false, 422)).body.code).toBe('CATALOG_HAS_ACTIVE_PRODUCTS');
     const vnd = (await get(admin, '/currencies').expect(200)).body.find((row: { code: string }) => row.code === 'VND');
@@ -224,19 +216,15 @@ describe('Sales contract lines (integration)', () => {
     await setStatus('/units-of-measure', uom, true);
     await setStatus('/products', product, true, 200);
     await setStatus('/products', product, false, 200);
-    expect((await post(sales, '/sales-contracts', { customerId: customer }).expect(422)).body.code).toBe('CUSTOMER_NOT_FOUND');
-    await patch(sales, `/sales-contracts/${sc}`, { customerId: customer, version: await version(sc) }).expect(204);
-    const detail = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body;
-    expect(detail.lines).toHaveLength(2);
-    await patch(sales, `/sales-contract-lines/${detail.lines[0].id}`, {
-      ...line('STATUS-P', 2, uom), productId: product, version: detail.version,
-    }).expect(204);
-    await post(sales, `/sales-contracts/${sc}/lines`, {
-      ...line('STATUS-T', 1, uom), temporaryProductId: temp, version: await version(sc),
-    }).expect(422);
-    await post(sales, `/sales-contracts/${sc}/lines`, {
-      ...line('STATUS-P', 1, uom), productId: product, version: await version(sc),
-    }).expect(422);
+    expect((await create({ customerId: customer }).expect(422)).body.code).toBe('CUSTOMER_NOT_FOUND');
+    // A draft keeps its inactive customer and the inactive UoM of saved lines; a new line needs an active UoM.
+    await (await save(sales, sc)).expect(204);
+    await setStatus('/units-of-measure', uom, false);
+    const kept = await savedLines(sc);
+    await (await save(sales, sc, { lines: kept.map((l, i) => (i === 0 ? { ...l, quantity: 2 } : l)) })).expect(204);
+    const added = await (await save(sales, sc, { lines: [...kept, line('STATUS-N', 1, uom)] })).expect(422);
+    expect(added.body.fieldIssue).toEqual({ index: 2, field: 'unitOfMeasureId' });
+    expect((await get(sales, `/sales-contracts/${sc}`).expect(200)).body.lines.map((l: { quantity: string }) => Number(l.quantity))).toEqual([2, 1]);
   });
 
   it('serializes assigning a brand with deactivating that brand', async () => {
@@ -254,69 +242,67 @@ describe('Sales contract lines (integration)', () => {
     expect(Boolean(product?.is_active) && !current.is_active).toBe(false);
   });
 
-  it('creates a header-only DRAFT; activation needs at least one line', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: salesId }).expect(201)).body.id;
+  it('creates a DRAFT without lines; activation needs at least one line', async () => {
+    const sc = (await create().expect(201)).body.id;
     const d = (await get(sales, `/sales-contracts/${sc}`)).body;
     expect(d).toMatchObject({ status: 'DRAFT', lines: [] });
-    expect((await post(sales, `/sales-contracts/${sc}/activate`).expect(422)).body.code).toBe('SALES_CONTRACT_NO_LINES');
-    await post(sales, `/sales-contracts/${sc}/lines`, { ...line('A'), version: d.version }).expect(201);
-    await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
+    await attachContractFile(ds, sc);
+    expect((await activateContract(app, ds, sales, sc, { status: 422 })).body.code).toBe('SALES_CONTRACT_NO_LINES');
+    expect((await get(sales, `/sales-contracts/${sc}`)).body).toMatchObject({ status: 'DRAFT', version: d.version });
+    await (await save(sales, sc, { lines: [line('A')] })).expect(204);
+    await activateContract(app, ds, sales, sc);
   });
 
-  it('adds, edits and deletes lines one at a time; each save bumps the version and is checked against it', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId }).expect(201)).body.id;
+  it('saves the whole document: kept lines keep their ids, new lines are inserted, omitted lines deleted; one version per save', async () => {
+    const sc = (await create({ lines: [line('A', 2), line('B')] }).expect(201)).body.id;
     const v0 = await version(sc);
-    const a = (await post(sales, `/sales-contracts/${sc}/lines`, { ...line('A', 2), version: v0 }).expect(201)).body.id;
+    const [a, b] = (await savedLines(sc)).map(l => l.id as number);
+    const body = await scSaveBody(app, sales, sc);
+    await http().put(`/sales-contracts/${sc}`).set(as(sales)).send({ ...body, lines: [{ ...body.lines[0], ...line('A2', 5) }, line('C')] }).expect(204);
     // The version the user saw is stale after the first save.
-    expect((await post(sales, `/sales-contracts/${sc}/lines`, { ...line('B'), version: v0 }).expect(409)).body.code).toBe('STALE_VERSION');
-    const b = (await post(sales, `/sales-contracts/${sc}/lines`, { ...line('B'), version: await version(sc) }).expect(201)).body.id;
-
-    await patch(sales, `/sales-contract-lines/${a}`, { ...line('A2', 5), version: await version(sc) }).expect(204);
-    let d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d.lines.map((l: { id: number; itemCode: string; quantity: string; unitOfMeasureId: number; uomName: string; uomCode: string }) =>
-      [l.id, l.itemCode, Number(l.quantity), l.unitOfMeasureId, l.uomName, l.uomCode])).toEqual([[a, 'A2', 5, pcs, 'Cái', 'PCS'], [b, 'B', 1, pcs, 'Cái', 'PCS']]);
-    expect(d.updatedByName).toBeTruthy();
-
-    await del(sales, `/sales-contract-lines/${b}?version=${d.version}`).expect(204);
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d.lines.map((l: { id: number }) => l.id)).toEqual([a]);
-    await del(sales, `/sales-contract-lines/${b}?version=${d.version}`).expect(404);
-  });
-
-  it('validates UoM and quantity; header PATCH without lines keeps the lines', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId, lines: [line('A')] }).expect(201)).body.id;
-    const v = await version(sc);
-    expect((await post(sales, `/sales-contracts/${sc}/lines`, { ...line('X', 1, 999999), version: v }).expect(422)).body.code).toBe('UOM_NOT_FOUND');
-    await post(sales, `/sales-contracts/${sc}/lines`, { ...line('X', 0), version: v }).expect(400);
-    await post(sales, `/sales-contracts/${sc}/lines`, { itemCode: 'X', itemName: 'X', uomName: 'Cái', quantity: 1, version: v }).expect(400); // free text UoM is rejected
-    await patch(sales, `/sales-contracts/${sc}`, { version: v, customerId: other, responsibleSalesUserId: salesId }).expect(204);
+    expect((await http().put(`/sales-contracts/${sc}`).set(as(sales)).send(body).expect(409)).body.code).toBe('STALE_VERSION');
     const d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d).toMatchObject({ customerId: other, responsibleSalesUserId: salesId });
-    expect(d.lines).toHaveLength(1);
+    expect(d.version).toBe(v0 + 1);
+    expect(d.lines.map((l: { id: number; itemCode: string; quantity: string; unitOfMeasureId: number; uomName: string; uomCode: string }) =>
+      [l.id === a, l.id === b, l.itemCode, Number(l.quantity), l.unitOfMeasureId, l.uomName, l.uomCode]))
+      .toEqual([[true, false, 'A2', 5, pcs, 'Cái', 'PCS'], [false, false, 'C', 1, pcs, 'Cái', 'PCS']]);
+    expect(d.updatedByName).toBeTruthy();
+    // A line id twice, or an id of another contract, is rejected and nothing changes.
+    const other = (await create({ lines: [line('O')] }).expect(201)).body.id;
+    const [foreign] = await savedLines(other);
+    expect((await (await save(sales, sc, { lines: [...(await savedLines(sc)).slice(0, 1), ...(await savedLines(sc)).slice(0, 1)] })).expect(422)).body.code).toBe('DUPLICATE_LINE');
+    expect((await (await save(sales, sc, { lines: [foreign] })).expect(409)).body).toMatchObject({ code: 'LINE_NOT_EDITABLE', fieldIssue: { index: 0, field: 'id' } });
+    expect((await get(sales, `/sales-contracts/${sc}`)).body.version).toBe(v0 + 1);
+    // The per-line endpoints of PR #16 are gone.
+    await post(sales, `/sales-contracts/${sc}/lines`, { ...line('X'), version: v0 + 1 }).expect(404);
+    await patch(sales, `/sales-contract-lines/${a}`, { ...line('X'), version: v0 + 1 }).expect(404);
+    await http().delete(`/sales-contract-lines/${a}?version=${v0 + 1}`).set(as(sales)).expect(404);
+    await post(sales, `/sales-contracts/${sc}/activate`).expect(404);
+    await patch(sales, `/sales-contracts/${sc}`, { version: v0 + 1, customerId }).expect(404);
   });
 
-  it('rejects line changes without permission or outside DRAFT, and keeps lines that have product proposals', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: salesId, lines: [line('A')] }).expect(201)).body.id;
-    let d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    const lineId = d.lines[0].id;
-    await post(pm, `/sales-contracts/${sc}/lines`, { ...line('B'), version: d.version }).expect(403);
-    await patch(pm, `/sales-contract-lines/${lineId}`, { ...line('B'), version: d.version }).expect(403);
-    await del(pm, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(403);
+  it('validates every line, also on a draft, and points at the failing cell', async () => {
+    const sc = (await create({ lines: [line('A')] }).expect(201)).body.id;
+    const issue = async (lines: object[], status = 422) => (await (await save(sales, sc, { lines })).expect(status)).body;
+    const [a] = await savedLines(sc);
+    expect(await issue([a, line('X', 1, 999999)])).toMatchObject({ code: 'UOM_NOT_FOUND', fieldIssue: { index: 1, field: 'unitOfMeasureId' } });
+    expect(await issue([a, line('X', 0)])).toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID', fieldIssue: { index: 1, field: 'quantity' } });
+    expect(await issue([line('X', 1.2345)])).toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID', fieldIssue: { index: 0, field: 'quantity' } });
+    expect(await issue([{ ...line('X'), itemCode: '   ' }])).toMatchObject({ code: 'SC_LINE_CODE_REQUIRED', fieldIssue: { index: 0, field: 'itemCode' } });
+    expect(await issue([{ ...line('X'), itemName: '' }])).toMatchObject({ code: 'SC_LINE_NAME_REQUIRED', fieldIssue: { index: 0, field: 'itemName' } });
+    await issue([{ itemCode: 'X', itemName: 'X', uomName: 'Cái', quantity: 1 }], 400); // free text UoM is rejected
+    await create({ lines: [line('X', 0)] }).expect(422); // Create validates the same way
+    await (await save(sales, sc, { customerId: other, lines: [{ ...a, itemCode: '  A1  ', quantity: 0.125 }] })).expect(204);
+    const d = (await get(sales, `/sales-contracts/${sc}`)).body;
+    expect(d).toMatchObject({ customerId: other, responsibleSalesUserId: salesId, lines: [{ id: a.id, itemCode: 'A1', quantity: '0.125' }] });
+  });
 
-    // A product proposal references the line: deleting it would cascade business data, so it is refused.
-    const [{ id: productId }] = await ds.query(
-      `INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES ('PN-L1', 'P', $1, false, 1) RETURNING id`, [pcs]);
-    const pmId = (await get(pm, '/auth/me').expect(200)).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(sales)).send(await pmAssignment(ds, sc, pmId)).expect(204);
-    d.version = await version(sc);
-    await post(pm, `/sales-contract-lines/${lineId}/product-proposals`, { productId, reason: 'r' }).expect(201);
-    expect((await del(sales, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(409)).body.code).toBe('RECORD_IN_USE');
-
-    await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect((await post(sales, `/sales-contracts/${sc}/lines`, { ...line('B'), version: d.version }).expect(409)).body.code).toBe('INVALID_STATUS');
-    expect((await patch(sales, `/sales-contract-lines/${lineId}`, { ...line('B'), version: d.version }).expect(409)).body.code).toBe('INVALID_STATUS');
-    expect((await del(sales, `/sales-contract-lines/${lineId}?version=${d.version}`).expect(409)).body.code).toBe('INVALID_STATUS');
+  it('rejects document saves without permission or outside DRAFT', async () => {
+    const sc = (await create({ lines: [line('A')] }).expect(201)).body.id;
+    await (await save(pm, sc, { lines: [...await savedLines(sc), line('B')] })).expect(403);
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, sales, sc);
+    expect((await (await save(sales, sc, { lines: [...await savedLines(sc), line('B')] })).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
   it('lists with search, filters, sorting and paging on the server; without page it stays a plain array', async () => {
@@ -363,29 +349,31 @@ describe('Sales contract lines (integration)', () => {
   }
 
   it('migration maps exact catalog names, drops uom_name and makes the FK NOT NULL', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId }).expect(201)).body.id;
+    const sc = (await create().expect(201)).body.id;
     const { rows, columns } = await migrateLegacy(sc, ['Cái', 'Cái']);
     expect(rows).toEqual([{ item_code: 'L0', unit_of_measure_id: pcs }, { item_code: 'L1', unit_of_measure_id: pcs }]);
     expect(columns).toEqual([{ column_name: 'unit_of_measure_id', is_nullable: 'NO' }]);
   });
 
   it('migration stops instead of guessing or deleting when a line UoM is not in the catalog', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId }).expect(201)).body.id;
+    const sc = (await create().expect(201)).body.id;
     await expect(migrateLegacy(sc, ['Cái', 'cái', 'gói'])).rejects.toThrow('"cái" (1), "gói" (1)');
   });
 
   it('a UoM used by a contract line cannot be deleted', async () => {
-    const sc = (await post(sales, '/sales-contracts', { customerId, lines: [line('A')] }).expect(201)).body.id;
+    const sc = (await create({ lines: [line('A')] }).expect(201)).body.id;
     expect(sc).toBeTruthy();
     await expect(ds.query(`DELETE FROM units_of_measure WHERE id = $1`, [pcs])).rejects.toMatchObject({ code: '23503' });
   });
 
   it('lists the PRs of one contract by sales_contract_id', async () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
-    const sc = (await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: salesId, lines: [line('A', 3)] }).expect(201)).body.id;
-    await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
+    const sc = (await create({ lines: [line('A', 3)] }).expect(201)).body.id;
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, sales, sc);
     const lineId = (await get(sales, `/sales-contracts/${sc}`)).body.lines[0].id;
-    const [{ id: productId }] = await ds.query(`SELECT id FROM products WHERE part_number = 'PN-L1'`);
+    const [{ id: productId }] = await ds.query(
+      `INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES ('PN-L1', 'P', $1, false, 1) RETURNING id`, [pcs]);
     const pr = (await post(sales, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 3 }] }).expect(201)).body.id;
     expect((await get(admin, `/purchase-requisitions?salesContractId=${sc}`).expect(200)).body.map((r: { id: number }) => r.id)).toEqual([pr]);
     expect((await get(admin, '/purchase-requisitions').expect(200)).body.length).toBeGreaterThanOrEqual(1);

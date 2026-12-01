@@ -10,7 +10,6 @@ export interface Entry {
   isSerialTracked?: boolean;
   isUsed?: boolean;
   isStockUsed?: boolean;
-  allowAvailableStockIssue?: boolean;
   unitOfMeasureId?: number;
   brandId?: number;
   exchangeRate?: string;
@@ -39,7 +38,7 @@ export const catalogs = {
   brands: { key: 'brands', path: 'brands', create: manage, update: manage, fullPage: true, fields: ['code', 'name', 'description'] },
   unitsOfMeasure: { key: 'unitsOfMeasure', path: 'units-of-measure', create: 'UOM.MANAGE', update: 'UOM.MANAGE', fields: ['code', 'name', 'description'] },
   warehouses: { key: 'warehouses', path: 'warehouses', create: 'WAREHOUSE.CREATE', update: 'WAREHOUSE.UPDATE',
-    fields: ['code', 'name', 'allowAvailableStockIssue', 'description'], columns: ['allowAvailableStockIssue'] },
+    fields: ['code', 'name', 'description'] },
   customers: { key: 'customers', path: 'customers', create: 'CUSTOMER.CREATE', update: 'CUSTOMER.UPDATE', fields: ['code', 'name', 'description'] },
   suppliers: { key: 'suppliers', path: 'suppliers', create: 'SUPPLIER.CREATE', update: 'SUPPLIER.UPDATE', fields: ['code', 'name', 'description'] },
   currencies: { key: 'currencies', path: 'currencies', create: manage, update: manage,

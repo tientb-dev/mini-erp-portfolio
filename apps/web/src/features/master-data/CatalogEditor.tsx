@@ -17,9 +17,9 @@ import { SupplierPicker } from './SupplierPicker';
 import { Catalog, displayDecimal, Entry, entryCode, FieldKey, label, statusLabel } from './catalogs';
 
 type Options = { data?: Entry[]; error: Error | null };
-const booleans = new Set<FieldKey>(['isSerialTracked', 'allowAvailableStockIssue']);
+const booleans = new Set<FieldKey>(['isSerialTracked']);
 const integers = new Set<FieldKey>(['brandId', 'unitOfMeasureId', 'decimalPlaces']);
-const defaults: Partial<Record<FieldKey, string>> = { isSerialTracked: 'true', allowAvailableStockIssue: 'false', decimalPlaces: '0', rate: '0' };
+const defaults: Partial<Record<FieldKey, string>> = { isSerialTracked: 'true', decimalPlaces: '0', rate: '0' };
 
 export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, close, report, showingResult, permissions, brands, uoms }: {
   catalog: Catalog; entry?: Entry; copySource?: Entry; initiallyEditing?: boolean; close: (result?: ActionResult) => void;

@@ -208,15 +208,15 @@ export class ProcurementFacade {
       productId: number; partNumber: string; productName: string; uom: string; quantity: string; receivedQuantity: string }[]>;
   }
 
-  /** Source HĐ of each PO line (PO line → PR line → PR), for inventory lots (ADR-0013). */
-  static async sourceContracts(m: EntityManager, purchaseOrderLineIds: number[]): Promise<Map<number, number>> {
-    const rows: { id: number; sales_contract_id: number }[] = await m.query(
-      `SELECT pol.id, pr.sales_contract_id FROM purchase_order_lines pol
+  /** Provenance of each PO line (PO line → PR line → PR): the PR line and its HĐ, for inventory lots (ADR-0013, OA6.3c). */
+  static async sourceLines(m: EntityManager, purchaseOrderLineIds: number[]): Promise<Map<number, { purchaseRequisitionLineId: number; salesContractId: number }>> {
+    const rows: { id: number; pr_line: number; sales_contract_id: number }[] = await m.query(
+      `SELECT pol.id, prl.id AS pr_line, pr.sales_contract_id FROM purchase_order_lines pol
          JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
          JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id WHERE pol.id = ANY($1)`,
       [purchaseOrderLineIds],
     );
-    return new Map(rows.map((r) => [r.id, r.sales_contract_id]));
+    return new Map(rows.map((r) => [r.id, { purchaseRequisitionLineId: r.pr_line, salesContractId: r.sales_contract_id }]));
   }
 
   /** Applies GR approval or recall to received quantities, locking the PO lines in ID order. */
@@ -890,7 +890,7 @@ export class ProcurementService {
     return { ...header, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
       children: canViewPo ? children : [], history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
-      nodes: await m.query(`SELECT n.step, n.round, n.department, n.result, n.assignee_id AS "assigneeId",
+      nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
         a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
         FROM pr_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
         WHERE n.pr_id = $1 ORDER BY n.round DESC, n.step`, [id]),

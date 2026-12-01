@@ -18,7 +18,6 @@ export const DOC_TYPES = {
   PO: { table: 'purchase_orders', prefix: 'PO', approvePermission: 'PO.APPROVE', warehouseScoped: false },
   GRR: { table: 'goods_receipt_requests', prefix: 'GRR', approvePermission: 'GRR.APPROVE', warehouseScoped: true },
   GR: { table: 'goods_receipts', prefix: 'GR', approvePermission: 'GR.APPROVE', warehouseScoped: true },
-  // GIR AVAILABLE_STOCK adds a Sales step before this (ADR-0010); the final approval is the warehouse manager's.
   GIR: { table: 'goods_issue_requests', prefix: 'GIR', approvePermission: 'GIR.APPROVE', warehouseScoped: true },
   GI: { table: 'goods_issues', prefix: 'GI', approvePermission: 'GI.APPROVE', warehouseScoped: true },
 } as const;

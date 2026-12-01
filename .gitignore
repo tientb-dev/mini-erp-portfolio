@@ -35,6 +35,7 @@ Thumbs.db
 # local claude settings
 .claude/settings.local.json
 .local/dossiers/
+.local/dossiers-test/
 
 # Playwright MCP artifacts
 .playwright-mcp/

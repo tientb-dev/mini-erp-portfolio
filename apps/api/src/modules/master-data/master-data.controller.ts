@@ -31,7 +31,6 @@ class CreateWarehouseDto {
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string | null;
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(50) code!: string;
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(200) name!: string;
-  @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean() allowAvailableStockIssue?: boolean;
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() isActive?: boolean;
 }
 class UpdateWarehouseDto extends PartialType(CreateWarehouseDto) {}

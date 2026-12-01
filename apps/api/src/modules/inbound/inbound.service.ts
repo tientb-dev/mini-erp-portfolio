@@ -299,9 +299,9 @@ export class InboundService {
         [id],
       );
       await ProcurementFacade.applyReceipt(m, lines.map((l) => ({ purchaseOrderLineId: l.purchase_order_line_id, quantity: l.quantity })), 1);
-      // Lot provenance (ADR-0013): source HĐ via the PR, responsible sales captured now and immutable afterwards.
-      const sourceContract = await ProcurementFacade.sourceContracts(m, lines.map((l) => l.purchase_order_line_id));
-      const owner = await SalesContractFacade.responsibleSales(m, [...sourceContract.values()]);
+      // Lot provenance (ADR-0013, OA6.3c): the PR line and its HĐ via the PO line, responsible sales captured now; all immutable.
+      const source = await ProcurementFacade.sourceLines(m, lines.map((l) => l.purchase_order_line_id));
+      const owner = await SalesContractFacade.responsibleSales(m, [...source.values()].map((x) => x.salesContractId));
       const details: { id: number; goods_receipt_line_id: number; serial_number: string | null; normalized_serial_number: string | null }[] =
         await m.query(
           `SELECT d.id, d.goods_receipt_line_id, d.serial_number, d.normalized_serial_number FROM goods_receipt_details d
@@ -316,8 +316,9 @@ export class InboundService {
           quantity: l.quantity,
           sourceDocumentType: 'GR',
           sourceLineId: l.id,
-          sourceSalesContractId: sourceContract.get(l.purchase_order_line_id)!,
-          ownerUserId: owner.get(sourceContract.get(l.purchase_order_line_id)!)!,
+          purchaseRequisitionLineId: source.get(l.purchase_order_line_id)!.purchaseRequisitionLineId,
+          sourceSalesContractId: source.get(l.purchase_order_line_id)!.salesContractId,
+          ownerUserId: owner.get(source.get(l.purchase_order_line_id)!.salesContractId)!,
           serials: details
             .filter((d) => d.goods_receipt_line_id === l.id && d.serial_number)
             .map((d) => ({ goodsReceiptDetailId: d.id, serialNumber: d.serial_number!, normalizedSerialNumber: d.normalized_serial_number! })),

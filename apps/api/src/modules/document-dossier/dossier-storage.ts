@@ -1,10 +1,11 @@
 import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, PayloadTooLargeException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, stat, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { DataSource, EntityManager } from 'typeorm';
 import { dossierMaxFileBytes } from './dossier-file-policy';
 import { validateDossierFile } from './dossier-file-validation';
+import { dossierStorageRoot } from './dossier-storage-root';
 
 const stagingHours = 24;
 const storageKey = /^[0-9a-f-]{36}$/;
@@ -13,7 +14,7 @@ export type DossierFile = { id: number; name: string; mediaType: string; size: n
 
 @Injectable()
 export class DossierStorage implements OnModuleInit, OnModuleDestroy {
-  private readonly root = resolve(process.env.DOSSIER_STORAGE_DIR ?? resolve(__dirname, '../../../../../.local/dossiers'));
+  private readonly root = dossierStorageRoot();
   private readonly logger = new Logger(DossierStorage.name);
   private timer?: ReturnType<typeof setInterval>;
 
@@ -37,7 +38,8 @@ export class DossierStorage implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async stage(actor: number, context: string, typeId: number, file: IncomingDossierFile) {
+  /** `typeId` is null for files outside dossier configuration (HĐ contract file, OA6.2). */
+  async stage(actor: number, context: string, typeId: number | null, file: IncomingDossierFile) {
     if (file.buffer.length > dossierMaxFileBytes()) throw new PayloadTooLargeException();
     const utf8Name = Buffer.from(file.originalname, 'latin1').toString('utf8');
     const name = (utf8Name.includes('\ufffd') ? file.originalname : utf8Name)
@@ -84,11 +86,11 @@ export class DossierStorage implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async claim(m: EntityManager, id: number, actor: number, context: string, typeId: number): Promise<DossierFile> {
+  async claim(m: EntityManager, id: number, actor: number, context: string, typeId: number | null): Promise<DossierFile> {
     const [file]: (DossierFile & { key: string })[] = await m.query(`
       SELECT id, original_name AS name, media_type AS "mediaType", size_bytes::int AS size, storage_key AS key
       FROM document_dossier_files WHERE id = $1 AND uploaded_by = $2 AND staging_context = $3
-        AND staging_type_id = $4 AND committed_at IS NULL AND expires_at > now() FOR UPDATE`, [id, actor, context, typeId]);
+        AND staging_type_id IS NOT DISTINCT FROM $4 AND committed_at IS NULL AND expires_at > now() FOR UPDATE`, [id, actor, context, typeId]);
     if (!file) throw new NotFoundException('Temporary dossier file is unavailable or has expired');
     await this.assertPresent(file.key);
     await m.query('UPDATE document_dossier_files SET committed_at = now(), expires_at = NULL WHERE id = $1', [id]);

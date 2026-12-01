@@ -1,7 +1,7 @@
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { defaultOwnerOrgUnit, OwnerOrgUnitField, type Me } from '../identity';
 import { ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { UNSAFE_DataRouterContext } from 'react-router-dom';
+import { UNSAFE_DataRouterContext, useLocation } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Autocomplete, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
@@ -95,11 +95,18 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
   const submittedRound = useRef(detail?.approvalRound ?? 0);
   const dirty = state !== initial.current || ownerOrgUnitId !== defaultOwner || dossier.dirty;
   const [selected, setSelected] = useState<ContractOption | null>(null);
-  const [contractText, setContractText] = useState('');
+  // OA6.5b: opened from a HĐ (Tạo PR on its PR tab) the contract is chosen and locked; the server checks it again.
+  const preset = new URLSearchParams(useLocation().search);
+  const presetId = detail ? null : Number(preset.get('salesContractId')) || null;
+  const [contractText, setContractText] = useState(presetId ? preset.get('salesContractNumber') ?? '' : '');
   const [contractInput, setContractInput] = useState('');
   const contractQuery = useDebouncedText(contractText);
   const contracts = useQuery({ queryKey: ['pr-contracts', contractQuery], queryFn: ({ signal }) =>
     api<ContractOption[]>('/purchase-requisitions/catalog/contracts?' + new URLSearchParams({ q: contractQuery }), { signal }), enabled: !detail });
+  useEffect(() => {
+    const match = presetId && !selected ? contracts.data?.find(item => item.id === presetId) : undefined;
+    if (match) { setSelected(match); setContract(String(match.id)); setContractInput(contractLabel(match)); initial.current = JSON.stringify([validDates, String(match.id), route, category, purpose, approver, receiver, lines, name, requisitionDate, requiredDate, description, currencyId, rate, manual, currencyTouched, refreshRate]); }
+  }, [contracts.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const currencyOptions = useQuery({ queryKey: ['pr-currencies', detail?.currencyId], queryFn: () =>
     api<Currency[]>('/currencies?activeOnly=true' + (detail?.currencyId ? '&includeId=' + detail.currencyId : '')) });
   const currency = currencyOptions.data?.find(option => currencyId ? String(option.id) === currencyId : option.code === 'VND');
@@ -243,7 +250,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
         {['SALES_GOODS', 'MATERIAL'].map(value => <MenuItem key={value} value={value}>{t(`category.${value}`)}</MenuItem>)}
       </TextField></span></Tooltip>}</DocumentFormCell>
     <DocumentFormCell span={5}>{detail ? <PrReadonlyField label={t('gir.salesContract')} value={[detail.salesContractNumber, detail.customerName].filter(Boolean).join(' · ')} /> :
-      <Tooltip title={locked ? lockHint : ''}><span><Autocomplete id="pr-contract" noOptionsText={t('scope.noSource')} disabled={locked} value={selected} inputValue={contractInput} clearText={t('common.clearSearch')}
+      <Tooltip title={locked ? lockHint : ''}><span><Autocomplete id="pr-contract" noOptionsText={t('scope.noSource')} disabled={locked || Boolean(presetId && selected)} value={selected} inputValue={contractInput} clearText={t('common.clearSearch')}
         options={selected && !contracts.data?.some(item => item.id === selected.id) ? [selected, ...(contracts.data ?? [])] : contracts.data ?? []}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionLabel={contractLabel}
         filterOptions={options => options} loading={contracts.isFetching || contractText !== contractQuery}
@@ -339,7 +346,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
     </FormDialog>}
     {picker && <ProductPicker onClose={() => setPicker(false)} onConfirm={items => {
       setPicker(false);
-      setEditing({ lines: items.map(item => fromPickedProduct(item, contractLines.data ?? [])), strict: false });
+      setEditing({ lines: items.map(item => fromPickedProduct(item)), strict: false });
     }} />}
     {editing && <PrLineEditor initial={editing.lines} strict={editing.strict} salesGoods={category === 'SALES_GOODS'}
       backendMessage={editing.backendMessage} fieldIssue={editing.fieldIssue} contract={contract} route={route || String(detail?.creatorRoute ?? '')}

@@ -68,7 +68,7 @@ export async function submit(m: EntityManager, doc: PrHeader, user: CurrentUser,
   const { approver, receiver } = await validateSelection(m, await savedCandidateContext(m, doc), dto);
   if (!approver || !receiver) throw new wf.BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Choose eligible candidates or contact Admin');
   const round = doc.approval_round + 1;
-  await m.query(`INSERT INTO pr_workflow_nodes (pr_id, round, step, department, assignee_id)
+  await m.query(`INSERT INTO pr_workflow_nodes (pr_id, round, step, assignee_role_label, assignee_id)
     VALUES ($1, $2, 'APPROVAL', $3, $4), ($1, $2, 'RECEIPT', $5, $6)`,
     [id, round, approver.role, dto.approverId, receiver.role, dto.receiverId]);
   await wf.setStatus(m, 'PR', doc, 'WAITING_FOR_APPROVE',
@@ -196,7 +196,7 @@ export async function reassign(m: EntityManager, doc: PrHeader, user: CurrentUse
   if (node.assignee_id === dto.assigneeId) throw new wf.BusinessError('PR_SAME_ASSIGNEE', 'Select a different assignee');
   const next = await prCandidate(m, await savedCandidateContext(m, doc), step, dto.assigneeId);
   if (!next) throw new wf.BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Choose an eligible replacement');
-  await m.query(`UPDATE pr_workflow_nodes SET assignee_id = $4, department = $5 WHERE pr_id = $1 AND round = $2 AND step = $3`,
+  await m.query(`UPDATE pr_workflow_nodes SET assignee_id = $4, assignee_role_label = $5 WHERE pr_id = $1 AND round = $2 AND step = $3`,
     [doc.id, doc.approval_round, step, dto.assigneeId, next.role]);
   await wf.setStatus(m, 'PR', doc, doc.approval_status, ', assigned_approver_id = $3', [dto.assigneeId]);
   await wf.record(m, 'PR', doc.id, 'REASSIGN', user.id, reason, {

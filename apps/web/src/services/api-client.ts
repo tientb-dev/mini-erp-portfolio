@@ -37,7 +37,7 @@ export async function apiResponse(path: string, init: RequestInit = {}) {
     if (res.status === 401 && accessToken && token.get() === accessToken) { token.clear(); window.dispatchEvent(new Event(SESSION_ENDED)); }
     // Scoped write endpoints also use 404 when VIEW no longer matches the target.
     const scopedWriteNotFound = res.status === 404 && (init.method ?? 'GET').toUpperCase() !== 'GET'
-      && /^\/(?:purchase-requisitions|sales-contracts|sales-contract-lines|product-proposals)\//.test(path);
+      && /^\/(?:purchase-requisitions|sales-contracts|sales-contract-lines)\//.test(path);
     if ((res.status === 403 || scopedWriteNotFound) && token.get() === accessToken) {
       window.dispatchEvent(new Event(problem.code === 'PASSWORD_CHANGE_REQUIRED' ? PASSWORD_CHANGE_REQUIRED : PERMISSION_DENIED));
     }

@@ -752,6 +752,8 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 
 ### 11.0 Trạng thái triển khai
 
+**OA6 · Business Integration — chờ Clean Reset và đóng.** OA6.0–OA6.5b (gồm UI Polish) BA Accepted trên `feat/document-business-refinement`: Notes/History/Hủy có lý do (OA6.1), file HĐ (OA6.2), gỡ mã giao và luồng B/D, nguồn gốc lô theo dòng PR (OA6.3), `assignee_role_label` (OA6.4), HĐ lưu toàn chứng từ + UI Full Page (OA6.5). OA6.6: regression, UAT, Clean Reset Dev/Test một lần (D07). [Runbook OA6.6](../runbooks/oa6.6-regression-uat-closure.md)
+
 **OA4.4 · BA Accepted.** Giao diện cấu hình quy trình, Common Role/User Picker và tích hợp HĐ/PR trên nhánh `feat/workflow-eligibility`. Kiểm chứng trên PostgreSQL Test biệt lập và Chromium ở 1366×768, 1920×1080. [Báo cáo BA và visual evidence](../runbooks/oa4.4-ba-review.md).
 
 **OA3.5 Final Closure · BA Accepted.** Toàn bộ OA3 đã được BA nghiệm thu. Clean Reset Dev/Test, migration từ rỗng, kiểm seed, down/up, security, concurrency và regression. [Báo cáo Final Closure](../runbooks/oa3.5-ba-review.md) · [Runbook](../runbooks/oa3-migration-deployment.md)

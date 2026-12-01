@@ -1,39 +1,51 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseFilePipe, ParseIntPipe, ParseUUIDPipe, Post, Put, Query, Req, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
+import { IncomingDossierFile } from '../document-dossier/dossier-storage';
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsDefined, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsDefined, IsUUID, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, Matches, MaxLength, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
-import { SalesContractsService } from './sales-contracts.service';
+import { ScDocumentInput, SalesContractsService } from './sales-contracts.service';
 
-class LineFieldsDto {
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) productId?: number | null;
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) temporaryProductId?: number | null;
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() itemDescription?: string | null;
-  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(100) itemCode!: string;
-  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(300) itemName!: string;
-  @ApiProperty({ description: 'units_of_measure.id' }) @IsInt() unitOfMeasureId!: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+const MaxInt = 2147483647;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+class ScLineDto {
+  @ApiPropertyOptional({ description: 'Existing line id; omit for a new line' }) @IsOptional() @IsInt() @Min(1) @Max(MaxInt) id?: number;
+  @ApiProperty() @IsString() @MaxLength(100) itemCode!: string;
+  @ApiProperty() @IsString() @MaxLength(300) itemName!: string;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(4000) itemDescription?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(4000) note?: string | null;
+  @ApiProperty({ description: 'units_of_measure.id' }) @IsInt() @Min(1) @Max(MaxInt) unitOfMeasureId!: number;
+  @ApiProperty({ description: 'Positive, up to 3 decimal places' }) @IsNumber() quantity!: number;
 }
-class ScLineDto extends LineFieldsDto {
-  @ApiPropertyOptional({ description: 'Existing line id when editing; omit for a new line' }) @IsOptional() @IsInt() id?: number;
+/** Whole HĐ document from the Create/Edit page (Phase 5.2.3); intent ACTIVATE performs Chốt in the same transaction. */
+class ScDocumentDto {
+  @ApiProperty({ enum: ['DRAFT', 'ACTIVATE'] }) @IsIn(['DRAFT', 'ACTIVATE']) intent!: 'DRAFT' | 'ACTIVATE';
+  @ApiProperty() @IsString() @MaxLength(300) name!: string;
+  @ApiProperty() @IsInt() @Min(1) @Max(MaxInt) customerId!: number;
+  @ApiProperty() @IsInt() @Min(1) @Max(MaxInt) responsibleSalesUserId!: number;
+  @ApiProperty({ example: '2026-11-30' }) @Matches(ISO_DATE) @IsDateString({ strict: true }) contractDate!: string;
+  @ApiPropertyOptional({ nullable: true, description: 'Unique case-insensitively; blank = none' }) @IsOptional() @IsString() @MaxLength(100) externalNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @Matches(ISO_DATE) @IsDateString({ strict: true }) expectedDeliveryDate?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(4000) description?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Omit to keep; a change needs SALES_CONTRACT.ASSIGN_PM. Required at Chốt' })
+  @IsOptional() @IsInt() @Min(1) @Max(MaxInt) responsiblePmUserId?: number | null;
+  @ApiPropertyOptional({ description: 'Required when replacing a saved PM' }) @IsOptional() @IsString() @MaxLength(4000) pmReason?: string;
+  @ApiPropertyOptional({ nullable: true, description: 'Contract file staged under fileSession; null removes; omit to keep. Required at Chốt' })
+  @IsOptional() @IsInt() @Min(1) @Max(MaxInt) fileId?: number | null;
+  @ApiPropertyOptional({ description: 'Upload session used when staging fileId' }) @IsOptional() @IsUUID('4') fileSession?: string;
+  @ApiProperty({ type: [ScLineDto], description: 'All lines of the contract; a draft may have none' })
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ScLineDto) lines!: ScLineDto[];
 }
-/** One line saved on its own; `version` is the contract version the user saw (stale → 409). */
-class SaveLineDto extends LineFieldsDto {
-  @ApiProperty() @IsInt() version!: number;
-}
-class ScHeaderDto {
-  @ApiProperty() @IsInt() customerId!: number;
-  @ApiPropertyOptional({ nullable: true, description: 'Responsible sales; required before activation, editable only while DRAFT. On PATCH: omit to keep, null to clear' })
-  @IsOptional() @IsInt() @Min(1) @Max(2147483647) responsibleSalesUserId?: number | null;
-  @ApiPropertyOptional({ type: [ScLineDto], description: 'Optional: a DRAFT may start without lines. On PATCH: omit to keep the lines' })
-  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ScLineDto) lines?: ScLineDto[];
-}
-class CreateScDto extends ScHeaderDto {
+class CreateScDto extends ScDocumentDto {
+  @ApiProperty({ description: 'Idempotency key: a retry with the same payload returns the same contract' }) @IsUUID('4') requestKey!: string;
   @ApiPropertyOptional({ nullable: true, description: "Owner unit (one of the creator's ACTIVE memberships); omit for the primary unit. Immutable after creation" })
   @IsOptional() @IsInt() ownerOrgUnitId?: number | null;
 }
-class UpdateScDto extends ScHeaderDto {
-  @ApiProperty() @IsInt() version!: number;
+class SaveScDto extends ScDocumentDto {
+  @ApiProperty() @IsInt() @Min(1) @Max(MaxInt) version!: number;
 }
 class AssignmentPageDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
@@ -42,6 +54,8 @@ class AssignmentPageDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
 }
 class DraftAssignmentQuery extends AssignmentPageDto {
+  @ApiPropertyOptional({ enum: ['SALES', 'PM'] }) @IsOptional() @IsIn(['SALES', 'PM']) slot?: 'SALES' | 'PM';
+  @ApiPropertyOptional({ description: 'Sales chosen on the Create form (PM slot)' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) responsibleSalesUserId?: number;
   @ApiPropertyOptional({ type: Number, nullable: true })
   @Transform(({ value }) => value === 'null' ? null : Number(value))
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number | null;
@@ -60,22 +74,30 @@ class AssignPmDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(4000) reason?: string;
 }
 class ScListQueryDto {
-  @ApiPropertyOptional({ description: 'Contract number or customer name contains' }) @IsOptional() @IsString() q?: string;
+  @ApiPropertyOptional({ description: 'HĐ code, contract number, contract name or customer name contains' }) @IsOptional() @IsString() @MaxLength(200) q?: string;
   @ApiPropertyOptional({ enum: ['DRAFT', 'ACTIVE', 'CANCELED'] }) @IsOptional() @IsIn(['DRAFT', 'ACTIVE', 'CANCELED']) status?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() responsibleSalesUserId?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() customerId?: number;
-  @ApiPropertyOptional({ enum: ['createdAt', 'documentNumber'] }) @IsOptional() @IsIn(['createdAt', 'documentNumber']) sort?: 'createdAt' | 'documentNumber';
+  @ApiPropertyOptional() @IsOptional() @Matches(ISO_DATE) @IsDateString({ strict: true }) contractDateFrom?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(ISO_DATE) @IsDateString({ strict: true }) contractDateTo?: string;
+  @ApiPropertyOptional({ enum: ['createdAt', 'documentNumber', 'contractDate'] }) @IsOptional() @IsIn(['createdAt', 'documentNumber', 'contractDate']) sort?: 'createdAt' | 'documentNumber' | 'contractDate';
   @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) order?: 'asc' | 'desc';
   @ApiPropertyOptional({ description: 'With page the response is { items, total }' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
 }
-class ProposeDto {
-  @ApiProperty() @IsInt() productId!: number;
-  @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
+class CancelScDto {
+  @ApiProperty() @IsInt() @IsPositive() version!: number;
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) reason!: string;
 }
-class DecideDto {
-  @ApiPropertyOptional({ description: 'Note or appendix number' }) @IsOptional() @IsString() note?: string;
+class ScNoteDto {
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
+
+const fileUpload = FileInterceptor('file', { limits: { fileSize: dossierMaxFileBytes() + 1, files: 1, parts: 2 } });
+const fileUploadBody = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
+/** DTO → service input: the file intent is grouped; everything else is passed as validated. */
+const doc = ({ fileId, fileSession, ...rest }: ScDocumentDto): ScDocumentInput =>
+  ({ ...rest, file: fileId === undefined ? undefined : { fileId, session: fileSession } });
 
 @ApiTags('sales-contracts')
 @ApiBearerAuth()
@@ -92,27 +114,8 @@ export class SalesContractsController {
   @Post('sales-contracts')
   @RequirePermissions('SALES_CONTRACT.CREATE')
   create(@Req() req: AuthedRequest, @Body() dto: CreateScDto) {
-    return this.svc.create(req.user, dto.customerId, dto.responsibleSalesUserId ?? null, dto.lines ?? [], dto.ownerOrgUnitId);
-  }
-
-  @Post('sales-contracts/:id/lines')
-  @RequirePermissions('SALES_CONTRACT.CREATE')
-  addLine(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SaveLineDto) {
-    return this.svc.addLine(req.user, id, dto.version, dto);
-  }
-
-  @Patch('sales-contract-lines/:id')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CREATE')
-  editLine(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SaveLineDto) {
-    return this.svc.editLine(req.user, id, dto.version, dto);
-  }
-
-  @Delete('sales-contract-lines/:id')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CREATE')
-  deleteLine(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('version', ParseIntPipe) version: number) {
-    return this.svc.deleteLine(req.user, id, version);
+    const { requestKey, ownerOrgUnitId, ...rest } = dto;
+    return this.svc.create(req.user, { ...doc(rest), requestKey, ownerOrgUnitId });
   }
 
   @Get('sales-contracts/responsible-sales-filter')
@@ -123,7 +126,7 @@ export class SalesContractsController {
 
   @Get('sales-contracts/assignment-candidates')
   assignmentCandidates(@Req() req: AuthedRequest, @Query() query: DraftAssignmentQuery) {
-    return this.svc.assignmentCandidates(req.user, query, { ownerOrgUnitId: query.ownerOrgUnitId });
+    return this.svc.assignmentCandidates(req.user, query, { ownerOrgUnitId: query.ownerOrgUnitId, slot: query.slot, responsibleSalesUserId: query.responsibleSalesUserId });
   }
 
   @Get('sales-contracts/:id/assignment-candidates')
@@ -137,18 +140,12 @@ export class SalesContractsController {
     return this.svc.assignResponsiblePm(req.user, id, dto.version, dto.userId, dto.reason);
   }
 
-  @Patch('sales-contracts/:id')
+  @Put('sales-contracts/:id')
   @HttpCode(204)
   @RequirePermissions('SALES_CONTRACT.CREATE')
-  update(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateScDto) {
-    return this.svc.update(req.user, id, dto.version, dto.customerId, dto.responsibleSalesUserId, dto.lines);
-  }
-
-  @Post('sales-contracts/:id/activate')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CREATE')
-  activate(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.activate(req.user, id);
+  save(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SaveScDto) {
+    const { version, ...rest } = dto;
+    return this.svc.save(req.user, id, version, doc(rest));
   }
 
   @Get('sales-contracts/:id')
@@ -160,33 +157,53 @@ export class SalesContractsController {
   @Post('sales-contracts/:id/cancel')
   @HttpCode(204)
   @RequirePermissions('SALES_CONTRACT.CREATE')
-  cancel(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.cancel(req.user, id);
+  cancel(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelScDto) {
+    return this.svc.cancel(req.user, id, dto.version, dto.reason);
+  }
+
+  @Post('sales-contracts/file-staging/:session')
+  @RequirePermissions('SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE')
+  @ApiConsumes('multipart/form-data') @ApiBody(fileUploadBody)
+  @UseInterceptors(fileUpload)
+  stageFile(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @UploadedFile(new ParseFilePipe()) upload: IncomingDossierFile) {
+    return this.svc.stageFile(req.user, session, upload);
+  }
+
+  @Get('sales-contracts/:id/files/:fileId')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async downloadFile(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Param('fileId', ParseIntPipe) fileId: number) {
+    const f = await this.svc.downloadFile(req.user, id, fileId);
+    const name = encodeURIComponent(f.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
+    return new StreamableFile(f.stream, { type: f.mediaType, length: f.size, disposition: "attachment; filename*=UTF-8''" + name });
+  }
+
+  @Post('sales-contracts/:id/notes')
+  @HttpCode(204)
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  addNote(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ScNoteDto) {
+    return this.svc.addNote(req.user, id, dto.body);
+  }
+
+  @Get('sales-contracts/:id/notes')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  notes(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.records(req.user, id, 'notes', before);
+  }
+
+  @Get('sales-contracts/:id/history')
+  @RequirePermissions('SALES_CONTRACT.VIEW')
+  history(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.records(req.user, id, 'history', before);
   }
 
   @Get('sales-contracts/:id/lines')
   @RequirePermissions('SALES_CONTRACT.VIEW')
   lines(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.svc.lines(req.user, id);
-  }
-
-  @Post('sales-contract-lines/:id/product-proposals')
-  @RequirePermissions('SALES_CONTRACT.PROPOSE_PRODUCT')
-  propose(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ProposeDto) {
-    return this.svc.propose(req.user, id, dto.productId, dto.reason);
-  }
-
-  @Post('product-proposals/:id/approve')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CONFIRM_PRODUCT')
-  approve(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: DecideDto) {
-    return this.svc.decide(req.user, id, true, dto.note);
-  }
-
-  @Post('product-proposals/:id/reject')
-  @HttpCode(204)
-  @RequirePermissions('SALES_CONTRACT.CONFIRM_PRODUCT')
-  reject(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: DecideDto) {
-    return this.svc.decide(req.user, id, false, dto.note);
   }
 }

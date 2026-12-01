@@ -2,7 +2,7 @@ import type { HistoryEntry } from '../workflow';
 
 
 export interface GirRow {
-  id: number; documentNumber: string; issueType: string; approvalStatus: string; approvalStep: number | null; executionStatus: string;
+  id: number; documentNumber: string; category: string; approvalStatus: string; executionStatus: string;
   salesContractNumber: string | null; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string;
 }
 export interface PrLineOption {
@@ -10,24 +10,23 @@ export interface PrLineOption {
   quantity: string; receivedQuantity: string; remainingQuantity: number;
 }
 export interface GirLine {
-  /** A/C only, reference (03 §3a): first approved GR of the PR line and the quantity received for it. */
+  /** Reference (03 §3a): first approved GR of the PR line and the quantity received for it. */
   firstGoodsReceipt?: { goodsReceiptId: number; documentNumber: string; warehouseCode: string } | null; receivedQuantity?: number | null;
   id: number; purchaseRequisitionLineId?: number | null; prNumber: string | null; salesContractLineId: number | null; contractItem: string | null; contractQuantity: string | null; productId: number; partNumber: string;
-  productName: string; isSerialTracked: boolean; uom: string; quantity: string; productConfirmed: boolean | null; issuedQuantity: string; committedQuantity: string;
-}
-export interface StockSource {
-  sourceSalesContractId: number; sourceSalesContractNumber: string; sourceOwnerUserId: number; sourceOwnerName: string;
-  productId: number; partNumber: string; productName: string; available: number;
+  productName: string; isSerialTracked: boolean; uom: string; quantity: string; issuedQuantity: string; committedQuantity: string;
 }
 export interface GirDetail extends GirRow {
-  category: string; version: number; sourceSalesContractNumber: string | null; sourceOwnerName: string | null; purpose: string | null; warehouseId: number; salesContractId: number | null; createdBy: number; assignedApproverId: number | null;
-  warehouseApproverName: string | null; completionReason: string | null;
+  version: number; purpose: string | null; warehouseId: number; salesContractId: number | null; createdBy: number; assignedApproverId: number | null;
+  completionReason: string | null;
   lines: GirLine[]; goodsIssues: { id: number; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[];
 }
 export interface GiRow { id: number; documentNumber: string; approvalStatus: string; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
 export interface GiDetail extends GiRow {
   version: number; goodsIssueRequestId: number; girExecutionStatus: string; createdBy: number; assignedApproverId: number | null;
-  lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[] }[];
+  lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[];
+    lots: { inventoryLotId: number; quantity: string; goodsReceiptNumber: string; receivedAt: string }[] }[];
   history: HistoryEntry[];
 }
-export interface ScLine { id: number; itemName: string; quantity: string; products: { productId: number; partNumber: string; name: string; status: string; isActive?: boolean }[] }
+
+/** A lot bought for a GIR line's PR line in the GIR warehouse, with free quantity (OA6.3c). */
+export interface AvailableLot { inventoryLotId: number; goodsReceiptNumber: string; receivedAt: string; receivedQuantity: string; availableQuantity: string }

@@ -1,7 +1,8 @@
+import { scBody, activateContract } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pmAssignment, attachContractFile, scSaveBody } from './test-utils';
 import { prFixturePrice, pricedPr, prContext, prSubmission } from './test-utils';
 
 /** Editing HĐ (DRAFT) and PR/PO/GRR (DRAFT/REJECTED): limits, versions, RBAC, warehouse scope, history (IM18). */
@@ -53,8 +54,9 @@ describe('Document editing (integration)', () => {
   const scLine = (quantity: number, itemCode = 'SW') => ({ itemCode, itemName: `Item ${itemCode}`, unitOfMeasureId: pcs, quantity });
 
   async function activeContract(qty = 10) {
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(qty)] }).expect(201)).body.id;
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: adminId, lines: [scLine(qty)] })).expect(201)).body.id;
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, admin, sc);
     const [line] = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body.lines;
     return { sc: sc as number, lineId: line.id as number };
   }
@@ -85,7 +87,7 @@ describe('Document editing (integration)', () => {
     return { po: po as number, poLine: (await get(admin, `/purchase-orders/${po}`)).body.lines[0].id as number };
   }
 
-  it('responsible sales: required to activate, editable while DRAFT, locked once ACTIVE (C83, C83a, C83b, CT17)', async () => {
+  it('responsible sales: required on every save, editable while DRAFT, locked once ACTIVE (C83, C83a, C83b, CT17)', async () => {
     const sales = await login(app, 'sales', 'role-users-test');
     const pm = await login(app, 'pm', 'role-users-test');
     const salesId = (await get(sales, '/auth/me')).body.id;
@@ -96,44 +98,40 @@ describe('Document editing (integration)', () => {
     expect(candidates).not.toContain(pmId); // PM cannot manage HĐ, so cannot be responsible sales
     await get(pm, '/sales-contracts/assignment-candidates').expect(403);
 
-    // Saved without a responsible sales: allowed as DRAFT, activation is blocked.
-    const sc = (await post(sales, '/sales-contracts', { customerId, lines: [scLine(1)] }).expect(201)).body.id;
-    expect((await post(sales, `/sales-contracts/${sc}/activate`).expect(422)).body.code).toBe('RESPONSIBLE_SALES_REQUIRED');
-    let d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d).toMatchObject({ status: 'DRAFT', responsibleSalesUserId: null });
+    // OA6.5a (03 §9.1): the responsible Sales is required on every save, draft included.
+    await post(sales, '/sales-contracts', scBody({ customerId, lines: [scLine(1)] })).expect(400);
+    const sc = (await post(sales, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId, lines: [scLine(1)] })).expect(201)).body.id;
+    const save = (t: string, changes: Record<string, unknown>) => ({ // not a thenable: callers chain .expect(status)
+      expect: async (status: number) => {
+        const r = await http().put(`/sales-contracts/${sc}`).set(as(t)).send(await scSaveBody(app, admin, sc, changes));
+        expect([r.status, r.body.code]).toEqual([status, r.body.code]);
+        return r;
+      },
+    });
 
     // Ineligible user is rejected on create and edit.
-    expect((await post(sales, '/sales-contracts', { customerId, responsibleSalesUserId: pmId, lines: [scLine(1)] }).expect(422)).body.code)
+    expect((await post(sales, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: pmId, lines: [scLine(1)] })).expect(422)).body.code)
       .toBe('RESPONSIBLE_SALES_INVALID');
-    const edit = (responsibleSalesUserId: number) => ({ version: d.version, customerId, responsibleSalesUserId, lines: [scLine(1)] });
-    expect((await patch(sales, `/sales-contracts/${sc}`, edit(pmId)).expect(422)).body.code).toBe('RESPONSIBLE_SALES_INVALID');
+    expect((await (await save(sales, { responsibleSalesUserId: pmId })).expect(422)).body.code).toBe('RESPONSIBLE_SALES_INVALID');
 
     // C83b: without SALES_CONTRACT.CREATE the responsible sales cannot be changed.
-    await patch(pm, `/sales-contracts/${sc}`, edit(salesId)).expect(403);
+    await (await save(pm, { responsibleSalesUserId: adminId })).expect(403);
 
-    // C83: change it while DRAFT (admin → sales), then activate.
-    await patch(sales, `/sales-contracts/${sc}`, edit(adminId)).expect(204);
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    await patch(sales, `/sales-contracts/${sc}`, edit(salesId)).expect(204);
-
-    // PATCH semantics: omitted keeps, null clears, id assigns.
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    await patch(sales, `/sales-contracts/${sc}`, { version: d.version, customerId, lines: [scLine(2)] }).expect(204);
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
+    // C83: change it while DRAFT (sales → admin → sales; the creator keeps H-01), never clear it, then activate.
+    await (await save(sales, { responsibleSalesUserId: adminId })).expect(204);
+    await (await save(sales, { responsibleSalesUserId: salesId, lines: [scLine(2)] })).expect(204);
+    let d = (await get(sales, `/sales-contracts/${sc}`)).body;
     expect(d.responsibleSalesUserId).toBe(salesId);
     expect(Number(d.lines[0].quantity)).toBe(2);
-    await patch(sales, `/sales-contracts/${sc}`, { version: d.version, customerId, responsibleSalesUserId: null, lines: [scLine(1)] }).expect(204);
-    d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d.responsibleSalesUserId).toBeNull();
-    expect((await post(sales, `/sales-contracts/${sc}/activate`).expect(422)).body.code).toBe('RESPONSIBLE_SALES_REQUIRED');
-    await patch(sales, `/sales-contracts/${sc}`, { version: d.version, customerId, responsibleSalesUserId: salesId, lines: [scLine(1)] }).expect(204);
-    await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
+    await (await save(sales, { responsibleSalesUserId: null })).expect(400);
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, sales, sc);
     d = (await get(sales, `/sales-contracts/${sc}`)).body;
     expect(d).toMatchObject({ status: 'ACTIVE', responsibleSalesUserId: salesId, responsibleSalesName: 'Nhân viên Sales' });
     expect((await get(sales, '/sales-contracts')).body.find((r: { id: number }) => r.id === sc).responsibleSalesName).toBe('Nhân viên Sales');
 
     // C83a: locked once ACTIVE.
-    expect((await patch(sales, `/sales-contracts/${sc}`, edit(adminId)).expect(409)).body.code).toBe('INVALID_STATUS');
+    expect((await (await save(sales, { responsibleSalesUserId: adminId })).expect(409)).body.code).toBe('INVALID_STATUS');
 
     // DB guard: an ACTIVE contract cannot lose its responsible sales.
     await expect(ds.query(`UPDATE sales_contracts SET responsible_sales_user_id = NULL WHERE id = $1`, [sc])).rejects.toThrow(/chk_sales_contracts_responsible_sales/);
@@ -141,42 +139,34 @@ describe('Document editing (integration)', () => {
 
   it('HĐ DRAFT: edit customer and lines in place, keep number and line ids; ACTIVE is locked (03 §9.1, G10)', async () => {
     const [{ id: salesId }] = await ds.query(`SELECT id FROM users WHERE username = 'sales'`);
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: salesId, lines: [scLine(5, 'A'), scLine(3, 'B')] }).expect(201)).body.id;
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId, lines: [scLine(5, 'A'), scLine(3, 'B')] })).expect(201)).body.id;
     const before = (await get(admin, `/sales-contracts/${sc}`)).body;
     const [a, b] = before.lines;
     const sales = await login(app, 'sales', 'role-users-test');
     const pm = await login(app, 'pm', 'role-users-test');
-    await patch(pm, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [scLine(1)] }).expect(403); // PM cannot edit HĐ (04 §2)
+    const base = await scSaveBody(app, admin, sc);
+    const save = (t: string, body: object) => http().put(`/sales-contracts/${sc}`).set(as(t)).send(body);
+    await save(pm, { ...base, lines: [scLine(1)] }).expect(403); // PM cannot edit HĐ (04 §2)
 
-    // A proposal on line B blocks deleting it (its id is referenced).
-    const actor = (await get(pm, '/auth/me').expect(200)).body.id;
-    await http().put(`/sales-contracts/${sc}/responsible-pm`).set(as(admin)).send(await pmAssignment(ds, sc, actor)).expect(204);
-    before.version += 1;
-    await post(pm, `/sales-contract-lines/${b.id}/product-proposals`, { productId: p1, reason: 'x' }).expect(201);
-    expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [{ ...scLine(5, 'A'), id: a.id }] }).expect(409)).body.code)
-      .toBe('RECORD_IN_USE');
-
-    await patch(sales, `/sales-contracts/${sc}`, {
-      version: before.version, customerId: customer2, responsibleSalesUserId: salesId,
-      lines: [{ id: a.id, ...scLine(7, 'A2') }, { id: b.id, ...scLine(3, 'B') }, scLine(2, 'C')],
-    }).expect(204);
+    await save(sales, { ...base, customerId: customer2, lines: [{ id: a.id, ...scLine(7, 'A2') }, { id: b.id, ...scLine(3, 'B') }, scLine(2, 'C')] }).expect(204);
     const after = (await get(admin, `/sales-contracts/${sc}`)).body;
     expect(after).toMatchObject({ documentNumber: before.documentNumber, customerName: 'Customer 2', version: before.version + 1, updatedByName: 'Nhân viên Sales' });
     expect(after.lines.map((l: { id: number; itemCode: string; quantity: string }) => [l.id === a.id || l.id === b.id, l.itemCode, Number(l.quantity)]))
       .toEqual([[true, 'A2', 7], [true, 'B', 3], [false, 'C', 2]]);
-    expect(after.lines[1].products).toHaveLength(1);
 
-    expect((await patch(sales, `/sales-contracts/${sc}`, { version: before.version, customerId, lines: [scLine(1)] }).expect(409)).body.code).toBe('STALE_VERSION');
-    expect((await patch(sales, `/sales-contracts/${sc}`, { version: after.version, customerId, lines: [...after.lines.map((l: { id: number }) => ({ id: l.id, ...scLine(1) })), { id: 999999, ...scLine(1) }] }).expect(409)).body.code)
+    expect((await save(sales, { ...base, lines: [scLine(1)] }).expect(409)).body.code).toBe('STALE_VERSION');
+    expect((await save(sales, { ...base, version: after.version, lines: [...after.lines.map((l: { id: number }) => ({ id: l.id, ...scLine(1) })), { id: 999999, ...scLine(1) }] }).expect(409)).body.code)
       .toBe('LINE_NOT_EDITABLE');
-    await post(sales, `/sales-contracts/${sc}/activate`).expect(204);
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, sales, sc);
     const active = (await get(admin, `/sales-contracts/${sc}`)).body;
-    expect((await patch(sales, `/sales-contracts/${sc}`, { version: active.version, customerId, lines: [scLine(1)] }).expect(409)).body.code).toBe('INVALID_STATUS');
+    expect((await save(sales, { ...base, version: active.version }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
 
   it('PR: creator edits DRAFT (product → UoM snapshot); REJECTED stays REJECTED until resubmitted and approved again', async () => {
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(10, 'A'), scLine(10, 'B')] }).expect(201)).body.id;
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: adminId, lines: [scLine(10, 'A'), scLine(10, 'B')] })).expect(201)).body.id;
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, admin, sc);
     const [lineId, lineB] = (await get(admin, `/sales-contracts/${sc}`)).body.lines.map((l: { id: number }) => l.id);
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId: p1, quantity: 3 }] }).expect(201)).body.id;
     let d = (await get(admin, `/purchase-requisitions/${pr}`)).body;
@@ -218,8 +208,9 @@ describe('Document editing (integration)', () => {
     expect((await patch(admin, `/purchase-requisitions/${pr}`, { version, lines: [{ id: lines[0].id, salesContractLineId: lineId, productId: p2, quantity: 5 }] }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
   it('PR: duplicate product and contract mappings stay separate', async () => {
-    const sc = (await post(admin, '/sales-contracts', { customerId, responsibleSalesUserId: adminId, lines: [scLine(5, 'A'), scLine(5, 'B')] }).expect(201)).body.id;
-    await post(admin, `/sales-contracts/${sc}/activate`).expect(204);
+    const sc = (await post(admin, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: adminId, lines: [scLine(5, 'A'), scLine(5, 'B')] })).expect(201)).body.id;
+    await attachContractFile(ds, sc);
+    await activateContract(app, ds, admin, sc);
     const [a, b] = (await get(admin, `/sales-contracts/${sc}`)).body.lines.map((l: { id: number }) => l.id);
     const dup = [{ salesContractLineId: a, productId: p1, quantity: 1 }, { salesContractLineId: a, productId: p2, quantity: 2 }];
     await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: dup }).expect(201);

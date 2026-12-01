@@ -100,3 +100,42 @@ export const prFixturePrice = { supplierId: 900001, taxRateId: 900001, unitPrice
 export function pricedPr<T extends { lines: object[] }>(body: T) {
   return { ...prFixtureHeader, ...body, lines: body.lines.map(line => ({ ...prFixturePrice, ...line })) };
 }
+
+/** OA6.2 fixture (Test only): activation needs a contract file; a committed Common file row stands in for an upload. */
+export async function attachContractFile(ds: DataSource, salesContractId: number) {
+  await ds.query(`WITH f AS (
+      INSERT INTO document_dossier_files (storage_key, original_name, media_type, size_bytes, uploaded_by, committed_at)
+      SELECT gen_random_uuid()::text, 'contract.pdf', 'application/pdf', 1, created_by, now() FROM sales_contracts WHERE id = $1
+      RETURNING id)
+    UPDATE sales_contracts SET contract_file_id = (SELECT id FROM f) WHERE id = $1`, [salesContractId]);
+}
+
+/** OA6.5a: a valid Create-page HĐ document (draft, no lines); override any field. */
+export function scBody(body: Record<string, unknown> = {}) {
+  return { intent: 'DRAFT', name: 'HĐ fixture', contractDate: '2026-11-30', lines: [], requestKey: crypto.randomUUID(), ...body };
+}
+
+type ScSaved = { version: number; name: string; customerId: number; responsibleSalesUserId: number; contractDate: string; externalNumber: string | null;
+  expectedDeliveryDate: string | null; description: string | null; responsiblePmUserId: number | null;
+  lines: { id: number; itemCode: string; itemName: string; itemDescription: string | null; note: string | null; unitOfMeasureId: number; quantity: string }[] };
+
+/** OA6.5a: the saved contract as an Edit-page save body (lines keep their ids); `changes` override it. */
+export async function scSaveBody(app: INestApplication, token: string, id: number, changes: Record<string, unknown> = {}) {
+  const d: ScSaved = (await request(app.getHttpServer()).get(`/sales-contracts/${id}`).set('Authorization', `Bearer ${token}`).expect(200)).body;
+  return { intent: 'DRAFT', version: d.version, name: d.name, customerId: d.customerId, responsibleSalesUserId: d.responsibleSalesUserId,
+    contractDate: d.contractDate, externalNumber: d.externalNumber, expectedDeliveryDate: d.expectedDeliveryDate, description: d.description,
+    lines: d.lines.map(({ id: lineId, itemCode, itemName, itemDescription, note, unitOfMeasureId, quantity }) =>
+      ({ id: lineId, itemCode, itemName, itemDescription, note, unitOfMeasureId, quantity: Number(quantity) })), ...changes };
+}
+
+/**
+ * OA6.5a: Chốt through the real save API (PUT with intent ACTIVATE). Fixture (Test only): a contract without a PM gets
+ * `pmUserId` (default: the seeded `pm`, member of SC_RESPONSIBLE_PM) by SQL, so actors without ASSIGN_PM can activate;
+ * PM assignment through the save API is covered in sales-contract-document.int.spec. The file must already be attached.
+ */
+export async function activateContract(app: INestApplication, ds: DataSource, token: string, id: number, { status = 204, pmUserId }: { status?: number; pmUserId?: number } = {}) {
+  await ds.query(`UPDATE sales_contracts SET responsible_pm_user_id = COALESCE($2, (SELECT id FROM users WHERE username = 'pm'))
+    WHERE id = $1 AND responsible_pm_user_id IS NULL`, [id, pmUserId ?? null]);
+  const body = await scSaveBody(app, token, id, { intent: 'ACTIVATE' });
+  return request(app.getHttpServer()).put(`/sales-contracts/${id}`).set('Authorization', `Bearer ${token}`).send(body).expect(status);
+}

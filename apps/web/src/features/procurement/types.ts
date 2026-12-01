@@ -10,7 +10,7 @@ export interface DocRow {
 export interface DocLine { id: number; sourceLineId: number | null; productId?: number; ref: string | null; partNumber: string; productName: string; uom: string; quantity: string; usedQuantity?: string; receivedQuantity?: string }
 export interface PrNote { id: number; authorName: string; body: string; createdAt: string }
 export interface PrNode {
-  step: 'APPROVAL' | 'RECEIPT'; round: number; department: string; result: 'APPROVED' | 'REJECTED' | null;
+  step: 'APPROVAL' | 'RECEIPT'; round: number; /** Role name snapshot when the step was assigned (OA6.4). */ assigneeRoleLabel: string; result: 'APPROVED' | 'REJECTED' | null;
   assigneeName: string; actorName: string | null; actedAt: string | null; invalidatedAt: string | null;
 }
 export interface DocDetail extends DocRow { ownerOrgUnitName?: string | null; actionPermissions?: string[]; lines: DocLine[]; children: { id: number; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[]; approvalRound?: number; historyCursor?: number | null; nodes?: PrNode[]; notes?: PrNote[]; notesCursor?: number | null; creatorRoute?: string; draftApproverName?: string | null; draftReceiverName?: string | null; pendingAssigneeEligible?: boolean | null; receiptAssigneeEligible?: boolean | null; draftApproverId?: number | null; draftReceiverId?: number | null; canReassign?: boolean; canDecide?: boolean; canCancel?: boolean; canEdit?: boolean; creatorRole?: string | null; rejection?: HistoryEntry | null }

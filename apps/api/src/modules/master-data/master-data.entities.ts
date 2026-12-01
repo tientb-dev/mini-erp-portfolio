@@ -15,7 +15,6 @@ export class Warehouse {
   @PrimaryGeneratedColumn() id!: number;
   @Column({ unique: true }) code!: string;
   @Column() name!: string;
-  @Column({ name: 'allow_available_stock_issue', default: false }) allowAvailableStockIssue!: boolean;
   @Column({ name: 'is_active', default: true }) isActive!: boolean;
 }
 

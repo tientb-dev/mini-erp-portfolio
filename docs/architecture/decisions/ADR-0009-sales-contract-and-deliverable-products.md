@@ -25,6 +25,6 @@
 - Phụ lục, điều chỉnh HĐ đã chốt, versioning: ngoài MVP.
 
 ## Bổ sung 2026-11-13 (đóng H1–H5)
-- HĐ `ACTIVE` không quay lại `DRAFT`. Phase 5.2.3 thay quy tắc hủy theo tham chiếu cũ bằng hủy chỉ từ `DRAFT` và bắt buộc lý do theo Business Rules §9.1.
+- HĐ `ACTIVE` không quay lại `DRAFT`. Hủy từ `DRAFT` hoặc `ACTIVE` khi không còn PR/GIR chưa hủy tham chiếu, bắt buộc lý do (OA6.1 D03, Business Rules §9.1); đề xuất "chỉ hủy từ DRAFT" của Phase 5.2.3 không áp dụng.
 - Đề xuất Product cho dòng HĐ: `PENDING` → `APPROVED` | `REJECTED`. Không thu hồi `APPROVED` khi còn GIR chưa `CANCELED` dùng. Đề xuất chưa `APPROVED` không làm Product "đã sử dụng".
 - Không hạn mức riêng theo Product; chỉ theo dòng HĐ.

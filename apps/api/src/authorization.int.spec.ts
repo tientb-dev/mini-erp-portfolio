@@ -367,7 +367,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(after.roles.filter(g => !reseeded.includes(g))).toEqual([]);
 
       expect(await up.runMigrations()).toEqual([]);
-      // Revert OA6.4, OA6.3c, OA6.3b, OA6.3a, OA6.2, OA4.5, OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
+      // Revert OA6.5a, OA6.4, OA6.3c, OA6.3b, OA6.3a, OA6.2, OA4.5, OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
+      await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();
       await up.undoLastMigration();

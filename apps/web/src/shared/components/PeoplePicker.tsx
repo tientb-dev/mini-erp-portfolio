@@ -99,11 +99,12 @@ async function fetchPeople(url: string, signal: AbortSignal, type?: PersonPageTy
   return api<Page>(url, { signal });
 }
 
-export function PersonPickerField({ label, path, pageType, id, fieldId, name, onChange, required, disabled, warning, error, helperText, placeholder }: {
+export function PersonPickerField({ label, path, pageType, id, fieldId, name, onChange, required, disabled, warning, error, helperText, placeholder, clearable = true }: {
   label: string; path: string; fieldId?: string; pageType?: PersonPageType; id: string; name?: string | null;
   onChange: (id: string, name: string) => void; required?: boolean; disabled?: boolean; warning?: string;
   /** Field validation (red border, label and helper) instead of the warning alert. */ error?: string;
   helperText?: string; placeholder?: string;
+  /** false: no clear button (a value that must stay set, e.g. the PM of an active contract). */ clearable?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -112,7 +113,7 @@ export function PersonPickerField({ label, path, pageType, id, fieldId, name, on
     <TextField id={fieldId} label={label} value={name || (id ? '#' + id : '')} required={required} error={Boolean(error)} helperText={error ?? helperText}
       placeholder={placeholder ?? t('assignmentUi.open', { label: label.toLocaleLowerCase('vi') })} slotProps={{ input: { readOnly: true,
         endAdornment: <InputAdornment position="end">
-          {id && pageType !== 'reassign' && <Tooltip title={t('assignmentUi.clearHint')}><IconButton size="small" aria-label={t('assignmentUi.clear', { label })}
+          {id && clearable && pageType !== 'reassign' && <Tooltip title={t('assignmentUi.clearHint')}><IconButton size="small" aria-label={t('assignmentUi.clear', { label })}
             onClick={() => onChange('', '')}><Close fontSize="small" /></IconButton></Tooltip>}
           <Tooltip title={t('assignmentUi.openHint')}><IconButton size="small" aria-label={t('assignmentUi.open', { label })} onClick={() => setOpen(true)}>
             <Search fontSize="small" />

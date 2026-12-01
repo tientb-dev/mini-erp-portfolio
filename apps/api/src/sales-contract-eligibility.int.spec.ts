@@ -140,7 +140,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     const audits = () => ds.query(`SELECT reason, metadata FROM approval_histories WHERE document_type = 'SALES_CONTRACT'
       AND document_id = $1 AND action = 'ASSIGN_PM' ORDER BY id`, [id]);
     expect(await audits()).toEqual([{ reason: null, metadata: {
-      before: { responsiblePmUserId: null, version: 1 }, after: { responsiblePmUserId: to.id, version: 2 },
+      before: { responsiblePmUserId: null, responsiblePmName: null, version: 1 }, after: { responsiblePmUserId: to.id, responsiblePmName: expect.any(String), version: 2 },
     } }]);
     await ds.query("ALTER TABLE approval_histories ADD CONSTRAINT oa42_fail_audit CHECK (action <> 'ASSIGN_PM') NOT VALID");
     try {

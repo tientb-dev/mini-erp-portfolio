@@ -355,9 +355,12 @@ export class SalesContractsService {
       await this.assertCandidate(m, 'PM', userId, after);
       await m.query(`UPDATE sales_contracts SET responsible_pm_user_id = $2, version = version + 1,
         updated_by = $3, updated_at = now() WHERE id = $1`, [id, userId, user.id]);
+      // Names next to ids, like an assignment saved with the contract, so History reads PM before → after.
+      const name = async (pmId: number | null) => pmId === null ? null
+        : ((await m.query('SELECT full_name FROM users WHERE id = $1', [pmId]))[0]?.full_name ?? null) as string | null;
       await appendActivity(m, 'SALES_CONTRACT', id, 'ASSIGN_PM', user.id, note, { metadata: {
-        before: { responsiblePmUserId: sc.responsible_pm_user_id, version: sc.version },
-        after: { responsiblePmUserId: userId, version: sc.version + 1 },
+        before: { responsiblePmUserId: sc.responsible_pm_user_id, responsiblePmName: await name(sc.responsible_pm_user_id), version: sc.version },
+        after: { responsiblePmUserId: userId, responsiblePmName: await name(userId), version: sc.version + 1 },
       } });
     });
   }

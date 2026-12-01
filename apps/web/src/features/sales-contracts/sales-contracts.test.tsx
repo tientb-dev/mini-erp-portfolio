@@ -234,11 +234,12 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     expect(posts.find(p => p.url === '/sales-contracts/4')!.body).not.toHaveProperty('responsiblePmUserId');
   });
 
-  it('an ACTIVE contract is read-only: no save, PM reassignment next to the field, Hủy locked with the server reason (U02)', async () => {
+  it('an ACTIVE contract is read-only: no save, PM picked in its field (no clear), Hủy locked with the server reason (U02)', async () => {
     mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B',
       contractFile: { id: 3, name: 'hd.pdf', mediaType: 'application/pdf', size: 2048 }, canCancel: false, cancelBlockedReason: 'SALES_CONTRACT_IN_USE' }) });
     renderAt('/sales-contracts/4');
-    await screen.findByRole('button', { name: 'Phân công lại' });
+    await screen.findByRole('button', { name: 'Chọn PM phụ trách' });
+    expect(screen.queryByRole('button', { name: 'Xóa lựa chọn PM phụ trách' })).toBeNull(); // an ACTIVE contract keeps a PM
     expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chốt hợp đồng' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm dòng' })).toBeNull();
@@ -248,6 +249,20 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     tab(/Hàng hóa/);
     expect(screen.queryByRole('textbox', { name: 'Mã hàng theo HĐ 1' })).toBeNull();
     expect(screen.getByText('SW')).toBeTruthy();
+  });
+
+  it('ACTIVE: choosing another PM asks old → new with a required reason and saves it through the PM assignment API', async () => {
+    const posts = mockApi({ '/auth/me': me(SALES), ...common, '/sales-contracts/4': detail('ACTIVE', { responsiblePmUserId: 5, responsiblePmName: 'PM B' }) });
+    renderAt('/sales-contracts/4');
+    await screen.findByRole('button', { name: 'Chọn PM phụ trách' });
+    await choosePerson('PM phụ trách', 'PM C');
+    const dialog = within(await screen.findByRole('dialog', { name: /Xác nhận phân công lại PM/ }));
+    expect(dialog.getByText(/PM B → PM C/)).toBeTruthy();
+    const confirm = dialog.getByRole('button', { name: 'Xác nhận' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(dialog.getByRole('textbox', { name: /Lý do đổi PM/ }), { target: { value: 'Workload' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(posts).toContainEqual({ url: '/sales-contracts/4/responsible-pm', body: { version: 2, userId: 6, reason: 'Workload' } }));
   });
 
   it('Hủy needs a reason in the confirm dialog and sends it with the version', async () => {

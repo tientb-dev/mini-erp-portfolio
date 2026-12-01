@@ -2,8 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Button, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import EditOutlined from '@mui/icons-material/EditOutlined';
+import { Box, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { api, ApiError, catalogSelectionPath } from '../../services/api-client';
 import { ActionResultDialog, DetailPageLayout, DetailTabs, FormDialog, PageBreadcrumbs } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
@@ -20,7 +19,6 @@ import { defaultOwnerOrgUnit, OwnerOrgUnitField, useMe } from '../identity';
 import { downloadContractFile, fileSize, stageContractFile, type ContractFile } from './contract-file';
 import { cellId, firstIssue, lineIssues, ScLineGrid, type LineField, type LineIssues, type ScDraftLine, type Uom } from './ScLineGrid';
 import { ScNotes, ScHistory } from './ScRecords';
-import { ScPmDialog } from './ScPmDialog';
 import { ScPrsTab } from './ScPrsTab';
 import { ScStatusChip } from './ScStatusChip';
 import { listUrl, type ScDetail } from './types';
@@ -99,7 +97,6 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const qc = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext);
   const creating = !d;
   const can = (p: string) => permissions.includes(p) && (creating || Boolean(d?.actionPermissions?.includes(p)));
@@ -125,7 +122,8 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
   const [confirm, setConfirm] = useState<'activate' | 'cancel' | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [discard, setDiscard] = useState(false);
-  const [pmDialog, setPmDialog] = useState(false);
+  const [reassign, setReassign] = useState<{ id: string; name: string } | null>(null);
+  const [reassignReason, setReassignReason] = useState('');
   const allowNavigation = useRef(false);
   const fileSession = useRef<string | undefined>(undefined);
   const localFile = useRef<File | undefined>(undefined);
@@ -251,7 +249,14 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     },
     onError: error => { setConfirm(null); onResult({ success: false, error, message: t('scDoc.result.cancelFailed', { number: d!.documentNumber }) }); },
   });
-  const busy = save.isPending || upload.isPending || cancel.isPending;
+  const reassignPm = useMutation({
+    mutationFn: () => api(`/sales-contracts/${d!.id}/responsible-pm`, { method: 'PUT',
+      body: JSON.stringify({ version: d!.version, userId: Number(reassign!.id), reason: reassignReason }) }),
+    onSuccess: () => { setReassign(null); void onSaved({ success: true, message: t('scDoc.result.pm', { number: d!.documentNumber }) }, d!.id); },
+    // The saved PM stays shown (the field reads the contract); the failure is reported, nothing is changed.
+    onError: error => { setReassign(null); onResult({ success: false, error, message: t('scDoc.result.pmFailed', { number: d!.documentNumber }) }); },
+  });
+  const busy = save.isPending || upload.isPending || cancel.isPending || reassignPm.isPending;
   useEffect(() => {
     if (!dirty && !busy) return;
     const warn = (event: BeforeUnloadEvent) => { if (!allowNavigation.current) { event.preventDefault(); event.returnValue = ''; } };
@@ -271,16 +276,18 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     : readonly(t(`scDoc.${field}`), date(d?.[field]));
 
   const pmIneligible = pmCheck.isSuccess && !pmCheck.isFetching && pmCheck.data === null ? t('errors.PR_PM_NOT_ELIGIBLE') : undefined;
-  // F03: the reassign action sits on the label line, right-aligned, so the field keeps its full width in Edit and View.
-  const pmField = <Box sx={{ position: 'relative' }}>
-    {pmEditable
-      ? <PersonPickerField fieldId="sc-pm" label={t('scDoc.pm')} path={candidates('PM')} id={form.pmId} name={form.pmName} placeholder={t('scDoc.pickPm')}
-          error={headerErrors.responsiblePmUserId ?? pmIneligible} helperText={form.pmId ? undefined : t('scDoc.requiredOnActivate')}
-          onChange={(pmId, pmName) => change({ pmId, pmName, ...(!pmId && { pmReason: '' }) })} />
-      : readonly(t('scDoc.pm'), d?.responsiblePmName, false, 'sc-pm')}
-    {d?.status === 'ACTIVE' && can(ASSIGN_PM) && <Button size="small" startIcon={<EditOutlined fontSize="small" />} onClick={() => setPmDialog(true)}
-      sx={{ position: 'absolute', top: -10, right: 0, minHeight: 0, py: 0.25, px: 0.75 }}>{t('scDoc.reassign')}</Button>}
-  </Box>;
+  // OA6.6: ACTIVE with ASSIGN_PM picks the new PM in the same field; the change is confirmed with a reason and saved on its own
+  // (PUT responsible-pm). No clear button: an ACTIVE contract always keeps a PM.
+  const pmReassignable = d?.status === 'ACTIVE' && can(ASSIGN_PM);
+  const pmField = pmEditable
+    ? <PersonPickerField fieldId="sc-pm" label={t('scDoc.pm')} path={candidates('PM')} id={form.pmId} name={form.pmName} placeholder={t('scDoc.pickPm')}
+        error={headerErrors.responsiblePmUserId ?? pmIneligible} helperText={form.pmId ? undefined : t('scDoc.requiredOnActivate')}
+        onChange={(pmId, pmName) => change({ pmId, pmName, ...(!pmId && { pmReason: '' }) })} />
+    : pmReassignable
+      ? <PersonPickerField fieldId="sc-pm" label={t('scDoc.pm')} path={candidates('PM')} clearable={false} id={String(d.responsiblePmUserId ?? '')}
+          name={d.responsiblePmName} placeholder={t('scDoc.pickPm')}
+          onChange={(id, name) => { if (id && id !== String(d.responsiblePmUserId)) { setReassignReason(''); setReassign({ id, name }); } }} />
+      : readonly(t('scDoc.pm'), d?.responsiblePmName, false, 'sc-pm');
 
   const fileField = <Stack spacing={0.25} id="sc-file" tabIndex={-1} sx={{ outline: 'none' }}>
     <Typography variant="caption" sx={{ fontWeight: 600, color: headerErrors.file ? 'error.main' : 'text.secondary' }}>{t('scDoc.file')}</Typography>
@@ -385,9 +392,13 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
       <TextField label={t('scDoc.cancelReason')} required multiline minRows={2} value={cancelReason} autoFocus
         slotProps={{ htmlInput: { maxLength: 4000 } }} onChange={e => setCancelReason(e.target.value)} />
     </FormDialog>}
-    {pmDialog && d && <ScPmDialog contract={d} onClose={() => setPmDialog(false)}
-      onReload={async () => (await qc.fetchQuery({ queryKey: ['sc', d.id], queryFn: () => api<ScDetail>(`/sales-contracts/${d.id}`) }))}
-      onSaved={() => { setPmDialog(false); void onSaved({ success: true, message: t('scDoc.result.pm', { number: d.documentNumber }) }, d.id); }} />}
+    {reassign && d && <FormDialog title={t('scDoc.confirmReassign')} description={`${d.documentNumber} · ${d.name}`}
+      submitLabel={t('common.confirm', { defaultValue: 'Xác nhận' })} submitAction="confirm" pageGuardsNavigation dirty={Boolean(reassignReason)}
+      canSubmit={Boolean(reassignReason.trim())} pending={reassignPm.isPending} error={null} onClose={() => setReassign(null)} onSubmit={() => reassignPm.mutate()}>
+      <Typography><strong>{t('scDoc.pm')}:</strong> {d.responsiblePmName ?? '—'} → {reassign.name}</Typography>
+      <TextField label={t('scDoc.pmReason')} required multiline minRows={2} value={reassignReason} autoFocus
+        slotProps={{ htmlInput: { maxLength: 4000 } }} onChange={e => setReassignReason(e.target.value)} />
+    </FormDialog>}
   </>;
 }
 

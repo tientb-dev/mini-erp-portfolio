@@ -1,6 +1,6 @@
 # OA6.5b – UI Hợp đồng bán (Phase 5.2.3)
 
-**Trạng thái:** Chờ BA review UI và BA ACCEPTED. Branch `feat/document-business-refinement`, nền `ae48dc0` (OA6.5a BA ACCEPTED 2026-12-01). Quyết định: [OA6.5 review §8](oa6.5-ui-review.md#8-quyết-định-ba-2026-11-30). Chuẩn UI: [FRONTEND – HĐ bán OA6.5b](../architecture/FRONTEND.md).
+**Trạng thái:** BA ACCEPTED (OA6.5b và UI Polish `811fc6c`, gồm mọi deviation đã báo cáo). Branch `feat/document-business-refinement`, nền `ae48dc0` (OA6.5a BA ACCEPTED 2026-12-01). Quyết định: [OA6.5 review §8](oa6.5-ui-review.md#8-quyết-định-ba-2026-11-30). Chuẩn UI: [FRONTEND – HĐ bán OA6.5b](../architecture/FRONTEND.md).
 
 ## 1. Thay đổi
 

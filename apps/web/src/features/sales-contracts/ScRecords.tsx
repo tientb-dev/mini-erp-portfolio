@@ -87,7 +87,7 @@ function HistoryTable({ entries, contract }: { entries: Entry[]; contract: ScDet
 type Values = Record<string, unknown>;
 const DATE_FIELDS = new Set(['contractDate', 'expectedDeliveryDate']);
 // Ids duplicate the names shown next to them; the status has its own column.
-const HIDDEN = new Set(['id', 'customerId', 'responsibleSalesUserId', 'responsiblePmUserId', 'unitOfMeasureId', 'status', 'contractFile']);
+const HIDDEN = new Set(['id', 'customerId', 'responsibleSalesUserId', 'responsiblePmUserId', 'unitOfMeasureId', 'status', 'contractFile', 'version']);
 
 function Changes({ entry, contract }: { entry: Entry; contract: ScDetail }) {
   const { t, i18n } = useTranslation();

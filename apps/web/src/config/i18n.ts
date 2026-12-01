@@ -591,11 +591,11 @@ const vi = {
     result: {
       create: 'Đã tạo hợp đồng {{number}}.', save: 'Đã lưu hợp đồng {{number}}.', activate: 'Đã chốt hợp đồng {{number}}.', cancel: 'Đã hủy hợp đồng {{number}}.',
       saveFailed: 'Không thể lưu hợp đồng {{number}}.', activateFailed: 'Không thể chốt hợp đồng {{number}}.', cancelFailed: 'Không thể hủy hợp đồng {{number}}.',
-      pm: 'Đã lưu phân công PM cho hợp đồng {{number}}.',
+      pm: 'Đã lưu phân công PM cho hợp đồng {{number}}.', pmFailed: 'Không thể phân công PM cho hợp đồng {{number}}. PM hiện tại được giữ nguyên.',
     },
     statusAfter: 'Hợp đồng chuyển sang trạng thái {{status}}.',
     emptyCreate: 'Chưa có hợp đồng bán phù hợp. Bấm "Tạo hợp đồng" để tạo mới.', dateFrom: 'Ngày HĐ từ', dateTo: 'Ngày HĐ đến', invalidRange: 'Ngày bắt đầu không được sau ngày kết thúc.',
-    createPr: 'Tạo PR', search: 'Tìm kiếm hợp đồng...', prCode: 'Mã PR', selectAll: 'Chọn tất cả dòng', selectLine: 'Chọn dòng {{n}}', requiredOnActivate: 'Bắt buộc khi chốt', pickSales: 'Chọn Sales phụ trách', pickPm: 'Chọn PM phụ trách', reassign: 'Phân công lại', createdAt: 'Ngày tạo',
+    createPr: 'Tạo PR', search: 'Tìm kiếm hợp đồng...', prCode: 'Mã PR', selectAll: 'Chọn tất cả dòng', selectLine: 'Chọn dòng {{n}}', requiredOnActivate: 'Bắt buộc khi chốt', pickSales: 'Chọn Sales phụ trách', pickPm: 'Chọn PM phụ trách', reassign: 'Phân công lại', confirmReassign: 'Xác nhận phân công lại PM', createdAt: 'Ngày tạo',
     prRequester: 'Người đề nghị', prDate: 'Ngày đề nghị', prRequired: 'Ngày cần hàng', prTotal: 'Tổng thanh toán', prCurrency: 'Tiền tệ', prAssignee: 'Người đang xử lý', prName: 'Tên PR',
     noteLabel: 'Nội dung ghi chú', sendNote: 'Gửi ghi chú', noNotes: 'Chưa có ghi chú.',
     history: {
@@ -1298,11 +1298,11 @@ const en: typeof vi = {
     result: {
       create: 'Contract {{number}} created.', save: 'Contract {{number}} saved.', activate: 'Contract {{number}} activated.', cancel: 'Contract {{number}} canceled.',
       saveFailed: 'Could not save contract {{number}}.', activateFailed: 'Could not activate contract {{number}}.', cancelFailed: 'Could not cancel contract {{number}}.',
-      pm: 'PM assignment of contract {{number}} saved.',
+      pm: 'PM assignment of contract {{number}} saved.', pmFailed: 'Could not reassign the PM of contract {{number}}. The current PM is kept.',
     },
     statusAfter: 'The contract is now {{status}}.',
     emptyCreate: 'No matching sales contracts. Use "New contract" to create one.', dateFrom: 'Contract date from', dateTo: 'Contract date to', invalidRange: 'The start date must not be after the end date.',
-    createPr: 'New PR', search: 'Search contracts...', prCode: 'PR ID', selectAll: 'Select all lines', selectLine: 'Select line {{n}}', requiredOnActivate: 'Required to activate', pickSales: 'Choose responsible sales', pickPm: 'Choose responsible PM', reassign: 'Reassign', createdAt: 'Created',
+    createPr: 'New PR', search: 'Search contracts...', prCode: 'PR ID', selectAll: 'Select all lines', selectLine: 'Select line {{n}}', requiredOnActivate: 'Required to activate', pickSales: 'Choose responsible sales', pickPm: 'Choose responsible PM', reassign: 'Reassign', confirmReassign: 'Confirm PM reassignment', createdAt: 'Created',
     prRequester: 'Requester', prDate: 'Requisition date', prRequired: 'Required date', prTotal: 'Total', prCurrency: 'Currency', prAssignee: 'Current handler', prName: 'PR name',
     noteLabel: 'Note', sendNote: 'Send note', noNotes: 'No notes yet.',
     history: {

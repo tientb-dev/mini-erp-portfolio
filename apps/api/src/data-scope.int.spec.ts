@@ -228,7 +228,7 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
       await ds.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE SCHEMA ${schema}`);
       const options = dataSourceOptions();
       up = new DataSource({ ...options, migrations: (options.migrations as Function[])
-        .filter(migration => !['WorkflowCandidateGroups1734134400000', 'RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000', 'PrWorkflowAssigneeRoleLabel1734652800000'].includes(migration.name)),
+        .filter(migration => !['WorkflowCandidateGroups1734134400000', 'RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000', 'PrWorkflowAssigneeRoleLabel1734652800000', 'SalesContractDocument1734739200000'].includes(migration.name)),
       extra: { options: `-c search_path=${schema}` } } as never);
       await up.initialize();
       await up.runMigrations();

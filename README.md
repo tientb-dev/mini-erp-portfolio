@@ -3,11 +3,11 @@
 Modular Monolith Mini ERP for managing sales contracts, procurement, warehouse operations, inventory, serial numbers and approval workflows. A portfolio-quality MVP.
 
 ## Scope (MVP)
-- Sales contracts (HĐ) with `DRAFT`/`ACTIVE`/`CANCELED` and confirmed deliverable products per line
+- Sales contracts (HĐ) with `DRAFT`/`ACTIVE`/`CANCELED`: whole-document save (header, lines, responsible Sales/PM, contract file), notes and history
 - Purchase Requisition (PR) → Purchase Order (PO) → Goods Receipt Request (GRR) → Goods Receipt (GR)
-- Goods Issue Request (GIR: `SALES_CONTRACT` / `AVAILABLE_STOCK`) → Goods Issue (GI)
+- Goods Issue Request (GIR) from the PR lines of a HĐ (sales goods / materials) → Goods Issue (GI) choosing lots of that PR line
 - Inventory per Warehouse + Part Number (PN), serial number (SN) tracking and history
-- One-level approval (two steps for `AVAILABLE_STOCK` GIR), warehouse-scoped permissions, in-app notifications
+- One-level approval, PR approval/receipt workflow with candidate groups, data scope, in-app notifications
 - Protection against over-quantity, negative stock, duplicate SN and concurrent conflicts
 
 Out of scope: accounting, payments, transfers between warehouses, bin-level stock, warranty/returns workflow, dashboards, external integrations.
@@ -27,7 +27,7 @@ Supporting stack: TypeORM, MUI + MUI X Data Grid, TanStack Query, React Hook For
 Details: [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md), decisions in [docs/architecture/decisions/](docs/architecture/decisions/).
 
 ## Status
-Business docs are the **MVP baseline**. Implemented: login + RBAC (`FUNCTION.ACTION`, warehouse scope, assigned approver), Products, Warehouses, Inventory balances, the inbound chain HĐ → PR → PO → GRR (API) → GR (API + UI), and outbound: Sales-confirmed products per HĐ line (API), GIR with HĐ-line quota and two-step `AVAILABLE_STOCK` approval, GI with SN reservation, and issue completion (API + UI). Product code/name/UoM/SN flag lock after use.
+Business docs are the **MVP baseline**. Implemented: login + RBAC (`FUNCTION.ACTION`, warehouse scope, assigned approver), Products, Warehouses, Inventory balances, the inbound chain HĐ → PR → PO → GRR (API) → GR (API + UI), and outbound: GIR from PR lines with HĐ-line quota, GI with lot choice and SN reservation, and issue completion (API + UI). OA6 retired the deliverable-product confirmation and the available-stock (B/D) issue flows. Product code/name/UoM/SN flag lock after use.
 
 Implementation assumptions: [docs/architecture/OPEN-QUESTIONS.md](docs/architecture/OPEN-QUESTIONS.md) §3.
 

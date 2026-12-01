@@ -1,6 +1,5 @@
 // OA7.1 TD-A1: the Test schema is built once per Jest run into a template database; every suite starts from a fresh clone.
 // Only mini_erp_test and its template are ever dropped or created (guarded by name).
-import './database/env';
 import { DataSource } from 'typeorm';
 import { env } from './database/env';
 import { TEST_DATABASE } from './database/test-fixture';
@@ -10,6 +9,8 @@ const TEMPLATE = `${TEST_DATABASE}_template`;
 function testUrl() {
   const url = new URL(env('TEST_DATABASE_URL'));
   if (url.pathname !== `/${TEST_DATABASE}`) throw new Error(`TEST_DATABASE_URL must point at ${TEST_DATABASE}`);
+  // OA7.3: DROP DATABASE … WITH (FORCE) only on a local server (developer Docker or the CI service), never a shared one.
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('Test database bootstrap runs only against a local PostgreSQL');
   return url;
 }
 

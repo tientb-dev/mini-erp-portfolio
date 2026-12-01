@@ -29,7 +29,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     # Throwaway values for the ephemeral CI database; not real secrets.
-    # Integration tests reset the schema and run migrations + seed themselves (apps/api/src/test-utils.ts).
+    # Jest globalSetup builds mini_erp_test once (migrations, seed, Test fixture) and copies it to mini_erp_test_template;
+    # each suite recreates mini_erp_test from it (apps/api/src/test-db.ts). Needs CREATEDB: POSTGRES_USER is the superuser.
     env:
       DATABASE_URL: postgresql://mini_erp:ci-only@localhost:5432/mini_erp_test
       TEST_DATABASE_URL: postgresql://mini_erp:ci-only@localhost:5432/mini_erp_test

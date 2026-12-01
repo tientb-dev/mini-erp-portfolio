@@ -946,6 +946,8 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await balance(wh, cable)).toEqual({ onHand: 0, reserved: 0 });
     expect(await balance(wh, router)).toEqual({ onHand: 0, reserved: 0 });
     expect(await poStatus()).toBe('NOT_RECEIVED');
+    // IM25 (OA7.1 TD-D4): applyReceipt(-1) through the real recall API brings every PO line back to zero received.
+    expect((await get(pm, `/purchase-orders/${po}`)).lines.map((l: { receivedQuantity: string }) => Number(l.receivedQuantity))).toEqual([0, 0]);
     expect((await get(pm, `/goods-receipts/${gr}`)).history.map((h: { action: string }) => h.action)).toEqual(['SUBMIT', 'APPROVE', 'RECALL']);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
 

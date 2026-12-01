@@ -70,6 +70,7 @@ Inbound ──► Procurement ──► Sales Contracts ◄── Outbound
 - Gọi đồng bộ trong cùng tiến trình. Không event bus, không outbox trong MVP.
 - Ranh giới được kiểm soát bằng ESLint (`import/no-restricted-paths` hoặc tương đương) khi scaffold.
 - **Kiểm tra "đã được tham chiếu" ở module nền tảng** (khóa nội dung HĐ, điều kiện Hủy HĐ — Sales Contracts; khóa mã/tên/UoM/`is_serial_tracked` Product — Master Data) không được import ngược Procurement/Inbound/Outbound. Dùng cùng mẫu ADR-0003: module nghiệp vụ gọi facade của module được tham chiếu, trong cùng transaction, để ghi dấu tham chiếu (cờ/bộ đếm, chốt ở ERD) và khóa dòng (`FOR SHARE`/`FOR UPDATE`) — sửa/Hủy ở module nền tảng chỉ đọc dấu này.
+- **Ngoại lệ có chủ đích (OA7.1, BA duyệt):** (1) Hủy HĐ (`SalesContractsService.inUse`) đọc trực tiếp `purchase_requisitions`/`goods_issue_requests`. Procurement và Outbound đã import `SalesContractFacade`, nên gọi facade ngược tạo vòng phụ thuộc; dấu tham chiếu theo mẫu trên cần thêm cột và migration. Chuyển sang dấu tham chiếu khi có phase đổi schema HĐ. (2) Thu hồi GR Đã duyệt (`InboundService.recallApprovedGr`) đọc trực tiếp bảng GIR/GI của Outbound, vì Outbound → Inbound đã tồn tại. Cả hai chỉ đọc, chạy trong transaction và theo thứ tự khóa của thao tác gọi.
 
 ### 2.1a Điểm khóa đồng thời mới (2026-11-13)
 | Thao tác | Dòng bị khóa |

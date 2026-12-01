@@ -44,7 +44,7 @@ pnpm dev:web                  # http://localhost:5180 — sign in with SEED_ADMI
 pnpm test                     # API: Jest (unit + integration on mini_erp_test), Web: Vitest
 ```
 
-For browser fixtures, set `DATABASE_URL` to the verified local `mini_erp_test`. Run `pnpm --filter api seed --fixture-users`, configure `SC_RESPONSIBLE_SALES`, `SC_RESPONSIBLE_PM` (the demo HĐ is activated with the seeded `pm`), `PR_APPROVE_SALES`, and `PR_RECEIVE` through the workflow-groups API, then run `pnpm seed:demo`. Run browser fixtures and API regression sequentially because regression recreates the Test schema. [Clean Reset runbook](docs/runbooks/oa3-migration-deployment.md)
+For browser fixtures: `pnpm test` (API) leaves `mini_erp_test` migrated, seeded with fixture users and the Test fixture (five candidate groups filled, no forced password change), then `pnpm seed:demo` with `DATABASE_URL` set to the local `mini_erp_test`. After a manual Test reset, run the migrations, `pnpm --filter api seed --fixture-users` and `pnpm seed:test-fixture` (always targets `TEST_DATABASE_URL`). Run browser fixtures and API regression sequentially because each suite recreates `mini_erp_test` from the `mini_erp_test_template` database. [Clean Reset runbook](docs/runbooks/oa3-migration-deployment.md)
 
 Dossier files follow the database (OA6.1): Dev uses `DOSSIER_STORAGE_DIR` (default `.local/dossiers`). Whenever `DATABASE_URL` equals `TEST_DATABASE_URL` (integration tests, Test UAT), the API uses `TEST_DOSSIER_STORAGE_DIR` (default `.local/dossiers-test`) and refuses to start when it resolves to the Dev directory, because storage cleanup removes files its own database does not know.
 

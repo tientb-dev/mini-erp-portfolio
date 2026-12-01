@@ -662,7 +662,8 @@ export class SalesContractsService {
     return (await this.inUse(m, id)) ? 'SALES_CONTRACT_IN_USE' : null;
   }
 
-  // shortcut: reads Procurement/Outbound tables directly (reverse of the module graph) until they expose a usage count.
+  // shortcut: reads Procurement/Outbound tables directly; both import SalesContractFacade, so a facade call back would be a
+  // cycle (ARCHITECTURE §module boundaries, OA7.1). Replace with a reference mark kept by them when the HĐ schema next changes.
   private async inUse(m: EntityManager, id: number): Promise<boolean> {
     const [ref] = await m.query(
       `SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED'

@@ -7,7 +7,7 @@ import { matchesDraft } from './modules/identity/data-scope';
 import { loadCandidateAccess } from './modules/workflow/candidate-eligibility';
 import { CANDIDATE_GROUPS, CandidateGroupCode } from './modules/workflow/candidate-group-registry';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, login, migrationNames, revertTo } from './test-utils';
 
 describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
   let app: INestApplication;
@@ -38,20 +38,20 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
     const groupsBefore = await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id');
     const membersBefore = await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id');
-    await ds.undoLastMigration(); // SalesContractDocument (OA6.5a): no contracts on this suite's DB
-    await ds.undoLastMigration(); // PrWorkflowAssigneeRoleLabel (OA6.4): column back to department
+    // Reverts OA6.5a (no contracts on this suite's DB), OA6.4 (column back to department) and any later migration.
+    await revertTo(ds, 'LotPurchaseRequisitionLine1734566400000');
     expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pr_workflow_nodes' AND column_name = 'department'")).toEqual([{ n: 1 }]);
-    await ds.undoLastMigration(); // LotPurchaseRequisitionLine (OA6.3c): no lots on this suite's DB
-    await ds.undoLastMigration(); // RetireAvailableStockIssue (OA6.3b): only PR-based GIRs on this suite's DB
+    // OA6.3c (no lots on this suite's DB), OA6.3b (only PR-based GIRs on this suite's DB).
+    await revertTo(ds, 'RetireProductProposals1734393600000');
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code = 'GIR.SALES_CONFIRM'")).toEqual([{ n: 1 }]);
-    await ds.undoLastMigration(); // RetireProductProposals (OA6.3a): restores the empty table and the two catalog keys
+    await revertTo(ds, 'SalesContractFile1734307200000'); // OA6.3a: restores the empty table and the two catalog keys
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'SALES_CONTRACT.%_PRODUCT'")).toEqual([{ n: 2 }]);
-    await ds.undoLastMigration(); // SalesContractFile (OA6.2): nothing attached on this suite's DB
+    await revertTo(ds, 'RetirePrCandidatePools1734220800000'); // OA6.2: nothing attached on this suite's DB
     expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE column_name = 'contract_file_id'")).toEqual([{ n: 0 }]);
-    await ds.undoLastMigration();
+    await revertTo(ds, 'WorkflowCandidateGroups1734134400000'); // OA4.5
     expect(await ds.query('SELECT * FROM pr_candidate_pool_members')).toEqual([]);
     await ds.query("INSERT INTO pr_candidate_pool_members (pool, user_id) SELECT 'SALES', min(id) FROM users");
-    expect((await ds.runMigrations()).map(migration => migration.name)).toEqual(['RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000', 'PrWorkflowAssigneeRoleLabel1734652800000', 'SalesContractDocument1734739200000']);
+    expect((await ds.runMigrations()).map(migration => migration.name)).toEqual((await migrationNames('WorkflowCandidateGroups1734134400000')).after);
     expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pr_workflow_nodes' AND column_name = 'assignee_role_label'")).toEqual([{ n: 1 }]);
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'SALES_CONTRACT.%_PRODUCT'")).toEqual([{ n: 0 }]);
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);

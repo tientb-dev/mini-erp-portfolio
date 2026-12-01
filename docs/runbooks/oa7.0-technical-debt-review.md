@@ -1,6 +1,6 @@
 # OA7.0 – Technical Debt Review & Scope
 
-**Trạng thái:** Chờ BA review và chốt scope. Không sửa source, không đổi Dev/Test DB.
+**Trạng thái:** BA ACCEPTED tại `1027d61`. Scope chốt ở §6.
 **Baseline:** `main` = `c69d90d` (PR #24, OA6 CLOSED). Branch `feat/technical-debt-hardening`. API 357/357, Web 214/214, 39 migration.
 **Nguồn:** [ORGANIZATION-AUTHORIZATION §11](../architecture/ORGANIZATION-AUTHORIZATION.md), [OPEN-QUESTIONS](../architecture/OPEN-QUESTIONS.md), [OA4.2](oa4.2-ba-review.md), [OA4.5](oa4.5-cutover.md), [OA5.0](oa5.0-current-state-review.md), [OA5.5](oa5.5-final-uat.md), [OA6.5b](oa6.5b-sales-contract-ui.md), [OA6.6 §6](oa6.6-regression-uat-closure.md#6-technical-debt-cho-oa7). Chỉ đọc source để xác minh từng mục; chưa chạy test.
 
@@ -83,3 +83,15 @@
 - Thêm migration mới chỉ cần cập nhật mốc trong helper, không sửa chuỗi undo.
 - Văn bản UI không đổi so với trước khi chuyển i18n.
 - Security review có biên bản; mục P3 ghi rõ vào backlog (OPEN-QUESTIONS hoặc §11).
+
+## 6. Quyết định BA (chốt scope)
+
+- Roadmap: OA7.1 Backend & Test Hardening → OA7.2 Frontend Hygiene → OA7.3 Security Review & Closure. Dừng chờ BA review sau mỗi checkpoint.
+- Nhận **toàn bộ P1 và P2**, mọi P3 chuyển backlog. **Không** Clean Reset ở cuối OA7.
+- TD-A1/B2: dựng schema một lần, reset dữ liệu giữa các suite (`globalSetup` hoặc cách đơn giản hơn); suite độc lập, không rò dữ liệu; cô lập test migration down/up; timeout trong cấu hình Jest; đo trước/sau. Thao tác reset chỉ trên Test.
+- TD-B1: helper `revertTo` theo tên migration đích, giữ nguyên assertion.
+- TD-A2: trace để tìm đúng nguồn, chỉ sửa query đồng thời trên cùng client/transaction gây cảnh báo; không thay hàng loạt `Promise.all`; giữ SQL/transaction/lock.
+- TD-A5: tự động hóa fixture Test (5 nhóm ứng viên, trạng thái mật khẩu), có guard; giữ seed Dev và BA-N-15.
+- TD-A3: bỏ đọc bảng trực tiếp khi Hủy HĐ nếu có giải pháp kiến trúc phù hợp, không tạo vòng phụ thuộc/`forwardRef`; nếu cần refactor lớn thì giữ shortcut và ghi lý do. Inbound đọc Outbound: giữ, ghi ngoại lệ vào ARCHITECTURE.
+- TD-D4: một integration test end-to-end cho thu hồi GR Đã duyệt nếu còn thiếu coverage.
+- TD-C1: i18n cả WorkflowConfigurationPage và chuỗi rải rác (OA7.2). TD-C2: cho phép `ReadOnlyField` mặc định hiện "—" muted (OA7.2).

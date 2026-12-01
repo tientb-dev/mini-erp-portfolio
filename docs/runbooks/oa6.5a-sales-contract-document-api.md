@@ -1,6 +1,6 @@
 # OA6.5a – Schema, API và nghiệp vụ HĐ (Phase 5.2.3)
 
-**Trạng thái:** Chờ BA ACCEPTED. Branch `feat/document-business-refinement`. Quyết định: [OA6.5 review §8](oa6.5-ui-review.md#8-quyết-định-ba-2026-11-30). Nghiệp vụ: [03 §9.1–9.2](../03-BUSINESS-RULES.md#9-hđ-bán).
+**Trạng thái:** BA ACCEPTED (2026-12-01), gồm 5 deviation §5 báo cáo. Branch `feat/document-business-refinement`. Quyết định: [OA6.5 review §8](oa6.5-ui-review.md#8-quyết-định-ba-2026-11-30). Nghiệp vụ: [03 §9.1–9.2](../03-BUSINESS-RULES.md#9-hđ-bán).
 
 ## 1. Schema
 

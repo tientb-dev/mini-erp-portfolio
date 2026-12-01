@@ -1,7 +1,8 @@
 import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MenuItem, TextField } from '@mui/material';
+import { Box, MenuItem, TextField } from '@mui/material';
 import { FilterToolbar } from '../../shared/components';
+import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { SearchInput } from '../../shared/components/SearchInput';
 
 type Option = { value: string; label: string };
@@ -22,7 +23,10 @@ function FilterSelect({ name, empty, value, options, width, onChange }: {
   );
 }
 
-/** Search + status/sales/customer filters in the shared FilterToolbar; Làm mới resets them, sort and page (keeps the page size). */
+/**
+ * Search + status/sales/customer filters and the contract date range in the shared FilterToolbar (it wraps to a second
+ * row); Làm mới resets them, sort and page (keeps the page size).
+ */
 export function ScListFilters({ text, onText, params, update, salesOptions, customerOptions, onRefresh, refreshing }: {
   text: string; onText: (v: string) => void; params: URLSearchParams; update: (next: Record<string, string | null>) => void;
   salesOptions?: Option[]; customerOptions?: Option[]; onRefresh: () => void; refreshing: boolean;
@@ -40,14 +44,19 @@ export function ScListFilters({ text, onText, params, update, salesOptions, cust
     filters.push(<FilterSelect key="customer" name={t('sc.customer')} empty={t('sc.allCustomers')} width={240} value={params.get('customerId') ?? ''}
       options={customerOptions} onChange={(v) => update({ customerId: v })} />);
   }
+  for (const [key, label] of [['contractDateFrom', 'scDoc.dateFrom'], ['contractDateTo', 'scDoc.dateTo']] as const) {
+    filters.push(<Box key={key} sx={{ width: { xs: '100%', sm: 170 }, flexShrink: 0 }}>
+      <DocumentDatePicker id={`sc-filter-${key}`} label={t(label)} value={params.get(key) ?? ''} onChange={(v) => update({ [key]: v || null })} />
+    </Box>);
+  }
   return (
     <FilterToolbar refreshing={refreshing} onRefresh={() => {
       onText('');
-      update({ q: null, status: null, responsibleSalesUserId: null, customerId: null, sort: null, order: null });
+      update({ q: null, status: null, responsibleSalesUserId: null, customerId: null, contractDateFrom: null, contractDateTo: null, sort: null, order: null });
       onRefresh();
     }}>
-      <SearchInput label={t('common.search')} value={text} onChange={onText} placeholder={t('searchFields.contract')}
-        sx={{ flex: { xs: '1 1 100%', sm: '1 1 260px' }, maxWidth: { sm: 360 } }} />
+      <SearchInput label={t('common.search')} value={text} onChange={onText} placeholder={t('scDoc.search')}
+        sx={{ flex: { xs: '1 1 100%', sm: '1 1 300px' }, maxWidth: { sm: 420 } }} />
       {filters}
     </FilterToolbar>
   );

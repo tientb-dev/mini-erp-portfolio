@@ -52,17 +52,17 @@ export function PeoplePicker({ title, path, multiple, kind, map, pageType, selec
     }
     return next;
   });
-  return <FormDialog title={title} width={760} height="min(590px, calc(100dvh - 64px))" submitLabel="Xác nhận" pending={false} error={query.error}
-    canSubmit={selected.size > 0 && !waiting && !query.error} footerAside={multiple ? `Đã chọn ${selected.size}` : undefined}
+  return <FormDialog title={title} width={760} height="min(590px, calc(100dvh - 64px))" submitLabel={t('common.confirm')} pending={false} error={query.error}
+    canSubmit={selected.size > 0 && !waiting && !query.error} footerAside={multiple ? t('common.selectedCount', { n: selected.size }) : undefined}
     onClose={onClose} onSubmit={() => onConfirm([...selected.values()])}>
     <Stack spacing={1}>
       <FilterToolbar refreshing={waiting} onRefresh={() => {
         setSearch(''); setPage({ page: 0, pageSize: 25 }); void query.refetch();
       }}>
-        <SearchInput label="Tìm kiếm" placeholder="Nhập mã hoặc tên" value={search} onChange={value => { setSearch(value); setPage(p => ({ ...p, page: 0 })); }} sx={{ flex: '1 1 220px' }} />
+        <SearchInput label={t('common.search')} placeholder={t('common.searchCodeOrName')} value={search} onChange={value => { setSearch(value); setPage(p => ({ ...p, page: 0 })); }} sx={{ flex: '1 1 220px' }} />
       </FilterToolbar>
       <DataTable rows={rows} error={query.error} loading={waiting} paginationMode="server" rowCount={query.data?.total ?? 0}
-        emptyHint={keyword ? 'Không có kết quả tìm kiếm' : 'Không có lựa chọn'}
+        emptyHint={t(keyword ? 'common.noResults' : 'common.noOptions')}
         getRowClassName={({ row }) => selected.has(row.id) ? 'common-grid-selected' : ''}
         paginationModel={page} onPaginationModelChange={setPage} height="min(42dvh, 430px)"
         columns={[
@@ -70,9 +70,9 @@ export function PeoplePicker({ title, path, multiple, kind, map, pageType, selec
             : { field: 'selection', headerName: '', width: 48, sortable: false, filterable: false, resizable: false, align: 'center', headerAlign: 'center', cellClassName: 'common-picker-check', renderCell: ({ row, tabIndex }) =>
               <Radio size="small" checked={selected.has(row.id)} disabled={waiting}
                 slotProps={{ input: { 'aria-label': row.name, tabIndex } }} onChange={() => change([row], true)} /> },
-          { field: 'code', headerName: kind === 'ROLE' ? t('assignmentUi.roleCode') : 'Mã nhân sự', width: 155, sortable: false },
-          { field: 'name', headerName: kind === 'ROLE' ? t('assignmentUi.roleName') : 'Họ tên', flex: 1, minWidth: 160, sortable: false },
-          ...(kind ? [{ field: 'active', headerName: 'Trạng thái', width: 175, sortable: false,
+          { field: 'code', headerName: kind === 'ROLE' ? t('assignmentUi.roleCode') : t('assignmentUi.employeeCode'), width: 155, sortable: false },
+          { field: 'name', headerName: kind === 'ROLE' ? t('assignmentUi.roleName') : t('assignmentUi.fullName'), flex: 1, minWidth: 160, sortable: false },
+          ...(kind ? [{ field: 'active', headerName: t('common.status'), width: 175, sortable: false,
             valueGetter: (_: unknown, row: PersonOption) => row.active === false ? t('assignmentUi.disabled') : t('assignmentUi.enabled') },
           { field: 'isLocked', headerName: t('assignmentUi.member'), width: 95, sortable: false,
             valueGetter: (_: unknown, row: PersonOption) => row.isLocked ? t('assignmentUi.added') : '' }]

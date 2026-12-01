@@ -713,8 +713,10 @@ export class ProcurementService {
 
   /** Scoped PR permissions (`PR_ACTIONS`) whose own scope matches PR `id` (detail flags, reassignment paths). */
   private async scopedOn(m: EntityManager, s: DataScope, id: number) {
-    const hits = await Promise.all(PR_ACTIONS.map(async p => hasPermission(s, p) && inScope(m, s, p, PR_SOURCE, id)));
-    return PR_ACTIONS.filter((_, i) => hits[i]);
+    // Sequential: `m` is one transaction client, which pg cannot run queries on concurrently (OA7.1 TD-A2).
+    const hits: string[] = [];
+    for (const p of PR_ACTIONS) if (hasPermission(s, p) && await inScope(m, s, p, PR_SOURCE, id)) hits.push(p);
+    return hits;
   }
 
   /** Action permission + its scope on an already readable PR (403), e.g. dossier rows saved with an edit. */

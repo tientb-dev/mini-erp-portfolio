@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { currentStep } from './modules/procurement/pr-workflow';
+import { cloneTestDatabase } from './test-db';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 // Fixture: suites sign in far more often than a person; rate-limit tests lower these explicitly.
@@ -12,44 +13,41 @@ process.env.AUTH_LOGIN_LIMIT_PER_IP ??= '100000';
 process.env.AUTH_LOGIN_LIMIT_PER_ACCOUNT ??= '100000';
 process.env.AUTH_PASSWORD_CHECK_LIMIT ??= '100000';
 
-/** Recreates the schema, runs migrations + seed, boots the app. */
+/**
+ * Gives the suite a fresh clone of the Test template (built once by globalSetup: migrations, seed, Test fixture), boots the app.
+ * `salesAssignments: false` starts with every candidate group empty.
+ */
 export async function bootTestApp({ salesAssignments = true } = {}): Promise<{ app: INestApplication; ds: DataSource }> {
+  await cloneTestDatabase();
   // Imported after DATABASE_URL points at the test database.
   const { AppModule } = await import('./app.module');
   process.env.SEED_ROLE_USERS_PASSWORD = 'role-users-test';
-  const { seed } = await import('./database/seed');
-  const { dataSourceOptions } = await import('./database/data-source');
-
-  const setup = new DataSource(dataSourceOptions());
-  await setup.initialize();
-  const [{ database }] = await setup.query('SELECT current_database() AS database');
-  if (database !== 'mini_erp_test') {
-    await setup.destroy();
-    throw new Error('Integration fixtures require the dedicated mini_erp_test database');
-  }
-  await setup.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-  await setup.runMigrations();
-  await seed(setup, true);
-  await setup.query(`INSERT INTO brands (code, name) VALUES ('TEST', 'Test brand')`);
-  await setup.query(`INSERT INTO suppliers (id, code, name) VALUES (900001, 'PR-TEST', 'PR fixture supplier');
-    INSERT INTO tax_rates (id, code, name, rate) VALUES (900001, 'PR-TEST', 'Zero tax fixture', 0);
-    INSERT INTO brand_suppliers (brand_id, supplier_id) SELECT id, 900001 FROM brands WHERE code = 'TEST'`);
-  // Fixture only (BA-N-15): automated tests sign in seeded accounts directly; runtime has no bypass.
-  await setup.query('UPDATE users SET must_change_password = false');
-  if (salesAssignments) await setup.query(`INSERT INTO workflow_candidate_members (group_id, user_id, created_by)
-    SELECT g.id, u.id, u.id FROM (VALUES ('PR_APPROVE_SALES','sales-head'), ('PR_APPROVE_PM','pm-head'), ('PR_RECEIVE','purchaser')) fixture(code, username)
-    JOIN users u ON u.username = fixture.username JOIN workflow_candidate_groups g ON g.code = fixture.code`);
-  if (salesAssignments) await setup.query(`INSERT INTO workflow_candidate_members (group_id, role_id, created_by)
-    SELECT g.id, r.id, $1 FROM (VALUES ('SC_RESPONSIBLE_SALES','SALES'), ('SC_RESPONSIBLE_SALES','ADMIN'),
-      ('SC_RESPONSIBLE_PM','PM'), ('SC_RESPONSIBLE_PM','ADMIN')) fixture(group_code, role_code)
-      JOIN workflow_candidate_groups g ON g.code = fixture.group_code JOIN roles r ON r.code = fixture.role_code`,
-  [(await setup.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]))[0].id]);
-  await setup.destroy();
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
   await app.init();
-  return { app, ds: app.get(DataSource) };
+  const ds = app.get(DataSource);
+  if (!salesAssignments) await ds.query('DELETE FROM workflow_candidate_members');
+  return { app, ds };
+}
+
+/** OA7.1 TD-B1: registered migration names strictly before / after `name`, in run order. */
+export async function migrationNames(name: string) {
+  const { dataSourceOptions } = await import('./database/data-source');
+  const names = (dataSourceOptions().migrations as Function[]).map(migration => migration.name);
+  const at = names.indexOf(name);
+  if (at < 0) throw new Error(`Unknown migration ${name}`);
+  return { before: names.slice(0, at), after: names.slice(at + 1) };
+}
+
+/** OA7.1 TD-B1: reverts every applied migration newer than `name`, so a new migration never needs a spec change here. */
+export async function revertTo(ds: DataSource, name: string) {
+  for (;;) {
+    const [last] = await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1');
+    if (!last) throw new Error(`Migration ${name} is not applied`);
+    if (last.name === name) return;
+    await ds.undoLastMigration();
+  }
 }
 
 export async function includeAssignmentCandidate(ds: DataSource, slot: 'SALES' | 'PM', userId: number) {

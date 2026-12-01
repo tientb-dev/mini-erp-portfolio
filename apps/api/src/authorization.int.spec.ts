@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource, QueryRunner } from 'typeorm';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, login, migrationNames, revertTo } from './test-utils';
 import { dataSourceOptions } from './database/data-source';
 import { ROLES, seed } from './database/seed';
 import { grantRole } from './modules/identity/authorization';
@@ -367,23 +367,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(after.roles.filter(g => !reseeded.includes(g))).toEqual([]);
 
       expect(await up.runMigrations()).toEqual([]);
-      // Revert OA6.5a, OA6.4, OA6.3c, OA6.3b, OA6.3a, OA6.2, OA4.5, OA4.1, OA3.1, OA2.3b, OA2.3a, OA2.2, OA2.1, OA1.3, OA1.2 then OA1.1.
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
-      await up.undoLastMigration();
+      // Revert every migration from OA1.1 on (OA1.1 … OA6.5a and any later one).
+      await revertTo(up, (await migrationNames('AuthorizationFoundation1733443200000')).before.at(-1)!);
       // OA6.3a/OA6.3b down restore the retired keys in the catalog but not their business grants (no data migration).
       const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$|GIR\.SALES_CONFIRM$/.test(g));
       expect(live(await roleGrants(up))).toEqual(live(before.roles));

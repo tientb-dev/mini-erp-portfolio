@@ -28,7 +28,7 @@ export function GridText({ value, trailing, to, linkState, onActivate, tabIndex 
           : <Box component="span" ref={measure} tabIndex={tabIndex ?? (clipped ? 0 : undefined)} sx={singleLine}>{value}</Box>}
     </Tooltip>
   );
-  return trailing ? <Box sx={{ minWidth: 0, display: 'flex', alignItems: 'center', '& > :nth-child(2)': { flexShrink: 0 } }}>
+  return trailing ? <Box sx={{ minWidth: 0, display: 'flex', alignItems: 'center', '& > * + *': { flexShrink: 0 } }}>
     {content}{trailing}
   </Box> : content;
 }

@@ -738,7 +738,7 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 | **OA4** Workflow Eligibility | P1 | OA4.1 Candidate Group Foundation; OA4.2 phân công HĐ; OA4.3 workflow PR; OA4.5 Clean Reset và gỡ pool/API legacy, bỏ dữ liệu pool cũ | OA4.4 Cấu hình quy trình và picker | OA3 (cần scope cho eligibility trên chứng từ) |
 | **OA5** Administration UX Completion | P2 | – | Phần UX còn lại sau khi các màn đã duyệt hoàn thành ở OA1–OA4: polish, rà soát nhất quán, UI-EVIDENCE tổng | OA4 |
 | **OA6** Business Integration | P1 | Notes, History, File HĐ/PR dùng `assertCanRead`; đổi nhãn `department` | Tab PR trên HĐ theo scope | OA4 |
-| **OA7** Technical Review & UAT | – | Security review, reset Dev/Test theo §8 khi BA duyệt và UAT | UAT trên trình duyệt | OA6 |
+| **OA7** Technical Review & UAT | – | Technical debt (OA7.1–7.2), security review, regression, UAT tập trung; không Clean Reset (BA) | UAT trên trình duyệt | OA6 |
 
 - **OA2 chia đợt (BA xác nhận sau OA1.3; OA1 hoàn thành, không có OA1.4):**
   - **OA2.1 Job Title:** danh mục `job_titles`, key `ORGANIZATION.*`, màn Chức danh.
@@ -751,6 +751,8 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 - **P3:** MFA, SSO, refresh token, ủy quyền tạm thời, lập lịch điều chuyển, field-level permission, workflow động, HRM, Delegated Administration.
 
 ### 11.0 Trạng thái triển khai
+
+**OA7 · Technical Review — BA ACCEPTED, CLOSED (PR #25).** Phase cuối của Organization & Authorization (OA0–OA7), **không** phải kết thúc toàn bộ mini ERP. OA7.0–OA7.3 BA Accepted (OA7.3 tại `4a949f2`), từ `feat/technical-debt-hardening`. Backlog và kế hoạch tiếp theo: [Runbook OA7.3](../runbooks/oa7.3-security-review-closure.md)
 
 **OA6 · Business Integration — chờ Clean Reset và đóng.** OA6.0–OA6.5b (gồm UI Polish) BA Accepted trên `feat/document-business-refinement`: Notes/History/Hủy có lý do (OA6.1), file HĐ (OA6.2), gỡ mã giao và luồng B/D, nguồn gốc lô theo dòng PR (OA6.3), `assignee_role_label` (OA6.4), HĐ lưu toàn chứng từ + UI Full Page (OA6.5). OA6.6: regression, UAT, Clean Reset Dev/Test một lần (D07). [Runbook OA6.6](../runbooks/oa6.6-regression-uat-closure.md)
 
@@ -1256,7 +1258,7 @@ Bảng đầu ghi nhận phạm vi bản vá ban đầu. Các điều chỉnh th
 **OA5, OA6, OA7**
 
 - **OA6:** bổ sung lý do và lịch sử hủy HĐ cùng phạm vi hồ sơ HĐ. OA3 giữ điều kiện hủy DRAFT/ACTIVE đã nghiệm thu.
-- **OA7:** ổn định bootstrap Outbound trên PostgreSQL Docker (hook 5 giây từng timeout khi chạy cùng build) và xử lý cảnh báo pg driver về truy vấn song song trên cùng client trước khi nâng pg 9.
+- **OA7 (đã xử lý tại OA7.1):** bootstrap test dùng template database, timeout trong cấu hình Jest; cảnh báo pg driver về truy vấn song song trên cùng client đã gỡ ở nguồn duy nhất (`ProcurementService.scopedOn`).
 
 - Mỗi màn hình đúng §9, có UI-EVIDENCE.
 - UAT pass; dọn Dev có biên bản.

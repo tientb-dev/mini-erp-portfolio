@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryRouter, Route, RouterProvider, Routes, useLocation, useParams } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { SalesContractsPage } from '.';
 
@@ -308,5 +309,45 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     expect(screen.getByText(/Withdrawn/)).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Vòng' })).toBeNull();
     expect(screen.getByText(/Tạo lúc .* bởi Sales A/)).toBeTruthy();
+  });
+});
+
+/** OA7.2 TD-B3: a data router (useBlocker needs one; MemoryRouter is not), as the app runs. */
+describe('Sales contract Dirty Guard (data router)', () => {
+  const renderWithDataRouter = (url: string) => {
+    const router = createMemoryRouter([
+      { path: '/sales-contracts/:id', element: <><Detail /><Where /></> },
+      { path: '/sales-contracts', element: <><SalesContractsPage /><Where /></> },
+    ], { initialEntries: [url] });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
+    return router;
+  };
+
+  it('switching tabs with unsaved changes is not blocked; leaving the page asks, and Tiếp tục sửa keeps the edits', async () => {
+    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), ...common });
+    const router = renderWithDataRouter('/sales-contracts/4');
+    fireEvent.change(await screen.findByRole('textbox', { name: /Tên hợp đồng/ }), { target: { value: 'Đổi tên' } });
+    tab(/Hàng hóa/);
+    expect(screen.getByRole('tab', { name: /Hàng hóa/ }).getAttribute('aria-selected')).toBe('true');
+    tab(/Thông tin chung/);
+    expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull();
+    expect((screen.getByRole('textbox', { name: /Tên hợp đồng/ }) as HTMLInputElement).value).toBe('Đổi tên');
+
+    await act(() => router.navigate('/sales-contracts'));
+    const ask = (await screen.findByText('Bỏ thay đổi chưa lưu?')).closest('[role="dialog"]') as HTMLElement;
+    expect(screen.getByTestId('where').textContent).toBe('/sales-contracts/4');
+    fireEvent.click(within(ask).getByRole('button', { name: 'Tiếp tục sửa' }));
+    await waitFor(() => expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull());
+    expect(screen.getByTestId('where').textContent).toBe('/sales-contracts/4');
+    expect((screen.getByRole('textbox', { name: /Tên hợp đồng/ }) as HTMLInputElement).value).toBe('Đổi tên');
+  });
+
+  it('without changes, leaving the page is not asked', async () => {
+    mockApi({ '/auth/me': me(SALES), '/sales-contracts/4': detail('DRAFT'), '/sales-contracts?': { items: [], total: 0 }, ...common });
+    const router = renderWithDataRouter('/sales-contracts/4');
+    await screen.findByRole('textbox', { name: /Tên hợp đồng/ });
+    await act(() => router.navigate('/sales-contracts'));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts'));
+    expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull();
   });
 });

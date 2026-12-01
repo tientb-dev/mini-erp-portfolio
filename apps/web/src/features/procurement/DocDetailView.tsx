@@ -120,11 +120,11 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
         <WorkflowCardField label={t(index === 0 ? 'pr.createdAt' : 'pr.processedAt')}
           value={index === 0 && d.createdAt ? fmtDate(d.createdAt) : node?.actedAt ? fmtDate(node.actedAt) : null} />
         {waiting && index === activeStep && d.pendingAssigneeEligible === false &&
-          <Alert severity="warning" sx={{ py: 0 }}>Người được giao không còn đủ điều kiện xử lý. Khôi phục điều kiện{d.canReassign ? ' hoặc phân công lại' : ''}{canManage ? ' hoặc thu hồi phiếu' : ''}.</Alert>}
+          <Alert severity="warning" sx={{ py: 0 }}>{t('doc.assigneeIneligible', { reassign: d.canReassign ? t('doc.orReassign') : '', recall: canManage ? t('doc.orRecall') : '' })}</Alert>}
         {waiting && index === 2 && index !== activeStep && d.receiptAssigneeEligible === false &&
-          <Alert severity="warning" sx={{ py: 0 }}>Người tiếp nhận không còn đủ điều kiện và có thể không xử lý được khi đến bước này.</Alert>}
+          <Alert severity="warning" sx={{ py: 0 }}>{t('doc.receiverIneligible')}</Alert>}
         {index === activeStep && waiting && d.pendingAssigneeEligible === true && !d.canDecide &&
-          <Typography variant="body2" color="text.secondary">Bạn không có quyền xử lý bước này.</Typography>}
+          <Typography variant="body2" color="text.secondary">{t('doc.noStepPermission')}</Typography>}
         </>;
       },
       status: <StatusChip label={t(node?.invalidatedAt ? 'pr.invalidated' : `pr.stepState.${state}`)}

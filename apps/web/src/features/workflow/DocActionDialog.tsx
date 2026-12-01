@@ -91,8 +91,8 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
       canSubmit={!stale && !reload.isPending && reload.data !== false && (!needsReason || Boolean(reason.trim())) && (!reassign || Boolean(validReplacement))
         && (!selectPrCandidates || Boolean(validCandidates)) && (!selectApprover || Boolean(chosen))} onSubmit={() => run.mutate()} onClose={onClose}>
       {stale && reload.data !== false && <ConflictAlert onReload={() => reload.mutate()} pending={reload.isPending} />}
-      {reload.data === false && <Alert severity="warning">Bước xử lý hoặc quyền thao tác đã thay đổi. Đóng hộp thoại để xem chứng từ mới.</Alert>}
-      {reload.data === true && !stale && onReload && <Alert severity="info">Đã cập nhật chứng từ. Kiểm tra người xử lý và xác nhận lại.</Alert>}
+      {reload.data === false && <Alert severity="warning">{t('doc.stepChanged')}</Alert>}
+      {reload.data === true && !stale && onReload && <Alert severity="info">{t('doc.reloaded')}</Alert>}
       {document && <Typography variant="body2">{t(effect)}</Typography>}
       {reassign && <>
         <ReadOnlyField label={t('pr.currentAssignee')} value={currentAssignee ?? ''} />

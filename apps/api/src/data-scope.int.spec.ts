@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, login, migrationNames } from './test-utils';
 import { dataSourceOptions } from './database/data-source';
 import { OA3_DEFAULT_SCOPES } from './database/oa3-default-scopes';
 import { SUPPORTED_SCOPES } from './database/migrations/1734048000000-DataScope';
@@ -227,9 +227,10 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
     it('reverts to OA2 schema and reapplies with the same system role scopes', async () => {
       await ds.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE; CREATE SCHEMA ${schema}`);
       const options = dataSourceOptions();
-      up = new DataSource({ ...options, migrations: (options.migrations as Function[])
-        .filter(migration => !['WorkflowCandidateGroups1734134400000', 'RetirePrCandidatePools1734220800000', 'SalesContractFile1734307200000', 'RetireProductProposals1734393600000', 'RetireAvailableStockIssue1734480000000', 'LotPurchaseRequisitionLine1734566400000', 'PrWorkflowAssigneeRoleLabel1734652800000', 'SalesContractDocument1734739200000'].includes(migration.name)),
-      extra: { options: `-c search_path=${schema}` } } as never);
+      // Stops at OA3.1 (DataScope) so the single undo below reverts it; later migrations are tested on their own.
+      const { after } = await migrationNames('DataScope1734048000000');
+      up = new DataSource({ ...options, migrations: (options.migrations as Function[]).filter(migration => !after.includes(migration.name)),
+        extra: { options: `-c search_path=${schema}` } } as never);
       await up.initialize();
       await up.runMigrations();
       const scopes = await up.query('SELECT role_id, permission_id, scope_type FROM role_permission_scopes ORDER BY 1, 2, 3');

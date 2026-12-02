@@ -105,6 +105,8 @@ export function EffectiveAccess({ id, pending, inactiveReason, view, onViewChang
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('scope.summary.missingSource', { count: counts.partial + counts.invalid })}</Typography>
         </Stack>}
       </Stack>
+      {/* AO3.3 F19: permissions come from roles; data scope from role settings over units and granted warehouses. */}
+      <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>{t('scope.summary.explain')}</Typography>
       <FilterToolbar>
         <SearchInput placeholder={t('roles.permissionSearch')} value={search} onChange={setSearch} sx={{ flex: '0 1 290px', minWidth: 240 }} />
         <Stack direction="row" role="group" aria-label={t('scope.filter')} useFlexGap sx={{ gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Stack, Typography } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, Field } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, PageBreadcrumbs, DetailTabs, Field } from '../../shared/components';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField } from '../../shared/components/DocumentWorkflow';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { StatusChip } from '../../shared/components/StatusChip';
@@ -31,7 +31,7 @@ import { usePrDossier } from './pr-dossier';
 import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 
-const stepTones = { future: 'neutral', pending: 'pending', completed: 'success', rejected: 'danger' } as const;
+const stepTones = { future: 'neutral', creating: 'info', pending: 'pending', completed: 'success', rejected: 'danger' } as const;
 
 export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number; onBack: () => void }) {
   const { t, i18n } = useTranslation();
@@ -102,7 +102,8 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
   const latestRound = d.approvalRound ?? d.nodes?.[0]?.round;
   const steps = ['CREATE', 'APPROVAL', 'RECEIPT'].map((key, index) => {
     const node = d.nodes?.find(n => n.step === key && n.round === latestRound);
-    const state: WorkflowStepState = index === 0 ? status === 'DRAFT' ? 'pending' : 'completed'
+    // AO3.3 F30 (BA table): Tạo mới/Nháp → Khởi tạo "Đang khởi tạo"; Rejected/recall/cancel keep the pre-AO3.3 rule.
+    const state: WorkflowStepState = index === 0 ? status === 'DRAFT' ? 'creating' : 'completed'
       : node?.invalidatedAt ? 'future'
       : node?.result === 'REJECTED' ? 'rejected'
       : node?.result === 'APPROVED' ? 'completed'
@@ -127,7 +128,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
           <Typography variant="body2" color="text.secondary">{t('doc.noStepPermission')}</Typography>}
         </>;
       },
-      status: <StatusChip label={t(node?.invalidatedAt ? 'pr.invalidated' : `pr.stepState.${state}`)}
+      status: <StatusChip label={t(node?.invalidatedAt ? 'pr.invalidated' : state === 'completed' ? `pr.stepDone.${key}` : `pr.stepState.${state}`)}
               tone={node?.invalidatedAt ? 'muted' : stepTones[state]} />,
       action: state === 'rejected' && d.rejection
         ? <Button variant="outlined" startIcon={<InfoOutlined />} onClick={() => setReason(d.rejection ?? null)}>{t('pr.viewReason')}</Button>
@@ -166,6 +167,8 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
         title={t(creating ? 'pr.createTitle' : `${cfg.key}.title`)} documentNumber={d.documentNumber}
         subtitle={isPr ? String(d.purpose || d.customerName || '') : undefined}
         onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : 'gr.back')}
+        breadcrumbs={isPr ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseRequisitions'), onClick: editor?.onBack ?? onBack },
+          { label: creating ? t('common.createNew') : d.documentNumber }]} /> : undefined}
         naturalFlow={isPr}
         status={isPr && !creating ? <ApprovalStatusChip status={status} prominent /> : undefined}
         footer={editor ? <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>{cancel}{editor.footer}</Stack>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { CssBaseline, ThemeProvider } from '@mui/material';
 import { themes } from '../config/theme';
 import { ForcePasswordChange, Login, LoginNotice, useMe } from '../features/identity';
@@ -45,6 +46,7 @@ function SignedIn({ onEnd }: { onEnd: (ending: Ending) => void }) {
 export function App() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [loggedIn, setLoggedIn] = useState(Boolean(token.get()));
   const [result, setResult] = useState<ActionResult>();
   const [loginNotice, setLoginNotice] = useState<LoginNotice>();
@@ -52,11 +54,14 @@ export function App() {
   const end = useCallback((ending: Ending) => {
     token.clear();
     qc.clear(); // no business data of the old session survives into the next one
+    // AO3.1 F03: a chosen sign-out drops the old URL so the next account starts on its own default page; an ended
+    // session keeps it, so signing in again resumes there (deep links behave the same way).
+    if (ending.kind === 'logout' || ending.kind === 'logoutUnconfirmed') void navigate('/', { replace: true });
     setLoggedIn(false);
     setResult(ending.kind === 'passwordChanged' ? { success: true, title: t('account.changedTitle'), message: t('account.changedMessage') } : undefined);
     setLoginNotice(ending.kind === 'sessionInvalid' ? { severity: 'info', message: t('login.sessionInvalid') }
       : ending.kind === 'logoutUnconfirmed' ? { severity: 'warning', message: t('login.logoutUnconfirmed') } : undefined);
-  }, [qc, t]);
+  }, [qc, t, navigate]);
   useEffect(() => {
     // api-client raises this once per token, so concurrent 401s produce one notice.
     const ended = () => end({ kind: 'sessionInvalid' });

@@ -87,7 +87,7 @@ export function InventoryLotsPage() {
             </TextField>
           ))}
         </Stack>
-        <DataTable rows={rows} columns={columns} loading={lots.isLoading} emptyHint={t('lots.empty')} sx={{ '& .qty-available': { fontWeight: 600 } }} />
+        <DataTable tableId="inventoryLots" rows={rows} columns={columns} loading={lots.isLoading} emptyHint={t('lots.empty')} sx={{ '& .qty-available': { fontWeight: 600 } }} />
       </Stack>
     </>
   );

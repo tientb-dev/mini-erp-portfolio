@@ -207,15 +207,25 @@ describe('User management OA2.3b: memberships, roles, warehouses, atomic save (P
       expect(await ds.query(`SELECT 1 FROM v_user_grants WHERE user_id = $1 LIMIT 1`, [e.id])).toHaveLength(1);
     });
 
-    it('denies self-change of roles, memberships and warehouses but allows an unchanged save (BA-N-11)', async () => {
-      const [a, t] = [await unit(), await title()];
-      for (const body of [{ roleIds: [] }, { memberships: [member(a, t)] }, { warehouseIds: [warehouse, 999999] }]) {
-        const res = await save(admin, adminId, body);
-        expect([res.status, code(res)]).toEqual([403, 'SELF_CHANGE_DENIED']);
-      }
+    it('denies self-change of roles; allows own memberships and warehouses with validation and audit (BA-N-11 revised AO3.1)', async () => {
+      const [a, b, t, t2] = [await unit(), await unit(), await title(), await title()];
+      const before = await detail(adminId);
+      const res = await save(admin, adminId, { roleIds: [] });
+      expect([res.status, code(res)]).toEqual([403, 'SELF_CHANGE_DENIED']);
+      // Validation still applies to my own lists.
+      expect(code(await save(admin, adminId, { warehouseIds: [warehouse, 999999] }))).toBe('UNKNOWN_WAREHOUSE');
+      // Add units, move the primary, change the title, end one; add and remove a warehouse.
+      const own = before.warehouses.map((w: any) => w.id) as number[];
+      const toggled = own.includes(warehouse) ? own.filter(w => w !== warehouse) : [...own, warehouse];
+      await done(save(admin, adminId, { memberships: [member(a, t, true), member(b, t, false)], warehouseIds: toggled }));
+      await done(save(admin, adminId, { memberships: [member(a, t2, false), member(b, t, true)] }));
+      await done(save(admin, adminId, { memberships: [member(b, t, true)], warehouseIds: own }));
       const d = await detail(adminId);
-      await done(save(admin, adminId, { roleIds: d.roles.map((r: any) => r.id), warehouseIds: d.warehouses.map((w: any) => w.id), memberships: [] }));
-      expect(await ver(adminId)).toBe(d.version);
+      expect(d.memberships.map((x: any) => [x.orgUnit.id, x.jobTitle.id, x.isPrimary])).toEqual([[b, t, true]]);
+      expect(d.roles.map((r: any) => r.id)).toEqual(before.roles.map((r: any) => r.id));
+      expect((await userEvents(adminId)).map(e => e.action).filter(x => /MEMBERSHIPS|WAREHOUSES/.test(x)))
+        .toEqual(['MEMBERSHIPS_CHANGED', 'WAREHOUSES_CHANGED', 'MEMBERSHIPS_CHANGED', 'MEMBERSHIPS_CHANGED', 'WAREHOUSES_CHANGED']);
+      await done(save(admin, adminId, { memberships: [] }));
     });
 
     it('keeps user administration to ADMIN (USER.MANAGE) and the warehouse grant audited', async () => {
@@ -485,8 +495,10 @@ describe('User management OA2.3b: memberships, roles, warehouses, atomic save (P
       await done(endM(admin, second));
       expect(code(await endM(admin, second, 99))).toBe('MEMBERSHIP_ENDED');
       expect((await userEvents(e.id)).filter(x => x.action === 'MEMBERSHIPS_CHANGED')).toHaveLength(5);
-      // Same guards: self-change, ORGANIZATION.MANAGE, inactive unit, head rule.
-      expect(code(await memberships(admin, { userId: adminId, orgUnitId: a, jobTitleId: t, isPrimary: true, version: await ver(adminId) }))).toBe('SELF_CHANGE_DENIED');
+      // Same guards: ORGANIZATION.MANAGE, inactive unit, head rule. Own membership is allowed (BA-N-11 revised AO3.1).
+      const own = await memberships(admin, { userId: adminId, orgUnitId: a, jobTitleId: t, isPrimary: true, version: await ver(adminId) });
+      expect(own.status).toBeLessThan(300);
+      await done(save(admin, adminId, { memberships: [] })); // the membership API never ends a sole primary
       const sales = await login(app, 'sales', 'role-users-test');
       expect((await endM(sales, added.body.id)).status).toBe(403);
       await done(setHead(admin, a, e.id));

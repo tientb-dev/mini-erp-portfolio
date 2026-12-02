@@ -75,8 +75,8 @@ describe('Account menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tài khoản' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }));
     expect(await screen.findByRole('tab', { name: 'Thông tin chung', selected: true })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
-    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Vai trò' })).toBeNull());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Đóng' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Vai trò & Kho' })).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Tài khoản' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     expect(onLogout).toHaveBeenCalled();
@@ -103,7 +103,7 @@ function serveProfile(patch: [number, unknown?] = [204]) {
 }
 
 describe('Personal profile', () => {
-  it('F01–F03: three tabs, General first; only email/phone editable; one hint; head column in Organization', async () => {
+  it('F01–F03/AO3.3 F26: tabs per group, General first; only email/phone editable; one hint; head column in Organization', async () => {
     serveProfile();
     wrap(<ProfileDialog onClose={() => {}} />);
     expect(await screen.findByRole('tab', { name: 'Thông tin chung', selected: true })).toBeTruthy();
@@ -118,8 +118,9 @@ describe('Personal profile', () => {
     expect(await screen.findByText('NV001 · Trần Bình')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Trưởng đơn vị' })).toBeTruthy();
     expect(screen.getByTitle('Trưởng đơn vị')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò & Kho' }));
     expect(screen.getByText('SALES · Sales')).toBeTruthy();
+    expect(screen.getByText('Kho được cấp')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('giu@x.vn');
   });
@@ -129,10 +130,12 @@ describe('Personal profile', () => {
     const onClose = vi.fn();
     wrap(<ProfileDialog onClose={onClose} />);
     await screen.findByLabelText('Email');
-    const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
+    // AO3.3 F26: unchanged → only Đóng; a change shows Hủy bỏ / Lưu.
+    expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Đóng' })).toHaveLength(2); // X and footer
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'sai' } });
-    expect(save.disabled).toBe(false);
+    const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
+    expect(screen.getByRole('button', { name: 'Hủy bỏ' })).toBeTruthy();
     fireEvent.click(save);
     expect(await screen.findByText('Email chưa đúng định dạng.')).toBeTruthy();
     expect(calls.some(c => c.method === 'PATCH')).toBe(false);

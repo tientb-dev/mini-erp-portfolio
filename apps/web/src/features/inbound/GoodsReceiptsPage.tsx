@@ -45,7 +45,7 @@ export function GoodsReceiptsPage({ initialId }: { initialId?: number } = {}) {
       <Stack spacing={2}>
         <FormControlLabel control={<Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)} />} label={t('gr.waitingForMe')} />
         <ErrorAlert error={list.error} />
-        <DataTable
+        <DataTable tableId="goodsReceipts"
           rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t('gr.empty')}
           onRowClick={(p) => setOpenId(Number(p.id))} sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
         />

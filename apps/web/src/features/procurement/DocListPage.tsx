@@ -68,7 +68,7 @@ export function DocListPage({ cfg, initialId }: { cfg: DocConfig; initialId?: nu
           }, { replace: true });
         }} />} label={t('doc.waitingForMe')} />}
       >
-        <DataTable rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t(`${cfg.key}.empty`)}
+        <DataTable tableId={cfg.key} rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t(`${cfg.key}.empty`)}
           paginationModel={isPr ? page : undefined} onPaginationModelChange={isPr && list.isSuccess ? model => {
             if (model.page === page.page && model.pageSize === page.pageSize) return;
             setParams(previous => {

@@ -3,9 +3,11 @@ import { Box } from '@mui/material';
 
 export function DocumentFormGrid({ children, compact }: { children: ReactNode; compact?: boolean }) {
   return <Box sx={{
-    display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', columnGap: 2, rowGap: compact ? 0.75 : 1.5,
+    // AO3.2 F14: cells align to the top, so a validation message under one field never shifts its neighbours.
+    display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', columnGap: 2, rowGap: compact ? 0.75 : 1.5, alignItems: 'start',
     '& .MuiInputLabel-root': { fontWeight: 600 },
-    '& .MuiOutlinedInput-root.MuiInputBase-multiline textarea': { padding: 0 },
+    // Form textareas show at least two lines (AO3.2 F14); grid cells outside this layout keep their one-line height.
+    '& .MuiOutlinedInput-root.MuiInputBase-multiline textarea': { padding: 0, minHeight: '3.1em' },
     ...(compact && {
       '& .MuiOutlinedInput-root:not(.MuiInputBase-multiline)': { minHeight: 36 },
       '& .MuiOutlinedInput-root:not(.MuiInputBase-multiline) > .MuiInputBase-input': { py: '7px' },

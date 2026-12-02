@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, PERMISSION_DENIED, SESSION_ENDED, token } from '../services/api-client';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { App } from './App';
 
 const json = (status: number, body: unknown) => new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -15,7 +16,11 @@ function serve(routes: Record<string, () => Promise<Response> | Response>) {
     return route();
   });
 }
-const renderApp = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><App /></QueryClientProvider>);
+let router: ReturnType<typeof createMemoryRouter>;
+const renderApp = (url = '/') => {
+  router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [url] });
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
+};
 
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
@@ -46,19 +51,22 @@ describe('Authentication state', () => {
   it('an invalid session returns to Login with one neutral notice', async () => {
     token.set('t1');
     serve({ '/auth/me': () => json(401, { code: 'UNAUTHORIZED' }) });
-    renderApp();
+    renderApp('/purchase-requisitions/7');
     expect(await screen.findByText('Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại để tiếp tục.')).toBeTruthy();
     expect(screen.getAllByText(/Phiên đăng nhập không còn hiệu lực/)).toHaveLength(1);
     expect(token.get()).toBeNull();
+    expect(router.state.location.pathname).toBe('/purchase-requisitions/7'); // deep link kept for the next sign-in
   });
 
   it('a confirmed sign-out shows no notice; an unconfirmed one says the server did not confirm it', async () => {
     token.set('t1');
     serve({ '/auth/me': () => json(200, forcedMe), '/auth/logout': () => json(204, null) });
-    const view = renderApp();
+    const view = renderApp('/roles/5?tab=users');
     fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
     expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    // AO3.1 F03: a chosen sign-out does not carry the old URL into the next sign-in.
+    expect(router.state.location.pathname + router.state.location.search).toBe('/');
     view.unmount();
     vi.restoreAllMocks();
 

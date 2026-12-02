@@ -36,7 +36,7 @@ export function GoodsIssueRequestsPage() {
       <Stack spacing={2}>
         <FormControlLabel control={<Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)} />} label={t('gr.waitingForMe')} />
         <ErrorAlert error={list.error} />
-        <DataTable rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t('gir.empty')}
+        <DataTable tableId="goodsIssueRequests" rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t('gir.empty')}
           onRowClick={(p) => setOpenId(Number(p.id))} sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }} />
       </Stack>
       {creating && <CreateGirDialog onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpenId(id); }} />}

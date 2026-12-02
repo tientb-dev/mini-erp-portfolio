@@ -225,6 +225,13 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(detail).toMatchObject({ subtotal: '2', taxTotal: '2', total: '4' });
     expect(detail.lines[0]).toMatchObject({ unitPrice: '0.4', subtotal: '1', taxAmount: '1', total: '2' });
     await post(admin, '/tax-rates', { code: 'PR19-EXCESS', name: 'Excess precision', rate: '5.125' }).expect(422);
+    // AO3.1 F06: no tax rate is missing data; VAT 0% is a chosen value and submits with zero tax.
+    const { id: noTax } = (await create({ lines: [{ ...main, taxRateId: null }] }).expect(201)).body;
+    expect((await submit(noTax)).body).toMatchObject({ code: 'PR_LINE_INCOMPLETE', fieldIssue: { index: 0, field: 'taxRateId' } });
+    const { id: vat0 } = (await post(admin, '/tax-rates', { code: 'AO31-VAT0', name: 'VAT 0%', rate: '0' }).expect(201)).body;
+    const { id: zeroTax } = (await create({ lines: [{ ...main, unitPrice: '10', taxRateId: vat0 }] }).expect(201)).body;
+    expect((await submit(zeroTax)).status).toBe(204);
+    expect((await get(admin, `${path}/${zeroTax}`).expect(200)).body.lines[0]).toMatchObject({ taxRate: '0.0000', taxAmount: '0', total: '10' });
     const [{ id: temporaryProductId }] = await ds.query(
       "INSERT INTO temporary_products (code, name) VALUES ('PR19-MAT', 'Material fixture') RETURNING id");
     const { id } = (await create({ category: 'MATERIAL', lines: [{ temporaryProductId, brandId: 1, unitOfMeasureId: pcs, quantity: 1 }] }).expect(201)).body;

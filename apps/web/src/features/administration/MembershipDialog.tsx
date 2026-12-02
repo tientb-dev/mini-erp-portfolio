@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Checkbox, FormControlLabel, MenuItem, TextField, Typography } from '@mui/material';
+import { Alert, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { FormDialog } from '../../shared/components';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -9,14 +9,20 @@ import { Membership, PersonRef, personLabel, Ref, refLabel, useOrgTree, UserRow 
 
 export interface MembershipValue { employee?: UserRow | PersonRef; orgUnit: Ref; jobTitle: Ref; manager: PersonRef | null; isPrimary: boolean }
 
-/** Server-side search over ACTIVE employees (Common List API of Người dùng); `exclude` hides one person (no self-manager). */
+/**
+ * Server-side search (code or name) over ACTIVE employees (Common List API of Người dùng). `exclude` hides only the
+ * configured employee (MANAGER_SELF); the signed-in admin stays selectable as a manager (F17). Cycles are checked by the API.
+ */
 export function PersonAutocomplete({ label, value, onChange, exclude, required, error, disabled }: {
   label: string; value: PersonRef | UserRow | null; onChange: (value: UserRow | null) => void; exclude?: number; required?: boolean; error?: string; disabled?: boolean;
 }) {
   const { t } = useTranslation();
   return <ServerAutocomplete<UserRow> path="/admin/users" fixed={{ employmentStatus: 'ACTIVE' }} sort="employeeCode" label={label}
     getLabel={personLabel} value={value as UserRow | null} onChange={onChange} exclude={exclude} required={required} error={error}
-    disabled={disabled} placeholder={t('users.personSearch')} />;
+    disabled={disabled} placeholder={t('users.personSearch')} renderOption={row => <Stack sx={{ minWidth: 0 }}>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.fullName}</Typography>
+      <Typography variant="caption" color="text.secondary">{[row.employeeCode, row.primaryJobTitle?.name, row.primaryOrgUnit?.name].filter(Boolean).join(' · ')}</Typography>
+    </Stack>} />;
 }
 
 /**

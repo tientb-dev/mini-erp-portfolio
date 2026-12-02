@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { me, mockApi, wrap } from '../../test/helpers/api';
+import { choosePerson } from '../../test/helpers/people';
 import { PrNotifications, PurchaseOrdersPage, PurchaseRequisitionsPage } from '.';
 
 it('PR18: the assigned receiver can receive, and goods stay visible across tabs', async () => {
@@ -56,9 +57,11 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   wrap(<TestPage />);
   const refresh = screen.getByRole('button', { name: 'Refresh fixture' });
   fireEvent.click(await screen.findByRole('tab', { name: 'Hồ sơ' }));
+  // AO3.3 F30: a saved draft is still "Đang khởi tạo".
+  expect([...document.querySelectorAll('[data-step-state]')].map(step => step.getAttribute('data-step-state'))).toEqual(['creating', 'future', 'future']);
   expect(await within(screen.getByRole('tabpanel')).findByText('Chưa có hồ sơ')).toBeTruthy();
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
-  await waitFor(() => expect((screen.getByRole('textbox', { name: 'Người duyệt' }) as HTMLInputElement).value).toBe('Candidate'));
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Người duyệt' }) as HTMLInputElement).value).toBe('Candidate'));
   expect(screen.getAllByText('Configured workflow role')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
   fireEvent.click(refresh);
@@ -199,10 +202,7 @@ it('shows Reassign only on the pending card and requires a replacement and a rea
   expect([current.value, current.readOnly]).toEqual(['Original', true]);
   const confirm = dialog.getByRole('button', { name: 'Phân công lại' }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  fireEvent.click(dialog.getByRole('button', { name: 'Chọn Người xử lý mới' }));
-  const picker = within(await screen.findByRole('dialog', { name: /Người xử lý mới/ }));
-  fireEvent.click(await picker.findByRole('radio', { name: 'New Assignee' }));
-  fireEvent.click(picker.getByRole('button', { name: 'Xác nhận' }));
+  await choosePerson('Người xử lý mới', 'New Assignee');
   expect(confirm.disabled).toBe(true);
   fireEvent.change(dialog.getByRole('textbox', { name: /Lý do/ }), { target: { value: 'Bàn giao' } });
   await waitFor(() => expect(confirm.disabled).toBe(false));
@@ -210,6 +210,33 @@ it('shows Reassign only on the pending card and requires a replacement and a rea
   await waitFor(() => expect(posts).toEqual([{
     url: '/purchase-requisitions/5/reassign', body: { version: 2, round: 1, step: 'APPROVAL', assigneeId: 3, reason: 'Bàn giao' },
   }]));
+});
+
+it('AO3.1 F05: Reassign shows with the right and loads candidates on demand; an empty list says so; hidden without the right', async () => {
+  const pr = {
+    id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'WAITING_FOR_APPROVE', actionPermissions: ['PR.CREATE'], version: 2, approvalRound: 1,
+    createdBy: 1, createdByName: 'Sales', assignedApproverId: 2, assignedApproverName: 'Original',
+    createdAt: '2026-11-13T00:00:00Z', category: 'MATERIAL', children: [], history: [], notes: [], lines: [],
+    canReassign: true, nodes: [{ step: 'APPROVAL', round: 1, assigneeName: 'Original' }],
+  };
+  mockApi({ '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
+    '/purchase-requisitions/5/reassignment-candidates': { candidates: [], total: 0 } });
+  const view = wrap(<PurchaseRequisitionsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  const button = screen.getByRole('button', { name: 'Phân công lại' }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  const loaded = () => vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).includes('/reassignment-candidates'));
+  expect(loaded()).toBe(false); // candidates load only on demand
+  fireEvent.click(button);
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Chọn Người xử lý mới' }));
+  expect(await screen.findByText('Không có người xử lý thay thế phù hợp')).toBeTruthy();
+  view.unmount();
+  vi.restoreAllMocks();
+  mockApi({ '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': { ...pr, canReassign: false } });
+  wrap(<PurchaseRequisitionsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  expect(screen.queryByRole('button', { name: 'Phân công lại' })).toBeNull();
 });
 
 it('distinguishes an open receipt task from a closed approval task and an approval event', async () => {
@@ -265,7 +292,7 @@ describe('Document editing (IM18)', () => {
     });
     wrap(<PurchaseOrdersPage />);
     fireEvent.click(await screen.findByText('PO-2026-000007'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
     expect(await screen.findByText(/cần Gửi duyệt lại/)).toBeTruthy();
     const qty = await screen.findByLabelText('Số lượng');
     await waitFor(() => expect((qty as HTMLInputElement).value).toBe('4'));
@@ -288,7 +315,7 @@ describe('Document editing (IM18)', () => {
     });
     wrap(<PurchaseOrdersPage />);
     fireEvent.click(await screen.findByText('PO-2026-000007'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa' }));
     const qty = await screen.findByLabelText(/PN-1: Switch/);
     fireEvent.change(qty, { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -302,7 +329,7 @@ describe('Document editing (IM18)', () => {
     wrap(<PurchaseOrdersPage />);
     fireEvent.click(await screen.findByText('PO-2026-000007'));
     await screen.findByText(/^Buyer,/);
-    expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
   });
 });
 
@@ -335,6 +362,7 @@ it('OA6.4: the workflow card shows the stored role snapshot of each assigned ste
   mockApi({ '/auth/me': { ...me(['PR.VIEW']), id: 9 }, '/purchase-requisitions/5': pr });
   wrap(<PurchaseRequisitionsPage initialId={5} />);
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
-  for (const role of ['Sales HCM', 'Trưởng phòng PM', 'Mua hàng']) expect(await screen.findByText(role)).toBeTruthy();
+  for (const role of ['Sales HCM', 'Trưởng phòng PM']) expect(await screen.findByText(role)).toBeTruthy();
+  expect(await screen.findAllByText('Mua hàng')).toHaveLength(2); // the RECEIPT role snapshot and the Purchasing breadcrumb
   expect(screen.queryByText('Bộ phận')).toBeNull();
 });

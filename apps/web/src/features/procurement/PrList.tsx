@@ -97,7 +97,7 @@ export function PrList() {
         </Stack>
       </Stack>
     </FilterToolbar>}>
-    <DataTable rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns} loading={list.isFetching || q !== delayed}
+    <DataTable tableId="purchaseRequisitions" rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns} loading={list.isFetching || q !== delayed}
       maxHeight="clamp(320px, calc(100dvh - 270px), 760px)" rowCount={invalid || list.error ? 0 : list.data?.total ?? 0} emptyHint={t('pr.empty')}
       paginationMode="server" sortingMode="server" sortingOrder={['asc', 'desc']} paginationModel={paginationModel}
       sortModel={sortModel}

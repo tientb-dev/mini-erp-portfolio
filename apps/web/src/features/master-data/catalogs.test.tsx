@@ -30,7 +30,7 @@ it('opens a customer copy in the create popup with inherited repeatable fields a
   expect(dialog.getByRole<HTMLInputElement>('textbox', { name: /^Mã/ }).value).toBe('');
   expect(dialog.getByRole<HTMLInputElement>('textbox', { name: /^Tên/ }).value).toBe('Fixture customer');
   expect(dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Mô tả' }).value).toBe('Inherited description');
-  expect(dialog.getByText('Đang sử dụng')).toBeTruthy();
+  expect(dialog.getByText('Hoạt động')).toBeTruthy();
   expect(dialog.queryByRole('button', { name: /Xóa/ })).toBeNull();
   fireEvent.click(dialog.getByRole('button', { name: 'Hủy bỏ' }));
   expect(posts).toEqual([]);

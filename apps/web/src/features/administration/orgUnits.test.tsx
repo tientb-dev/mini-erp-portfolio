@@ -61,6 +61,15 @@ describe('Organization structure', () => {
     expect(within(tree).queryByText('KT · Phòng kế toán')).toBeNull();
   });
 
+  it('AO3.3 F09: quick add of a child unit from its parent row in the tree', async () => {
+    serve();
+    wrap(<OrgUnitsPage />, '/org-units');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm đơn vị con vào CTY' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Thêm đơn vị con')).toBeTruthy();
+    expect(within(dialog).getByText('CTY')).toBeTruthy();
+  });
+
   it('opens the selected unit on the General tab and adds a child unit under it', async () => {
     const calls = serve();
     wrap(<OrgUnitsPage initialId={2} />, '/org-units/2');
@@ -69,12 +78,12 @@ describe('Organization structure', () => {
     expect(screen.getByDisplayValue('Chưa chỉ định')).toBeTruthy();
     expect((screen.getByLabelText('Số đơn vị con trực tiếp') as HTMLInputElement).value).toBe('1');
     // F05: KD still has an active child, so deactivation is blocked up front.
-    expect((screen.getByRole('button', { name: 'Ngừng sử dụng' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Ngừng hoạt động' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Thêm đơn vị con' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Thêm đơn vị con')).toBeTruthy();
     expect(within(dialog).queryByText(/Đơn vị cha: /)).toBeNull();
-    expect(within(dialog).queryByText('Đang dùng')).toBeNull();
+    expect(within(dialog).queryByText('Hoạt động')).toBeNull();
     expect(within(dialog).queryByText(/OA2/)).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/Mã đơn vị/), { target: { value: 'KD2' } });
     fireEvent.change(within(dialog).getByLabelText(/Tên đơn vị/), { target: { value: 'Phòng kinh doanh 2' } });

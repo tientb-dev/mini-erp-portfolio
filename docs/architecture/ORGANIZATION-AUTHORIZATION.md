@@ -223,7 +223,7 @@ Mọi câu hỏi Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Các 
 | BA-N-08 | Được tạo chứng từ khi không thuộc đơn vị nếu Permission, Scope và Business Rules cho phép (đơn vị = NULL) |
 | BA-N-09 | Ghi sự kiện đăng nhập thành công/thất bại và sự kiện bảo mật; không ghi bí mật; không có màn phân tích đăng nhập |
 | BA-N-10 | Thông báo xác thực thất bại thống nhất, không lộ tồn tại hay đang khóa; ADMIN xem trạng thái khóa ở quản lý người dùng |
-| BA-N-11 | ADMIN không tự thay đổi membership của mình, kiểm soát trên mọi API liên quan |
+| BA-N-11 | **Sửa đổi AO3.1:** ADMIN được tự thêm/sửa/kết thúc membership (đơn vị, đơn vị chính, chức danh) và tự cấp/thu hồi kho của mình, cùng permission, validation và audit như với người khác; vẫn không tự đổi Role, tự vô hiệu hóa tài khoản hay tự chuyển nghỉ việc. Tổ chức và kho không cấp quyền nhưng đổi phạm vi dữ liệu hiệu lực (ORG_UNIT, ORG_UNIT_TREE, WAREHOUSE) ngay lần thao tác tiếp theo |
 | BA-N-12 | Gỡ `PUT /pr-workflow/routes/:route` khi chức năng thay thế hoàn chỉnh tại OA4 |
 | BA-N-13 | BA duyệt ma trận quyền khởi tạo trước khi áp dụng OA3 |
 | BA-N-14 | Dọn Activity History bằng script bảo trì Dev/Test có kiểm soát; không có API xóa lịch sử |
@@ -545,7 +545,7 @@ interface AuthorizationService {
 | Đường | Kiểm soát |
 |---|---|
 | Permission quản trị | `admin_only`, chỉ gán được cho Role `is_system` (ADMIN): `USER.*`, `ROLE.*`, `ORGANIZATION.*`, `SALES_CONTRACT.CONFIGURE`, `PR.CONFIGURE`, `DOSSIER_TYPE.MANAGE`, `DOSSIER_CONFIG.MANAGE`. **Không** `admin_only`: `PR.REASSIGN`, `PR.DOSSIER_MANAGE`, `DOSSIER_TYPE.VIEW` (BA-N-02) |
-| Tự thay đổi | ADMIN không tự gỡ Role, tự vô hiệu hóa tài khoản, tự ngừng nhân sự, tự thay đổi membership hay kho của mình (BA-N-11). Chặn trên mọi API: lưu User, membership, tab Nhân sự của đơn vị, tab Người dùng của Role. Mã `SELF_CHANGE_DENIED` |
+| Tự thay đổi | ADMIN không tự gỡ/thêm Role, tự vô hiệu hóa tài khoản, tự ngừng nhân sự (BA-N-11). Chặn trên mọi API: lưu User, tab Người dùng của Role, trạng thái tài khoản/nhân sự. Mã `SELF_CHANGE_DENIED`. Từ AO3.1, membership và kho của chính mình được sửa như của người khác (lưu User, Membership API, tab Nhân sự của đơn vị) |
 | Role ADMIN | `is_system`: không đổi mã, không ngừng, không gỡ permission. Permission mới tự cấp cho ADMIN trong migration thêm key |
 | Organization | Chỉ ADMIN sửa. Đổi membership làm đổi scope ORG nên ghi Activity before/after |
 | Scope | Chỉ ADMIN; trigger chặn scope ngoài `supported_scopes` |
@@ -1221,7 +1221,7 @@ Bảng đầu ghi nhận phạm vi bản vá ban đầu. Các điều chỉnh th
 - Head phải là thành viên của đơn vị; không kết thúc được membership của head (BA-N-05).
 - Manager phải active, không tự quản lý, không tạo vòng.
 - Không ngừng được nhân sự còn là head hoặc manager (BA-N-06); ngừng nhân sự giữ membership và mất mọi quyền hiệu lực (BA-N-07).
-- ADMIN không tự sửa membership, kho của mình trên mọi API (BA-N-11).
+- ADMIN không tự đổi Role, tài khoản, trạng thái nhân sự của mình trên mọi API; từ AO3.1 được tự sửa membership và kho (BA-N-11 sửa đổi).
 - User Create tạo được tài khoản khởi tạo trong cùng transaction; User List, Org Tree, Chức danh đúng §9.
 - Không tạo được vòng lặp cây.
 - Chặn ngừng đơn vị hoặc chức danh còn phụ thuộc.

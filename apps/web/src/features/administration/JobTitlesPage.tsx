@@ -30,7 +30,7 @@ export function JobTitlesPage({ initialId }: { initialId?: number }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
   const qc = useQueryClient();
   const canManage = Boolean(useMe().data?.permissions.includes('ORGANIZATION.MANAGE'));
   const listParams = new URLSearchParams(search);
@@ -51,8 +51,9 @@ export function JobTitlesPage({ initialId }: { initialId?: number }) {
   const sortModel = useMemo(() => [{ field: sort, sort: direction as GridSortDirection }], [sort, direction]);
   const paginationModel = useMemo(() => ({ page, pageSize: size }), [page, size]);
   const list = useServerList<JobTitle>(PATH, apiParams);
-  const [result, setResult] = useState<ActionResult>();
-  const dismissResult = useCallback(() => setResult(undefined), []);
+  // A save that returns to the list remounts this page (new route key): its result travels in the history state.
+  const [result, setResult] = useState<ActionResult | undefined>(() => (state as { listResult?: ActionResult } | null)?.listResult);
+  const dismissResult = useCallback(() => { setResult(undefined); navigate({ search: window.location.search }, { replace: true, state: null }); }, [navigate]);
   const [confirmation, setConfirmation] = useState<JobTitle>();
   const target = (row: Pick<JobTitle, 'code' | 'name'>) => t('master.resultTarget', { name: row.name, code: row.code });
   const refresh = () => qc.invalidateQueries({ queryKey: [PATH] });
@@ -112,7 +113,7 @@ export function JobTitlesPage({ initialId }: { initialId?: number }) {
             <MenuItem value="false">{t('common.inactive')}</MenuItem>
           </TextField>
         </FilterToolbar>}>
-        <DataTable rows={list.data?.items ?? []} rowCount={list.data?.total ?? 0} columns={columns} loading={list.isFetching} error={list.error}
+        <DataTable tableId="jobTitles" rows={list.data?.items ?? []} rowCount={list.data?.total ?? 0} columns={columns} loading={list.isFetching} error={list.error}
           paginationMode="server" sortingMode="server" sortModel={sortModel}
           onSortModelChange={model => set({ sort: model[0]?.field ?? '', direction: model[0]?.sort ?? '', page: '' })}
           paginationModel={paginationModel}
@@ -120,7 +121,7 @@ export function JobTitlesPage({ initialId }: { initialId?: number }) {
       </ListPageLayout>
       {initialId !== undefined && !result && <JobTitleDialog key={`${initialId}:${copyId ?? ''}:${params.get('mode') ?? ''}`} id={initialId || undefined}
         copyId={initialId === 0 ? copyId : undefined} canManage={canManage} startEditing={params.get('mode') === 'edit'} onClose={close}
-        onSaved={saved => { void refresh(); setResult(saved); close(); }} onFailed={setResult} />}
+        onSaved={saved => { void refresh(); navigate('/job-titles' + listSearch, { replace: true, state: { listResult: saved } }); }} onFailed={setResult} />}
       {confirmation && <FormDialog title={t('jobTitles.disableTitle')} description={`${confirmation.code} · ${confirmation.name}`}
         submitLabel={t('master.disable')} submitAction="void"
         pending={updateStatus.isPending} canSubmit error={null} onClose={() => setConfirmation(undefined)}
@@ -143,6 +144,9 @@ function JobTitleDialog({ id, copyId, canManage, startEditing, onClose, onSaved,
   const [wantsEdit, setEditing] = useState(!id || startEditing);
   const editing = wantsEdit && canManage;
   const [fields, setFields] = useState<{ code?: string; name?: string; description?: string }>({});
+  // FE-VALIDATION-001 (AO3.2 F08): errors after leaving a field or pressing Save; Save is not disabled by validation.
+  const [touched, setTouched] = useState<Partial<Record<string, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
   const entry = id ? source.data : undefined;
   const initial = { code: entry?.code ?? '', name: source.data?.name ?? '', description: source.data?.description ?? '' };
   const value = { ...initial, ...fields };
@@ -173,20 +177,21 @@ function JobTitleDialog({ id, copyId, canManage, startEditing, onClose, onSaved,
   const title = t(editing ? id ? 'master.edit' : 'master.create' : 'master.view', { name: t('jobTitles.entity') });
   const field = (key: 'code' | 'name' | 'description', span: number, label: string) => {
     const locked = key === 'code' && Boolean(id);
-    const shown = editing && !locked && (fields[key] !== undefined || key === 'code' && save.isError) ? issues[key] : undefined;
+    const shown = editing && !locked && (submitted || touched[key] || key === 'code' && save.isError) ? issues[key] : undefined;
     return <DocumentFormCell span={span}>
       {!editing || locked ? <ReadOnlyField label={label} value={value[key]} multiline={key === 'description'} minRows={key === 'description' ? 2 : undefined} />
         : <TextField fullWidth size="small" label={label} value={value[key]} required={key !== 'description'} disabled={save.isPending}
-          multiline={key === 'description'} minRows={key === 'description' ? 2 : undefined} error={Boolean(shown)} helperText={shown}
+          multiline={key === 'description'} minRows={key === 'description' ? 2 : undefined} error={Boolean(shown)} helperText={shown} onBlur={() => setTouched(previous => ({ ...previous, [key]: true }))}
           onChange={event => { setFields({ ...fields, [key]: event.target.value }); save.reset(); }} />}
     </DocumentFormCell>;
   };
+  const focusFirstInvalid = () => { setSubmitted(true); requestAnimationFrame(() => document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]')?.focus()); };
   const loading = Boolean(sourceId) && source.isPending;
   return (
     <FormDialog pageGuardsNavigation title={title} dirty={dirty} pending={save.isPending} error={missing ? source.error : null}
       submitLabel={editing ? action : canManage && !missing ? t('master.editAction') : undefined} submitAction={editing ? 'save' : 'edit'}
-      closeLabel={!editing ? t('common.close') : undefined} canSubmit={!loading && !missing && (!editing || ready)}
-      onSubmit={() => editing ? save.mutate() : setEditing(true)} onClose={onClose}>
+      closeLabel={!editing ? t('common.close') : undefined} canSubmit={!loading && !missing}
+      onSubmit={() => !editing ? setEditing(true) : ready ? save.mutate() : focusFirstInvalid()} onClose={onClose}>
       {!loading && !missing && <DocumentFormGrid>
         {field('code', 4, t('jobTitles.code'))}
         {field('name', 8, t('jobTitles.name'))}

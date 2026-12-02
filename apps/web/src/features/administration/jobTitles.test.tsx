@@ -55,11 +55,30 @@ describe('Job titles', () => {
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect((within(dialog).getByLabelText(/Tên chức danh/) as HTMLInputElement).value).toBe('Trưởng phòng'));
     expect((within(dialog).getByLabelText(/Mã chức danh/) as HTMLInputElement).value).toBe('');
-    expect(within(dialog).getByText('Đang dùng')).toBeTruthy();
+    expect(within(dialog).getByText('Hoạt động')).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Mã chức danh/), { target: { value: 'TP2' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm mới' }));
     await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body)
       .toEqual({ code: 'TP2', name: 'Trưởng phòng', description: 'Quản lý phòng', copiedFrom: 3 }));
+  });
+
+  it('shows errors after blur or Save, keeps Save enabled and focuses the first invalid field (F08)', async () => {
+    const calls = serve(base());
+    wrap(<JobTitlesPage initialId={0} />, '/job-titles/new');
+    const dialog = await screen.findByRole('dialog');
+    const add = await within(dialog).findByRole('button', { name: 'Thêm mới' });
+    expect((add as HTMLButtonElement).disabled).toBe(false);
+    const code = within(dialog).getByLabelText(/Mã chức danh/);
+    fireEvent.change(code, { target: { value: 'x y' } });
+    expect(code.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.blur(code);
+    expect(code.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(code, { target: { value: 'OK' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm mới' }));
+    const name = within(dialog).getByLabelText(/Tên chức danh/);
+    await waitFor(() => expect(name.getAttribute("aria-invalid")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
   });
 
   it('shows a duplicate code inline instead of a result dialog', async () => {
@@ -90,10 +109,10 @@ describe('Job titles', () => {
     wrap(<JobTitlesPage />, '/job-titles');
     fireEvent.click(await screen.findByRole('switch', { name: 'Trạng thái TP' }));
     const confirm = await screen.findByRole('dialog');
-    expect(within(confirm).getByText('Xác nhận ngừng sử dụng')).toBeTruthy();
+    expect(within(confirm).getByText('Xác nhận ngừng hoạt động')).toBeTruthy();
     expect(within(confirm).getByText('TP · Trưởng phòng')).toBeTruthy();
-    expect(within(confirm).getByRole('button', { name: 'Ngừng sử dụng' }).className).toMatch(/colorError/);
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Ngừng sử dụng' }));
+    expect(within(confirm).getByRole('button', { name: 'Ngừng hoạt động' }).className).toMatch(/colorError/);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Ngừng hoạt động' }));
     await waitFor(() => expect(calls.find(c => c.url === '/admin/job-titles/3/status')?.body).toEqual({ isActive: false, version: 2 }));
   });
 });

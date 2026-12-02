@@ -182,7 +182,7 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
             {brands.data?.map(item => <MenuItem key={item.id} value={String(item.id)}>{item.name}</MenuItem>)}
           </TextField>}
         </FilterToolbar>}>
-        <DataTable rows={filtered} columns={columns} maxHeight="clamp(310px, calc(100dvh - 235px), 680px)" loading={catalogQuery.isPending} error={catalogQuery.error}
+        <DataTable tableId={`catalog.${catalog.key}`} rows={filtered} columns={columns} maxHeight="clamp(310px, calc(100dvh - 235px), 680px)" loading={catalogQuery.isPending} error={catalogQuery.error}
           sortModel={sortModel}
           onSortModelChange={model => setParams(previous => {
             const next = new URLSearchParams(previous);

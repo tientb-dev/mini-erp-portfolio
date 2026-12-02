@@ -9,18 +9,22 @@ import { PrNotifications } from '../../features/procurement';
 import { AccountMenu, useMe } from '../../features/identity';
 import { NavContext, pagePath } from '../../shared/navigation';
 import { NAV, PAGE_CREATE, PageKey, PAGES } from '../routes';
+import { HeaderNav } from './HeaderNav';
+import { setColumnWidthAccount } from '../../shared/utils/column-widths';
 import { SideNav } from './SideNav';
+import { ErrorPage, PageErrorBoundary } from '../../shared/components/ErrorPage';
 
 const pageOf = (path?: string) => (Object.keys(PAGES) as PageKey[]).find((k) => pagePath(k) === `/${path}`) ?? null;
 
-/** `/:page/:id?` → that page (with `initialId`) when the user may view it; anything else shows "not found". */
+/** `/:page/:id?` → that page (with `initialId`) when the user may view it; unknown → 404, not allowed → 403 (AO3.2 F23). */
 function PageRoute({ allowed, has }: { allowed: (k: PageKey) => boolean; has: (p: string) => boolean }) {
-  const { t } = useTranslation();
   const { page: path, id } = useParams();
   const page = pageOf(path);
-  if (!page || !allowed(page)) return <Typography color="text.secondary">{t('common.notFound')}</Typography>;
+  if (!page) return <ErrorPage kind={404} />;
+  if (!allowed(page)) return <ErrorPage kind={403} />;
   const creating = id === 'new' && PAGE_CREATE[page] && has(PAGE_CREATE[page]);
-  if (id && !creating && !/^[1-9]\d*$/.test(id)) return <Typography color="text.secondary">{t('common.notFound')}</Typography>;
+  if (id === 'new' && PAGE_CREATE[page] && !creating) return <ErrorPage kind={403} />;
+  if (id && !creating && !/^[1-9]\d*$/.test(id)) return <ErrorPage kind={404} />;
   const Page = PAGES[page][0];
   return <Page key={`${page}-${id ?? ''}`} initialId={creating ? 0 : id ? Number(id) : undefined} />;
 }
@@ -28,8 +32,10 @@ function PageRoute({ allowed, has }: { allowed: (k: PageKey) => boolean; has: (p
 export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void; onPasswordChanged: () => void }) {
   const { t, i18n } = useTranslation();
   const me = useMe();
+  setColumnWidthAccount(me.data?.id); // list column widths are kept per account (AO3.2 F24/F29)
   const navigate = useNavigate();
-  const active = pageOf(useLocation().pathname.split('/')[1]);
+  const { pathname } = useLocation();
+  const active = pageOf(pathname.split('/')[1]);
   const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
     || (k === 'workflowConfiguration' && me.data?.permissions.includes('PR.CONFIGURE')));
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -45,7 +51,10 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {!desktop && (
             <IconButton edge="start" aria-label={t('nav.open')} onClick={() => setMobileOpen(true)}><MenuIcon /></IconButton>
           )}
-          <Typography component="span" sx={{ fontWeight: 700, color: 'primary.main', flexGrow: 1 }}>{t('app.title')}</Typography>
+          <Typography component="span" sx={{ fontWeight: 700, color: 'primary.main', mr: 2 }}>{t('app.title')}</Typography>
+          <Box sx={{ flexGrow: 1 }} />
+          {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
+          {desktop && <HeaderNav active={active} allowed={allowed} />}
           <Button size="small" onClick={() => void i18n.changeLanguage(i18n.language === 'en' ? 'vi' : 'en')}>{t('app.language')}</Button>
           {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} />}
           {me.data && <AccountMenu me={me.data} onLogout={onLogout} onPasswordChanged={onPasswordChanged} />}
@@ -58,7 +67,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
         sx={{ width: desktop ? tokens.sidebarWidth : 0, flexShrink: 0 }}
       >
         <Toolbar variant="dense" />
-        <SideNav active={active} allowed={allowed} onNavigate={() => setMobileOpen(false)} />
+        <SideNav active={active} allowed={allowed} withHeaderGroups={!desktop} onNavigate={() => setMobileOpen(false)} />
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <Toolbar variant="dense" sx={{ flexShrink: 0 }} />
@@ -68,13 +77,13 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           <Box sx={{ flex: '1 0 auto', display: 'flex', flexDirection: 'column', minWidth: 0, px: { xs: 2, md: 3 }, py: 3, [fillMedia]: { '&:has([data-fill-page])': { flex: '1 1 0', minHeight: 0 } } }}>
             <NavContext.Provider value={openDoc}>
               {me.data && (
-                <Routes>
+                <PageErrorBoundary resetKey={pathname}><Routes>
                   <Route path="/" element={first ? <Navigate to={pagePath(first)} replace /> : null} />
                   <Route path="/dossier-configurations/:documentType" element={allowed('dossierConfigurations')
-                    ? <DossierConfigurationRoute /> : <Typography color="text.secondary">{t('common.notFound')}</Typography>} />
+                    ? <DossierConfigurationRoute /> : <ErrorPage kind={403} />} />
                   <Route path="/:page/:id?" element={<PageRoute allowed={allowed} has={(p) => Boolean(me.data?.permissions.includes(p))} />} />
-                  <Route path="*" element={<Typography color="text.secondary">{t('common.notFound')}</Typography>} />
-                </Routes>
+                  <Route path="*" element={<ErrorPage kind={404} />} />
+                </Routes></PageErrorBoundary>
               )}
             </NavContext.Provider>
           </Box>

@@ -18,7 +18,7 @@
 ## Quyết định
 
 1. **RBAC:** giữ `User → Role → Permission`. Quyền là hợp các Role đang hoạt động. Không cấp trực tiếp, không kế thừa, không DENY. Catalog do hệ thống định nghĩa.
-2. **Chỉ Role hệ thống ADMIN quản trị hệ thống.** Permission quản trị (`admin_only`) không gán được cho Role thường. Quản lý nghiệp vụ (`PR.REASSIGN`, `PR.DOSSIER_MANAGE`) không phải quản trị. Không có Delegated Administration. Có bảo vệ Admin cuối cùng; ADMIN không tự đổi Role, tài khoản, nhân sự, membership của mình.
+2. **Chỉ Role hệ thống ADMIN quản trị hệ thống.** Permission quản trị (`admin_only`) không gán được cho Role thường. Quản lý nghiệp vụ (`PR.REASSIGN`, `PR.DOSSIER_MANAGE`) không phải quản trị. Không có Delegated Administration. Có bảo vệ Admin cuối cùng; ADMIN không tự đổi Role, tài khoản, trạng thái nhân sự của mình; từ AO3.1 được tự sửa membership và kho (BA-N-11 sửa đổi).
 3. **Common Authorization Standard** (BA-AUTH-01…12):
    - Đọc chứng từ cần `X.VIEW` + Data Scope khớp.
    - Không có quyền đọc ngầm qua người tạo, người phụ trách, người được phân công hay Organization.

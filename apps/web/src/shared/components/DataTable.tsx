@@ -1,6 +1,8 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, CircularProgress, Paper, Stack, Typography, useMediaQuery } from '@mui/material';
+import { Box, Button, CircularProgress, Paper, Stack, Typography, useMediaQuery } from '@mui/material';
+import RestartAlt from '@mui/icons-material/RestartAlt';
+import { readColumnWidths, writeColumnWidths } from '../utils/column-widths';
 import { fillMedia, tokens } from '../../config/theme';
 import { GridText } from './GridText';
 import { DataGrid, GridColDef, DataGridProps, GridValidRowModel } from '@mui/x-data-grid';
@@ -14,21 +16,34 @@ import { DataGrid, GridColDef, DataGridProps, GridValidRowModel } from '@mui/x-d
  * empty state, no layout jump) and pagination locked until the request settles.
  * `error`: the rows are cleared and the table says the data could not be loaded (the page shows the API detail).
  */
-export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error, height, maxHeight, columns, ...props }: DataGridProps<R> & {
+export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error, height, maxHeight, columns, tableId, ...props }: DataGridProps<R> & {
   emptyHint?: string; fill?: boolean; error?: unknown; maxHeight?: string; height?: string;
+  /** List tables (AO3.2 F24/F29): stable id; column widths the user drags are kept per account and table, with a reset. */
+  tableId?: string;
 }) {
   const { t } = useTranslation();
   const filling = useMediaQuery(fillMedia.replace('@media ', '')) && Boolean(fill);
   const bounded = filling || Boolean(height || maxHeight);
   const hasActions = columns.at(-1)?.field === 'actions';
-  const displayColumns = useMemo(() => columns.map((column): GridColDef<R> => {
+  const [widths, setWidths] = useState(() => tableId ? readColumnWidths(tableId) : {});
+  const [gridKey, setGridKey] = useState(0);
+  const customized = Object.keys(widths).length > 0;
+  const displayColumns = useMemo(() => columns.map((given): GridColDef<R> => {
+    // A user width replaces the default width and any flex (flex would stretch it back).
+    const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined } : given;
     if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions' };
     if (column.renderCell || (column.type && !['string', 'number'].includes(column.type))) return column;
     return {
       ...column,
       renderCell: params => <GridText value={String(params.formattedValue ?? params.value ?? '')} tabIndex={params.tabIndex} />,
     };
-  }), [columns, hasActions]);
+  }), [columns, hasActions, widths]);
+  const saveWidth = (field: string, width: number) => {
+    const next = { ...widths, [field]: Math.round(width) };
+    setWidths(next);
+    if (tableId) writeColumnWidths(tableId, next);
+  };
+  const resetWidths = () => { setWidths({}); if (tableId) writeColumnWidths(tableId, undefined); setGridKey(k => k + 1); };
   const loading = Boolean(props.loading);
   const failed = Boolean(error) && !loading;
   const onPage = props.onPaginationModelChange;
@@ -46,7 +61,7 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   return (
     <Paper data-fill-grow={fill ? '' : undefined}
       sx={{ position: 'relative', overflow: 'hidden', ...(height && { width: '100%', minWidth: 0, height }), '& .MuiDataGrid-root': { border: 0 }, ...(bounded && { display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, maxHeight }) }}>
-      <DataGrid
+      <DataGrid key={gridKey}
         autoHeight={!bounded}
         columns={displayColumns}
         columnBufferPx={hasActions ? columns.reduce((width, column) => width + Math.max(column.width ?? 100, column.minWidth ?? 0), 0) : undefined}
@@ -87,6 +102,7 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
         paginationModel={props.paginationModel && shownModel.current}
         // Locked while a page is loading (keyboard included), so clicks cannot queue up page changes.
         onPaginationModelChange={onPage && ((m, d) => { if (!loading) onPage(m, d); })}
+        onColumnWidthChange={(params, event, details) => { if (tableId) saveWidth(params.colDef.field, params.width); props.onColumnWidthChange?.(params, event, details); }}
       />
       {loading && (
         // Previous rows stay visible under a light veil between the column headers (40px) and the pagination footer.
@@ -95,6 +111,11 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
             display: 'grid', placeItems: 'center', bgcolor: 'rgba(255, 255, 255, 0.6)' }}>
           <CircularProgress size={32} thickness={4} disableShrink />
         </Box>
+      )}
+      {tableId && customized && !props.hideFooter && (
+        // Left side of the pagination footer, which list tables leave empty.
+        <Button size="small" startIcon={<RestartAlt fontSize="small" />} onClick={resetWidths}
+          sx={{ position: 'absolute', left: 8, bottom: 10, zIndex: 3, color: 'text.secondary' }}>{t('common.resetColumnWidths')}</Button>
       )}
     </Paper>
   );

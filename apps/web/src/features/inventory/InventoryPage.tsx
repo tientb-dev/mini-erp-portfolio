@@ -32,7 +32,7 @@ export function InventoryPage() {
       <PageHeader title={t('nav.inventory')} />
       <Stack spacing={2}>
         <ErrorAlert error={inventory.error} />
-        <DataTable
+        <DataTable tableId="inventory"
           rows={inventory.data ?? []} columns={columns} loading={inventory.isLoading} emptyHint={t('inventory.empty')}
           sx={{ '& .qty-available': { fontWeight: 600 } }}
         />

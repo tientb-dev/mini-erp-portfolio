@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ExpandCollapseAll } from '../../shared/components/ExpandCollapseAll';
 import { useTranslation } from 'react-i18next';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Button, Checkbox, Chip, IconButton, ListSubheader, MenuItem, Stack, TextField, Tooltip, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Box, Button, Checkbox, Chip, ListSubheader, MenuItem, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
-import UnfoldLess from '@mui/icons-material/UnfoldLess';
-import UnfoldMore from '@mui/icons-material/UnfoldMore';
 import WarningAmber from '@mui/icons-material/WarningAmberOutlined';
 import { FilterToolbar, StickyPanelHeader } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
@@ -106,12 +105,8 @@ export function PermissionEditor({ catalog, selected, scopes, missing, readOnly,
             </Button>
           </Tooltip>}
           <Box sx={{ flex: 1 }} />
-          <Stack direction="row">
-            {([['expandAll', UnfoldMore, groups.map(g => g.module)], ['collapseAll', UnfoldLess, []]] as const).map(([key, Icon, open]) =>
-              <Tooltip key={key} title={t(`roles.${key}`)}>
-                <IconButton aria-label={t(`roles.${key}`)} onClick={() => onViewChange({ ...view, open: [...open] })}><Icon fontSize="small" /></IconButton>
-              </Tooltip>)}
-          </Stack>
+          <ExpandCollapseAll expandLabel={t('roles.expandAll')} collapseLabel={t('roles.collapseAll')} disabled={!groups.length}
+            onExpand={() => onViewChange({ ...view, open: groups.map(g => g.module) })} onCollapse={() => onViewChange({ ...view, open: [] })} />
         </FilterToolbar>
         {system && <Typography variant="body2" color="text.secondary">{t('roles.systemPermissions')}</Typography>}
       </StickyPanelHeader>

@@ -10,6 +10,7 @@
     "migration:revert": "pnpm typeorm migration:revert",
     "seed": "ts-node src/database/seed.ts",
     "seed:demo": "ts-node src/database/seed-demo.ts",
+    "seed:catalog": "ts-node src/database/seed-catalog.ts",
     "seed:test-fixture": "ts-node src/database/test-fixture.ts",
     "test": "jest"
   },

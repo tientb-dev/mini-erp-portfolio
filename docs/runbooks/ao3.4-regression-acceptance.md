@@ -43,7 +43,7 @@ Bộ test API bao phủ nghiệp vụ, phân quyền, data scope, membership (BA
 
 ## Git và dữ liệu
 
-- Branch `main`, HEAD `b3df6fc`; thay đổi AO3 vẫn chưa commit (working tree), giữ nguyên các thay đổi trước AO3. BA đã duyệt; AO3 được commit qua feature branch và PR (Git closure).
+- AO3 merge vào `main` qua PR #26 (branch `feat/ao3-ui-ux-hardening`), merge commit `8fbcb43`. CI `test-build` PASS (4m42s). Các thay đổi trước AO3 (AO0.3/AO1/AO2) được commit riêng ở PR dọn baseline `chore/ao-baseline-cleanup`.
 - Automated regression chỉ dùng Test DB `mini_erp_test`. Không reset/seed/sửa Dev/UAT, không Clean Reset.
 
 **Trạng thái: CLOSED – BA ACCEPTED (2026-12-02).** AO3 đóng: 31/31 findings và AO3.4 được BA nghiệm thu; giới hạn kiểm tra và backlog ở trên được BA chấp nhận.

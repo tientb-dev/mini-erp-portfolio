@@ -66,7 +66,7 @@ export function markdown(md) {
       const head = cells(l); i += 2;
       const rows = [];
       while (i < lines.length && lines[i].startsWith('|')) rows.push(cells(lines[i++]));
-      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${
+      out.push(`<table${head.length >= 7 ? " class=\"wide\"" : ""}><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${
         rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
@@ -116,9 +116,14 @@ body { margin: 0; }
 .cover .subtitle { font-size: 18pt; font-weight: 300; }
 .cover .meta { margin-top: auto; font-size: 10.5pt; line-height: 1.8; border-top: 1px solid rgba(255,255,255,.35); padding-top: 6mm; }
 h1 { display: none; }
-h2 { font-size: 17pt; color: #1F5FC4; break-before: page; margin: 0 0 4mm; padding-bottom: 2mm; border-bottom: 2px solid #1F5FC4; }
+h2 { font-size: 17pt; color: #1F5FC4; break-after: avoid; margin: 12mm 0 4mm; padding-bottom: 2mm; border-bottom: 2px solid #1F5FC4; }
 h3 { font-size: 12.5pt; margin: 6mm 0 2mm; break-after: avoid; }
 h4 { font-size: 11pt; margin: 4mm 0 2mm; break-after: avoid; }
+/* Chapters flow on; only the TOC has its own page. A heading never ends a page: it stays with what follows. */
+h2.toc-title { break-before: page; margin-top: 0; }
+ol.toc { break-after: page; }
+h2 + *, h3 + *, h4 + * { break-before: avoid; }
+p:has(> strong:only-child) { break-after: avoid; }
 p, li { orphans: 3; widows: 3; }
 a { color: #1F5FC4; text-decoration: none; }
 code { font: 8.5pt Consolas, 'Courier New', monospace; background: #EEF2F7; padding: 0 3px; border-radius: 3px; }
@@ -129,6 +134,9 @@ thead { display: table-header-group; }
 th { background: #E8EEF6; text-align: left; font-weight: 600; }
 th, td { border: 1px solid #DCE2E9; padding: 1.6mm 2mm; vertical-align: top; }
 tr { break-inside: avoid; }
+/* Matrices: equal columns, long codes may wrap, so no column collapses to one word per line. */
+table.wide { table-layout: fixed; }
+table.wide code { overflow-wrap: anywhere; }
 blockquote { margin: 3mm 0; padding: 2mm 4mm; background: #F2F6FC; border-left: 3px solid #1F5FC4; break-inside: avoid; }
 blockquote p { margin: 1mm 0; }
 figure { margin: 4mm 0 5mm; break-inside: avoid; text-align: center; }
@@ -147,7 +155,7 @@ const document = (m, src, inner, cover = '') => `<!doctype html><html lang="${m.
 const cover = (m, date) => `<section class="cover"><div class="product">${m.product}</div><h1 style="display:block">${m.title}</h1>
 <div class="subtitle">${m.subtitle}</div><div class="meta">${m.module}<br>${m.audience}<br>${m.version} · ${date}</div></section>`;
 
-const toc = (m, entries) => `<h2 id="${slug(m.toc)}">${m.toc}</h2><ol class="toc">${entries.map((e) =>
+const toc = (m, entries) => `<h2 id="${slug(m.toc)}" class="toc-title">${m.toc}</h2><ol class="toc">${entries.map((e) =>
   `<li><a href="#${e.id}">${e.title}</a><span class="leader"></span><span class="pg">${e.page}</span></li>`).join('')}</ol>`;
 
 function browser() {

@@ -5,6 +5,7 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import WarningAmber from '@mui/icons-material/WarningAmberOutlined';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { permissionName } from './permission-names';
 import { api } from '../../services/api-client';
 import { ErrorAlert, FilterToolbar, StickyPanelHeader } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
@@ -76,7 +77,7 @@ export function EffectiveAccess({ id, pending, inactiveReason, view, onViewChang
     queryFn: () => api<EffectiveAccessSnapshot>(USERS + '/' + id + '/effective-access') });
   const data = access.data;
   const catalog = useMemo<CatalogPermission[]>(() => data ? Object.keys(data.grants).map(code => ({ code, module: data.permissionModules[code] ?? '',
-    name: data.permissionNames[code] ?? code, description: null, adminOnly: false, supportedScopes: [] })) : [], [data]);
+    name: permissionName(t, code, data.permissionNames[code]), description: null, adminOnly: false, supportedScopes: [] })) : [], [data, t]);
   const groups = useMemo(() => groupCatalog(catalog), [catalog]);
   if (!id) return <Alert severity="info">{t('scope.newUser')}</Alert>;
   // FIX03: no account or an inactive one holds nothing — the explanation alone, without search, filters or table.

@@ -4,7 +4,8 @@ import { SvgIconComponent } from '@mui/icons-material';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
 import BadgeOutlined from '@mui/icons-material/BadgeOutlined';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
-import AssignmentOutlined from '@mui/icons-material/AssignmentOutlined';
+import AssignmentReturnedOutlined from '@mui/icons-material/AssignmentReturnedOutlined';
+import AssignmentReturnOutlined from '@mui/icons-material/AssignmentReturnOutlined';
 import CategoryOutlined from '@mui/icons-material/CategoryOutlined';
 import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
@@ -13,7 +14,6 @@ import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import LocalShippingOutlined from '@mui/icons-material/LocalShippingOutlined';
 import MoveToInboxOutlined from '@mui/icons-material/MoveToInboxOutlined';
 import OutboxOutlined from '@mui/icons-material/OutboxOutlined';
-import PlaylistAddCheckOutlined from '@mui/icons-material/PlaylistAddCheckOutlined';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
@@ -39,9 +39,9 @@ export const PAGES = {
   salesContracts: [SalesContractsPage, 'SALES_CONTRACT.VIEW', DescriptionOutlined],
   purchaseRequisitions: [PurchaseRequisitionsPage, 'PR.VIEW', PlaylistAddOutlined],
   purchaseOrders: [PurchaseOrdersPage, 'PO.VIEW', ReceiptLongOutlined],
-  goodsReceiptRequests: [GoodsReceiptRequestsPage, 'GRR.VIEW', AssignmentOutlined],
+  goodsReceiptRequests: [GoodsReceiptRequestsPage, 'GRR.VIEW', AssignmentReturnedOutlined],
   goodsReceipts: [GoodsReceiptsPage, 'GR.VIEW', MoveToInboxOutlined],
-  goodsIssueRequests: [GoodsIssueRequestsPage, 'GIR.VIEW', PlaylistAddCheckOutlined],
+  goodsIssueRequests: [GoodsIssueRequestsPage, 'GIR.VIEW', AssignmentReturnOutlined],
   goodsIssues: [GoodsIssuesPage, 'GI.VIEW', OutboxOutlined],
   inventory: [InventoryPage, 'INVENTORY.VIEW', Inventory2Outlined],
   inventoryLots: [InventoryLotsPage, 'INVENTORY.VIEW', TimelineOutlined],

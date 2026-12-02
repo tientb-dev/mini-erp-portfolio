@@ -391,7 +391,8 @@ function OrgUnitDialog({ nodes, subtreeOf, unit, parentId, onClose, onSaved, onF
             <Typography variant="body2" color="text.secondary">{t('orgUnits.moveFromTo', { from: parentName(unit.parent?.id ?? null), to: parentName(value.parentId) })}</Typography>
           </Stack> },
           { key: 'branch', title: t('orgUnits.moveBranch'), content: <Typography variant="body2" data-move-branch>
-            {t('orgUnits.moveBranchCounts', { units: branch.size - 1, members: [...branch].reduce((sum, id) => sum + (nodes.find(n => n.id === id)?.memberCount ?? 0), 0) })}
+            {t('orgUnits.moveBranchCounts', { units: t('orgUnits.moveBranchUnits', { count: branch.size - 1 }),
+              members: t('orgUnits.moveBranchMembers', { count: [...branch].reduce((sum, id) => sum + (nodes.find(n => n.id === id)?.memberCount ?? 0), 0) }) })}
           </Typography> },
         ]}
         submitLabel={t('orgUnits.moveConfirm')} submitAction="confirm" pending={save.isPending}

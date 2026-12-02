@@ -30,6 +30,7 @@ export const tokens = {
   border: '#DCE2E9',
   borderStrong: '#B9C3CF',
   sidebarWidth: 240,
+  sidebarMiniWidth: 64,
   /** Control heights: desktop 36 (buttons) / 40 (inputs); touch targets at least 44. */
   control: 36,
   input: 40,

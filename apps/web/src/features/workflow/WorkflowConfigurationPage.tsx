@@ -8,6 +8,7 @@ import TaskAlt from '@mui/icons-material/TaskAltOutlined';
 import WarningAmber from '@mui/icons-material/WarningAmberOutlined';
 import { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { permissionName } from '../administration';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { GridText } from '../../shared/components/GridText';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
@@ -27,6 +28,8 @@ const root = '/admin/workflow-groups';
 type Kind = 'ROLE' | 'USER';
 type Member = PersonOption & { kind: Kind };
 interface Group { id: number; code: string; name: string; documentType: string; processPermission: string; version: number }
+/** Fixed system group name in the current language; the API name is the fallback. */
+const groupName = (t: TFunction, group: Pick<Group, 'code' | 'name'>) => t(`workflowConfig.groups.${group.code}`, { defaultValue: group.name });
 interface GroupDetail extends Group { members: Member[] }
 interface Candidate {
   id: number; employeeCode: string; fullName: string; eligible: boolean; reasonCodes: string[];
@@ -80,7 +83,7 @@ export function WorkflowConfigurationPage() {
           <Typography variant="subtitle1">{t('workflowConfig.steps')}</Typography>
           <DataTable rows={rows} hideFooter getRowHeight={() => 'auto'} disableColumnSorting
             sx={{ '& .MuiDataGrid-cell': { py: 1 } }} columns={[
-              { field: 'name', headerName: t('workflowConfig.colStep'), width: 230 },
+              { field: 'name', headerName: t('workflowConfig.colStep'), width: 230, valueGetter: (_v, row) => groupName(t, row) },
               { field: 'members', headerName: t('workflowConfig.colMembers'), flex: 1, minWidth: 260,
                 renderCell: ({ row }) => <MembersCell group={row} /> },
               { field: 'candidates', headerName: t('workflowConfig.colCandidates'), width: 190,
@@ -124,7 +127,7 @@ function GroupNode({ group, done }: { group: Group; done?: boolean }) {
   const { t } = useTranslation();
   const detail = useGroupDetail(group);
   const members = detail.data?.members;
-  return <FlowNode icon={done ? <TaskAlt /> : <Groups />} tone={done ? 'success' : 'primary'} title={group.name}
+  return <FlowNode icon={done ? <TaskAlt /> : <Groups />} tone={done ? 'success' : 'primary'} title={groupName(t, group)}
     subtitle={members ? members.map(member => member.name).join(', ') || t('workflowConfig.noMembers') : '…'} />;
 }
 
@@ -158,7 +161,7 @@ function CandidatesLink({ group, onOpen }: { group: Group; onOpen: () => void })
   if (!count.data) return <Typography variant="body2">…</Typography>;
   return <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
     {!count.data.total && <WarningAmber color="warning" fontSize="small" />}
-    <Link component="button" type="button" variant="body2" onClick={onOpen}>{t('workflowConfig.candidatesLink', { n: count.data.total })}</Link>
+    <Link component="button" type="button" variant="body2" onClick={onOpen}>{t('workflowConfig.candidatesLink', { count: count.data.total })}</Link>
   </Stack>;
 }
 
@@ -199,7 +202,7 @@ function GroupEditor({ initial, path, onClose, onResult }: {
       void qc.invalidateQueries({ queryKey: ['workflow-groups'], predicate: query => query.queryKey[2] !== 'preview' });
       void qc.invalidateQueries({ queryKey: ['people-picker'] });
       onClose();
-      onResult({ success: true, title: t('workflowConfig.saved'), message: base.name });
+      onResult({ success: true, title: t('workflowConfig.saved'), message: groupName(t, base) });
     } });
   const reload = useMutation({ mutationFn: () => api<GroupDetail>(path), onSuccess: value => {
     const removedKeys = new Set(removed.map(key));
@@ -213,8 +216,8 @@ function GroupEditor({ initial, path, onClose, onResult }: {
       pending={save.isPending} canSubmit={dirty && !conflict && !reload.isPending && candidates.isSuccess && !candidates.isFetching} error={reload.error ?? (conflict ? null : save.error)} onClose={onClose}
       onSubmit={() => setConfirm(true)}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-      <ReadOnlyField label={t('workflowConfig.groupName')} value={base.name} />
-      <ReadOnlyField label={t('workflowConfig.requiredPermission')} value={t(`workflowConfig.permissions.${base.processPermission.replace(".", "_")}`, { defaultValue: '—' })} />
+      <ReadOnlyField label={t('workflowConfig.groupName')} value={groupName(t, base)} />
+      <ReadOnlyField label={t('workflowConfig.requiredPermission')} value={permissionName(t, base.processPermission)} />
       </Stack>
       {conflict && <ConflictAlert onReload={() => reload.mutate()} pending={reload.isPending} />}
       {reconciled && !conflict && <Alert severity="info">{t('workflowConfig.reconciled')}</Alert>}
@@ -248,7 +251,7 @@ function GroupEditor({ initial, path, onClose, onResult }: {
       map={row => row} selectedIds={members.filter(m => m.kind === picker).map(m => m.id)} onClose={() => setPicker(undefined)}
       onConfirm={items => { setMembers(current => [...current, ...items.map(item => ({ ...item, kind: picker }))]);
         setPicker(undefined); }} />}
-    {confirm && <FormDialog title={t('workflowConfig.confirmTitle')} description={base.name} submitLabel={t('common.confirm')}
+    {confirm && <FormDialog title={t('workflowConfig.confirmTitle')} description={groupName(t, base)} submitLabel={t('common.confirm')}
       error={null} pending={save.isPending} canSubmit={!conflict && !candidates.isFetching} pageGuardsNavigation onClose={() => setConfirm(false)} onSubmit={() => save.mutate()}>
       <Typography>{t('workflowConfig.changeSummary', { added: added.length, removed: removed.length })}</Typography>
       {added.map(member => <Typography key={key(member)}>{t('workflowConfig.addedItem', { member: memberName(t, member) })}</Typography>)}
@@ -277,7 +280,7 @@ function CandidatesDialog({ group, path, onClose }: { group: Group; path: string
   if (status !== 'ALL') params.set('status', status);
   const candidates = useCandidates(path, undefined, params);
   // Compact header: group, then the totals on one line.
-  return <FormDialog title={t('workflowConfig.candidatesTitle')} description={[group.name, candidates.data && t('workflowConfig.eligibleSummary',
+  return <FormDialog title={t('workflowConfig.candidatesTitle')} description={[groupName(t, group), candidates.data && t('workflowConfig.eligibleSummary',
       { eligible: candidates.data.eligibleTotal, ineligible: candidates.data.ineligibleTotal })].filter(Boolean).join(' · ')}
     width={960} closeLabel={t('common.close')} error={null} pending={false} canSubmit={false}
     pageGuardsNavigation onClose={onClose} onSubmit={() => undefined}>
@@ -320,7 +323,7 @@ function GroupHistory({ group, path, onClose }: { group: Group; path: string; on
     return { ...entry, metadata: { added, removed, before: { version: (before as { version?: number })?.version },
       after: { version: (after as { version?: number })?.version } } };
   });
-  return <FormDialog title={t('workflowConfig.historyTitle')} description={group.name} width={920} closeLabel={t('common.close')}
+  return <FormDialog title={t('workflowConfig.historyTitle')} description={groupName(t, group)} width={920} closeLabel={t('common.close')}
     error={history.error} pending={false} canSubmit={false} onClose={onClose} onSubmit={() => undefined}>
     {history.isFetching && <CircularProgress size={24} />}
     <ActivityHistoryTable entries={entries} withSeconds actionLabel={() => t('workflowConfig.historyAction')}

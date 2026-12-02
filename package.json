@@ -13,6 +13,7 @@
     "seed:catalog": "pnpm --filter api seed:catalog",
     "seed:test-fixture": "pnpm --filter api seed:test-fixture",
     "test": "pnpm -r test",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "docs:pdf": "node docs/user-guides/tools/build-pdf.mjs"
   }
 }

@@ -5,7 +5,8 @@ import { statusTones, StatusTone } from '../../config/theme';
 export function StatusChip({ label, tone, prominent }: { label: string; tone: StatusTone; prominent?: boolean }) {
   const c = statusTones[tone];
   return <Chip size="small" label={label} sx={{ color: c.fg, bgcolor: c.bg, fontWeight: 600, borderRadius: 1,
-    ...(prominent && { height: 30, fontSize: 14, '& .MuiChip-label': { px: 1.5 } }) }} />;
+    // Document header badge (AO3.3 F30): 28px, 14px/600, 12px sides, 6px radius.
+    ...(prominent && { height: 28, fontSize: 14, borderRadius: '6px', '& .MuiChip-label': { px: '12px' } }) }} />;
 }
 
 /** approval_status → tone (03 §6). Labels come from i18n `status.*`. */

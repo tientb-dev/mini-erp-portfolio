@@ -55,10 +55,12 @@ export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => v
     ...(source === 'main' ? [{ field: 'brand', headerName: t('prPhase.brand'), minWidth: 150, flex: 1 }, { field: 'uom', headerName: t('product.uom'), width: 140 }]
       : [{ field: 'description', headerName: t('prPhase.description'), minWidth: 215, flex: 2 }]),
   ];
-  return <Dialog open onClose={onClose} aria-labelledby="product-picker-heading" maxWidth={false} slotProps={{ paper: { sx: { width: 1100, maxWidth: '95vw', m: 1 } } }}>
+  return <Dialog open onClose={onClose} aria-labelledby="product-picker-heading" maxWidth={false}
+    // AO3.2 F28: the dialog keeps one size across tabs, search, filters and pages; only the table area scrolls.
+    slotProps={{ paper: { sx: { width: 1100, maxWidth: '95vw', height: 'min(760px, calc(100dvh - 16px))', m: 1, display: 'flex', flexDirection: 'column' } } }}>
     <DialogHeading id="product-picker-heading" onClose={onClose}>{t('prPhase.picker')}</DialogHeading>
-    <DialogContent>
-      <Tabs value={source} onChange={(_, value: Source) => setSource(value)} sx={{ mb: 1 }}>
+    <DialogContent sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+      <Tabs value={source} onChange={(_, value: Source) => setSource(value)} sx={{ mb: 1, flexShrink: 0 }}>
         <Tab value="main" label={t('prPhase.main')} /><Tab value="temporary" label={t('prPhase.temporary')} />
       </Tabs>
       <FilterToolbar onRefresh={() => {
@@ -73,9 +75,9 @@ export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => v
           {brands.data?.map(b => <MenuItem key={b.id} value={String(b.id)}>{b.name}</MenuItem>)}
         </TextField>}
       </FilterToolbar>
-      <Box sx={{ mt: 1.5, '& .MuiDataGrid-root': { height: 'min(48vh, 510px)' } }}>
+      <Box sx={{ mt: 1.5, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <DataTable columns={columns} rows={items} rowCount={rows.data?.total ?? 0} loading={rows.isFetching || q !== f.q}
-          error={rows.error} getRowClassName={({ row }) => picked.has(keyOf(source, row.id)) ? 'common-grid-selected' : ''} maxHeight="min(48vh, 510px)" paginationMode="server" sortingMode="server"
+          error={rows.error} getRowClassName={({ row }) => picked.has(keyOf(source, row.id)) ? 'common-grid-selected' : ''} height="100%" paginationMode="server" sortingMode="server"
           paginationModel={f.page} sortModel={f.sort} onPaginationModelChange={page => change({ page })}
           onSortModelChange={sort => change({ sort, page: { ...f.page, page: 0 } })} />
       </Box>

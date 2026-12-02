@@ -46,6 +46,7 @@ export const fillMedia = '@media (min-width: 600px) and (min-height: 700px)';
 /** Tones used by status chips; one meaning per tone across all documents (03 §6). */
 export const statusTones = {
   neutral: { fg: '#475467', bg: '#EEF1F5' }, // Nháp
+  info: { fg: '#1F5FC4', bg: '#E6EEFB' }, // Đang khởi tạo (bước PR)
   pending: { fg: '#8A5300', bg: '#FFF1D6' }, // Chờ duyệt / chờ xác nhận
   success: { fg: '#1F6B3F', bg: '#E3F3E8' }, // Đã chốt / Đã duyệt
   danger: { fg: '#B42318', bg: '#FDE7E5' }, // Bị từ chối / lỗi
@@ -114,7 +115,8 @@ function build(locale: 'vi' | 'en'): Theme {
               '&.Mui-disabled': { backgroundColor: tokens.surfaceAlt },
             },
             input: { paddingBlock: 9.5, paddingInline: 12 },
-            multiline: { paddingBlock: 9.5, paddingInline: 12 },
+            // Text starts at the top of a textarea, never vertically centred (AO3.2 F14).
+            multiline: { paddingBlock: 9.5, paddingInline: 12, alignItems: 'flex-start' },
           },
         },
         MuiInputLabel: {
@@ -130,6 +132,9 @@ function build(locale: 'vi' | 'en'): Theme {
             },
           },
         },
+        // AO3.2 F14: Autocomplete text sits at the same 12px inset and 40px height as TextField/Select.
+        MuiAutocomplete: { styleOverrides: { inputRoot: { '&.MuiInputBase-sizeSmall:not(.MuiInputBase-multiline)': { paddingBlock: 0, paddingLeft: 12 },
+          '& .MuiAutocomplete-input.MuiInputBase-inputSizeSmall': { paddingBlock: 9.5, paddingLeft: 0 } } } },
         MuiFormHelperText: { styleOverrides: { root: { marginInline: 0, marginTop: 4, fontSize: '0.75rem' } } },
         MuiMenuItem: { styleOverrides: { root: { fontSize: '0.875rem', minHeight: 36 } } },
         MuiChip: { styleOverrides: { root: { borderRadius: 6, height: 24, fontWeight: 600, fontSize: '0.75rem' }, label: { paddingInline: 8 } } },

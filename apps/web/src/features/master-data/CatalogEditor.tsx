@@ -31,6 +31,9 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const [editing, setEditing] = useState(!entry || Boolean(initiallyEditing));
   const [discard, setDiscard] = useState(false);
   const [fields, setFields] = useState<Partial<Record<FieldKey, string>>>({});
+  // FE-VALIDATION-001 / AO3.2 F08: a field shows its error after it was left (blur) or after Save, then follows each change.
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [picker, setPicker] = useState(false);
   const [changedSuppliers, setChangedSuppliers] = useState<Entry[]>();
   const formId = useId();
@@ -91,6 +94,8 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const resetEditor = () => {
     setEditing(false);
     setFields({});
+    setTouched({});
+    setSubmitted(false);
     setPicker(false);
     setChangedSuppliers(undefined);
     setDiscard(false);
@@ -127,7 +132,7 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
     const locked = !editing || (catalog.key === 'products' && entry?.isUsed && ['name', 'partNumber', 'unitOfMeasureId'].includes(field))
       || (field === 'isSerialTracked' && entry?.isStockUsed) || (field === 'exchangeRate' && vnd)
       || (field === 'code' && entry?.code === 'VND' && catalog.key === 'currencies');
-    const issue = editing ? (apiField === field ? save.error?.message : raw !== '' || fields[field] !== undefined ? fieldErrors[field] : undefined) : undefined;
+    const issue = editing ? (apiField === field ? save.error?.message : submitted || touched[field] ? fieldErrors[field] : undefined) : undefined;
     const fixed = field === 'exchangeRate' && vnd ? '1' : raw;
     const shown = !editing && (field === 'exchangeRate' || field === 'rate') && fixed ? displayDecimal(fixed, i18n.language) : fixed;
     const fieldLabel = catalog.key === 'dossierTypes' && (field === 'code' || field === 'name')
@@ -136,13 +141,14 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
       : options ? options.find(item => String(item.id) === shown)?.name ?? '' : shown;
     return (
       <DocumentFormCell key={field} span={span}>
-        {!editing ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
+        {/* View, and immutable fields in Edit (used product, VND rate, stock-used serial flag): read-only, not disabled (AO3.2 F27). */}
+        {locked ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
           minRows={field === 'description' ? 2 : undefined} /> : <TextField fullWidth size="small" label={fieldLabel}
           value={select && !booleans.has(field) && !options?.some(item => String(item.id) === shown) ? '' : shown}
-          disabled={pending || Boolean(select && (locked || integers.has(field) && !options))}
-          slotProps={{ input: select ? undefined : { readOnly: Boolean(locked) }, htmlInput: { inputMode: field === 'decimalPlaces' ? 'numeric' : ['rate', 'exchangeRate'].includes(field) ? 'decimal' : undefined } }}
+          disabled={pending || Boolean(select && integers.has(field) && !options)}
+          slotProps={{ htmlInput: { inputMode: field === 'decimalPlaces' ? 'numeric' : ['rate', 'exchangeRate'].includes(field) ? 'decimal' : undefined } }}
           select={select} required={editing && field !== 'description'} multiline={field === 'description'} minRows={field === 'description' ? 2 : undefined}
-          error={Boolean(issue)} helperText={issue} onChange={event => {
+          error={Boolean(issue)} helperText={issue} onBlur={() => setTouched(previous => ({ ...previous, [field]: true }))} onChange={event => {
             const raw = event.target.value;
             setFields({ ...fields, [field]: field === 'rate' || field === 'exchangeRate' ? raw.replace(',', '.') : raw }); save.reset();
           }}>
@@ -191,29 +197,36 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   </DocumentFormGrid>;
   const error = brands.error ?? uoms.error;
   const action = editing ? t(entry ? 'doc.saveEdit' : 'prCatalog.save') : canEdit ? t('master.editAction') : undefined;
-  const submit = () => { if (editing) save.mutate(); else if (canEdit) setEditing(true); };
+  const submit = () => {
+    if (!editing) { if (canEdit) setEditing(true); return; }
+    // Save validates everything first and moves to the first invalid field.
+    if (!submitReady) { setSubmitted(true); requestAnimationFrame(() => document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); return; }
+    save.mutate();
+  };
   const guard = router && <RouteDiscardGuard dirty={dirty} pending={pending} allowNavigation={() => allowNavigation.current} />;
   if (!catalog.fullPage) return <>
     {!showingResult && <FormDialog pageGuardsNavigation title={editorTitle} submitLabel={action}
       submitAction={editing ? 'save' : 'edit'} closeLabel={!editing ? t('common.close') : undefined}
-      error={error} pending={pending} canSubmit={!editing || submitReady} onSubmit={submit} onClose={cancel} dirty={dirty}>
+      error={error} pending={pending} canSubmit onSubmit={submit} onClose={cancel} dirty={dirty}>
       {fieldsContent}
     </FormDialog>}
     {guard}
   </>;
 
   const maybeCancel = () => { if (!pending) dirty ? setDiscard(true) : cancel(); };
-  const crumbs = <PageBreadcrumbs items={[{ label: t('nav.masterData') }, { label: title },
-    { label: entry ? entryCode(entry) : editorTitle }]} />;
+  // List crumb goes through the same dirty guard as Back; the object crumb stays the same in View and Edit (AO3.2 F25).
+  const toList = () => { if (pending) return; if (dirty) setDiscard(true); else { allowNavigation.current = true; close(); } };
+  const crumbs = <PageBreadcrumbs items={[{ label: t('nav.masterData') }, { label: title, onClick: toList },
+    { label: entry ? entryCode(entry) : t('common.createNew') }]} />;
   return <>
     <DetailPageLayout title={editorTitle} breadcrumbs={crumbs} onBack={maybeCancel} backLabel={t('common.back')} naturalFlow error={error}
       footer={editing ? <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <ActionButton action="cancel" disabled={pending} onClick={maybeCancel}>{t('common.cancel')}</ActionButton>
-        <ActionButton action="save" type="submit" form={formId} disabled={pending || !submitReady}>{action}</ActionButton>
+        <ActionButton action="save" type="submit" form={formId} disabled={pending}>{action}</ActionButton>
       </Stack> : canEdit && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <ActionButton action="edit" onClick={submit}>{t('master.editAction')}</ActionButton>
       </Stack>}>
-      <Stack id={formId} component="form" spacing={2} onSubmit={event => { event.preventDefault(); if (submitReady && !pending) submit(); }}>
+      <Stack id={formId} component="form" spacing={2} onSubmit={event => { event.preventDefault(); if (!pending) submit(); }}>
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1.5}><Typography variant="h2">{t('master.general')}</Typography>{fieldsContent}</Stack>
         </Paper>

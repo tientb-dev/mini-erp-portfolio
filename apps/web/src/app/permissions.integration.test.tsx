@@ -32,6 +32,16 @@ function renderApp(url: string) {
   return router;
 }
 const nav = () => screen.getByRole('navigation', { name: 'Điều hướng chính' });
+/** AO3.2 F07: System pages are in the header dropdown; returns the menu item, or null when it (or the whole group) is hidden. */
+const systemItem = (name: string) => {
+  const button = screen.queryByRole('button', { name: 'Hệ thống' });
+  if (!button) return null;
+  fireEvent.click(button);
+  const menu = screen.getByRole('menu', { name: 'Hệ thống' });
+  const item = within(menu).queryByRole('menuitem', { name });
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  return item;
+};
 
 // A desktop viewport, so AppShell renders the permanent sidebar.
 const realMatchMedia = window.matchMedia;
@@ -47,15 +57,15 @@ describe('Effective permissions in the running app', () => {
     backend([permission]);
     renderApp('/workflow-configuration');
     expect(await screen.findByRole('heading', { name: 'Cấu hình quy trình' })).toBeTruthy();
-    expect(within(nav()).getByRole('link', { name: 'Cấu hình quy trình' })).toBeTruthy();
+    expect(systemItem('Cấu hình quy trình')).toBeTruthy();
   });
 
   it('guards the direct workflow configuration route without either configure permission', async () => {
     token.set('t1');
     backend(['PR.VIEW', 'SALES_CONTRACT.VIEW']);
     renderApp('/workflow-configuration');
-    expect(await screen.findByText(/Không tìm thấy/)).toBeTruthy();
-    expect(within(nav()).queryByRole('link', { name: 'Cấu hình quy trình' })).toBeNull();
+    expect(await screen.findByText('Không có quyền truy cập')).toBeTruthy();
+    expect(systemItem('Cấu hình quy trình')).toBeNull();
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/admin/workflow-groups'))).toBe(false);
   });
 
@@ -64,22 +74,22 @@ describe('Effective permissions in the running app', () => {
     const state = backend(['ROLE.VIEW', 'ROLE.MANAGE']);
     renderApp('/roles');
     expect(await screen.findByRole('link', { name: 'SALES' })).toBeTruthy();
-    expect(within(nav()).getByRole('link', { name: 'Vai trò & Phân quyền' })).toBeTruthy();
+    expect(systemItem('Vai trò & Phân quyền')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Thêm vai trò' })).toBeTruthy();
 
     // ROLE.MANAGE revoked elsewhere: the window regains focus and the identity is read again.
     state.permissions = ['ROLE.VIEW'];
     await act(async () => { window.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Thêm vai trò' })).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Sửa SALES' })).toBeNull();
-    expect(within(nav()).getByRole('link', { name: 'Vai trò & Phân quyền' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa SALES' })).toBeNull();
+    expect(systemItem('Vai trò & Phân quyền')).toBeTruthy();
 
     // ROLE.VIEW revoked too: the next call is refused (403); the app re-reads /auth/me instead of signing out.
     state.permissions = [];
     const meBefore = state.meCalls;
     fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
-    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Vai trò & Phân quyền' })).toBeNull());
-    expect(await screen.findByText('Không tìm thấy trang hoặc bạn không có quyền truy cập.')).toBeTruthy();
+    expect(await screen.findByText('Không có quyền truy cập')).toBeTruthy();
+    expect(systemItem('Vai trò & Phân quyền')).toBeNull();
     expect(token.get()).toBe('t1');
     expect(screen.queryByRole('heading', { name: 'Đăng nhập' })).toBeNull();
     // No request or redirect loop.

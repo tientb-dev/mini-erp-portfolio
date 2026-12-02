@@ -286,8 +286,8 @@ export class UserAdminService {
     }
     if (input.memberships) {
       const changes = await saveMemberships(m, userId, actor.id, input.memberships);
+      // AO3.1 F02 (BA-N-11 revised): an administrator may change their own memberships and warehouses.
       if (changes) {
-        deny();
         await audit(m, userId, 'MEMBERSHIPS_CHANGED', actor.id, { ...changes });
         changed = true;
       }
@@ -299,7 +299,6 @@ export class UserAdminService {
       const added = next.filter(w => !current.includes(w));
       const removed = current.filter(w => !next.includes(w));
       if (added.length || removed.length) {
-        deny();
         const found: { id: number; code: string; name: string; is_active: boolean }[] = await m.query(
           'SELECT id, code, name, is_active FROM warehouses WHERE id = ANY($1) ORDER BY code', [[...added, ...removed]]);
         if (added.some(w => !found.some(r => r.id === w))) throw new BusinessError('UNKNOWN_WAREHOUSE', 'Select existing warehouses');

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { api, ApiError } from '../../services/api-client';
-import { ActionResultDialog, DetailPageLayout, DetailTabs, ErrorAlert, ImpactConfirmDialog } from '../../shared/components';
+import { ActionResultDialog, DetailPageLayout, PageBreadcrumbs, DetailTabs, ErrorAlert, ImpactConfirmDialog } from '../../shared/components';
 import type { ImpactSection } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
@@ -79,6 +79,11 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
   useEffect(() => {
     if (created && !editing) navigate(`/users/${created.id}`, { replace: true, state: { listSearch: backTo.replace(/^\/users/, ''), userResult: created.result } });
   }, [created, editing, navigate, backTo]);
+  // AO3.2 F12: an edit opened from the list returns to that list (filters, sort, page) with the result.
+  const [returning, setReturning] = useState<ActionResult>();
+  useEffect(() => {
+    if (returning && !editing) navigate(backTo, { replace: true, state: { listResult: returning } });
+  }, [returning, editing, navigate, backTo]);
   const history = useUserHistory(id, loaded?.version, tab === 'history' && Boolean(loaded));
   const value = draft ?? initial;
   const changed = value && initial ? {
@@ -114,12 +119,14 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
       await refresh();
       await qc.invalidateQueries({ queryKey: userKey(saved) });
       await qc.invalidateQueries({ queryKey: ['/admin/roles'] });
+      // AO3.1 F02: my own units/warehouses change my effective scope; refresh identity (warehouses, menus).
+      if (self) await qc.invalidateQueries({ queryKey: ['me'] });
       setDraft(undefined);
       setEditing(false);
       setSubmitted(false);
       setTouched({});
       const done: ActionResult = { success: true, title: t(creating ? 'users.created' : 'users.saved'), message: `${value!.employeeCode.trim()} · ${value!.fullName.trim()}` };
-      if (creating) setCreated({ id: saved, result: done }); else setResult(done);
+      if (creating) setCreated({ id: saved, result: done }); else if (startEditing) setReturning(done); else setResult(done);
     },
     onError: error => {
       setConfirmSave(false);
@@ -201,6 +208,7 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
   return (
     <>
       <DetailPageLayout title={title} documentNumber={creating ? undefined : loaded?.employeeCode} backTo={backTo}
+        breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.system') }, { label: t('nav.users'), to: backTo }, { label: creating ? t('common.createNew') : loaded?.employeeCode ?? '' }]} />}
         // F35: employment and sign-in account are two statuses, both in the header.
         status={loaded && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <EmploymentChip status={loaded.employmentStatus} prominent />
@@ -213,13 +221,13 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
             <AccountTab {...tabProps} /> },
           { key: 'org', label: t('users.tabOrg'), content:
             <OrgTab employee={loaded ?? { id: 0, employeeCode: value.employeeCode, fullName: value.fullName }} memberships={value.memberships}
-              readOnly={relationsLocked} self={self} onChange={memberships => update({ memberships })} /> },
+              readOnly={!editing} self={self} onChange={memberships => update({ memberships })} /> },
           { key: 'roles', label: t('users.tabRoles'), content:
             <RefListTab kind="roles" items={value.roles} readOnly={relationsLocked} self={self} onChange={roles => update({ roles })}
               blockedReason={(creating ? !value.withAccount : !loaded?.username) ? t('users.rolesNeedAccount') : undefined}
               blockedAction={{ label: t('users.goToAccount'), onClick: () => setTab('account') }} /> },
           { key: 'warehouses', label: t('users.tabWarehouses'), content:
-            <RefListTab kind="warehouses" items={value.warehouses} readOnly={relationsLocked} self={self} onChange={warehouses => update({ warehouses })} /> },
+            <RefListTab kind="warehouses" items={value.warehouses} readOnly={!editing} self={self} onChange={warehouses => update({ warehouses })} /> },
           { key: 'access', label: t('users.tabAccess'), content:
             <EffectiveAccess id={id} view={accessView} onViewChange={setAccessView} pending={editing && Boolean(changed?.roles || changed?.memberships || changed?.warehouses)}
               inactiveReason={!loaded ? undefined : !loaded.username ? t('users.accessNoAccount') : !loaded.accountActive ? t('users.accessAccountInactive') : undefined} /> },

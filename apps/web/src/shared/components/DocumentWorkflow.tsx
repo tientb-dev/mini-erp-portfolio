@@ -5,7 +5,7 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import Close from '@mui/icons-material/Close';
 import { useTranslation } from 'react-i18next';
 
-export type WorkflowStepState = 'completed' | 'pending' | 'future' | 'rejected';
+export type WorkflowStepState = 'creating' | 'completed' | 'pending' | 'future' | 'rejected';
 
 interface WorkflowStep {
   key: string;
@@ -18,7 +18,8 @@ interface WorkflowStep {
 
 const marks = {
   completed: { color: '#2E7D32', icon: <Check /> },
-  pending: { color: '#1F5FC4', icon: <MoreHoriz /> },
+  creating: { color: '#1F5FC4', icon: <MoreHoriz /> },
+  pending: { color: '#D08A00', icon: <MoreHoriz /> },
   future: { color: '#8793A5', icon: null },
   rejected: { color: '#D32F2F', icon: <Close /> },
 };
@@ -28,7 +29,7 @@ export function DocumentWorkflowStepper({ steps, caption }: { steps: Pick<Workfl
   return (
     <Stack sx={{ minHeight: 92, justifyContent: 'center', position: 'relative' }}>
       {caption && <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'flex-end', pr: 1 }}>{caption}</Typography>}
-      <Stepper activeStep={steps.findIndex(step => step.state === 'pending')} alternativeLabel sx={{
+      <Stepper activeStep={steps.findIndex(step => step.state === 'pending' || step.state === 'creating')} alternativeLabel sx={{
         '& .MuiStepConnector-root': { top: 18, left: 'calc(-50% + 24px)', right: 'calc(50% + 24px)' },
         '& .MuiStepConnector-line': { borderTopWidth: 2 },
         '& .MuiStepLabel-label.MuiStepLabel-alternativeLabel': { mt: 1, fontSize: 14 },
@@ -60,7 +61,9 @@ export function DocumentWorkflowNodes({ steps, compact }: { steps: WorkflowStep[
           <Typography sx={{ fontSize: 16, fontWeight: 600, mb: compact ? 0.75 : 1.5 }}>{step.label}</Typography>
           <Stack spacing={compact ? 0.5 : 1.5} sx={{ flexGrow: 1 }}>{step.details}</Stack>
           {(hasActions || step.status) && <Stack direction="row" useFlexGap spacing={0.5}
-            sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', minHeight: hasActions ? 36 : undefined }}>
+            sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', minHeight: hasActions ? 36 : undefined,
+              // AO3.3 F30: step-card badge 26px, 13px/600, 10px sides, 6px radius; scoped here (DataTable chips stay 24px).
+              '& > .MuiChip-root': { height: 26, fontSize: 13, fontWeight: 600, borderRadius: '6px', '& .MuiChip-label': { px: '10px' } } }}>
             {step.status}
             {step.action && <Box sx={{ ml: 'auto', '& .MuiButton-root': { minHeight: 32 } }}>{step.action}</Box>}
           </Stack>}

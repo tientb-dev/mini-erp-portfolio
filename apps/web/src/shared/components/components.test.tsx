@@ -7,6 +7,7 @@ import { DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog, Lis
 import { ActionResultDialog } from './ActionResultDialog';
 import { DocumentWorkflowStepper } from './DocumentWorkflow';
 import { ActionButton } from './ActionButton';
+import { ApiError } from '../../services/api-client';
 
 it('maps common dialog buttons to semantic icons including disabled actions', () => {
   render(<FormDialog title="Fixture" submitLabel="Fixture save" submitAction="save" error={null} pending={false}
@@ -100,6 +101,11 @@ describe('DetailPageLayout', () => {
     render(<DetailPageLayout title="PO" loading error={{ message: 'không có quyền' }} />);
     expect(screen.getByRole('alert').textContent).toContain('không có quyền');
     expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+  it('a document that is missing or outside the data scope (API 404) shows the shared 404 page (F23)', () => {
+    render(<MemoryRouter><DetailPageLayout title="PR" loading error={new ApiError(404, 'NOT_FOUND', 'Not Found')} /></MemoryRouter>);
+    expect(screen.getByText('404')).toBeTruthy();
+    expect(screen.queryByText(/Not Found/)).toBeNull();
   });
 
   it('renders "<title> <documentNumber>", status, notice, actions and content', () => {

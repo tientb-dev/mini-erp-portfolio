@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation, useParams } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
+import { choosePerson } from '../../test/helpers/people';
 import { SalesContractsPage } from '.';
 
 const SALES = ['SALES_CONTRACT.VIEW', 'SALES_CONTRACT.CREATE', 'SALES_CONTRACT.ASSIGN_PM', 'CUSTOMER.VIEW', 'PR.VIEW', 'PR.CREATE'];
@@ -35,13 +36,6 @@ const renderAt = (url: string) => wrap(
   <><Routes><Route path="/sales-contracts" element={<SalesContractsPage />} /><Route path="/sales-contracts/:id" element={<Detail />} /></Routes><Where /></>, url);
 const fetched = () => vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u).replace(/^https?:\/\/[^/]+/, ''));
 const tab = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
-const choosePerson = async (field: string, person: string) => {
-  fireEvent.click(screen.getByRole('button', { name: `Chọn ${field}` }));
-  const dialog = within(await screen.findByRole('dialog', { name: new RegExp(field) }));
-  fireEvent.click(await dialog.findByRole('radio', { name: person }));
-  fireEvent.click(dialog.getByRole('button', { name: /Chọn|Xác nhận/ }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: new RegExp(field) })).toBeNull());
-};
 const fillHeader = async () => {
   fireEvent.change(await screen.findByRole('textbox', { name: /Tên hợp đồng/ }), { target: { value: 'Cung cấp thiết bị' } });
   fireEvent.mouseDown(screen.getByRole('combobox', { name: /Khách hàng/ }));
@@ -112,6 +106,29 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull();
   }, 20_000);
 
+  it('AO3.1 F04: the creator is the default responsible Sales only when listed as a candidate; the default is not an edit', async () => {
+    const posts = mockApi({ '/auth/me': { ...me(SALES), id: 2 }, '/sales-contracts/99': detail('DRAFT', { id: 99 }), ...common });
+    const view = renderAt('/sales-contracts/new');
+    const sales = () => screen.getByRole('combobox', { name: /Sales phụ trách/ }) as HTMLInputElement;
+    await waitFor(() => expect(sales().value).toBe('Sales A'));
+    expect(fetched()).toContain('/sales-contracts/assignment-candidates?slot=SALES&candidateId=2&pageSize=1');
+    fireEvent.change(screen.getByRole('textbox', { name: /Tên hợp đồng/ }), { target: { value: 'X' } });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Khách hàng/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'C1: Customer 1' }));
+    await addLine('SW-1', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(posts.filter(p => p.url === '/sales-contracts')).toHaveLength(1));
+    expect(posts.find(p => p.url === '/sales-contracts')!.body).toMatchObject({ responsibleSalesUserId: 2 });
+    view.unmount();
+    vi.restoreAllMocks();
+    // Not a candidate (id 1): the field stays empty.
+    mockApi({ '/auth/me': me(SALES), ...common });
+    renderAt('/sales-contracts/new');
+    await screen.findByRole('textbox', { name: /Tên hợp đồng/ });
+    await waitFor(() => expect(fetched()).toContain('/sales-contracts/assignment-candidates?slot=SALES&candidateId=1&pageSize=1'));
+    expect(sales().value).toBe('');
+  }, 20_000);
+
   it('Chốt checks PM, file and at least one line on the client, opens the failing tab and sends nothing', async () => {
     const posts = mockApi({ '/auth/me': me(SALES), ...common });
     renderAt('/sales-contracts/new');
@@ -120,13 +137,13 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     expect(screen.getByRole('tab', { name: /Thông tin chung \*/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByText('Bắt buộc nhập').length).toBeGreaterThan(0);
     // F04: Sales is a field error (red border/label/helper), not a warning alert; PM tells it is needed only to activate.
-    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('combobox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
     expect(screen.queryByRole('alert')).toBeNull();
     await fillHeader();
     fireEvent.click(screen.getByRole('button', { name: 'Chốt hợp đồng' }));
     expect(screen.getByText('Chọn PM phụ trách để chốt.')).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('false'); // chosen
-    expect(screen.getByRole('textbox', { name: /PM phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('combobox', { name: /Sales phụ trách/ }).getAttribute('aria-invalid')).toBe('false'); // chosen
+    expect(screen.getByRole('combobox', { name: /PM phụ trách/ }).getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Đính kèm file hợp đồng để chốt.')).toBeTruthy();
     expect(posts).toHaveLength(0);
   });
@@ -303,7 +320,7 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gửi ghi chú' }));
     await waitFor(() => expect(posts).toContainEqual({ url: '/sales-contracts/4/notes', body: { body: 'Gọi khách' } }));
     tab(/Lịch sử/);
-    expect(await screen.findByText('Sửa thông tin chung')).toBeTruthy();
+    expect(await screen.findByText('Chỉnh sửa thông tin chung')).toBeTruthy();
     expect(screen.getByText(/Old → New/)).toBeTruthy();
     expect(screen.getByText(/01\/11\/2026 → 30\/11\/2026/)).toBeTruthy();
     expect(screen.getByText(/Withdrawn/)).toBeTruthy();

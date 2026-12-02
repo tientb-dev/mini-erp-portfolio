@@ -22,7 +22,10 @@ function writeCollapsed(groups: string[]) {
  * Parent groups with their allowed children only; a group without allowed children is hidden. Every group starts
  * expanded; the user's collapse choice is remembered, and the group holding the current page re-opens on navigation.
  */
-export function SideNav({ active, allowed, onNavigate }: { active: PageKey | null; allowed: (k: PageKey) => boolean; onNavigate: () => void }) {
+export function SideNav({ active, allowed, onNavigate, withHeaderGroups = true }: {
+  active: PageKey | null; allowed: (k: PageKey) => boolean; onNavigate: () => void;
+  /** false on desktop: Master data and System are in the header (AO3.2 F07). */ withHeaderGroups?: boolean;
+}) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed);
   const activeGroup = NAV.find((g) => active && g.items.includes(active))?.group;
@@ -42,7 +45,7 @@ export function SideNav({ active, allowed, onNavigate }: { active: PageKey | nul
   return (
     <Box component="nav" aria-label={t('nav.label')} sx={{ width: tokens.sidebarWidth, py: 1, overflowY: 'auto' }}>
       <List dense disablePadding>
-        {NAV.map(({ group, icon: GroupIcon, items }) => {
+        {NAV.filter(g => withHeaderGroups || !g.header).map(({ group, icon: GroupIcon, items }) => {
           const visible = items.filter(allowed);
           if (!visible.length) return null;
           const open = !collapsed.includes(group);

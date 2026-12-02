@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Route, Routes } from 'react-router-dom';
 import { wrap } from '../../test/helpers/api';
 import { UsersPage } from './UsersPage';
 import { OrgUnitsPage } from './OrgUnitsPage';
@@ -101,7 +102,8 @@ describe('User detail', () => {
 
   it('edits, confirms the permission change and sends only the changed lists with the version', async () => {
     const calls = serve();
-    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    // Opened in Edit from the list: saving returns to that list with the result (AO3.2 F12).
+    wrap(<Routes><Route path="/users" element={<UsersPage />} /><Route path="/users/:id" element={<UsersPage initialId={7} />} /></Routes>, '/users/7?mode=edit');
     fireEvent.change(await screen.findByLabelText(/Họ tên/), { target: { value: 'Nguyễn Văn An' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
@@ -157,7 +159,7 @@ describe('Organization Nhân sự tab', () => {
       'POST /admin/memberships/11/end': () => [204],
     });
     wrap(<OrgUnitsPage initialId={2} />, '/org-units/2');
-    expect(await screen.findByText('1 nhân sự')).toBeTruthy();
+    expect(await screen.findByText('Cấp 1 · 0 đơn vị con · 1 nhân sự')).toBeTruthy();
     expect((screen.getByRole('button', { name: /Ngừng/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('tab', { name: 'Nhân sự (1)' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Kết thúc phân công E07' }));
@@ -203,7 +205,7 @@ describe('OA2.3c closure', () => {
     serve({ 'GET /admin/users/7': () => [200, withTwo] });
     wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
     fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa phân công KT' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa phân công KT' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Đơn vị chính' }));
     expect(within(dialog).getByText('Đơn vị chính hiện tại KD · Kinh doanh sẽ chuyển thành đơn vị kiêm nhiệm.')).toBeTruthy();
@@ -249,6 +251,20 @@ describe('OA5.3 user detail (W3)', () => {
   const access = { grants: {}, sources: {}, permissionModules: {}, permissionNames: {}, orgUnitIds: [], orgUnits: [] };
   const tabs = () => screen.getAllByRole('tab').map(tab => tab.textContent);
 
+  it('AO3.1 F02: on my own record units and warehouses are editable with a scope note; roles stay locked', async () => {
+    serve({ 'GET /auth/me': () => [200, { ...me, id: 7 }] });
+    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
+    expect(await screen.findByRole('button', { name: 'Thêm đơn vị' })).toBeTruthy();
+    expect(screen.getByText(/Thay đổi tổ chức hoặc kho của chính bạn có hiệu lực ngay/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Kho' }));
+    expect(await screen.findByRole('button', { name: 'Cấp kho' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
+    expect(await screen.findByText('Bạn không thể tự thay đổi vai trò của mình.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Thêm vai trò' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Gỡ vai trò SALES' })).toBeNull();
+  });
+
   it('shows the seven W3 tabs and the employment and account statuses separately in the header', async () => {
     serve({ 'GET /admin/users/7/effective-access': () => [200, access] });
     wrap(<UsersPage initialId={7} />, '/users/7');
@@ -288,14 +304,14 @@ describe('OA5.3 user detail (W3)', () => {
     const calls = serve({ 'GET /admin/users/7': () => [200, withTwo] });
     wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
     fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sửa phân công KT' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa phân công KT' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Đơn vị chính' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Áp dụng' }));
     fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
     const confirm = await screen.findByRole('dialog');
     // FIX04: the primary moves from KD to KT — two changed assignments, with before/after of the primary flag.
-    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Sửa 2 phân công']);
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Chỉnh sửa 2 phân công']);
     expect(within(confirm).getByText(/có thể thay đổi theo phân công mới/)).toBeTruthy();
     expect([...confirm.querySelectorAll('[data-field="isPrimary"]')].map(e => e.textContent)).toEqual(['Đơn vị chính: Chính → Kiêm nhiệm', 'Đơn vị chính: Kiêm nhiệm → Chính']);
     expect(confirm.querySelector('[data-change="memberships-kept"]')).toBeNull();

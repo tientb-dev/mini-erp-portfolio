@@ -31,7 +31,7 @@ export function GoodsIssuesPage() {
         <Typography variant="body2" color="text.secondary">{t('gi.listHint')}</Typography>
         <FormControlLabel control={<Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)} />} label={t('gr.waitingForMe')} />
         <ErrorAlert error={list.error} />
-        <DataTable rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t('gi.empty')}
+        <DataTable tableId="goodsIssues" rows={list.data ?? []} columns={columns} loading={list.isLoading} emptyHint={t('gi.empty')}
           onRowClick={(p) => setOpenId(Number(p.id))} sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }} />
       </Stack>
     </>

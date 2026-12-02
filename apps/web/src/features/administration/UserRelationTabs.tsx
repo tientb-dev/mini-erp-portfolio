@@ -57,7 +57,7 @@ export function OrgTab({ employee, memberships, readOnly, self, onChange }: {
     </Stack> });
   return (
     <Stack spacing={1.5}>
-      {self && <Alert severity="info">{t('users.selfRelationsHint')}</Alert>}
+      {self && <Alert severity="info">{t('users.selfScopeHint')}</Alert>}
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t('users.orgHint')}</Typography>
         {!readOnly && <ActionButton action="add" variant="outlined" onClick={() => setDialog({})}>{t('users.addMembership')}</ActionButton>}
@@ -93,7 +93,7 @@ export function RefListTab({ kind, items, readOnly, self, blockedReason, blocked
     renderCell: ({ row }) => iconAction(`${t(`users.remove_${kind}`)} ${row.code}`, () => onChange(items.filter(i => i.id !== row.id)), <Remove fontSize="small" />, undefined, 'error') });
   return (
     <Stack spacing={1.5}>
-      {self && <Alert severity="info">{t('users.selfRelationsHint')}</Alert>}
+      {self && <Alert severity="info">{t(kind === 'roles' ? 'users.selfRelationsHint' : 'users.selfScopeHint')}</Alert>}
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{t(`users.${kind}Hint`)}</Typography>
         {!readOnly && <Tooltip title={blockedReason ?? ''}><span>

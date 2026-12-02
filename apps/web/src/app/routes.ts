@@ -72,11 +72,12 @@ export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
   taxRates: 'PROCUREMENT_CATALOG.MANAGE', dossierTypes: 'DOSSIER_TYPE.MANAGE', roles: 'ROLE.MANAGE', jobTitles: 'ORGANIZATION.MANAGE', users: 'USER.MANAGE',
 };
 
-/** Sidebar groups (parent → children) follow business modules. */
-export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[] }[] = [
+
+/** Sidebar groups (parent → children) follow business modules; `header` groups move to header dropdowns on desktop (AO3.2 F07). */
+export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; header?: true }[] = [
   { group: 'nav.sales', icon: WorkOutline, items: ['salesContracts'] },
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues', 'inventory', 'inventoryLots'] },
-  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'warehouses', 'customers', 'suppliers', 'currencies', 'taxRates', 'dossierTypes'] },
-  { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'] },
+  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'warehouses', 'customers', 'suppliers', 'currencies', 'taxRates', 'dossierTypes'], header: true },
+  { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

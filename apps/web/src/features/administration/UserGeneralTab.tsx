@@ -55,10 +55,10 @@ export function GeneralTab({ value, user, editing, creating, self, canManage, er
     <DocumentFormCell span={span}><ReadOnlyField label={t(`users.${field}`)} value={value[field]} helperText={helperText} /></DocumentFormCell>;
   return (
     <DocumentFormGrid>
-      {creating ? input('employeeCode', 4, { required: true, helperText: t('users.employeeCodeHint'), max: 50 })
-        : read('employeeCode', 4, editing ? t('users.employeeCodeLocked') : undefined)}
+      {creating ? input('employeeCode', 6, { required: true, helperText: t('users.employeeCodeHint'), max: 50 })
+        : read('employeeCode', 6, editing ? t('users.employeeCodeLocked') : undefined)}
       {/* BA-USR-09: an administrator changes only their own email and phone here. */}
-      {editing && !self ? input('fullName', 8, { required: true, max: 200 }) : read('fullName', 8, editing && self ? t('users.selfNameLocked') : undefined)}
+      {editing && !self ? input('fullName', 6, { required: true, max: 200 }) : read('fullName', 6, editing && self ? t('users.selfNameLocked') : undefined)}
       {editing ? input('email', 6, { max: 200 }) : read('email', 6)}
       {editing ? input('phone', 6, { max: 50 }) : read('phone', 6)}
     </DocumentFormGrid>

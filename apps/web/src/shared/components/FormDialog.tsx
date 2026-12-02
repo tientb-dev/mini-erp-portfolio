@@ -34,6 +34,7 @@ export function FormDialog(props: {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [props.dirty, props.pending]);
+  // noValidate: inline errors (FE-VALIDATION-001) replace the browser's required-field bubbles.
   const submit = (e: FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -48,7 +49,7 @@ export function FormDialog(props: {
   };
   return (
     <>
-      <Dialog open onClose={requestClose} aria-labelledby={titleId} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', onSubmit: submit, sx: { ...(props.width && { maxWidth: props.width }), ...(props.height && { height: props.height }) } } }}>
+      <Dialog open onClose={requestClose} aria-labelledby={titleId} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', ...{ noValidate: true }, onSubmit: submit, sx: { ...(props.width && { maxWidth: props.width }), ...(props.height && { height: props.height }) } } }}>
         <DialogHeading id={titleId} onClose={requestClose} disabled={props.pending}>{props.title}</DialogHeading>
         <DialogContent data-compact={props.compact ? '' : undefined}>
           <Stack spacing={2}>

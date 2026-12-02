@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Box, Chip, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Chip, Divider, Stack, TextField, Typography } from '@mui/material';
 import CheckCircle from '@mui/icons-material/CheckCircle';
 import { api, ApiError } from '../../services/api-client';
-import { ActionResultDialog, DetailTabs, FormDialog, StatusChip } from '../../shared/components';
+import { ActionResultDialog, DataTable, DetailTabs, FormDialog, StatusChip } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -75,59 +75,65 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
       disabled={save.isPending} onBlur={() => setTouched(previous => ({ ...previous, [field]: true }))}
       onChange={e => setDraft({ ...value, [field]: e.target.value })} slotProps={{ htmlInput: { maxLength: max }, inputLabel: { shrink: true } }} />;
   };
-  const section = (title: string) => <DocumentFormCell span={12}><Typography variant="subtitle2" sx={{ mt: 1 }}>{title}</Typography></DocumentFormCell>;
+  // AO3.3 F26: a section title may carry its status badge on the same row.
+  const section = (title: string, badge?: React.ReactNode) => <DocumentFormCell span={12}><Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+    <Typography variant="subtitle2">{title}</Typography>{badge}</Stack></DocumentFormCell>;
   const check = (on: boolean, label: string) => on && <CheckCircle fontSize="small" color="success" titleAccess={label} sx={{ verticalAlign: 'middle' }} />;
   const invalid = Boolean((touched.email && issues.email) || (touched.phone && issues.phone));
   return (
     <>
-      {/* F01: one FormDialog (~900px), three tabs over one draft so switching tabs keeps the input; F04: Save only when changed. */}
-      <FormDialog title={t('account.profile')} width={900}
-        submitLabel={t('profile.save')} submitAction="save" dirty={dirty} pending={save.isPending} canSubmit={Boolean(p) && dirty}
+      {/* F01: one FormDialog, tabs over one draft so switching tabs keeps the input; F04: Save only when changed.
+          AO3.3 F26 (BA): 3 tabs; height sized on the General tab and fixed across tabs; tabs stick, only content scrolls;
+          footer shows Close until something changes, then Cancel / Save. */}
+      <FormDialog title={t('account.profile')} width={860} height="min(560px, calc(100dvh - 32px))"
+        submitLabel={dirty ? t('profile.save') : undefined} closeLabel={dirty ? undefined : t('common.close')}
+        submitAction="save" dirty={dirty} pending={save.isPending} canSubmit={Boolean(p) && dirty}
         error={profile.error} onClose={onClose} onSubmit={submit}>
-        {!p ? <Typography color="text.secondary">{t('common.loading')}</Typography> : <Stack spacing={1.5}>
-          <Alert severity="info">{t('profile.editHint')}</Alert>
+        {!p ? <Typography color="text.secondary">{t('common.loading')}</Typography> : <Box sx={{
+          '& .MuiTabs-root': { position: 'sticky', top: -20, zIndex: 2, bgcolor: 'background.paper' } }}>
           <DetailTabs value={tab} onChange={setTab} tabs={[
-            { key: 'general', label: t('users.tabGeneral'), invalid, content: <DocumentFormGrid>
-              {section(t('profile.employee'))}
-              <DocumentFormCell span={4}><ReadOnlyField label={t('users.employeeCode')} value={p.employeeCode} /></DocumentFormCell>
-              <DocumentFormCell span={5}><ReadOnlyField label={t('users.fullName')} value={p.fullName} /></DocumentFormCell>
-              <DocumentFormCell span={3}><StatusLine label={t('users.employmentStatus')}>
-                <StatusChip label={t(`users.employment.${p.employmentStatus}`)} tone={p.employmentStatus === 'ACTIVE' ? 'success' : 'muted'} /></StatusLine></DocumentFormCell>
-              <DocumentFormCell span={6}>{input('email', 200)}</DocumentFormCell>
-              <DocumentFormCell span={6}>{input('phone', 50)}</DocumentFormCell>
-              {section(t('profile.account'))}
-              <DocumentFormCell span={4}><ReadOnlyField label={t('users.username')} value={p.username ?? ''} /></DocumentFormCell>
-              <DocumentFormCell span={4}><StatusLine label={t('users.accountStatus')}>
-                <StatusChip label={t(`users.account.${p.accountStatus}`)} tone={p.accountStatus === 'ACTIVE' ? 'success' : 'muted'} /></StatusLine></DocumentFormCell>
-            </DocumentFormGrid> },
+            { key: 'general', label: t('users.tabGeneral'), invalid, content: <>
+              <Alert severity="info" sx={{ py: 0, '& .MuiAlert-icon': { py: 0.75 }, '& .MuiAlert-message': { py: 0.75, fontSize: 13 } }}>{t('profile.editHint')}</Alert>
+              <DocumentFormGrid compact>
+                {section(t('profile.employee'), <StatusChip label={t(`users.employment.${p.employmentStatus}`)} tone={p.employmentStatus === 'ACTIVE' ? 'success' : 'muted'} />)}
+                <DocumentFormCell span={6}><ReadOnlyField label={t('users.employeeCode')} value={p.employeeCode} /></DocumentFormCell>
+                <DocumentFormCell span={6}><ReadOnlyField label={t('users.fullName')} value={p.fullName} /></DocumentFormCell>
+                <DocumentFormCell span={6}>{input('email', 200)}</DocumentFormCell>
+                <DocumentFormCell span={6}>{input('phone', 50)}</DocumentFormCell>
+                <DocumentFormCell span={12}><Divider sx={{ my: 0.25 }} /></DocumentFormCell>
+                {section(t('profile.account'))}
+                <DocumentFormCell span={6}><ReadOnlyField label={t('users.username')} value={p.username ?? ''} /></DocumentFormCell>
+                <DocumentFormCell span={6}><StatusLine label={t('users.accountStatus')}>
+                  <StatusChip label={t(`users.account.${p.accountStatus}`)} tone={p.accountStatus === 'ACTIVE' ? 'success' : 'muted'} /></StatusLine></DocumentFormCell>
+              </DocumentFormGrid>
+            </> },
             { key: 'org', label: t('users.tabOrg'), content: <DocumentFormGrid>
               <DocumentFormCell span={6}><ReadOnlyField label={t('users.primaryOrgUnit')} value={ref(p.primaryOrgUnit)} /></DocumentFormCell>
               <DocumentFormCell span={6}><ReadOnlyField label={t('users.primaryJobTitle')} value={p.primaryJobTitle?.name ?? ''} /></DocumentFormCell>
               <DocumentFormCell span={12}>
-                {p.memberships.length ? <Box component="table" aria-label={t('profile.memberships')} sx={{ width: '100%', borderCollapse: 'collapse',
-                  '& th, & td': { textAlign: 'left', py: 0.75, px: 1, borderBottom: 1, borderColor: 'divider', fontSize: 14 },
-                  '& th': { bgcolor: '#E8EEF5', fontWeight: 600, color: '#334155' }, '& .c': { textAlign: 'center' } }}>
-                  <thead><tr><th>{t('users.orgUnit')}</th><th>{t('users.jobTitle')}</th><th className="c">{t('users.primaryUnit')}</th>
-                    <th className="c">{t('orgUnits.head')}</th><th>{t('users.manager')}</th><th>{t('users.startedAt')}</th></tr></thead>
-                  <tbody>{p.memberships.map(m => <tr key={m.orgUnit.id}>
-                    <td>{ref(m.orgUnit)}</td><td>{m.jobTitle.name}</td><td className="c">{check(m.isPrimary, t('users.primaryUnit'))}</td>
-                    <td className="c">{check(m.isHead, t('orgUnits.head'))}</td><td>{person(m.manager) || '—'}</td><td>{fmtDay(m.startedAt)}</td></tr>)}</tbody>
-                </Box> : <Typography variant="body2" color="text.secondary">{t('users.noMemberships')}</Typography>}
+                {/* Widths keep every header whole; unit, title and manager take the spare width; the grid scrolls sideways. */}
+                <DataTable aria-label={t('profile.memberships')} hideFooter rows={p.memberships} getRowId={m => m.orgUnit.id} emptyHint={t('users.noMemberships')} columns={[
+                  { field: 'orgUnit', headerName: t('users.orgUnit'), flex: 1.3, minWidth: 190, valueGetter: (_v, m) => ref(m.orgUnit) },
+                  { field: 'jobTitle', headerName: t('users.jobTitle'), flex: 1, minWidth: 150, valueGetter: (_v, m) => m.jobTitle.name },
+                  { field: 'isPrimary', headerName: t('users.primaryUnit'), width: 125, align: 'center', headerAlign: 'center',
+                    renderCell: ({ row }) => check(row.isPrimary, t('users.primaryUnit')) },
+                  { field: 'isHead', headerName: t('orgUnits.head'), width: 130, align: 'center', headerAlign: 'center',
+                    renderCell: ({ row }) => check(row.isHead, t('orgUnits.head')) },
+                  { field: 'manager', headerName: t('users.manager'), flex: 1.2, minWidth: 180, valueGetter: (_v, m) => person(m.manager) || '—' },
+                  { field: 'startedAt', headerName: t('users.startedAt'), width: 130, valueGetter: (_v, m) => fmtDay(m.startedAt) },
+                ]} />
               </DocumentFormCell>
             </DocumentFormGrid> },
-            { key: 'roles', label: t('users.tabRoles'), content: <Stack spacing={2}>
-              {p.roles.length
-              ? <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                  {p.roles.map(r => <Chip key={r.id} size="small" variant="outlined" label={r.isActive ? ref(r) : `${ref(r)} (${t('common.inactive')})`} />)}
-                </Stack>
-              : <Typography variant="body2" color="text.secondary">{t('users.no_roles')}</Typography>}
-              <Typography variant="subtitle2">{t('scope.warehouse')}</Typography>
-              {p.warehouses?.length ? <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                {p.warehouses.map(warehouse => <Chip key={warehouse.id} size="small" variant="outlined" label={ref(warehouse)} />)}
-              </Stack> : <Typography variant="body2" color="text.secondary">{t('users.no_warehouses')}</Typography>}
+            { key: 'access', label: t('profile.rolesWarehouses'), content: <Stack spacing={1.5}>
+              <Typography variant="subtitle2">{t('profile.grantedRoles')}</Typography>
+              {chips(p.roles.map(r => ({ id: r.id, label: r.isActive ? ref(r) : `${ref(r)} (${t('common.inactive')})`, inactive: !r.isActive })), t('users.no_roles'))}
+              <Divider />
+              <Typography variant="subtitle2">{t('profile.grantedWarehouses')}</Typography>
+              {chips((p.warehouses ?? []).map(w => ({ id: w.id, label: ref(w) })), t('users.no_warehouses'))}
+              <Typography variant="caption" color="text.secondary">{t('profile.accessCaption')}</Typography>
             </Stack> },
           ]} />
-        </Stack>}
+        </Box>}
       </FormDialog>
       {/* F04: once the success result closes, the profile closes too, back to the untouched screen underneath. */}
       {result && <ActionResultDialog result={result} onClose={() => { const ok = result.success; setResult(undefined); if (ok) onClose(); }} />}
@@ -135,6 +141,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+function chips(items: { id: number; label: string; inactive?: boolean }[], empty: string) {  return items.length ? <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>    {items.map(item => <Chip key={item.id} size="small" variant="outlined" label={item.label} color={item.inactive ? 'default' : 'primary'}      sx={item.inactive ? { color: 'text.disabled' } : undefined} />)}  </Stack> : <Typography variant="body2" color="text.secondary">{empty}</Typography>;}
 function StatusLine({ label, children }: { label: string; children: React.ReactNode }) {
   return <Box>
     <Typography variant="body2" sx={{ fontWeight: 600, fontSize: 13, lineHeight: '20px', mb: 0.5 }}>{label}</Typography>

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { fillMedia } from '../../config/theme';
 import { ErrorAlert } from './ErrorAlert';
+import { ErrorPage } from './ErrorPage';
+import { ApiError } from '../../services/api-client';
 import { PageHeader } from './PageHeader';
 
 /**
@@ -24,6 +26,8 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
   naturalFlow?: boolean;
 }) {
   const { t } = useTranslation();
+  // AO3.2 F23: a document that does not exist or lies outside the data scope is the same 404 (its existence stays hidden).
+  if (loading && error instanceof ApiError && error.status === 404) return <ErrorPage kind={404} />;
   if (loading) return <>{breadcrumbs}{error ? <ErrorAlert error={error} /> : <LinearProgress aria-label={t('common.loading')} />}</>;
   return (
     // Fills the main scroll area so the footer (mt: auto) rests on its bottom edge when the page is short.

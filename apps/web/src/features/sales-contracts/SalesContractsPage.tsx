@@ -120,9 +120,9 @@ function ScListView() {
 
   return (
     <ListPageLayout fill title={t('nav.salesContracts')} toolbar={toolbar} error={error}
-      breadcrumbs={<PageBreadcrumbs items={[{ label: t('common.home'), to: '/' }, { label: t('nav.sales') }, { label: t('nav.salesContracts') }]} />}
+      breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.sales') }, { label: t('nav.salesContracts') }]} />}
       actions={manage && <ActionButton action="add" onClick={() => navigate(`${pagePath('salesContracts')}/new`)}>{t('sc.create')}</ActionButton>}>
-      <DataTable
+      <DataTable tableId="salesContracts"
         fill rows={error ? [] : list.data?.items ?? []} rowCount={error ? 0 : list.data?.total ?? 0} columns={columns} loading={list.isFetching || list.isPlaceholderData} error={list.error}
         emptyHint={t(manage ? 'scDoc.emptyCreate' : 'sc.empty')}
         paginationMode="server" sortingMode="server" disableColumnFilter

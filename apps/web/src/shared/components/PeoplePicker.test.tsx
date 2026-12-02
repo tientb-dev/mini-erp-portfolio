@@ -51,10 +51,9 @@ it('ignores a late response from a previous document context', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Chọn Người xử lý' }));
   await waitFor(() => expect(fetchPeople.mock.calls.some(([url]) => String(url).includes('version=1'))).toBe(true));
   fireEvent.click(next);
-  expect(await screen.findByRole('radio', { name: 'Ứng viên mới' })).toBeTruthy();
+  expect(await screen.findByRole('option', { name: /^Ứng viên mới/ })).toBeTruthy();
   await act(async () => { finishOld(page(1, 'Ứng viên cũ')); });
-  expect(screen.queryByRole('radio', { name: 'Ứng viên cũ' })).toBeNull();
-  expect((screen.getByRole('button', { name: 'Xác nhận' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('option', { name: /^Ứng viên cũ/ })).toBeNull();
 });
 
 it('selects only unlocked rows with the page checkbox', async () => {
@@ -78,6 +77,6 @@ it('clears a saved person only through the explicit clear action', () => {
   wrap(<PersonPickerField label="PM phụ trách" id="2" name="Quản lý dự án" path="/picker" onChange={change} />);
   expect(screen.getByDisplayValue('Quản lý dự án')).toBeTruthy();
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Xóa lựa chọn PM phụ trách' }));
+  fireEvent.click(screen.getByLabelText('Xóa lựa chọn PM phụ trách'));
   expect(change).toHaveBeenCalledWith('', '');
 });

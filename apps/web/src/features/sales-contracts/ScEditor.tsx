@@ -139,6 +139,23 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     : `/sales-contracts/${d.id}/assignment-candidates?slot=${slot}&version=${d.version}`;
   const salesCheck = useSelectedPerson(candidates('SALES'), form.salesId, editable);
   const pmCheck = useSelectedPerson(candidates('PM'), form.pmId, pmEditable);
+  // AO3.1 F04: a new HĐ starts with its creator as responsible Sales when the server lists them as a candidate. Applied
+  // once and only to an empty field; the default is part of the clean baseline, so it does not count as an edit.
+  const meId = useMe().data?.id;
+  const selfCandidate = useSelectedPerson(candidates('SALES'), meId ? String(meId) : '', creating && editable);
+  const defaulted = useRef(false);
+  useEffect(() => {
+    if (defaulted.current || !selfCandidate.isSuccess || selfCandidate.isFetching) return;
+    defaulted.current = true;
+    const self = selfCandidate.data as { id: number; name?: string; fullName?: string } | null;
+    if (!self) return;
+    setForm(f => {
+      if (f.salesId) return f;
+      const next = { ...f, salesId: String(self.id), salesName: self.fullName ?? self.name ?? '' };
+      if (JSON.stringify(f) === initial.current) initial.current = JSON.stringify(next);
+      return next;
+    });
+  }, [selfCandidate.isSuccess, selfCandidate.isFetching, selfCandidate.data]);
   const savedPm = d?.responsiblePmUserId ?? null;
   const pmChanged = form.pmId !== String(savedPm ?? '');
   const needsPmReason = !creating && pmChanged && savedPm !== null;
@@ -365,8 +382,8 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
   return <>
     <DetailPageLayout title={creating ? t('scDoc.createTitle') : t('sc.title')} documentNumber={d?.documentNumber}
       status={d && <ScStatusChip status={d.status} />} subtitle={d?.name}
-      breadcrumbs={<PageBreadcrumbs items={[{ label: t('common.home'), to: '/' }, { label: t('nav.sales') }, { label: t('nav.salesContracts'), to: listUrl() },
-        { label: d?.documentNumber ?? t('scDoc.createTitle') }]} />}
+      breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.sales') }, { label: t('nav.salesContracts'), onClick: back },
+        { label: d?.documentNumber ?? t('common.createNew') }]} />}
       onBack={back} backLabel={t('scDoc.backToList')} footer={footer}
       footerAside={showCancel && !d?.canCancel && d?.cancelBlockedReason === 'SALES_CONTRACT_IN_USE' ? cancelBlocked : undefined}>
       <DetailTabs value={tab} onChange={setTab} tabs={[

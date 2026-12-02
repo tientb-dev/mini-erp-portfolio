@@ -1,11 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
-import { Alert, IconButton, InputAdornment, Radio, Stack, TextField, Tooltip } from '@mui/material';
+import { Alert, Autocomplete, Radio, Stack, TextField, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDebouncedText } from '../utils/server-list';
 import { api } from '../../services/api-client';
-import Search from '@mui/icons-material/Search';
-import Close from '@mui/icons-material/Close';
 import { DataTable } from './DataTable';
 import { FilterToolbar } from './FilterToolbar';
 import { FormDialog } from './FormDialog';
@@ -62,7 +60,7 @@ export function PeoplePicker({ title, path, multiple, kind, map, pageType, selec
         <SearchInput label={t('common.search')} placeholder={t('common.searchCodeOrName')} value={search} onChange={value => { setSearch(value); setPage(p => ({ ...p, page: 0 })); }} sx={{ flex: '1 1 220px' }} />
       </FilterToolbar>
       <DataTable rows={rows} error={query.error} loading={waiting} paginationMode="server" rowCount={query.data?.total ?? 0}
-        emptyHint={t(keyword ? 'common.noResults' : 'common.noOptions')}
+        emptyHint={t(keyword ? 'common.noResults' : pageType === 'reassign' ? 'doc.noReplacement' : 'common.noOptions')}
         getRowClassName={({ row }) => selected.has(row.id) ? 'common-grid-selected' : ''}
         paginationModel={page} onPaginationModelChange={setPage} height="min(42dvh, 430px)"
         columns={[
@@ -99,6 +97,11 @@ async function fetchPeople(url: string, signal: AbortSignal, type?: PersonPageTy
   return api<Page>(url, { signal });
 }
 
+/**
+ * AO3.2 F21/F22: one person (Sales, PM, approver, receiver, new assignee) is chosen directly in a searchable
+ * Autocomplete; it shows name, employee code and business role. Candidates load only when the list opens (F05):
+ * the same endpoint, eligibility and pagination as before, first page of the typed keyword.
+ */
 export function PersonPickerField({ label, path, pageType, id, fieldId, name, onChange, required, disabled, warning, error, helperText, placeholder, clearable = true }: {
   label: string; path: string; fieldId?: string; pageType?: PersonPageType; id: string; name?: string | null;
   onChange: (id: string, name: string) => void; required?: boolean; disabled?: boolean; warning?: string;
@@ -108,23 +111,41 @@ export function PersonPickerField({ label, path, pageType, id, fieldId, name, on
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const keyword = useDebouncedText(search.trim());
+  const url = candidateUrl(path, new URLSearchParams({ q: keyword, page: '1', pageSize: String(PERSON_OPTIONS) }), pageType);
+  const query = useQuery({ queryKey: ['people-picker', url, pageType], enabled: open && !disabled, placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => fetchPeople(url, signal, pageType) });
+  // A response from another path (document context) is never offered.
+  const options = query.isPlaceholderData ? [] : (query.data?.items ?? []).map(row => ({ ...row, code: row.employeeCode ?? row.code, name: row.fullName ?? row.name }));
+  const value: PersonOption | null = id ? { id: Number(id), code: '', name: name || '#' + id } : null;
+  const waiting = query.isFetching || search.trim() !== keyword;
+  const more = (query.data?.total ?? 0) > options.length;
   return <Stack spacing={0.5}>
     {disabled ? <ReadOnlyField id={fieldId} label={label} value={name || (id ? '#' + id : '')} /> :
-    <TextField id={fieldId} label={label} value={name || (id ? '#' + id : '')} required={required} error={Boolean(error)} helperText={error ?? helperText}
-      placeholder={placeholder ?? t('assignmentUi.open', { label: label.toLocaleLowerCase('vi') })} slotProps={{ input: { readOnly: true,
-        endAdornment: <InputAdornment position="end">
-          {id && clearable && pageType !== 'reassign' && <Tooltip title={t('assignmentUi.clearHint')}><IconButton size="small" aria-label={t('assignmentUi.clear', { label })}
-            onClick={() => onChange('', '')}><Close fontSize="small" /></IconButton></Tooltip>}
-          <Tooltip title={t('assignmentUi.openHint')}><IconButton size="small" aria-label={t('assignmentUi.open', { label })} onClick={() => setOpen(true)}>
-            <Search fontSize="small" />
-          </IconButton></Tooltip>
-        </InputAdornment> } }} />}
+    <Autocomplete id={fieldId} open={open} onOpen={() => setOpen(true)} onClose={() => { setOpen(false); setSearch(''); }}
+      value={value} options={options} loading={waiting} filterOptions={x => x} autoHighlight
+      disableClearable={!clearable || pageType === 'reassign'} clearText={t('assignmentUi.clear', { label })} openText={t('assignmentUi.open', { label })}
+      isOptionEqualToValue={(a, b) => a.id === b.id} getOptionLabel={o => o.name}
+      onInputChange={(_, text, reason) => { if (reason === 'input') setSearch(text); }}
+      onChange={(_, item) => onChange(item ? String(item.id) : '', item?.name ?? '')}
+      loadingText={t('common.loading')}
+      noOptionsText={t(keyword ? 'common.noResults' : pageType === 'reassign' ? 'doc.noReplacement' : 'common.noOptions')}
+      renderOption={({ key, ...props }, o) => <li key={key} {...props}>
+        <Stack sx={{ minWidth: 0 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.name}</Typography>
+          <Typography variant="caption" color="text.secondary">{[o.code, o.role].filter(Boolean).join(' · ')}</Typography>
+        </Stack>
+      </li>}
+      slotProps={{ listbox: { 'aria-label': label } }}
+      renderInput={params => <TextField {...params} label={label} required={required} error={Boolean(error)}
+        helperText={error ?? helperText ?? (open && more ? t('assignmentUi.moreHint', { n: options.length }) : undefined)}
+        placeholder={placeholder ?? t('assignmentUi.search')} />} />}
     {warning && <Alert severity="warning" sx={{ py: 0 }}>{warning}</Alert>}
-    {open && !disabled && <PeoplePicker key={path} path={path} title={label} pageType={pageType}
-      map={row => ({ ...row, code: row.employeeCode ?? row.code, name: row.fullName ?? row.name })}
-      onClose={() => setOpen(false)} onConfirm={([item]) => { onChange(String(item.id), item.name); setOpen(false); }} />}
   </Stack>;
 }
+
+const PERSON_OPTIONS = 25;
 
 function candidateUrl(path: string, params: URLSearchParams, type?: PersonPageType) {
   if (type === 'approvers' || type === 'receivers') params.set('slot', type === 'approvers' ? 'APPROVAL' : 'RECEIPT');

@@ -7,7 +7,7 @@ import ContentCopy from '@mui/icons-material/ContentCopyOutlined';
 import PersonRemove from '@mui/icons-material/PersonRemoveOutlined';
 import type { GridColDef, GridPaginationModel } from '@mui/x-data-grid';
 import { api, ApiError } from '../../services/api-client';
-import { ActionResultDialog, ActiveChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog } from '../../shared/components';
+import { ActionResultDialog, ActiveChip, DataTable, DetailPageLayout, PageBreadcrumbs, DetailTabs, FilterToolbar, FormDialog } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
@@ -75,6 +75,11 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   useEffect(() => {
     if (created && !editing) navigate(`/roles/${created.id}`, { replace: true, state: { listSearch: backTo.replace(/^\/roles/, ''), roleResult: created.result } });
   }, [created, editing, navigate, backTo]);
+  // AO3.2 F12: an edit opened from the list returns to that list (filters, sort, page) with the result.
+  const [returning, setReturning] = useState<ActionResult>();
+  useEffect(() => {
+    if (returning && !editing) navigate(backTo, { replace: true, state: { listResult: returning } });
+  }, [returning, editing, navigate, backTo]);
   const [editBase, setEditBase] = useState<{ draft: Draft; version?: number }>();
   const initial = editBase?.draft ?? loadedDraft;
   const value = draft ?? initial;
@@ -116,7 +121,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
       setSubmitted(false);
       setTouched({});
       const done: ActionResult = { success: true, title: t(creating ? 'roles.created' : 'roles.saved'), message: `${value!.code} · ${value!.name.trim()}` };
-      if (creating) setCreated({ id: saved, result: done }); else setResult(done);
+      if (creating) setCreated({ id: saved, result: done }); else if (startEditing) setReturning(done); else setResult(done);
     },
     // The draft stays as typed; a field-level reason goes next to the field, the rest to the result dialog.
     onError: error => {
@@ -201,9 +206,12 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   return (
     <>
       <DetailPageLayout title={title} documentNumber={creating ? undefined : loaded?.code} backTo={backTo}
+        breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.system') }, { label: t('nav.roles'), to: backTo }, { label: creating ? t('common.createNew') : loaded?.code ?? '' }]} />}
         status={!creating && loaded && <ActiveChip active={loaded.isActive} />}
         subtitle={system ? t('roles.systemHint') : undefined} footer={footer || undefined}
-        footerAside={editing && dirty ? t('roles.pendingChanges', { list: changeSummary(t, changes, members, infoChanged).join(' · ') }) : undefined}>
+        footerAside={editing && dirty ? t('roles.pendingChanges', { list: changeSummary(t, changes, members, infoChanged).join(' · ') })
+          // AO3.1 F01: Edit replaces the status buttons; say where they are.
+          : editing && !creating && !system ? t('roles.statusHint') : undefined}>
         <DetailTabs value={tab} onChange={setTab} tabs={[
           { key: 'general', label: t('roles.tabGeneral'), invalid: Boolean(errorOf('code') || errorOf('name')), content:
             <GeneralTab value={value} editing={editing} creating={creating}

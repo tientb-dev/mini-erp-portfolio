@@ -102,11 +102,14 @@ describe('Role detail', () => {
     expect(screen.queryByRole('switch')).toBeNull();
     // F-15: the status is shown once, in the header; F-16: Copy is back in the View footer.
     expect(screen.queryByText('Trạng thái')).toBeNull();
-    expect(screen.getAllByText('Đang dùng')).toHaveLength(1);
-    expect(within(footer()).getAllByRole('button').map(b => b.textContent)).toEqual(['Ngừng hoạt động', 'Sao chép', 'Sửa']);
+    expect(screen.getAllByText('Hoạt động')).toHaveLength(1);
+    expect(within(footer()).getAllByRole('button').map(b => b.textContent)).toEqual(['Ngừng hoạt động', 'Sao chép', 'Chỉnh sửa']);
     expect(within(footer()).getByRole('button', { name: 'Ngừng hoạt động' }).className).toMatch(/MuiButton-outlined.*MuiButton-colorError/);
     expect(within(footer()).getByRole('button', { name: 'Sao chép' }).className).toMatch(/MuiButton-outlined.*MuiButton-colorPrimary/);
-    expect(within(footer()).getByRole('button', { name: 'Sửa' }).className).toContain('MuiButton-contained');
+    expect(within(footer()).getByRole('button', { name: 'Chỉnh sửa' }).className).toContain('MuiButton-contained');
+    // AO3.1 F01: in Edit the status buttons give way to Save/Cancel, and the footer says where the status is changed.
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Chỉnh sửa' }));
+    expect(await screen.findByText(/Trạng thái đổi bằng nút Ngừng hoạt động \/ Kích hoạt ở chế độ xem/)).toBeTruthy();
   });
 
   it('lists one permission per row, filters, explains admin-only keys and confirms the impact before saving', async () => {
@@ -188,9 +191,9 @@ describe('Role detail', () => {
   it('shows ADMIN with every permission read-only and only Edit in the footer', async () => {
     serve({ ...base, 'GET /admin/roles/1': () => [200, adminRole] });
     wrap(<RolesPage initialId={1} />, '/roles/1');
-    expect(await screen.findByText('Vai trò hệ thống: chỉ sửa được tên và mô tả.')).toBeTruthy();
-    expect(within(footer()).getAllByRole('button').map(b => b.textContent)).toEqual(['Sửa']);
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Sửa' }));
+    expect(await screen.findByText('Vai trò hệ thống: chỉ sửa được tên và mô tả, luôn hoạt động.')).toBeTruthy();
+    expect(within(footer()).getAllByRole('button').map(b => b.textContent)).toEqual(['Chỉnh sửa']);
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Chỉnh sửa' }));
     expect((screen.getByLabelText('Mã vai trò') as HTMLInputElement).readOnly).toBe(true);
     expect((screen.getByLabelText(/Tên vai trò/) as HTMLInputElement).readOnly).toBe(false);
     fireEvent.click(screen.getByRole('tab', { name: 'Phân quyền' }));

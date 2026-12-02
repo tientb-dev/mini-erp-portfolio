@@ -1,3 +1,4 @@
+import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { IconButton, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
@@ -5,7 +6,7 @@ import Edit from '@mui/icons-material/EditOutlined';
 import Copy from '@mui/icons-material/ContentCopyOutlined';
 import type { GridColDef, GridSortDirection } from '@mui/x-data-grid';
 import { useMemo } from 'react';
-import { ActiveChip, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
+import { ActiveChip, ActionResultDialog, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
@@ -71,6 +72,8 @@ export function RolesPage({ initialId }: { initialId?: number }) {
         onClick={() => open(`/roles/new?copy=${row.id}`)}><Copy fontSize="small" /></IconButton></Tooltip>}
     </Stack>,
   });
+  // Result of an edit opened from this list (AO3.2 F12), shown once.
+  const listResult = (state as { listResult?: ActionResult } | null)?.listResult;
   return (
     <ListPageLayout title={t('nav.roles')} error={list.error}
       actions={canManage && <ActionButton action="add" onClick={() => open('/roles/new')}>{t('roles.create')}</ActionButton>}
@@ -85,12 +88,13 @@ export function RolesPage({ initialId }: { initialId?: number }) {
           <MenuItem value="false">{t('common.inactive')}</MenuItem>
         </TextField>
       </FilterToolbar>}>
-      <DataTable rows={list.data?.items ?? []} rowCount={list.data?.total ?? 0} columns={columns} loading={list.isFetching} error={list.error}
+      <DataTable tableId="roles" rows={list.data?.items ?? []} rowCount={list.data?.total ?? 0} columns={columns} loading={list.isFetching} error={list.error}
         paginationMode="server" sortingMode="server" emptyHint={t('roles.empty')}
         sortModel={sortModel}
         onSortModelChange={model => set({ sort: model[0]?.field ?? '', direction: model[0]?.sort ?? '', page: '' })}
         paginationModel={paginationModel}
         onPaginationModelChange={model => set({ page: model.page ? String(model.page) : '', size: model.pageSize !== 25 ? String(model.pageSize) : '' })} />
+      {listResult && <ActionResultDialog result={listResult} onClose={() => navigate({ search }, { replace: true, state: null })} />}
     </ListPageLayout>
   );
 }

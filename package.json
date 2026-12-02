@@ -10,6 +10,7 @@
     "migrate": "pnpm --filter api migration:run",
     "seed": "pnpm --filter api seed",
     "seed:demo": "pnpm --filter api seed:demo",
+    "seed:catalog": "pnpm --filter api seed:catalog",
     "seed:test-fixture": "pnpm --filter api seed:test-fixture",
     "test": "pnpm -r test",
     "build": "pnpm -r build"

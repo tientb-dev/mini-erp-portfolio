@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- B · Same system. Different permissions. (voice: "…phân quyền … xác định ai được truy cập chức năng nào") -->
+<body class="soft"><style>
+  .eyebrow2 { position:absolute; top:52px; left:0; right:0; display:flex; justify-content:center; align-items:center; gap:28px; font-size:28px; font-weight:700; letter-spacing:6px; color:var(--blue); }
+  .eyebrow2 i { width:110px; height:2px; background:#B8C6DC; }
+  .laptop { position:absolute; left:50%; top:220px; transform:translateX(-50%); width:470px; }
+  .halo { position:absolute; left:50%; top:200px; width:680px; height:290px; transform:translateX(-50%); border-radius:50%; background:radial-gradient(closest-side,#DCE7F8,transparent); }
+  .screen { margin:0 auto; width:360px; height:220px; border:10px solid #1E293B; border-radius:14px 14px 4px 4px; background:linear-gradient(160deg,#2A6DD6,#1A55B5);
+            display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff; font-size:44px; font-weight:700; }
+  .screen svg { width:88px; height:88px; }
+  .base { height:18px; border-radius:0 0 16px 16px; background:linear-gradient(#CBD5E1,#94A3B8); }
+  .card.p { position:absolute; top:540px; width:540px; height:280px; display:flex; align-items:center; padding:0 28px 0 18px; overflow:hidden; }
+  .fig { width:230px; height:250px; position:relative; align-self:flex-end; }
+  .fig .disc { position:absolute; left:15px; bottom:-10px; width:200px; height:200px; border-radius:50%; background:#E6EEFA; }
+  .fig [data-person] { position:absolute; inset:0; }
+  .txt { flex:1; display:flex; flex-direction:column; align-items:center; gap:26px; }
+  .name { font-size:48px; font-weight:700; }
+  .pill { position:relative; display:flex; align-items:center; gap:14px; padding:16px 34px; border-radius:999px; background:#E3ECFA; color:var(--blue); font-size:36px; font-weight:600; }
+  .pill [data-icon] { width:40px; height:40px; }
+  .pill.on { position:absolute; inset:0; justify-content:center; background:var(--blue); color:#fff; }
+  .ring { position:absolute; inset:0; border:3px solid var(--blue); border-radius:20px; box-shadow:inset 0 0 0 1px #fff; }
+</style>
+<div class="eyebrow2"><i></i>MINI ERP AUTHORIZATION<i></i></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0">Same system. Different permissions.</div>
+<div class="halo"></div>
+<div class="laptop"><div class="screen"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP">  <rect width="64" height="64" rx="14" fill="#1F5FC4"/>  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">    <path d="M28 22h8M28 42h8M22 28v8M42 28v8"/>  </g>  <g fill="#FFFFFF">    <rect x="15" y="15" width="14" height="14" rx="2.5"/>    <rect x="35" y="15" width="14" height="14" rx="2.5"/>    <rect x="15" y="35" width="14" height="14" rx="2.5"/>    <rect x="35" y="35" width="14" height="14" rx="2.5"/>  </g></svg><span>Mini ERP</span></div><div class="base"></div></div>
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke="#7FA3DB" stroke-width="4">
+  <path d="M960 480v38M350 518q0-20 20-20h1180q20 0 20 20M960 498v20"/>
+  <g fill="#fff" stroke="#1F5FC4" stroke-width="5"><circle cx="350" cy="530" r="12"/><circle cx="960" cy="530" r="12"/><circle cx="1570" cy="530" r="12"/></g>
+</svg>
+<div class="card p" style="left:80px"><div class="ring flash" style="--d:.4"></div><div class="fig"><div class="disc"></div><div data-person="long,laptop"></div></div>
+  <div class="txt"><div class="name">Sales</div><div class="pill"><i data-icon="docPlus"></i>Create<div class="pill on flash" style="--d:.4"><i data-icon="docPlus"></i>Create</div></div></div></div>
+<div class="card p" style="left:690px"><div class="ring flash" style="--d:.9"></div><div class="fig"><div class="disc"></div><div data-person="short,laptop,glasses"></div></div>
+  <div class="txt"><div class="name">Manager</div><div class="pill"><i data-icon="checkCircle"></i>Approve<div class="pill on flash" style="--d:.9"><i data-icon="checkCircle"></i>Approve</div></div></div></div>
+<div class="card p" style="left:1300px"><div class="ring flash" style="--d:1.4"></div><div class="fig"><div class="disc"></div><div data-person="cap,clipboard"></div></div>
+  <div class="txt"><div class="name">Purchasing</div><div class="pill"><i data-icon="prReceive"></i>Receive<div class="pill on flash" style="--d:1.4"><i data-icon="prReceive"></i>Receive</div></div></div></div>
+</body>

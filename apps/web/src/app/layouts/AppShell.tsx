@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AppBar, Box, Button, Drawer, IconButton, Toolbar, Typography, useMediaQuery } from '@mui/material';
+import { AppBar, Box, Button, Drawer, IconButton, Toolbar, useMediaQuery } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { fillMedia, tokens } from '../../config/theme';
 import { DossierConfigurationRoute } from '../../features/document-dossier';
@@ -13,6 +13,7 @@ import { HeaderNav } from './HeaderNav';
 import { setColumnWidthAccount } from '../../shared/utils/column-widths';
 import { readMini, SideNav, writeMini } from './SideNav';
 import { ErrorPage, PageErrorBoundary } from '../../shared/components/ErrorPage';
+import { BrandLogo } from '../../shared/components/BrandLogo';
 
 const pageOf = (path?: string) => (Object.keys(PAGES) as PageKey[]).find((k) => pagePath(k) === `/${path}`) ?? null;
 
@@ -53,7 +54,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {!desktop && (
             <IconButton edge="start" aria-label={t('nav.open')} onClick={() => setMobileOpen(true)}><MenuIcon /></IconButton>
           )}
-          <Typography component="span" sx={{ fontWeight: 700, color: 'primary.main', mr: 2 }}>{t('app.title')}</Typography>
+          <Box sx={{ mr: 2, display: 'flex' }}><BrandLogo iconOnly={desktop && mini} /></Box>
           <Box sx={{ flexGrow: 1 }} />
           {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
           {desktop && <HeaderNav active={active} allowed={allowed} />}

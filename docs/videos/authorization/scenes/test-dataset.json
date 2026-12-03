@@ -1,0 +1,108 @@
+{
+  "orgUnits": [
+    {
+      "code": "HQ",
+      "name": "Mini ERP Corporation"
+    },
+    {
+      "code": "SALES",
+      "name": "Sales Division",
+      "parent": "HQ"
+    },
+    {
+      "code": "SALES-HCM",
+      "name": "Sales Team HCM",
+      "parent": "SALES"
+    },
+    {
+      "code": "SALES-HN",
+      "name": "Sales Team HN",
+      "parent": "SALES"
+    },
+    {
+      "code": "PROC",
+      "name": "Procurement Department",
+      "parent": "HQ"
+    },
+    {
+      "code": "WH",
+      "name": "Warehouse Operations",
+      "parent": "HQ"
+    },
+    {
+      "code": "WH-HCM",
+      "name": "HCM Warehouse",
+      "parent": "WH"
+    },
+    {
+      "code": "FIN",
+      "name": "Finance & Accounting",
+      "parent": "HQ"
+    }
+  ],
+  "jobTitles": [
+    {
+      "code": "SALES-EXEC",
+      "name": "Sales Executive"
+    },
+    {
+      "code": "KEY-ACCOUNT",
+      "name": "Key Account Manager"
+    },
+    {
+      "code": "WH-STAFF",
+      "name": "Warehouse Staff"
+    }
+  ],
+  "employees": [
+    {
+      "employeeCode": "E1001",
+      "fullName": "Nguyen Minh Anh",
+      "account": "minh.anh",
+      "memberships": [
+        {
+          "orgUnit": "SALES-HCM",
+          "jobTitle": "SALES-EXEC",
+          "isPrimary": true
+        },
+        {
+          "orgUnit": "SALES",
+          "jobTitle": "KEY-ACCOUNT",
+          "isPrimary": false
+        }
+      ]
+    },
+    {
+      "employeeCode": "E1002",
+      "fullName": "Tran Thu Ha",
+      "memberships": [
+        {
+          "orgUnit": "WH-HCM",
+          "jobTitle": "WH-STAFF",
+          "isPrimary": true
+        }
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "code": "SALES_MANAGER",
+      "name": "Sales Manager",
+      "description": "Sample role for videos: views contracts of the unit and sub-units, edits only contracts they are responsible for",
+      "scopes": {
+        "SALES_CONTRACT.VIEW": [
+          "ORG_UNIT_TREE"
+        ],
+        "SALES_CONTRACT.CREATE": [
+          "RESPONSIBLE"
+        ],
+        "PR.VIEW": [
+          "ORG_UNIT_TREE"
+        ],
+        "PR.APPROVE": [
+          "ASSIGNED"
+        ]
+      }
+    }
+  ]
+}

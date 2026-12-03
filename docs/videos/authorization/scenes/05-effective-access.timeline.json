@@ -1,0 +1,16 @@
+{
+  "id": "05-effective-access",
+  "audio": "source/audio/vi/ElevenLabs_Mark_05-effective-access.mp3",
+  "cues": "scenes/05-effective-access.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    { "motion": "scenes/05-effective-access/a-multiple-roles.html", "duration": 6.68 },
+    { "motion": "scenes/05-effective-access/b-access.html", "duration": 7.2 },
+    { "motion": "scenes/05-effective-access/c-combined-scopes.html", "duration": 16.45 },
+    { "motion": "scenes/05-effective-access/e-inspect.html", "duration": 14.95 },
+    { "motion": "scenes/05-effective-access/f-not-enough.html", "duration": 6.6 },
+    { "motion": "scenes/05-effective-access/g-workflow.html", "duration": 3.77 }
+  ],
+  "output": "05-effective-access"
+}

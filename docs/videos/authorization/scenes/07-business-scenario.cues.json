@@ -1,0 +1,33 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in ElevenLabs_Mark_07-business-scenario.mp3 (-35 dB, 0.25 s). Splits at 43.3 s and 87.3 s have no pause and are estimated.",
+  "cues": [
+    { "start": 0.05, "end": 5.1, "vi": "Hãy cùng xem cách mô hình phân quyền của Mini ERP\nđược áp dụng trong một tình huống nghiệp vụ thực tế.", "en": "Let's see how Mini ERP's authorization model\nis applied in a practical business scenario." },
+    { "start": 6.24, "end": 11.24, "vi": "Một doanh nghiệp vừa nhận được hợp đồng bán hàng từ khách hàng\nvà cần mua hàng để đáp ứng các yêu cầu của hợp đồng.", "en": "A company has received a sales contract from a customer\nand needs to purchase goods to fulfill the contract requirements." },
+    { "start": 12.33, "end": 13.99, "vi": "Nhân sự kinh doanh đăng nhập vào hệ thống.", "en": "The sales employee logs into the system." },
+    { "start": 14.62, "end": 16.71, "vi": "Với quyền và phạm vi dữ liệu đã được cấu hình,", "en": "With the configured permissions and data scopes," },
+    { "start": 17.17, "end": 19.8, "vi": "nhân sự này có thể tạo hợp đồng,\nxác định người phụ trách,", "en": "the employee can create a contract,\nassign responsible employees," },
+    { "start": 20.23, "end": 22.83, "vi": "khai báo các mặt hàng\nvà đính kèm hồ sơ hợp đồng.", "en": "specify the items,\nand attach the contract document." },
+    { "start": 23.89, "end": 28.2, "vi": "Sau khi hợp đồng được chốt, nhân sự kinh doanh\ncó thể lập đề nghị mua hàng từ hợp đồng đó.", "en": "Once the contract is activated, the sales employee\ncan create a purchase requisition from that contract." },
+    { "start": 29.15, "end": 33.5, "vi": "Các mặt hàng cần mua được xác định và liên kết\nvới những dòng hàng tương ứng trên hợp đồng bán.", "en": "The items to be purchased are identified and linked\nto the corresponding sales contract lines." },
+    { "start": 34.4, "end": 38.89, "vi": "Thông tin này giúp doanh nghiệp theo dõi mối liên hệ\ngiữa nhu cầu bán hàng và hoạt động mua hàng.", "en": "This allows the company to track the relationship\nbetween sales requirements and purchasing activities." },
+    { "start": 40.08, "end": 43.3, "vi": "Trước khi gửi đề nghị, hệ thống xác định danh sách\nnhững nhân sự phù hợp", "en": "Before submission, the system identifies\neligible employees" },
+    { "start": 43.3, "end": 45.88, "vi": "để đảm nhận trách nhiệm phê duyệt và tiếp nhận,", "en": "for approval and receiving responsibilities," },
+    { "start": 46.41, "end": 48.76, "vi": "dựa trên cấu hình quy trình và điều kiện phân quyền.", "en": "based on workflow configuration\nand authorization requirements." },
+    { "start": 49.78, "end": 53.43, "vi": "Sau khi được gửi, đề nghị mua hàng\nchuyển sang trạng thái chờ phê duyệt.", "en": "Once submitted, the purchase requisition\nmoves to the Pending approval status." },
+    { "start": 54.29, "end": 55.66, "vi": "Khi người quản lý kinh doanh đăng nhập,", "en": "When the sales manager logs in," },
+    { "start": 56.22, "end": 60.16, "vi": "hệ thống hiển thị các chức năng và dữ liệu\nphù hợp với quyền truy cập của người này.", "en": "the system displays functions and data\naccording to the manager's effective access." },
+    { "start": 61.15, "end": 65.54, "vi": "Người quản lý có thể mở đề nghị được giao,\nkiểm tra nội dung và thực hiện phê duyệt.", "en": "The manager can open the assigned requisition,\nreview its details, and approve it." },
+    { "start": 66.49, "end": 70.22, "vi": "Đề nghị mua hàng sau đó được chuyển đến\nnhân sự mua hàng đã được phân công tiếp nhận.", "en": "The purchase requisition is then forwarded\nto the designated purchasing employee." },
+    { "start": 71.05, "end": 74.79, "vi": "Nhân sự mua hàng có thể xem những thông tin\ncần thiết để thực hiện trách nhiệm của mình,", "en": "The purchasing employee can access the information\nneeded to fulfill their responsibilities" },
+    { "start": 75.18, "end": 78.43, "vi": "mà không nhất thiết phải có quyền truy cập\ntoàn bộ thông tin hợp đồng bán.", "en": "without necessarily having access\nto all sales contract information." },
+    { "start": 79.48, "end": 82.76, "vi": "Sau khi đề nghị được tiếp nhận,\nquy trình đề nghị mua hàng hoàn tất.", "en": "Once the requisition is received,\nthe purchase requisition workflow is completed." },
+    { "start": 83.56, "end": 87.3, "vi": "Cùng một chứng từ, nhưng mỗi nhân sự\ncó quyền truy cập, phạm vi dữ liệu", "en": "For the same document, each employee has\ndifferent permissions, data scopes," },
+    { "start": 87.3, "end": 90.83, "vi": "và khả năng xử lý khác nhau,\nphù hợp với trách nhiệm được giao.", "en": "and available actions according to\ntheir assigned responsibilities." },
+    { "start": 91.77, "end": 94.4, "vi": "Các thao tác nghiệp vụ cũng được ghi nhận\ntrong lịch sử chứng từ,", "en": "Business actions are also recorded\nin the document history," },
+    { "start": 94.85, "end": 99.04, "vi": "giúp doanh nghiệp theo dõi quá trình xử lý\nvà xác định trách nhiệm của từng người tham gia.", "en": "allowing the company to track the process\nand identify each participant's responsibilities." },
+    { "start": 99.97, "end": 104.63, "vi": "Thông qua việc kết hợp cơ cấu tổ chức, vai trò,\nphạm vi dữ liệu và cấu hình quy trình,", "en": "By combining organization structure, roles,\ndata scopes, and workflow configuration," },
+    { "start": 105.09, "end": 111.25, "vi": "Mini ERP giúp doanh nghiệp tổ chức hoạt động nghiệp vụ\nmột cách linh hoạt, có kiểm soát và có khả năng truy vết.", "en": "Mini ERP enables flexible, controlled,\nand traceable business operations." },
+    { "start": 112.09, "end": 115.2, "vi": "Đó chính là mục tiêu của mô hình phân quyền trong Mini ERP.", "en": "That is the purpose of Mini ERP's authorization model." }
+  ]
+}

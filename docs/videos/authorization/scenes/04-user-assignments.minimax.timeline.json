@@ -1,0 +1,49 @@
+{
+  "id": "04-user-assignments",
+  "audio": "source/audio/vi/MiniMax_Serene_04-user-assignments.mp3",
+  "cues": "scenes/04-user-assignments.minimax.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/04-user-assignments/a-empty.html",
+      "duration": 3.4
+    },
+    {
+      "motion": "scenes/04-user-assignments/a-picked.html",
+      "duration": 3
+    },
+    {
+      "motion": "scenes/04-user-assignments/b-multiple-roles.html",
+      "duration": 4.4
+    },
+    {
+      "motion": "scenes/04-user-assignments/c-roles-assigned.html",
+      "duration": 2.5
+    },
+    {
+      "motion": "scenes/04-user-assignments/d-organization.html",
+      "duration": 3.6
+    },
+    {
+      "motion": "scenes/04-user-assignments/e-roles.html",
+      "duration": 3.4
+    },
+    {
+      "motion": "scenes/04-user-assignments/f-warehouses.html",
+      "duration": 6.6
+    },
+    {
+      "motion": "scenes/04-user-assignments/g-flexible.html",
+      "duration": 6.85
+    },
+    {
+      "motion": "scenes/04-user-assignments/h-effective-access.html",
+      "duration": 3.45
+    },
+    {
+      "motion": "scenes/04-user-assignments/i-access.html",
+      "duration": 1.75
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in ElevenLabs_Mark_05-effective-access.mp3 (-35 dB, 0.25 s).",
+  "cues": [
+    { "start": 0.05, "end": 1.9, "vi": "Khi một nhân sự được gán nhiều vai trò,", "en": "When an employee is assigned multiple roles," },
+    { "start": 2.46, "end": 5.84, "vi": "làm thế nào để quản trị viên biết chính xác\nngười đó có những quyền gì?", "en": "how can administrators determine\nexactly what permissions that employee has?" },
+    { "start": 6.65, "end": 9.42, "vi": "Mini ERP cung cấp màn hình\nquyền truy cập hiệu lực,", "en": "Mini ERP provides an Effective Access view" },
+    { "start": 9.88, "end": 12.79, "vi": "tổng hợp các quyền từ những vai trò\nđang được áp dụng cho người dùng.", "en": "that consolidates permissions\nfrom the roles currently applied to the user." },
+    { "start": 13.56, "end": 15.53, "vi": "Nếu cùng một quyền được cấp từ nhiều vai trò,", "en": "When the same permission is granted by multiple roles," },
+    { "start": 15.88, "end": 18.78, "vi": "hệ thống sẽ hợp nhất\ncác phạm vi dữ liệu hợp lệ tương ứng.", "en": "the system combines\ntheir corresponding valid data scopes." },
+    { "start": 19.54, "end": 23.59, "vi": "Ví dụ, một nhân sự có thể được xem\nnhững hợp đồng do mình tạo hoặc phụ trách,", "en": "For example, an employee may view contracts\nthey created or are responsible for," },
+    { "start": 24.31, "end": 28.96, "vi": "đồng thời được xem các hợp đồng thuộc phạm vi\nđơn vị công tác và các đơn vị cấp dưới.", "en": "as well as contracts within their organization units\nand descendant units." },
+    { "start": 29.86, "end": 34.79, "vi": "Quản trị viên cũng có thể kiểm tra từng quyền,\nphạm vi dữ liệu và vai trò đã cấp quyền đó.", "en": "Administrators can also inspect each permission,\nits data scopes, and the roles that granted it." },
+    { "start": 35.45, "end": 38.45, "vi": "Nhờ vậy, doanh nghiệp có thể\ndễ dàng rà soát quyền truy cập,", "en": "This helps businesses review access," },
+    { "start": 38.89, "end": 43.59, "vi": "xác định nguồn cấp quyền và kiểm soát việc phân quyền\nphù hợp với trách nhiệm của từng nhân sự.", "en": "identify the sources of permissions, and ensure that\naccess aligns with each employee's responsibilities." },
+    { "start": 44.68, "end": 46.88, "vi": "Tuy nhiên, có quyền thực hiện một nghiệp vụ", "en": "However, having permission to perform a business operation" },
+    { "start": 47.18, "end": 50.02, "vi": "không đồng nghĩa với việc\nđược xử lý mọi bước trong quy trình.", "en": "does not mean being authorized\nto handle every step of a workflow." },
+    { "start": 50.89, "end": 53.55, "vi": "Đây là lúc cấu hình quy trình\nphát huy vai trò của mình.", "en": "This is where workflow configuration\ncomes into play." }
+  ]
+}

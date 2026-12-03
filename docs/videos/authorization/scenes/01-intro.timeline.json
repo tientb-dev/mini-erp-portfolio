@@ -1,0 +1,142 @@
+{
+  "id": "01-intro",
+  "output": "01-intro-elevenlabs-mark",
+  "audio": "source/audio/vi/ElevenLabs_Mark_01-intro.mp3",
+  "cues": "scenes/01-intro.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "card": "title",
+      "title": "Mini ERP",
+      "subtitle": "Organization & Authorization Management",
+      "duration": 2.987
+    },
+    {
+      "motion": "scenes/01-intro/b-who.html",
+      "duration": 2.37,
+      "warp": [
+        [
+          0,
+          -0.007
+        ],
+        [
+          1.793,
+          1.89
+        ],
+        [
+          2.313,
+          2.39
+        ],
+        [
+          2.37,
+          2.452
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/01-intro/c-data.html",
+      "duration": 3.712,
+      "warp": [
+        [
+          0,
+          0.005
+        ],
+        [
+          0.193,
+          0.19
+        ],
+        [
+          3.263,
+          3.51
+        ],
+        [
+          3.643,
+          3.82
+        ],
+        [
+          3.712,
+          3.898
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/01-intro/d-steps.html",
+      "duration": 3.754,
+      "warp": [
+        [
+          0,
+          0.023
+        ],
+        [
+          0.18,
+          0.17
+        ],
+        [
+          2.88,
+          3.19
+        ],
+        [
+          3.754,
+          3.756
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/01-intro/e-solution.html",
+      "duration": 8.348,
+      "warp": [
+        [
+          0,
+          0.044
+        ],
+        [
+          0.256,
+          0.21
+        ],
+        [
+          4.676,
+          4.16
+        ],
+        [
+          4.976,
+          4.52
+        ],
+        [
+          5.496,
+          5.02
+        ],
+        [
+          5.746,
+          5.32
+        ],
+        [
+          6.556,
+          6.07
+        ],
+        [
+          6.876,
+          6.34
+        ],
+        [
+          8.326,
+          8.37
+        ],
+        [
+          8.348,
+          8.392
+        ]
+      ]
+    },
+    {
+      "image": "source/footage/01-intro/org-units.png",
+      "duration": 1.259,
+      "overlay": {
+        "card": "tag",
+        "text": "Organization structure",
+        "from": 0.107,
+        "to": 1.259
+      }
+    }
+  ]
+}

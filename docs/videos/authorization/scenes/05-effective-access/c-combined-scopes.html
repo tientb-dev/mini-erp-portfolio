@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="../03-roles-data-scope/graphics.css"><script src="../../../tools/templates/art.js"></script>
+<!-- C+D · "Nếu cùng một quyền được cấp từ nhiều vai trò, hệ thống sẽ hợp nhất các phạm vi dữ liệu hợp lệ tương ứng. Ví dụ, … do mình tạo hoặc phụ trách, … đơn vị công tác và các đơn vị cấp dưới."
+     Recreates references/05-B.png with the real scopes of SALES_CONTRACT.VIEW for E1001 (Own/Team/Department labels replaced). One permission only. -->
+<body class="soft"><style>
+  .role{left:80px;width:660px;padding:18px 24px}
+  .rh{display:flex;align-items:center;gap:18px}.rh .ic{width:56px;height:56px;color:#1F5FC4}.rh .ic svg{width:100%;height:100%}
+  .rn{font-size:38px;font-weight:700;color:#1F5FC4}.rs{font-size:28px;color:#64748B;font-weight:500}
+  .perm{display:inline-flex;align-items:center;gap:10px;margin:8px 0 8px;padding:6px 18px;border-radius:12px;background:#E3ECFA;color:#1F5FC4;font-size:26px;font-weight:600}
+  .perm svg{width:30px;height:30px}
+  .sc{position:relative;display:flex;align-items:center;gap:18px;min-height:58px;margin-top:8px;padding:6px 20px;border-radius:14px;background:#E8F5EC;font-size:30px;font-weight:600;color:#14532D;line-height:1.2}
+  .sc svg{width:40px;height:40px;color:#15803D;flex:none}
+  .sc .on{position:absolute;inset:-4px;border-radius:16px;border:4px solid #15803D;box-shadow:0 0 0 6px rgba(21,128,61,.14)}
+  .pc{left:830px;top:410px;width:330px;height:260px;text-align:center;padding-top:30px}
+  .pc .ic{width:84px;height:84px;margin:0 auto;color:#1F5FC4}.pc .ic svg{width:100%;height:100%}
+  .pc .t{font-size:36px;font-weight:700;line-height:1.2;margin-top:8px}.pc .c{font-size:22px;color:#64748B;font-weight:600;margin-top:8px;font-family:monospace}
+  .cb{left:1250px;top:250px;width:600px;height:410px;overflow:hidden;border-color:#93C9A7}
+  .cb .h{height:96px;background:#15803D;color:#fff;display:flex;align-items:center;gap:20px;padding-left:34px;font-size:40px;font-weight:700}
+  .cb .h svg{width:52px;height:52px}.cb .for{font-size:26px;color:#64748B;font-weight:500;padding:16px 30px 0}.cb .for b{color:#1F5FC4}.cb .l{padding:0 26px}
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP"><rect width="64" height="64" rx="14" fill="#1F5FC4"/><g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"><path d="M28 22h8M28 42h8M22 28v8M42 28v8"/></g><g fill="#FFFFFF"><rect x="15" y="15" width="14" height="14" rx="2.5"/><rect x="35" y="15" width="14" height="14" rx="2.5"/><rect x="15" y="35" width="14" height="14" rx="2.5"/><rect x="35" y="35" width="14" height="14" rx="2.5"/></g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:104px;left:0;right:0">Same permission. <em>Combined data scopes.</em></div>
+<div class="box p role" style="top:250px"><div class="ring flash" style="--c:#1F5FC4;--d:2.1;--o:5.9"></div>
+  <div class="rh"><div class="ic"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><div><span class="rn">SALES</span> <span class="rs">· Sales</span></div></div>
+  <div class="perm"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M6 2.5h8l5 5v14H6z"/><path d="M14 2.5v5h5M9 12.5h7M9 16h7"/></svg> View sales contracts</div>
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> Created by me<div class="on flash" style="--d:9.0"></div></div>
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> Owned by me<div class="on flash" style="--d:10.0"></div></div></div>
+<div class="box p role" style="top:580px"><div class="ring flash" style="--c:#1F5FC4;--d:2.3;--o:5.9"></div>
+  <div class="rh"><div class="ic"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div><div><span class="rn">SALES_MANAGER</span></div></div>
+  <div class="perm"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M6 2.5h8l5 5v14H6z"/><path d="M14 2.5v5h5M9 12.5h7M9 16h7"/></svg> View sales contracts</div>
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> My organization units and descendants<div class="on flash" style="--d:12.8"></div></div></div>
+<svg style="position:absolute;left:0;top:0" width="1920" height="1080" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M740 400h28q18 0 18 18v104q0 18 18 18h22M740 690h28q18 0 18-18V558q0-18 18-18h22M1160 540h86" stroke="#B6BFCC"/>
+  <path class="draw" style="--d:2.1" pathLength="1" d="M740 400h28q18 0 18 18v104q0 18 18 18h22" stroke="#1F5FC4"/>
+  <path class="draw" style="--d:2.3" pathLength="1" d="M740 690h28q18 0 18-18V558q0-18 18-18h22" stroke="#1F5FC4"/>
+  <path class="draw" style="--d:3.4" pathLength="1" d="M1160 540h86" stroke="#15803D"/>
+  <path d="M812 526l14 14-14 14M1232 526l14 14-14 14" stroke="#64748B"/></svg>
+<div class="box p pc"><div class="ring flash" style="--c:#1F5FC4;--d:1.0"></div><div class="ic"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M6 2.5h8l5 5v14H6z"/><path d="M14 2.5v5h5M9 12.5h7M9 16h7"/></svg></div><div class="t">View sales<br>contracts</div><div class="c">SALES_CONTRACT.VIEW</div></div>
+<div class="box s cb"><div class="ring flash" style="--c:#15803D;--d:3.6;--o:5.9"></div><div class="ring flash" style="--c:#15803D;--d:14.6"></div>
+  <div class="h"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg>Combined data scopes</div>
+  <div class="for">for <b>View sales contracts</b></div><div class="l">
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> Created by me<div class="on flash" style="--d:9.0"></div></div>
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> Owned by me<div class="on flash" style="--d:10.0"></div></div>
+  <div class="sc"><svg fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.3l3 3 6-6.3"/></svg> My organization units<br>and descendants<div class="on flash" style="--d:12.8"></div></div></div></div>
+</body>

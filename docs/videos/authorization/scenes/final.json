@@ -1,0 +1,13 @@
+{
+  "output": "mini-erp-authorization",
+  "note": "Official scene versions (AO4.3), in order. `subtitles` names subtitles/<name>.{vi,en}.srt written by the scene build.",
+  "scenes": [
+    { "video": "01-intro-elevenlabs-mark.mp4", "subtitles": "01-intro" },
+    { "video": "02-organization-elevenlabs-mark.mp4", "subtitles": "02-organization" },
+    { "video": "03-roles-data-scope-elevenlabs-mark.mp4", "subtitles": "03-roles-data-scope" },
+    { "video": "04-user-assignments-elevenlabs-mark.mp4", "subtitles": "04-user-assignments" },
+    { "video": "05-effective-access-v2.mp4", "subtitles": "05-effective-access" },
+    { "video": "06-workflow-configuration-v2.mp4", "subtitles": "06-workflow-configuration" },
+    { "video": "07-business-scenario-v2.mp4", "subtitles": "07-business-scenario" }
+  ]
+}

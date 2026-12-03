@@ -1,0 +1,24 @@
+1
+00:00:00,480 --> 00:00:04,530
+In an enterprise, authorization is more than
+deciding who can access which functions.
+
+2
+00:00:05,050 --> 00:00:08,120
+The system must also control
+which data users can work with,
+
+3
+00:00:08,500 --> 00:00:11,200
+and who is responsible for
+each step of a business process.
+
+4
+00:00:12,080 --> 00:00:16,500
+In this video, we will explore how Mini ERP
+combines organization structure,
+
+5
+00:00:16,800 --> 00:00:20,150
+roles, data scopes, and workflow configuration
+to address these challenges.

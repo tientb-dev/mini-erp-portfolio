@@ -1,0 +1,9 @@
+{
+  "id": "02-organization",
+  "shots": [
+    { "name": "org-collapsed", "path": "/org-units", "steps": [] },
+    { "name": "org-expanded", "path": "/org-units", "steps": [{ "clickLabel": "Expand all" }] },
+    { "name": "employee-org", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Organization" }] },
+    { "name": "roles", "path": "/roles", "steps": [] }
+  ]
+}

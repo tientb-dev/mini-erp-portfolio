@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- D · The right person at each step. (voice: "và ai có trách nhiệm xử lý tại từng bước của quy trình nghiệp vụ") -->
+<body class="soft"><style>
+  .col { position:absolute; top:236px; width:380px; }
+  .disc { position:relative; margin:0 auto; width:290px; height:290px; border-radius:50%; background:#DCE7F8; overflow:hidden; }
+  .disc .on { position:absolute; inset:0; border-radius:50%; background:#2F6FD8; }
+  .disc [data-person] { position:absolute; left:0; right:0; bottom:28px; height:300px; }
+  .step { position:relative; margin-top:-56px; height:184px; border-radius:22px; background:#fff; box-shadow:0 12px 30px rgba(15,23,42,.08);
+          display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; }
+  .ring { position:absolute; inset:0; border:4px solid var(--blue); border-radius:22px; }
+  .name { font-size:46px; font-weight:700; }
+  .pill { position:relative; display:flex; align-items:center; gap:14px; padding:14px 40px; border-radius:999px; background:#E3ECFA; color:var(--blue); font-size:38px; font-weight:600; }
+  .pill [data-icon] { width:42px; height:42px; }
+  .pill.on { position:absolute; inset:0; justify-content:center; background:var(--blue); color:#fff; box-shadow:0 8px 20px rgba(31,95,196,.35); }
+  .pr { position:absolute; top:690px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:20px; padding:16px 52px; border-radius:999px;
+        background:#DCE7F8; color:#1A4FA8; font-size:40px; font-weight:700; }
+  .pr [data-icon] { width:50px; height:50px; }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP">  <rect width="64" height="64" rx="14" fill="#1F5FC4"/>  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">    <path d="M28 22h8M28 42h8M22 28v8M42 28v8"/>  </g>  <g fill="#FFFFFF">    <rect x="15" y="15" width="14" height="14" rx="2.5"/>    <rect x="35" y="15" width="14" height="14" rx="2.5"/>    <rect x="15" y="35" width="14" height="14" rx="2.5"/>    <rect x="35" y="35" width="14" height="14" rx="2.5"/>  </g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0">The right person at each step.</div>
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round">
+  <path class="draw" pathLength="1" style="--d:.15" d="M640 196q200-16 400-6" stroke="#1F5FC4" stroke-width="7"/>
+  <g stroke="#2F6FD8" stroke-width="8" stroke-linejoin="round"><path d="M630 560h70M680 540l22 20-22 20M1220 560h70M1270 540l22 20-22 20"/></g>
+  <path d="M390 660v58q0 12 12 12h236M1530 660v58q0 12-12 12h-236" stroke="#1E3A6E" stroke-width="2.5"/>
+</svg>
+<div class="col" style="left:200px"><div class="disc"><div class="on flash" style="--d:.5;--o:1.35"></div><div data-person="long,laptop"></div></div>
+  <div class="step"><div class="ring flash" style="--d:.5;--o:1.35"></div><div class="name">Sales</div>
+  <div class="pill"><i data-icon="docPlus"></i>Create<div class="pill on flash" style="--d:.5;--o:1.35"><i data-icon="docPlus"></i>Create</div></div></div></div>
+<div class="col" style="left:770px"><div class="disc"><div class="on flash" style="--d:1.35;--o:2.2"></div><div data-person="short,laptop,glasses"></div></div>
+  <div class="step"><div class="ring flash" style="--d:1.35;--o:2.2"></div><div class="name">Manager</div>
+  <div class="pill"><i data-icon="checkCircle"></i>Approve<div class="pill on flash" style="--d:1.35;--o:2.2"><i data-icon="checkCircle"></i>Approve</div></div></div></div>
+<div class="col" style="left:1340px"><div class="disc"><div class="on flash" style="--d:2.2;--o:999"></div><div data-person="cap,clipboard"></div></div>
+  <div class="step"><div class="ring flash" style="--d:2.2;--o:999"></div><div class="name">Purchasing</div>
+  <div class="pill"><i data-icon="prReceive"></i>Receive<div class="pill on flash" style="--d:2.2;--o:999"><i data-icon="prReceive"></i>Receive</div></div></div></div>
+<div class="pr"><i data-icon="cart"></i>Purchase Requisition</div></body>

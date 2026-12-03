@@ -1,0 +1,96 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in the original MP3 (-35 dB, 0.25 s; -30 dB, 0.1 s inside long sentences). Retimed to ElevenLabs Mark (AO4.2b) on the new silence map.",
+  "cues": [
+    {
+      "start": 0.07,
+      "end": 5.58,
+      "vi": "Trên nền tảng cơ cấu tổ chức, Mini ERP sử dụng vai trò\nđể quản lý quyền truy cập theo trách nhiệm công việc.",
+      "en": "Building on the organization structure, Mini ERP uses roles\nto manage access permissions according to job responsibilities."
+    },
+    {
+      "start": 6.15,
+      "end": 8.02,
+      "vi": "Mỗi vai trò tập hợp các quyền thao tác,",
+      "en": "Each role groups action permissions,"
+    },
+    {
+      "start": 8.15,
+      "end": 11.85,
+      "vi": "chẳng hạn như xem hợp đồng, tạo đề nghị mua hàng\nhoặc phê duyệt chứng từ.",
+      "en": "such as viewing sales contracts, creating purchase requisitions,\nor approving documents."
+    },
+    {
+      "start": 12.48,
+      "end": 16.88,
+      "vi": "Tuy nhiên, có quyền thực hiện một thao tác không đồng nghĩa\nvới việc được thực hiện thao tác đó",
+      "en": "However, having permission to perform an action\ndoes not necessarily mean being allowed to perform it"
+    },
+    {
+      "start": 16.98,
+      "end": 18.17,
+      "vi": "trên toàn bộ dữ liệu của doanh nghiệp.",
+      "en": "on all enterprise data."
+    },
+    {
+      "start": 18.94,
+      "end": 22.67,
+      "vi": "Đó là lý do Mini ERP kết hợp quyền thao tác\nvới phạm vi dữ liệu.",
+      "en": "That is why Mini ERP combines action permissions\nwith data scopes."
+    },
+    {
+      "start": 23.27,
+      "end": 26.88,
+      "vi": "Tùy theo từng quyền, phạm vi dữ liệu có thể\nđược xác định dựa trên người tạo,",
+      "en": "Depending on the permission, data access can be based\non the document creator,"
+    },
+    {
+      "start": 27.19,
+      "end": 31.28,
+      "vi": "người chịu trách nhiệm, người được phân công,\nđơn vị tổ chức, hoặc toàn bộ dữ liệu.",
+      "en": "the responsible person, the assigned person,\norganization units, or all data."
+    },
+    {
+      "start": 32.04,
+      "end": 35.47,
+      "vi": "Ví dụ, một nhân viên kinh doanh có thể xem\nnhững hợp đồng do mình phụ trách,",
+      "en": "For example, a sales employee may view\ncontracts they are responsible for,"
+    },
+    {
+      "start": 35.85,
+      "end": 39.99,
+      "vi": "trong khi trưởng phòng kinh doanh có thể xem hợp đồng\nthuộc phòng ban và các nhóm trực thuộc.",
+      "en": "while a sales manager may view contracts belonging\nto their department and its subordinate teams."
+    },
+    {
+      "start": 40.8,
+      "end": 44.57,
+      "vi": "Điểm quan trọng là phạm vi dữ liệu được cấu hình\nriêng cho từng quyền trong vai trò.",
+      "en": "Importantly, data scopes are configured individually\nfor each permission within a role."
+    },
+    {
+      "start": 45.2,
+      "end": 47.6,
+      "vi": "Một người dùng có thể được xem dữ liệu\ntrên phạm vi rộng,",
+      "en": "A user may be allowed to view data\nacross a broad scope,"
+    },
+    {
+      "start": 47.95,
+      "end": 50.66,
+      "vi": "nhưng chỉ được chỉnh sửa hoặc phê duyệt\ntrong phạm vi hẹp hơn.",
+      "en": "while editing or approving documents\nonly within a narrower scope."
+    },
+    {
+      "start": 51.31,
+      "end": 55.8,
+      "vi": "Với cách tiếp cận này, doanh nghiệp có thể xây dựng\ncác vai trò phù hợp với trách nhiệm thực tế,",
+      "en": "With this approach, businesses can define roles\nthat reflect actual job responsibilities"
+    },
+    {
+      "start": 56.11,
+      "end": 59.37,
+      "vi": "đồng thời kiểm soát quyền truy cập\ntheo nguyên tắc cấp quyền tối thiểu cần thiết.",
+      "en": "while controlling access according to\nthe principle of least privilege."
+    }
+  ]
+}

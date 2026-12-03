@@ -1,0 +1,102 @@
+{
+  "id": "07-business-scenario",
+  "audio": "source/audio/vi/ElevenLabs_Mark_07-business-scenario.mp3",
+  "cues": "scenes/07-business-scenario.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/07-business-scenario/a-scenario.html",
+      "duration": 12.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/b1-sales-signed-in.html",
+      "duration": 2.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/b2-contract-general.html",
+      "duration": 5.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/b3-contract-items.html",
+      "duration": 1.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/b4-contract-file.html",
+      "duration": 2.45
+    },
+    {
+      "motion": "scenes/07-business-scenario/c1-contract-active.html",
+      "duration": 2.85
+    },
+    {
+      "motion": "scenes/07-business-scenario/c2-new-pr.html",
+      "duration": 2.95
+    },
+    {
+      "motion": "scenes/07-business-scenario/c3-line-link.html",
+      "duration": 5.45
+    },
+    {
+      "motion": "scenes/07-business-scenario/c4-pr-contract.html",
+      "duration": 5.95
+    },
+    {
+      "motion": "scenes/07-business-scenario/d1-approver-candidates.html",
+      "duration": 5.05
+    },
+    {
+      "motion": "scenes/07-business-scenario/d2-receiver-candidates.html",
+      "duration": 4.65
+    },
+    {
+      "motion": "scenes/07-business-scenario/d3-pending.html",
+      "duration": 5.25
+    },
+    {
+      "motion": "scenes/07-business-scenario/e1-approver-home.html",
+      "duration": 4.25
+    },
+    {
+      "motion": "scenes/07-business-scenario/e2-approver-pr.html",
+      "duration": 3.05
+    },
+    {
+      "motion": "scenes/07-business-scenario/e3-approve.html",
+      "duration": 5.65
+    },
+    {
+      "motion": "scenes/07-business-scenario/e4-forwarded.html",
+      "duration": 4.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/f1-purchaser-pr.html",
+      "duration": 4.15
+    },
+    {
+      "motion": "scenes/07-business-scenario/f2-contract-denied.html",
+      "duration": 4.75
+    },
+    {
+      "motion": "scenes/07-business-scenario/f3-receive.html",
+      "duration": 2.15
+    },
+    {
+      "motion": "scenes/07-business-scenario/f4-done.html",
+      "duration": 2.65
+    },
+    {
+      "motion": "scenes/07-business-scenario/g-compare.html",
+      "duration": 8.45
+    },
+    {
+      "motion": "scenes/07-business-scenario/h1-history.html",
+      "duration": 8.35
+    },
+    {
+      "motion": "scenes/07-business-scenario/i-summary.html",
+      "duration": 15.8
+    }
+  ],
+  "output": "07-business-scenario-v2"
+}

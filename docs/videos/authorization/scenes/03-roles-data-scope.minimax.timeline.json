@@ -1,0 +1,53 @@
+{
+  "id": "03-roles-data-scope",
+  "output": "03-roles-data-scope-v2",
+  "audio": "source/audio/vi/MiniMax_Serene_03-roles-data-scope.mp3",
+  "cues": "scenes/03-roles-data-scope.minimax.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/03-roles-data-scope/a-roles.html",
+      "duration": 6.7
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/b-sales.html",
+      "duration": 5.25
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/b-sales-head.html",
+      "duration": 1.65
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/c-two-dimensions.html",
+      "duration": 10.75
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/d-flexible-scopes.html",
+      "duration": 8.85
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/e-scope-comparison.html",
+      "duration": 8.4
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/f-scope-per-permission.html",
+      "duration": 10.7
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/g-least-privilege.html",
+      "duration": 8
+    },
+    {
+      "image": "source/footage/03-roles-data-scope/user-roles.png",
+      "duration": 1.3,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "User roles",
+        "from": 0.2,
+        "to": 1.3
+      }
+    }
+  ]
+}

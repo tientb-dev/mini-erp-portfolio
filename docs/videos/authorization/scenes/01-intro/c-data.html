@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- C · Same permission. Different data access. (voice: "…kiểm soát người dùng được làm việc trên những dữ liệu nào") -->
+<body class="soft"><style>
+  .perm { position:absolute; top:210px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:22px; padding:18px 56px;
+          border-radius:999px; background:#DCE7F8; border:2px solid #C3D4EF; color:#1A4FA8; font-size:46px; font-weight:700; }
+  .perm [data-icon] { width:56px; height:56px; }
+  .panel { position:absolute; top:372px; width:700px; padding:12px 12px 16px; border:3px solid #BFD0EC; border-radius:24px; background:rgba(255,255,255,.85); }
+  .head { display:flex; align-items:center; gap:30px; height:104px; padding:0 30px; border-radius:16px; background:linear-gradient(90deg,#DCE7F8,#EEF3FB); font-size:50px; font-weight:700; color:#102A5C; margin-bottom:10px; }
+  .av { width:104px; height:104px; border-radius:50%; background:#C9DAF4; overflow:hidden; align-self:flex-end; }
+  .rows { display:flex; flex-direction:column; gap:8px; padding:0 10px; }
+  .r { position:relative; height:72px; border-radius:12px; background:#F1F4F8; }
+  .r > div { position:absolute; inset:0; display:flex; align-items:center; gap:22px; padding:0 18px 0 26px; border-radius:12px; font-size:34px; }
+  .r [data-icon] { width:40px; height:40px; color:#334155; }
+  .r .t { flex:1; } .ok { background:#E5F5E8; } .ok .t { font-weight:700; } .no { color:#475569; }
+  .b { display:flex; align-items:center; gap:8px; padding:6px 20px; border-radius:10px; font-size:28px; font-weight:600; color:#fff; }
+  .b.y { background:#15803D; } .b.n { background:#9AA5B4; } .b [data-icon] { width:28px; height:28px; color:#fff; }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP">  <rect width="64" height="64" rx="14" fill="#1F5FC4"/>  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">    <path d="M28 22h8M28 42h8M22 28v8M42 28v8"/>  </g>  <g fill="#FFFFFF">    <rect x="15" y="15" width="14" height="14" rx="2.5"/>    <rect x="35" y="15" width="14" height="14" rx="2.5"/>    <rect x="15" y="35" width="14" height="14" rx="2.5"/>    <rect x="35" y="35" width="14" height="14" rx="2.5"/>  </g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0;font-size:72px">Same permission. <em>Different data access.</em></div>
+<div class="perm glow" style="--d:.2"><i data-icon="doc"></i>View sales contracts</div>
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke="#8A9BB4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M960 302v18q0 12-12 12H562q-12 0-12 12v18M960 320q0 12 12 12h386q12 0 12 12v18M538 350l12 14 12-14M1358 350l12 14 12-14"/></svg>
+<div class="panel" style="left:200px"><div class="head"><div class="av" data-person="short,laptop"></div>Sales A</div><div class="rows">
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 001</span></div><div class="ok flash" style="--d:1.3"><i data-icon="doc"></i><span class="t">Contract 001</span><span class="b y"><i data-icon="check"></i>Access</span></div></div>
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 002</span></div><div class="ok flash" style="--d:1.45"><i data-icon="doc"></i><span class="t">Contract 002</span><span class="b y"><i data-icon="check"></i>Access</span></div></div>
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 003</span></div><div class="no flash" style="--d:1.6"><i data-icon="doc"></i><span class="t">Contract 003</span><span class="b n">No access</span></div></div>
+</div></div>
+<div class="panel" style="left:1020px"><div class="head"><div class="av" data-person="long,laptop"></div>Sales B</div><div class="rows">
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 001</span></div><div class="no flash" style="--d:2.1"><i data-icon="doc"></i><span class="t">Contract 001</span><span class="b n">No access</span></div></div>
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 002</span></div><div class="no flash" style="--d:2.25"><i data-icon="doc"></i><span class="t">Contract 002</span><span class="b n">No access</span></div></div>
+<div class="r"><div class="no"><i data-icon="doc"></i><span class="t">Contract 003</span></div><div class="ok flash" style="--d:2.4"><i data-icon="doc"></i><span class="t">Contract 003</span><span class="b y"><i data-icon="check"></i>Access</span></div></div>
+</div></div></body>

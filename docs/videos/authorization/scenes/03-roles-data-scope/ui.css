@@ -1,0 +1,14 @@
+/* Highlights drawn over a captured UI still (1920×1080 CSS px; stills are 3840×2160). Blue = permission, green = data scope. */
+.shot { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+.hp, .hs, .hr { position: absolute; border-radius: 8px; }
+.hp { border: 4px solid #1F5FC4; background: rgba(31,95,196,.10); }
+.hs { border: 4px solid #15803D; background: rgba(21,128,61,.12); }
+.hr { border: 4px solid #1F5FC4; background: rgba(31,95,196,.07); border-radius: 10px; }
+.link { position: absolute; height: 4px; background: linear-gradient(90deg, #1F5FC4, #15803D); border-radius: 2px; }
+.note { position: absolute; display: flex; align-items: center; gap: 14px; padding: 14px 26px; border-radius: 14px; font-size: 26px; font-weight: 600;
+        background: #fff; box-shadow: 0 10px 30px rgba(15,23,42,.18); white-space: nowrap; }
+.note.p { border-left: 8px solid #1F5FC4; color: #1F5FC4; }
+.note.s { border-left: 8px solid #15803D; color: #15803D; }
+.tag { position: absolute; right: 72px; top: 150px; display: flex; align-items: center; gap: 18px; background: rgba(255,255,255,.96); border-left: 8px solid #1F5FC4;
+       border-radius: 10px; padding: 20px 32px; box-shadow: 0 10px 30px rgba(15,23,42,.18); font-size: 40px; font-weight: 600; }
+.tag svg { width: 44px; height: 44px; }

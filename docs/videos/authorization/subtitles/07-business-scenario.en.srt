@@ -1,0 +1,129 @@
+1
+00:00:00,350 --> 00:00:05,400
+Let's see how Mini ERP's authorization model
+is applied in a practical business scenario.
+
+2
+00:00:06,540 --> 00:00:11,540
+A company has received a sales contract from a customer
+and needs to purchase goods to fulfill the contract requirements.
+
+3
+00:00:12,630 --> 00:00:14,290
+The sales employee logs into the system.
+
+4
+00:00:14,920 --> 00:00:17,010
+With the configured permissions and data scopes,
+
+5
+00:00:17,470 --> 00:00:20,100
+the employee can create a contract,
+assign responsible employees,
+
+6
+00:00:20,530 --> 00:00:23,130
+specify the items,
+and attach the contract document.
+
+7
+00:00:24,190 --> 00:00:28,500
+Once the contract is activated, the sales employee
+can create a purchase requisition from that contract.
+
+8
+00:00:29,450 --> 00:00:33,800
+The items to be purchased are identified and linked
+to the corresponding sales contract lines.
+
+9
+00:00:34,700 --> 00:00:39,190
+This allows the company to track the relationship
+between sales requirements and purchasing activities.
+
+10
+00:00:40,380 --> 00:00:43,600
+Before submission, the system identifies
+eligible employees
+
+11
+00:00:43,600 --> 00:00:46,180
+for approval and receiving responsibilities,
+
+12
+00:00:46,710 --> 00:00:49,060
+based on workflow configuration
+and authorization requirements.
+
+13
+00:00:50,080 --> 00:00:53,730
+Once submitted, the purchase requisition
+moves to the Pending approval status.
+
+14
+00:00:54,590 --> 00:00:55,960
+When the sales manager logs in,
+
+15
+00:00:56,520 --> 00:01:00,460
+the system displays functions and data
+according to the manager's effective access.
+
+16
+00:01:01,450 --> 00:01:05,840
+The manager can open the assigned requisition,
+review its details, and approve it.
+
+17
+00:01:06,790 --> 00:01:10,520
+The purchase requisition is then forwarded
+to the designated purchasing employee.
+
+18
+00:01:11,350 --> 00:01:15,090
+The purchasing employee can access the information
+needed to fulfill their responsibilities
+
+19
+00:01:15,480 --> 00:01:18,730
+without necessarily having access
+to all sales contract information.
+
+20
+00:01:19,780 --> 00:01:23,060
+Once the requisition is received,
+the purchase requisition workflow is completed.
+
+21
+00:01:23,860 --> 00:01:27,600
+For the same document, each employee has
+different permissions, data scopes,
+
+22
+00:01:27,600 --> 00:01:31,130
+and available actions according to
+their assigned responsibilities.
+
+23
+00:01:32,070 --> 00:01:34,700
+Business actions are also recorded
+in the document history,
+
+24
+00:01:35,150 --> 00:01:39,340
+allowing the company to track the process
+and identify each participant's responsibilities.
+
+25
+00:01:40,270 --> 00:01:44,930
+By combining organization structure, roles,
+data scopes, and workflow configuration,
+
+26
+00:01:45,390 --> 00:01:51,550
+Mini ERP enables flexible, controlled,
+and traceable business operations.
+
+27
+00:01:52,390 --> 00:01:55,500
+That is the purpose of Mini ERP's authorization model.

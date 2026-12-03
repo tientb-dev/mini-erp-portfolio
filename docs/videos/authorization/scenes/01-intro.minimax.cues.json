@@ -1,0 +1,11 @@
+{
+  "audioOffset": 0.4,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in the original MP3 (-35 dB, 0.25 s).",
+  "cues": [
+    { "start": 0.00, "end": 4.39, "vi": "Trong một doanh nghiệp, phân quyền không chỉ đơn giản là\nxác định ai được truy cập chức năng nào.", "en": "In an enterprise, authorization is more than\ndeciding who can access which functions." },
+    { "start": 4.89, "end": 8.21, "vi": "Hệ thống còn phải kiểm soát người dùng\nđược làm việc trên những dữ liệu nào,", "en": "The system must also control\nwhich data users can work with," },
+    { "start": 8.52, "end": 11.54, "vi": "và ai có trách nhiệm xử lý\ntại từng bước của quy trình nghiệp vụ.", "en": "and who is responsible for\neach step of a business process." },
+    { "start": 12.11, "end": 16.06, "vi": "Trong video này, chúng ta sẽ tìm hiểu cách Mini ERP\nkết hợp cơ cấu tổ chức,", "en": "In this video, we will explore how Mini ERP\ncombines organization structure," },
+    { "start": 16.42, "end": 20.27, "vi": "vai trò, phạm vi dữ liệu và cấu hình quy trình\nđể giải quyết bài toán đó.", "en": "roles, data scopes, and workflow configuration\nto address these challenges." }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "01-intro",
+  "shots": [
+    { "name": "roles", "path": "/roles", "steps": [{ "clickText": "SALES" }, { "tab": "Permissions" }] },
+    { "name": "user-scope", "path": "/users", "steps": [{ "clickText": "SALES" }, { "tab": "Effective access" }] },
+    { "name": "workflow", "path": "/workflow-configuration", "steps": [{ "clickText": "Purchase requisition" }] },
+    { "name": "org-units", "path": "/org-units", "steps": [{ "clickLabel": "Expand all" }, { "clickContains": "SALES · Sales Division" }] }
+  ]
+}

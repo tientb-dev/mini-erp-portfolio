@@ -1,0 +1,8 @@
+{
+  "id": "05-effective-access",
+  "note": "Read-only shots on Test: E1001 as left by scene 04 (SALES + SALES_MANAGER). The overview reuses footage/04-user-assignments/user-access.png.",
+  "shots": [
+    { "name": "access-contract-view", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Effective access" }, { "clickLabel": "Permission details for SALES_CONTRACT.VIEW" }] },
+    { "name": "workflow-configuration", "path": "/workflow-configuration", "steps": [{ "clickText": "Purchase requisition" }] }
+  ]
+}

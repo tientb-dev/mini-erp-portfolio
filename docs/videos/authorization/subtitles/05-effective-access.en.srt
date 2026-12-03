@@ -1,0 +1,64 @@
+1
+00:00:00,350 --> 00:00:02,200
+When an employee is assigned multiple roles,
+
+2
+00:00:02,760 --> 00:00:06,140
+how can administrators determine
+exactly what permissions that employee has?
+
+3
+00:00:06,950 --> 00:00:09,720
+Mini ERP provides an Effective Access view
+
+4
+00:00:10,180 --> 00:00:13,090
+that consolidates permissions
+from the roles currently applied to the user.
+
+5
+00:00:13,860 --> 00:00:15,830
+When the same permission is granted by multiple roles,
+
+6
+00:00:16,180 --> 00:00:19,080
+the system combines
+their corresponding valid data scopes.
+
+7
+00:00:19,840 --> 00:00:23,890
+For example, an employee may view contracts
+they created or are responsible for,
+
+8
+00:00:24,610 --> 00:00:29,260
+as well as contracts within their organization units
+and descendant units.
+
+9
+00:00:30,160 --> 00:00:35,090
+Administrators can also inspect each permission,
+its data scopes, and the roles that granted it.
+
+10
+00:00:35,750 --> 00:00:38,750
+This helps businesses review access,
+
+11
+00:00:39,190 --> 00:00:43,890
+identify the sources of permissions, and ensure that
+access aligns with each employee's responsibilities.
+
+12
+00:00:44,980 --> 00:00:47,180
+However, having permission to perform a business operation
+
+13
+00:00:47,480 --> 00:00:50,320
+does not mean being authorized
+to handle every step of a workflow.
+
+14
+00:00:51,190 --> 00:00:53,850
+This is where workflow configuration
+comes into play.

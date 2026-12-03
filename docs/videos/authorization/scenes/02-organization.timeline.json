@@ -1,0 +1,180 @@
+{
+  "id": "02-organization",
+  "output": "02-organization-elevenlabs-mark",
+  "audio": "source/audio/vi/ElevenLabs_Mark_02-organization.mp3",
+  "cues": "scenes/02-organization.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "image": "source/footage/01-intro/org-units.png",
+      "duration": 4.462,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "Organization structure",
+        "from": 0.07,
+        "to": 4.462
+      }
+    },
+    {
+      "motion": "scenes/02-organization/b-levels.html",
+      "duration": 6.768,
+      "warp": [
+        [
+          0,
+          0.001
+        ],
+        [
+          2.798,
+          2.77
+        ],
+        [
+          2.988,
+          3.2
+        ],
+        [
+          5.798,
+          6.27
+        ],
+        [
+          6.638,
+          6.82
+        ],
+        [
+          6.768,
+          6.954
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/02-organization/c-memberships.html",
+      "duration": 6.24,
+      "warp": [
+        [
+          0,
+          0.041
+        ],
+        [
+          0.12,
+          0.12
+        ],
+        [
+          3.71,
+          3.81
+        ],
+        [
+          3.89,
+          4.09
+        ],
+        [
+          5.36,
+          5.61
+        ],
+        [
+          6.16,
+          6.05
+        ],
+        [
+          6.24,
+          6.136
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/02-organization/d-accounts.html",
+      "duration": 7.849,
+      "warp": [
+        [
+          0,
+          0.056
+        ],
+        [
+          0.17,
+          0.15
+        ],
+        [
+          2.58,
+          2.74
+        ],
+        [
+          3.34,
+          3.38
+        ],
+        [
+          7.14,
+          7.3
+        ],
+        [
+          7.84,
+          7.81
+        ],
+        [
+          7.849,
+          7.818
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/02-organization/e-authorization.html",
+      "duration": 11.039,
+      "warp": [
+        [
+          0,
+          0.034
+        ],
+        [
+          0.242,
+          0.21
+        ],
+        [
+          0.652,
+          0.61
+        ],
+        [
+          0.922,
+          1.03
+        ],
+        [
+          2.222,
+          2.42
+        ],
+        [
+          2.502,
+          2.72
+        ],
+        [
+          5.062,
+          5.19
+        ],
+        [
+          5.982,
+          5.73
+        ],
+        [
+          8.202,
+          7.87
+        ],
+        [
+          8.302,
+          8.18
+        ],
+        [
+          11.039,
+          10.952
+        ]
+      ]
+    },
+    {
+      "image": "source/footage/02-organization/roles.png",
+      "duration": 1.683,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "Roles",
+        "from": 0.248,
+        "to": 1.683
+      }
+    }
+  ]
+}

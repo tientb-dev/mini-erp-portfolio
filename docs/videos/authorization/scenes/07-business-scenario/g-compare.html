@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- G · "Cùng một chứng từ, nhưng mỗi nhân sự có quyền truy cập, phạm vi dữ liệu và khả năng xử lý khác nhau…"
+     Facts only from the real run on PR-2026-000001 (footage g0–g5, e1, e2, f2, g2): menus, Sales contract field, actions. Rows light up
+     in voice order: functions (permission, blue) → contract data (data scope, green) → actions (workflow state & assignment, slate). -->
+<body class="soft"><style>
+  .col { position:absolute; top:236px; width:470px; height:120px; display:flex; align-items:center; gap:20px; padding-left:24px; }
+  .col .disc { width:96px; height:96px; border-radius:50%; background:#E3ECFA; overflow:hidden; display:flex; align-items:flex-end; justify-content:center; flex:none; }
+  .col [data-person] { width:92px; height:100px; margin-bottom:-6px; }
+  .col .n { font-size:34px; font-weight:700; line-height:1.1; } .col .u { font-size:23px; font-weight:500; color:#64748B; margin-top:4px; }
+  .rowbg { position:absolute; left:120px; width:1690px; height:112px; border-radius:20px; background:#fff; box-shadow:0 10px 26px rgba(15,23,42,.06); }
+  .lab { position:absolute; left:150px; width:300px; height:112px; display:flex; flex-direction:column; justify-content:center; font-size:30px; font-weight:700; }
+  .lab small { font-size:22px; font-weight:600; margin-top:4px; }
+  .cell { position:absolute; width:450px; height:112px; display:flex; align-items:center; gap:14px; font-size:27px; white-space:nowrap; font-weight:600; line-height:1.2; }
+  .cell b { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:50%; font-size:24px; color:#fff; }
+  .yes b { background:#15803D; } .no b { background:#94A3B8; } .no { color:#64748B; } .act b { background:#334155; }
+  .ring { position:absolute; left:116px; width:1698px; height:120px; border-radius:24px; border:5px solid; }
+  .legend { position:absolute; top:770px; left:0; right:0; display:flex; justify-content:center; gap:28px; font-size:26px; font-weight:600; }
+  .legend span { display:flex; align-items:center; gap:12px; padding:12px 24px; border-radius:14px; background:#fff; box-shadow:0 8px 22px rgba(15,23,42,.06); }
+  .legend i { width:18px; height:18px; border-radius:5px; }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP"><rect width="64" height="64" rx="14" fill="#1F5FC4"/><g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"><path d="M28 22h8M28 42h8M22 28v8M42 28v8"/></g><g fill="#FFFFFF"><rect x="15" y="15" width="14" height="14" rx="2.5"/><rect x="35" y="15" width="14" height="14" rx="2.5"/><rect x="15" y="35" width="14" height="14" rx="2.5"/><rect x="35" y="35" width="14" height="14" rx="2.5"/></g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0;font-size:66px">PR-2026-000001: same document, <em>different access</em></div>
+<div class="col" style="left:470px"><div class="disc"><i data-person="long,laptop"></i></div><div><div class="n">Sales</div><div class="u">Nguyen Minh Anh · creator</div></div></div>
+<div class="col" style="left:930px"><div class="disc"><i data-person="short,laptop,glasses"></i></div><div><div class="n">Sales approver</div><div class="u">Trưởng bộ phận Sales</div></div></div>
+<div class="col" style="left:1390px"><div class="disc"><i data-person="short,clipboard"></i></div><div><div class="n">Purchasing</div><div class="u">Nhân viên mua hàng</div></div></div>
+
+<div class="rowbg" style="top:372px"></div><div class="rowbg" style="top:504px"></div><div class="rowbg" style="top:636px"></div>
+<div class="lab" style="top:372px;color:#1F5FC4">Functions<small>Permission</small></div>
+<div class="lab" style="top:504px;color:#15803D">Sales contract<small>Permission · data scope</small></div>
+<div class="lab" style="top:636px;color:#334155">Actions on this PR<small>Workflow · assignment</small></div>
+
+<div class="cell yes" style="left:490px;top:372px;white-space:normal;width:420px"><b>✓</b>Sales, Purchasing, Warehouse</div>
+<div class="cell yes" style="left:950px;top:372px"><b>✓</b>Purchasing</div>
+<div class="cell yes" style="left:1410px;top:372px"><b>✓</b>Purchasing · PR, PO</div>
+<div class="cell yes" style="left:490px;top:504px"><b>✓</b>SC-2026-000001 visible</div>
+<div class="cell no" style="left:950px;top:504px"><b>–</b>Not shown</div>
+<div class="cell no" style="left:1410px;top:504px"><b>–</b>Not shown · page 403</div>
+<div class="cell act" style="left:490px;top:636px"><b>1</b>Create &amp; submit</div>
+<div class="cell act" style="left:950px;top:636px"><b>2</b>Approve · assigned step</div>
+<div class="cell act" style="left:1410px;top:636px"><b>3</b>Receive · after approval</div>
+
+<div class="ring flash" style="--d:2.0;--o:2.9;top:368px;border-color:#1F5FC4"></div>
+<div class="ring flash" style="--d:2.9;--o:3.9;top:500px;border-color:#15803D"></div>
+<div class="ring flash" style="--d:3.9;top:632px;border-color:#334155"></div>
+<div class="legend fade" style="--d:5.0"><span><i style="background:#1F5FC4"></i><i style="background:#15803D"></i>Permission &amp; data scope: what each person sees</span><span><i style="background:#334155"></i>Workflow status &amp; assignment: when each person acts</span></div>
+</body>

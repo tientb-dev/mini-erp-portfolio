@@ -1,0 +1,3 @@
+/* Scene 04 additions to ../03-roles-data-scope/ui.css: neutral = organization (never a permission source). */
+.hn { position: absolute; border: 4px solid #64748B; background: rgba(100,116,139,.08); border-radius: 10px; }
+.note.n { border-left: 8px solid #64748B; color: #334155; }

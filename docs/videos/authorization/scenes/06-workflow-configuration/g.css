@@ -1,0 +1,10 @@
+/* Scene 06 graphics. Workflow = #334155 (slate), Permission = #1F5FC4, Data scope = #15803D. People icons stay blue. */
+.card { position:absolute; display:flex; align-items:center; gap:28px; padding:0 34px; background:#fff; border:3px solid #D8E0EC; border-radius:26px; box-shadow:0 12px 30px rgba(15,23,42,.07); }
+.card > svg { width:72px; height:72px; flex:none; color:#1F5FC4; }
+.card .t { font-size:40px; font-weight:700; line-height:1.15; } .card .s { font-size:28px; font-weight:500; color:#64748B; margin-top:6px; line-height:1.25; }
+.bar { position:absolute; display:flex; align-items:center; gap:20px; height:84px; padding:0 34px; border-radius:20px; background:#334155; color:#fff; font-size:38px; font-weight:700; }
+.bar svg { width:46px; height:46px; }
+.panel { position:absolute; border:3px solid #CBD5E1; border-radius:28px; background:rgba(255,255,255,.55); }
+.row { position:absolute; display:flex; align-items:center; gap:26px; padding:0 30px; border-radius:18px; }
+.row svg { width:60px; height:60px; flex:none; } .row .t { font-size:36px; font-weight:700; } .row .s { font-size:27px; font-weight:500; color:#475569; }
+.chip2 { display:inline-block; margin-top:8px; padding:4px 16px; border-radius:10px; background:#EEF2F6; color:#334155; font-size:26px; font-weight:600; }

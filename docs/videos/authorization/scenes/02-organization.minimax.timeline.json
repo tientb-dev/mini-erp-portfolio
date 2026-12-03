@@ -1,0 +1,48 @@
+{
+  "id": "02-organization",
+  "output": "02-organization-v2",
+  "audio": "source/audio/vi/MiniMax_Serene_02-organization.mp3",
+  "cues": "scenes/02-organization.minimax.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "image": "source/footage/01-intro/org-units.png",
+      "duration": 4.55,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "Organization structure",
+        "from": 0,
+        "to": 4.55
+      }
+    },
+    {
+      "motion": "scenes/02-organization/b-levels.html",
+      "duration": 6.95
+    },
+    {
+      "motion": "scenes/02-organization/c-memberships.html",
+      "duration": 6.15
+    },
+    {
+      "motion": "scenes/02-organization/d-accounts.html",
+      "duration": 7.85
+    },
+    {
+      "motion": "scenes/02-organization/e-authorization.html",
+      "duration": 10.95
+    },
+    {
+      "image": "source/footage/02-organization/roles.png",
+      "duration": 1.7,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "Roles",
+        "from": 0.25,
+        "to": 1.7
+      }
+    }
+  ]
+}

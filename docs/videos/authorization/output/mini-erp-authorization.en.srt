@@ -1,0 +1,449 @@
+1
+00:00:00,480 --> 00:00:04,530
+In an enterprise, authorization is more than
+deciding who can access which functions.
+
+2
+00:00:05,050 --> 00:00:08,120
+The system must also control
+which data users can work with,
+
+3
+00:00:08,500 --> 00:00:11,200
+and who is responsible for
+each step of a business process.
+
+4
+00:00:12,080 --> 00:00:16,500
+In this video, we will explore how Mini ERP
+combines organization structure,
+
+5
+00:00:16,800 --> 00:00:20,150
+roles, data scopes, and workflow configuration
+to address these challenges.
+
+6
+00:00:21,550 --> 00:00:24,300
+The first foundation of this model
+is the enterprise organization structure.
+
+7
+00:00:25,290 --> 00:00:28,190
+Mini ERP supports
+multi-level organization structures,
+
+8
+00:00:28,380 --> 00:00:31,190
+from the company and departments
+to their subordinate business teams.
+
+9
+00:00:32,030 --> 00:00:37,270
+An employee can belong to multiple units, hold different
+job titles, and have one primary organization unit.
+
+10
+00:00:38,070 --> 00:00:40,480
+Employee records are managed
+independently of sign-in accounts.
+
+11
+00:00:41,240 --> 00:00:45,040
+This allows businesses to manage employees
+who do not directly use the system.
+
+12
+00:00:45,740 --> 00:00:50,560
+Importantly, job titles, unit leadership, and direct reporting
+relationships do not automatically grant access permissions.
+
+13
+00:00:51,480 --> 00:00:53,700
+Separating organization structure from authorization
+gives businesses greater flexibility
+
+14
+00:00:53,800 --> 00:00:57,770
+when assigning responsibilities
+or reorganizing their workforce.
+
+15
+00:00:58,350 --> 00:01:03,860
+Building on the organization structure, Mini ERP uses roles
+to manage access permissions according to job responsibilities.
+
+16
+00:01:04,430 --> 00:01:06,300
+Each role groups action permissions,
+
+17
+00:01:06,430 --> 00:01:10,130
+such as viewing sales contracts, creating purchase requisitions,
+or approving documents.
+
+18
+00:01:10,760 --> 00:01:15,160
+However, having permission to perform an action
+does not necessarily mean being allowed to perform it
+
+19
+00:01:15,260 --> 00:01:16,450
+on all enterprise data.
+
+20
+00:01:17,220 --> 00:01:20,950
+That is why Mini ERP combines action permissions
+with data scopes.
+
+21
+00:01:21,550 --> 00:01:25,160
+Depending on the permission, data access can be based
+on the document creator,
+
+22
+00:01:25,470 --> 00:01:29,560
+the responsible person, the assigned person,
+organization units, or all data.
+
+23
+00:01:30,320 --> 00:01:33,750
+For example, a sales employee may view
+contracts they are responsible for,
+
+24
+00:01:34,130 --> 00:01:38,270
+while a sales manager may view contracts belonging
+to their department and its subordinate teams.
+
+25
+00:01:39,080 --> 00:01:42,850
+Importantly, data scopes are configured individually
+for each permission within a role.
+
+26
+00:01:43,480 --> 00:01:45,880
+A user may be allowed to view data
+across a broad scope,
+
+27
+00:01:46,230 --> 00:01:48,940
+while editing or approving documents
+only within a narrower scope.
+
+28
+00:01:49,590 --> 00:01:54,080
+With this approach, businesses can define roles
+that reflect actual job responsibilities
+
+29
+00:01:54,390 --> 00:01:57,650
+while controlling access according to
+the principle of least privilege.
+
+30
+00:01:59,174 --> 00:02:04,554
+Once the organization structure and roles are defined,
+businesses can assign access permissions to individual employees.
+
+31
+00:02:05,234 --> 00:02:08,474
+In Mini ERP, an employee can be assigned multiple roles
+
+32
+00:02:08,834 --> 00:02:11,204
+according to their actual job responsibilities.
+
+33
+00:02:12,114 --> 00:02:15,394
+Role assignments are managed independently
+of job titles and organization memberships,
+
+34
+00:02:15,874 --> 00:02:18,084
+giving businesses greater flexibility
+in assigning responsibilities.
+
+35
+00:02:19,074 --> 00:02:20,194
+For warehouse operations,
+
+36
+00:02:20,424 --> 00:02:23,554
+the system also allows businesses to specify
+which warehouses a user can access,
+
+37
+00:02:24,034 --> 00:02:25,504
+alongside the relevant action permissions.
+
+38
+00:02:26,254 --> 00:02:27,434
+As job responsibilities change,
+
+39
+00:02:27,754 --> 00:02:31,894
+administrators can adjust an employee's roles,
+organization memberships, or warehouse access.
+
+40
+00:02:32,924 --> 00:02:36,744
+Based on these configurations,
+the system determines each user's effective access.
+
+41
+00:02:37,798 --> 00:02:39,648
+When an employee is assigned multiple roles,
+
+42
+00:02:40,208 --> 00:02:43,588
+how can administrators determine
+exactly what permissions that employee has?
+
+43
+00:02:44,398 --> 00:02:47,168
+Mini ERP provides an Effective Access view
+
+44
+00:02:47,628 --> 00:02:50,538
+that consolidates permissions
+from the roles currently applied to the user.
+
+45
+00:02:51,308 --> 00:02:53,278
+When the same permission is granted by multiple roles,
+
+46
+00:02:53,628 --> 00:02:56,528
+the system combines
+their corresponding valid data scopes.
+
+47
+00:02:57,288 --> 00:03:01,338
+For example, an employee may view contracts
+they created or are responsible for,
+
+48
+00:03:02,058 --> 00:03:06,708
+as well as contracts within their organization units
+and descendant units.
+
+49
+00:03:07,608 --> 00:03:12,538
+Administrators can also inspect each permission,
+its data scopes, and the roles that granted it.
+
+50
+00:03:13,198 --> 00:03:16,198
+This helps businesses review access,
+
+51
+00:03:16,638 --> 00:03:21,338
+identify the sources of permissions, and ensure that
+access aligns with each employee's responsibilities.
+
+52
+00:03:22,428 --> 00:03:24,628
+However, having permission to perform a business operation
+
+53
+00:03:24,928 --> 00:03:27,768
+does not mean being authorized
+to handle every step of a workflow.
+
+54
+00:03:28,638 --> 00:03:31,298
+This is where workflow configuration
+comes into play.
+
+55
+00:03:32,198 --> 00:03:36,748
+In business operations, every workflow requires
+clearly defined responsibilities for its participants.
+
+56
+00:03:37,428 --> 00:03:42,848
+Mini ERP allows businesses to configure
+candidate groups for each workflow responsibility
+
+57
+00:03:42,848 --> 00:03:44,618
+through roles or specific employees.
+
+58
+00:03:45,388 --> 00:03:49,218
+However, membership in a candidate group does not
+automatically grant permission to perform a business operation.
+
+59
+00:03:50,078 --> 00:03:54,168
+The system also checks
+the relevant permissions and data scopes.
+
+60
+00:03:54,608 --> 00:03:56,288
+For example, in the purchase requisition workflow,
+
+61
+00:03:56,768 --> 00:04:00,558
+requisitions created by sales employees
+and those created by project management employees
+
+62
+00:04:00,978 --> 00:04:03,118
+can be routed to different approval groups.
+
+63
+00:04:04,008 --> 00:04:07,848
+Once approved, the purchase requisition
+moves to the designated receiver.
+
+64
+00:04:08,678 --> 00:04:11,118
+This approach allows businesses
+to assign responsibilities flexibly
+
+65
+00:04:11,558 --> 00:04:14,278
+while maintaining control
+at every processing step.
+
+66
+00:04:15,268 --> 00:04:17,708
+To better understand how these components
+work together,
+
+67
+00:04:18,148 --> 00:04:22,048
+let's follow a practical business scenario
+in Mini ERP.
+
+68
+00:04:23,198 --> 00:04:28,248
+Let's see how Mini ERP's authorization model
+is applied in a practical business scenario.
+
+69
+00:04:29,388 --> 00:04:34,388
+A company has received a sales contract from a customer
+and needs to purchase goods to fulfill the contract requirements.
+
+70
+00:04:35,478 --> 00:04:37,138
+The sales employee logs into the system.
+
+71
+00:04:37,768 --> 00:04:39,858
+With the configured permissions and data scopes,
+
+72
+00:04:40,318 --> 00:04:42,948
+the employee can create a contract,
+assign responsible employees,
+
+73
+00:04:43,378 --> 00:04:45,978
+specify the items,
+and attach the contract document.
+
+74
+00:04:47,038 --> 00:04:51,348
+Once the contract is activated, the sales employee
+can create a purchase requisition from that contract.
+
+75
+00:04:52,298 --> 00:04:56,648
+The items to be purchased are identified and linked
+to the corresponding sales contract lines.
+
+76
+00:04:57,548 --> 00:05:02,038
+This allows the company to track the relationship
+between sales requirements and purchasing activities.
+
+77
+00:05:03,228 --> 00:05:06,448
+Before submission, the system identifies
+eligible employees
+
+78
+00:05:06,448 --> 00:05:09,028
+for approval and receiving responsibilities,
+
+79
+00:05:09,558 --> 00:05:11,908
+based on workflow configuration
+and authorization requirements.
+
+80
+00:05:12,928 --> 00:05:16,578
+Once submitted, the purchase requisition
+moves to the Pending approval status.
+
+81
+00:05:17,438 --> 00:05:18,808
+When the sales manager logs in,
+
+82
+00:05:19,368 --> 00:05:23,308
+the system displays functions and data
+according to the manager's effective access.
+
+83
+00:05:24,298 --> 00:05:28,688
+The manager can open the assigned requisition,
+review its details, and approve it.
+
+84
+00:05:29,638 --> 00:05:33,368
+The purchase requisition is then forwarded
+to the designated purchasing employee.
+
+85
+00:05:34,198 --> 00:05:37,938
+The purchasing employee can access the information
+needed to fulfill their responsibilities
+
+86
+00:05:38,328 --> 00:05:41,578
+without necessarily having access
+to all sales contract information.
+
+87
+00:05:42,628 --> 00:05:45,908
+Once the requisition is received,
+the purchase requisition workflow is completed.
+
+88
+00:05:46,708 --> 00:05:50,448
+For the same document, each employee has
+different permissions, data scopes,
+
+89
+00:05:50,448 --> 00:05:53,978
+and available actions according to
+their assigned responsibilities.
+
+90
+00:05:54,918 --> 00:05:57,548
+Business actions are also recorded
+in the document history,
+
+91
+00:05:57,998 --> 00:06:02,188
+allowing the company to track the process
+and identify each participant's responsibilities.
+
+92
+00:06:03,118 --> 00:06:07,778
+By combining organization structure, roles,
+data scopes, and workflow configuration,
+
+93
+00:06:08,238 --> 00:06:14,398
+Mini ERP enables flexible, controlled,
+and traceable business operations.
+
+94
+00:06:15,238 --> 00:06:18,348
+That is the purpose of Mini ERP's authorization model.

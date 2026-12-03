@@ -1,0 +1,451 @@
+1
+00:00:00,480 --> 00:00:04,530
+Trong một doanh nghiệp, phân quyền không chỉ đơn giản là
+xác định ai được truy cập chức năng nào.
+
+2
+00:00:05,050 --> 00:00:08,120
+Hệ thống còn phải kiểm soát người dùng
+được làm việc trên những dữ liệu nào,
+
+3
+00:00:08,500 --> 00:00:11,200
+và ai có trách nhiệm xử lý
+tại từng bước của quy trình nghiệp vụ.
+
+4
+00:00:12,080 --> 00:00:16,500
+Trong video này, chúng ta sẽ tìm hiểu cách Mini ERP
+kết hợp cơ cấu tổ chức,
+
+5
+00:00:16,800 --> 00:00:20,150
+vai trò, phạm vi dữ liệu và cấu hình quy trình
+để giải quyết bài toán đó.
+
+6
+00:00:21,550 --> 00:00:24,300
+Nền tảng đầu tiên của mô hình này
+là cơ cấu tổ chức doanh nghiệp.
+
+7
+00:00:25,290 --> 00:00:28,190
+Mini ERP cho phép xây dựng
+cơ cấu tổ chức nhiều cấp,
+
+8
+00:00:28,380 --> 00:00:31,190
+từ công ty, phòng ban
+đến các nhóm nghiệp vụ trực thuộc.
+
+9
+00:00:32,030 --> 00:00:37,270
+Một nhân sự có thể tham gia nhiều đơn vị, đảm nhiệm
+các chức danh khác nhau và có một đơn vị công tác chính.
+
+10
+00:00:38,070 --> 00:00:40,480
+Thông tin nhân sự được quản lý
+độc lập với tài khoản đăng nhập.
+
+11
+00:00:41,240 --> 00:00:45,040
+Điều này cho phép doanh nghiệp quản lý cả những
+nhân sự không trực tiếp sử dụng hệ thống.
+
+12
+00:00:45,740 --> 00:00:50,560
+Đặc biệt, chức danh, trưởng đơn vị hay quản lý trực tiếp
+không tự động cấp quyền truy cập.
+
+13
+00:00:51,480 --> 00:00:53,700
+Việc tách biệt cơ cấu tổ chức và phân quyền
+giúp doanh nghiệp linh hoạt hơn
+
+14
+00:00:53,800 --> 00:00:57,770
+khi phân công trách nhiệm
+hoặc thay đổi cơ cấu nhân sự.
+
+15
+00:00:58,350 --> 00:01:03,860
+Trên nền tảng cơ cấu tổ chức, Mini ERP sử dụng vai trò
+để quản lý quyền truy cập theo trách nhiệm công việc.
+
+16
+00:01:04,430 --> 00:01:06,300
+Mỗi vai trò tập hợp các quyền thao tác,
+
+17
+00:01:06,430 --> 00:01:10,130
+chẳng hạn như xem hợp đồng, tạo đề nghị mua hàng
+hoặc phê duyệt chứng từ.
+
+18
+00:01:10,760 --> 00:01:15,160
+Tuy nhiên, có quyền thực hiện một thao tác không đồng nghĩa
+với việc được thực hiện thao tác đó
+
+19
+00:01:15,260 --> 00:01:16,450
+trên toàn bộ dữ liệu của doanh nghiệp.
+
+20
+00:01:17,220 --> 00:01:20,950
+Đó là lý do Mini ERP kết hợp quyền thao tác
+với phạm vi dữ liệu.
+
+21
+00:01:21,550 --> 00:01:25,160
+Tùy theo từng quyền, phạm vi dữ liệu có thể
+được xác định dựa trên người tạo,
+
+22
+00:01:25,470 --> 00:01:29,560
+người chịu trách nhiệm, người được phân công,
+đơn vị tổ chức, hoặc toàn bộ dữ liệu.
+
+23
+00:01:30,320 --> 00:01:33,750
+Ví dụ, một nhân viên kinh doanh có thể xem
+những hợp đồng do mình phụ trách,
+
+24
+00:01:34,130 --> 00:01:38,270
+trong khi trưởng phòng kinh doanh có thể xem hợp đồng
+thuộc phòng ban và các nhóm trực thuộc.
+
+25
+00:01:39,080 --> 00:01:42,850
+Điểm quan trọng là phạm vi dữ liệu được cấu hình
+riêng cho từng quyền trong vai trò.
+
+26
+00:01:43,480 --> 00:01:45,880
+Một người dùng có thể được xem dữ liệu
+trên phạm vi rộng,
+
+27
+00:01:46,230 --> 00:01:48,940
+nhưng chỉ được chỉnh sửa hoặc phê duyệt
+trong phạm vi hẹp hơn.
+
+28
+00:01:49,590 --> 00:01:54,080
+Với cách tiếp cận này, doanh nghiệp có thể xây dựng
+các vai trò phù hợp với trách nhiệm thực tế,
+
+29
+00:01:54,390 --> 00:01:57,650
+đồng thời kiểm soát quyền truy cập
+theo nguyên tắc cấp quyền tối thiểu cần thiết.
+
+30
+00:01:59,174 --> 00:02:04,554
+Sau khi xác định cơ cấu tổ chức và xây dựng các vai trò,
+doanh nghiệp có thể phân công quyền truy cập cho từng nhân sự.
+
+31
+00:02:05,234 --> 00:02:08,474
+Trong Mini ERP, một nhân sự có thể được gán nhiều vai trò,
+
+32
+00:02:08,834 --> 00:02:11,204
+phù hợp với những trách nhiệm công việc
+mà họ đang đảm nhiệm.
+
+33
+00:02:12,114 --> 00:02:15,394
+Việc gán vai trò được quản lý độc lập
+với chức danh và đơn vị công tác,
+
+34
+00:02:15,874 --> 00:02:18,084
+giúp doanh nghiệp linh hoạt hơn
+trong việc phân công nhiệm vụ.
+
+35
+00:02:19,074 --> 00:02:20,194
+Đối với các nghiệp vụ kho,
+
+36
+00:02:20,424 --> 00:02:23,554
+hệ thống còn cho phép xác định những kho
+mà người dùng được phép truy cập,
+
+37
+00:02:24,034 --> 00:02:25,504
+bên cạnh quyền thao tác tương ứng.
+
+38
+00:02:26,254 --> 00:02:27,434
+Khi trách nhiệm công việc thay đổi,
+
+39
+00:02:27,754 --> 00:02:31,894
+quản trị viên có thể điều chỉnh vai trò,
+đơn vị công tác hoặc phạm vi kho của nhân sự.
+
+40
+00:02:32,924 --> 00:02:36,744
+Từ những thông tin này, hệ thống xác định
+quyền truy cập hiệu lực của từng người dùng.
+
+41
+00:02:37,798 --> 00:02:39,648
+Khi một nhân sự được gán nhiều vai trò,
+
+42
+00:02:40,208 --> 00:02:43,588
+làm thế nào để quản trị viên biết chính xác
+người đó có những quyền gì?
+
+43
+00:02:44,398 --> 00:02:47,168
+Mini ERP cung cấp màn hình
+quyền truy cập hiệu lực,
+
+44
+00:02:47,628 --> 00:02:50,538
+tổng hợp các quyền từ những vai trò
+đang được áp dụng cho người dùng.
+
+45
+00:02:51,308 --> 00:02:53,278
+Nếu cùng một quyền được cấp từ nhiều vai trò,
+
+46
+00:02:53,628 --> 00:02:56,528
+hệ thống sẽ hợp nhất
+các phạm vi dữ liệu hợp lệ tương ứng.
+
+47
+00:02:57,288 --> 00:03:01,338
+Ví dụ, một nhân sự có thể được xem
+những hợp đồng do mình tạo hoặc phụ trách,
+
+48
+00:03:02,058 --> 00:03:06,708
+đồng thời được xem các hợp đồng thuộc phạm vi
+đơn vị công tác và các đơn vị cấp dưới.
+
+49
+00:03:07,608 --> 00:03:12,538
+Quản trị viên cũng có thể kiểm tra từng quyền,
+phạm vi dữ liệu và vai trò đã cấp quyền đó.
+
+50
+00:03:13,198 --> 00:03:16,198
+Nhờ vậy, doanh nghiệp có thể
+dễ dàng rà soát quyền truy cập,
+
+51
+00:03:16,638 --> 00:03:21,338
+xác định nguồn cấp quyền và kiểm soát việc phân quyền
+phù hợp với trách nhiệm của từng nhân sự.
+
+52
+00:03:22,428 --> 00:03:24,628
+Tuy nhiên, có quyền thực hiện một nghiệp vụ
+
+53
+00:03:24,928 --> 00:03:27,768
+không đồng nghĩa với việc
+được xử lý mọi bước trong quy trình.
+
+54
+00:03:28,638 --> 00:03:31,298
+Đây là lúc cấu hình quy trình
+phát huy vai trò của mình.
+
+55
+00:03:32,198 --> 00:03:36,748
+Trong hoạt động doanh nghiệp, mỗi quy trình nghiệp vụ
+đều cần xác định rõ trách nhiệm của những người tham gia.
+
+56
+00:03:37,428 --> 00:03:42,848
+Mini ERP cho phép doanh nghiệp cấu hình nhóm nhân sự
+có thể đảm nhận từng trách nhiệm trong quy trình,
+
+57
+00:03:42,848 --> 00:03:44,618
+thông qua vai trò hoặc nhân sự cụ thể.
+
+58
+00:03:45,388 --> 00:03:49,218
+Tuy nhiên, việc thuộc một nhóm ứng viên
+không tự động cấp quyền thực hiện nghiệp vụ.
+
+59
+00:03:50,078 --> 00:03:54,168
+Hệ thống còn kiểm tra quyền truy cập
+và phạm vi dữ liệu phù hợp.
+
+60
+00:03:54,608 --> 00:03:56,288
+Ví dụ, đối với quy trình đề nghị mua hàng,
+
+61
+00:03:56,768 --> 00:04:00,558
+đề nghị do nhân sự kinh doanh lập
+và đề nghị do nhân sự quản lý dự án lập
+
+62
+00:04:00,978 --> 00:04:03,118
+có thể được chuyển đến các nhóm phê duyệt khác nhau.
+
+63
+00:04:04,008 --> 00:04:07,848
+Sau khi được phê duyệt, đề nghị mua hàng
+sẽ chuyển đến người được phân công tiếp nhận.
+
+64
+00:04:08,678 --> 00:04:11,118
+Cách tổ chức này giúp doanh nghiệp
+linh hoạt phân công trách nhiệm,
+
+65
+00:04:11,558 --> 00:04:14,278
+đồng thời duy trì sự kiểm soát
+trong từng bước xử lý.
+
+66
+00:04:15,268 --> 00:04:17,708
+Để hiểu rõ hơn cách các thành phần này
+phối hợp với nhau,
+
+67
+00:04:18,148 --> 00:04:22,048
+chúng ta sẽ cùng theo dõi một tình huống
+nghiệp vụ thực tế trong Mini ERP.
+
+68
+00:04:23,198 --> 00:04:28,248
+Hãy cùng xem cách mô hình phân quyền của Mini ERP
+được áp dụng trong một tình huống nghiệp vụ thực tế.
+
+69
+00:04:29,388 --> 00:04:34,388
+Một doanh nghiệp vừa nhận được hợp đồng bán hàng từ khách hàng
+và cần mua hàng để đáp ứng các yêu cầu của hợp đồng.
+
+70
+00:04:35,478 --> 00:04:37,138
+Nhân sự kinh doanh đăng nhập vào hệ thống.
+
+71
+00:04:37,768 --> 00:04:39,858
+Với quyền và phạm vi dữ liệu đã được cấu hình,
+
+72
+00:04:40,318 --> 00:04:42,948
+nhân sự này có thể tạo hợp đồng,
+xác định người phụ trách,
+
+73
+00:04:43,378 --> 00:04:45,978
+khai báo các mặt hàng
+và đính kèm hồ sơ hợp đồng.
+
+74
+00:04:47,038 --> 00:04:51,348
+Sau khi hợp đồng được chốt, nhân sự kinh doanh
+có thể lập đề nghị mua hàng từ hợp đồng đó.
+
+75
+00:04:52,298 --> 00:04:56,648
+Các mặt hàng cần mua được xác định và liên kết
+với những dòng hàng tương ứng trên hợp đồng bán.
+
+76
+00:04:57,548 --> 00:05:02,038
+Thông tin này giúp doanh nghiệp theo dõi mối liên hệ
+giữa nhu cầu bán hàng và hoạt động mua hàng.
+
+77
+00:05:03,228 --> 00:05:06,448
+Trước khi gửi đề nghị, hệ thống xác định danh sách
+những nhân sự phù hợp
+
+78
+00:05:06,448 --> 00:05:09,028
+để đảm nhận trách nhiệm phê duyệt và tiếp nhận,
+
+79
+00:05:09,558 --> 00:05:11,908
+dựa trên cấu hình quy trình và điều kiện phân quyền.
+
+80
+00:05:12,928 --> 00:05:16,578
+Sau khi được gửi, đề nghị mua hàng
+chuyển sang trạng thái chờ phê duyệt.
+
+81
+00:05:17,438 --> 00:05:18,808
+Khi người quản lý kinh doanh đăng nhập,
+
+82
+00:05:19,368 --> 00:05:23,308
+hệ thống hiển thị các chức năng và dữ liệu
+phù hợp với quyền truy cập của người này.
+
+83
+00:05:24,298 --> 00:05:28,688
+Người quản lý có thể mở đề nghị được giao,
+kiểm tra nội dung và thực hiện phê duyệt.
+
+84
+00:05:29,638 --> 00:05:33,368
+Đề nghị mua hàng sau đó được chuyển đến
+nhân sự mua hàng đã được phân công tiếp nhận.
+
+85
+00:05:34,198 --> 00:05:37,938
+Nhân sự mua hàng có thể xem những thông tin
+cần thiết để thực hiện trách nhiệm của mình,
+
+86
+00:05:38,328 --> 00:05:41,578
+mà không nhất thiết phải có quyền truy cập
+toàn bộ thông tin hợp đồng bán.
+
+87
+00:05:42,628 --> 00:05:45,908
+Sau khi đề nghị được tiếp nhận,
+quy trình đề nghị mua hàng hoàn tất.
+
+88
+00:05:46,708 --> 00:05:50,448
+Cùng một chứng từ, nhưng mỗi nhân sự
+có quyền truy cập, phạm vi dữ liệu
+
+89
+00:05:50,448 --> 00:05:53,978
+và khả năng xử lý khác nhau,
+phù hợp với trách nhiệm được giao.
+
+90
+00:05:54,918 --> 00:05:57,548
+Các thao tác nghiệp vụ cũng được ghi nhận
+trong lịch sử chứng từ,
+
+91
+00:05:57,998 --> 00:06:02,188
+giúp doanh nghiệp theo dõi quá trình xử lý
+và xác định trách nhiệm của từng người tham gia.
+
+92
+00:06:03,118 --> 00:06:07,778
+Thông qua việc kết hợp cơ cấu tổ chức, vai trò,
+phạm vi dữ liệu và cấu hình quy trình,
+
+93
+00:06:08,238 --> 00:06:14,398
+Mini ERP giúp doanh nghiệp tổ chức hoạt động nghiệp vụ
+một cách linh hoạt, có kiểm soát và có khả năng truy vết.
+
+94
+00:06:15,238 --> 00:06:18,348
+Đó chính là mục tiêu của mô hình phân quyền trong Mini ERP.

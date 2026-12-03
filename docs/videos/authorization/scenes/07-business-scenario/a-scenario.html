@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- A · references/07-A.png. "Hãy cùng xem … tình huống nghiệp vụ thực tế. Một doanh nghiệp vừa nhận được hợp đồng bán hàng … cần mua hàng …"
+     Three people of the scenario, Submit → Approve → Receive; each is highlighted in turn, then all hold. People reused in the compare page (g-compare). -->
+<body class="soft"><style>
+  .p { position:absolute; top:296px; width:500px; height:476px; border-radius:26px; background:#fff; border:3px solid #C9D8F0; box-shadow:0 12px 30px rgba(15,23,42,.07);
+       display:flex; flex-direction:column; align-items:center; padding-top:34px; }
+  .disc { width:210px; height:210px; border-radius:50%; background:#E3ECFA; overflow:hidden; display:flex; align-items:flex-end; justify-content:center; }
+  .disc [data-person] { width:200px; height:220px; margin-bottom:-14px; }
+  .name { font-size:46px; font-weight:700; margin:24px 0 22px; }
+  .act { display:flex; align-items:center; justify-content:center; gap:16px; width:400px; height:88px; border-radius:18px; background:#E3ECFA; color:#1F5FC4; font-size:38px; font-weight:700; }
+  .act [data-icon] { width:46px; height:46px; }
+  .act.rcv { background:#E8F5EC; color:#15803D; }
+  .ring { position:absolute; inset:-5px; border:5px solid #1F5FC4; border-radius:30px; box-shadow:0 18px 40px rgba(31,95,196,.25); }
+  .bar { width:200px; height:8px; margin:22px auto 0; border-radius:4px; background:linear-gradient(90deg,#1F5FC4,#8DB3EC); }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP"><rect width="64" height="64" rx="14" fill="#1F5FC4"/><g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"><path d="M28 22h8M28 42h8M22 28v8M42 28v8"/></g><g fill="#FFFFFF"><rect x="15" y="15" width="14" height="14" rx="2.5"/><rect x="35" y="15" width="14" height="14" rx="2.5"/><rect x="15" y="35" width="14" height="14" rx="2.5"/><rect x="35" y="35" width="14" height="14" rx="2.5"/></g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:104px;left:0;right:0">A practical business scenario<div class="bar"></div></div>
+<!-- connectors: straight, centred between the cards (gap 640→710 and 1210→1280), at the avatar centre y=430 -->
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+  <g stroke="#B6C3D6"><path d="M654 430h42M684 418l12 12-12 12"/><path d="M1224 430h42M1254 418l12 12-12 12"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:8.2" d="M654 430h42"/><path class="fade" style="--d:8.6" d="M684 418l12 12-12 12"/>
+    <path class="draw" pathLength="1" style="--d:9.8" d="M1224 430h42"/><path class="fade" style="--d:10.2" d="M1254 418l12 12-12 12"/></g>
+</svg>
+<div class="p" style="left:140px"><div class="ring flash" style="--d:6.6"></div><div class="disc"><i data-person="long,laptop"></i></div><div class="name">Sales</div><div class="act"><i data-icon="doc"></i>Submit</div></div>
+<div class="p" style="left:710px"><div class="ring flash" style="--d:8.4"></div><div class="disc"><i data-person="short,laptop,glasses"></i></div><div class="name">Sales approver</div><div class="act"><i data-icon="checkCircle"></i>Approve</div></div>
+<div class="p" style="left:1280px"><div class="ring flash" style="--d:10.0"></div><div class="disc"><i data-person="short,clipboard"></i></div><div class="name">Purchasing</div><div class="act rcv"><i data-icon="prReceive"></i>Receive</div></div>
+</body>

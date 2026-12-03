@@ -1,0 +1,10 @@
+{
+  "id": "03-roles-data-scope",
+  "shots": [
+    { "name": "roles", "path": "/roles", "steps": [] },
+    { "name": "sales-permissions", "path": "/roles", "steps": [{ "clickText": "SALES" }, { "tab": "Permissions" }] },
+    { "name": "sales-head-permissions", "path": "/roles", "steps": [{ "clickText": "SALES_HEAD" }, { "tab": "Permissions" }] },
+    { "name": "sales-manager-permissions", "path": "/roles", "steps": [{ "clickText": "SALES_MANAGER" }, { "tab": "Permissions" }] },
+    { "name": "user-roles", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Roles" }] }
+  ]
+}

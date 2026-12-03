@@ -1,0 +1,66 @@
+1
+00:00:00,350 --> 00:00:02,200
+Khi một nhân sự được gán nhiều vai trò,
+
+2
+00:00:02,760 --> 00:00:06,140
+làm thế nào để quản trị viên biết chính xác
+người đó có những quyền gì?
+
+3
+00:00:06,950 --> 00:00:09,720
+Mini ERP cung cấp màn hình
+quyền truy cập hiệu lực,
+
+4
+00:00:10,180 --> 00:00:13,090
+tổng hợp các quyền từ những vai trò
+đang được áp dụng cho người dùng.
+
+5
+00:00:13,860 --> 00:00:15,830
+Nếu cùng một quyền được cấp từ nhiều vai trò,
+
+6
+00:00:16,180 --> 00:00:19,080
+hệ thống sẽ hợp nhất
+các phạm vi dữ liệu hợp lệ tương ứng.
+
+7
+00:00:19,840 --> 00:00:23,890
+Ví dụ, một nhân sự có thể được xem
+những hợp đồng do mình tạo hoặc phụ trách,
+
+8
+00:00:24,610 --> 00:00:29,260
+đồng thời được xem các hợp đồng thuộc phạm vi
+đơn vị công tác và các đơn vị cấp dưới.
+
+9
+00:00:30,160 --> 00:00:35,090
+Quản trị viên cũng có thể kiểm tra từng quyền,
+phạm vi dữ liệu và vai trò đã cấp quyền đó.
+
+10
+00:00:35,750 --> 00:00:38,750
+Nhờ vậy, doanh nghiệp có thể
+dễ dàng rà soát quyền truy cập,
+
+11
+00:00:39,190 --> 00:00:43,890
+xác định nguồn cấp quyền và kiểm soát việc phân quyền
+phù hợp với trách nhiệm của từng nhân sự.
+
+12
+00:00:44,980 --> 00:00:47,180
+Tuy nhiên, có quyền thực hiện một nghiệp vụ
+
+13
+00:00:47,480 --> 00:00:50,320
+không đồng nghĩa với việc
+được xử lý mọi bước trong quy trình.
+
+14
+00:00:51,190 --> 00:00:53,850
+Đây là lúc cấu hình quy trình
+phát huy vai trò của mình.

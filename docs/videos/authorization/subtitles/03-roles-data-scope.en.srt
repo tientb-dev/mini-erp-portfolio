@@ -1,0 +1,72 @@
+1
+00:00:00,370 --> 00:00:05,880
+Building on the organization structure, Mini ERP uses roles
+to manage access permissions according to job responsibilities.
+
+2
+00:00:06,450 --> 00:00:08,320
+Each role groups action permissions,
+
+3
+00:00:08,450 --> 00:00:12,150
+such as viewing sales contracts, creating purchase requisitions,
+or approving documents.
+
+4
+00:00:12,780 --> 00:00:17,180
+However, having permission to perform an action
+does not necessarily mean being allowed to perform it
+
+5
+00:00:17,280 --> 00:00:18,470
+on all enterprise data.
+
+6
+00:00:19,240 --> 00:00:22,970
+That is why Mini ERP combines action permissions
+with data scopes.
+
+7
+00:00:23,570 --> 00:00:27,180
+Depending on the permission, data access can be based
+on the document creator,
+
+8
+00:00:27,490 --> 00:00:31,580
+the responsible person, the assigned person,
+organization units, or all data.
+
+9
+00:00:32,340 --> 00:00:35,770
+For example, a sales employee may view
+contracts they are responsible for,
+
+10
+00:00:36,150 --> 00:00:40,290
+while a sales manager may view contracts belonging
+to their department and its subordinate teams.
+
+11
+00:00:41,100 --> 00:00:44,870
+Importantly, data scopes are configured individually
+for each permission within a role.
+
+12
+00:00:45,500 --> 00:00:47,900
+A user may be allowed to view data
+across a broad scope,
+
+13
+00:00:48,250 --> 00:00:50,960
+while editing or approving documents
+only within a narrower scope.
+
+14
+00:00:51,610 --> 00:00:56,100
+With this approach, businesses can define roles
+that reflect actual job responsibilities
+
+15
+00:00:56,410 --> 00:00:59,670
+while controlling access according to
+the principle of least privilege.

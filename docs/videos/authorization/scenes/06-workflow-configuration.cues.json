@@ -1,0 +1,19 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in ElevenLabs_Mark_06-workflow-configuration.mp3 (-35 dB, 0.25 s). The 10.7 s split has no pause and is estimated.",
+  "cues": [
+    { "start": 0.05, "end": 4.6, "vi": "Trong hoạt động doanh nghiệp, mỗi quy trình nghiệp vụ\nđều cần xác định rõ trách nhiệm của những người tham gia.", "en": "In business operations, every workflow requires\nclearly defined responsibilities for its participants." },
+    { "start": 5.28, "end": 10.7, "vi": "Mini ERP cho phép doanh nghiệp cấu hình nhóm nhân sự\ncó thể đảm nhận từng trách nhiệm trong quy trình,", "en": "Mini ERP allows businesses to configure\ncandidate groups for each workflow responsibility" },
+    { "start": 10.7, "end": 12.47, "vi": "thông qua vai trò hoặc nhân sự cụ thể.", "en": "through roles or specific employees." },
+    { "start": 13.24, "end": 17.07, "vi": "Tuy nhiên, việc thuộc một nhóm ứng viên\nkhông tự động cấp quyền thực hiện nghiệp vụ.", "en": "However, membership in a candidate group does not\nautomatically grant permission to perform a business operation." },
+    { "start": 17.93, "end": 22.02, "vi": "Hệ thống còn kiểm tra quyền truy cập\nvà phạm vi dữ liệu phù hợp.", "en": "The system also checks\nthe relevant permissions and data scopes." },
+    { "start": 22.46, "end": 24.14, "vi": "Ví dụ, đối với quy trình đề nghị mua hàng,", "en": "For example, in the purchase requisition workflow," },
+    { "start": 24.62, "end": 28.41, "vi": "đề nghị do nhân sự kinh doanh lập\nvà đề nghị do nhân sự quản lý dự án lập", "en": "requisitions created by sales employees\nand those created by project management employees" },
+    { "start": 28.83, "end": 30.97, "vi": "có thể được chuyển đến các nhóm phê duyệt khác nhau.", "en": "can be routed to different approval groups." },
+    { "start": 31.86, "end": 35.7, "vi": "Sau khi được phê duyệt, đề nghị mua hàng\nsẽ chuyển đến người được phân công tiếp nhận.", "en": "Once approved, the purchase requisition\nmoves to the designated receiver." },
+    { "start": 36.53, "end": 38.97, "vi": "Cách tổ chức này giúp doanh nghiệp\nlinh hoạt phân công trách nhiệm,", "en": "This approach allows businesses\nto assign responsibilities flexibly" },
+    { "start": 39.41, "end": 42.13, "vi": "đồng thời duy trì sự kiểm soát\ntrong từng bước xử lý.", "en": "while maintaining control\nat every processing step." },
+    { "start": 43.12, "end": 45.56, "vi": "Để hiểu rõ hơn cách các thành phần này\nphối hợp với nhau,", "en": "To better understand how these components\nwork together," },
+    { "start": 46.0, "end": 49.9, "vi": "chúng ta sẽ cùng theo dõi một tình huống\nnghiệp vụ thực tế trong Mini ERP.", "en": "let's follow a practical business scenario\nin Mini ERP." }
+  ]
+}

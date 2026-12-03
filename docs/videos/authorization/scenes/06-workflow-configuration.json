@@ -1,0 +1,9 @@
+{
+  "id": "06-workflow-configuration",
+  "note": "Read-only shots on Test. Edit dialog is opened and never saved; no member, role or permission is changed. The opening still reuses footage/05-effective-access/workflow-configuration.png.",
+  "shots": [
+    { "name": "group-editor", "path": "/workflow-configuration", "steps": [{ "clickText": "Purchase requisition" }, { "rowButton": ["Sales route", "Edit"] }] },
+    { "name": "group-candidates", "path": "/workflow-configuration", "steps": [{ "clickText": "Purchase requisition" }, { "clickText": "1 person" }] },
+    { "name": "sales-contracts", "path": "/sales-contracts" }
+  ]
+}

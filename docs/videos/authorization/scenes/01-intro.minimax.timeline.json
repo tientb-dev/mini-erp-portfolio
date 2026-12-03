@@ -1,0 +1,42 @@
+{
+  "id": "01-intro",
+  "output": "01-intro-v4",
+  "audio": "source/audio/vi/MiniMax_Serene_01-intro.mp3",
+  "cues": "scenes/01-intro.minimax.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "card": "title",
+      "title": "Mini ERP",
+      "subtitle": "Organization & Authorization Management",
+      "duration": 3.15
+    },
+    {
+      "motion": "scenes/01-intro/b-who.html",
+      "duration": 2.45
+    },
+    {
+      "motion": "scenes/01-intro/c-data.html",
+      "duration": 3.9
+    },
+    {
+      "motion": "scenes/01-intro/d-steps.html",
+      "duration": 3.8
+    },
+    {
+      "motion": "scenes/01-intro/e-solution.html",
+      "duration": 8.35
+    },
+    {
+      "image": "source/footage/01-intro/org-units.png",
+      "duration": 1.3,
+      "overlay": {
+        "card": "tag",
+        "text": "Organization structure",
+        "from": 0.1,
+        "to": 1.3
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+1
+00:00:00,480 --> 00:00:04,530
+Trong một doanh nghiệp, phân quyền không chỉ đơn giản là
+xác định ai được truy cập chức năng nào.
+
+2
+00:00:05,050 --> 00:00:08,120
+Hệ thống còn phải kiểm soát người dùng
+được làm việc trên những dữ liệu nào,
+
+3
+00:00:08,500 --> 00:00:11,200
+và ai có trách nhiệm xử lý
+tại từng bước của quy trình nghiệp vụ.
+
+4
+00:00:12,080 --> 00:00:16,500
+Trong video này, chúng ta sẽ tìm hiểu cách Mini ERP
+kết hợp cơ cấu tổ chức,
+
+5
+00:00:16,800 --> 00:00:20,150
+vai trò, phạm vi dữ liệu và cấu hình quy trình
+để giải quyết bài toán đó.

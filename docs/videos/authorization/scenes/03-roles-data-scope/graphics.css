@@ -1,0 +1,18 @@
+/* Scene 03 graphics. Permission = #1F5FC4 (blue), Data scope = #15803D on #E8F5EC (green), neutral = #64748B. */
+:root { --perm: #1F5FC4; --scope: #15803D; --scope-bg: #E8F5EC; --neutral: #64748B; }
+.box { position: absolute; background: #fff; border-radius: 26px; box-shadow: 0 12px 30px rgba(15,23,42,.07); border: 3px solid #D8E0EC; }
+.box.p { border-color: #9DBBEA; } .box.s { border-color: #93C9A7; }
+.ring { position: absolute; inset: -6px; border-radius: 30px; border: 5px solid var(--c); box-shadow: 0 0 0 8px color-mix(in srgb, var(--c) 14%, transparent); }
+.disc { width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto; }
+.disc svg { width: 86px; height: 86px; }
+.title { font-size: 60px; font-weight: 700; text-align: center; letter-spacing: -1px; }
+.q { font-size: 32px; color: var(--neutral); text-align: center; font-weight: 500; }
+.pill { position: relative; display: flex; align-items: center; justify-content: center; gap: 22px; height: 92px; border-radius: 20px; font-size: 38px; font-weight: 700; }
+.pill svg { width: 50px; height: 50px; }
+.pill .on { position: absolute; inset: 0; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 22px; color: #fff; }
+.item { position: relative; display: flex; align-items: center; gap: 24px; height: 84px; border-radius: 16px; padding-left: 28px; font-size: 36px; font-weight: 600; }
+.item svg { width: 48px; height: 48px; flex: none; }
+.item .on { position: absolute; inset: -3px; border-radius: 18px; border: 4px solid var(--c); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.info { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; height: 62px; padding: 0 34px; border-radius: 31px;
+        background: rgba(255,255,255,.8); font-size: 30px; color: #334155; white-space: nowrap; }
+.info svg { width: 36px; height: 36px; color: var(--perm); }

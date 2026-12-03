@@ -4,9 +4,9 @@ import { wrap } from '../../test/helpers/api';
 import { RolesPage } from './RolesPage';
 
 const catalog = [
-  { code: 'PRODUCT.VIEW', module: 'MASTER_DATA', name: 'Xem hàng hóa', description: null, adminOnly: false },
+  { code: 'PRODUCT.VIEW', module: 'MASTER_DATA', name: 'Xem hàng hóa và danh mục mua hàng', description: null, adminOnly: false },
   { code: 'PO.VIEW', module: 'PO', name: 'Xem đơn mua hàng', description: null, adminOnly: false },
-  { code: 'ROLE.MANAGE', module: 'ADMINISTRATION', name: 'Quản trị vai trò', description: null, adminOnly: true },
+  { code: 'ROLE.MANAGE', module: 'ADMINISTRATION', name: 'Quản trị vai trò và phân quyền', description: null, adminOnly: true },
 ];
 const scopedPermission = { code: 'PR.VIEW', module: 'PR', name: 'Xem đề nghị mua hàng', description: null,
   adminOnly: false, supportedScopes: ['ALL', 'CREATOR', 'ASSIGNED'] };
@@ -119,17 +119,17 @@ describe('Role detail', () => {
     expect(document.querySelectorAll('[data-permission-row]')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Đã cấp 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Chưa cấp 2' })).toBeTruthy();
-    expect((screen.getByRole('checkbox', { name: 'Quản trị vai trò (ROLE.MANAGE)' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Quản trị vai trò và phân quyền (ROLE.MANAGE)' }) as HTMLInputElement).disabled).toBe(true);
     // One explanation per locked permission: the visible caption, linked to the checkbox (no duplicate tooltip).
     expect(screen.getAllByText('Chỉ dành cho vai trò hệ thống ADMIN')).toHaveLength(1);
-    expect(screen.getByRole('checkbox', { name: 'Quản trị vai trò (ROLE.MANAGE)' }).getAttribute('aria-describedby')).toBe('admin-only-ROLE.MANAGE');
+    expect(screen.getByRole('checkbox', { name: 'Quản trị vai trò và phân quyền (ROLE.MANAGE)' }).getAttribute('aria-describedby')).toBe('admin-only-ROLE.MANAGE');
     expect(document.querySelector('[data-sticky-panel-header]')).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText('Tên hoặc mã quyền'), { target: { value: 'PO.' } });
-    expect(screen.queryByText('Xem hàng hóa')).toBeNull();
+    expect(screen.queryByText('Xem hàng hóa và danh mục mua hàng')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }));
     fireEvent.change(screen.getByPlaceholderText('Tên hoặc mã quyền'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đã cấp 2' }));
-    expect(screen.queryByText('Quản trị vai trò')).toBeNull();
+    expect(screen.queryByText('Quản trị vai trò và phân quyền')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Phân quyền' }));
     expect((screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }) as HTMLInputElement).checked).toBe(true);
@@ -342,7 +342,7 @@ describe('Confirm Save reports who the change affects (F-OA1.3-18)', () => {
       'GET /admin/roles/5': () => [200, role({ permissions: ['PRODUCT.VIEW', 'PR.VIEW'], scopes: { 'PR.VIEW': ['CREATOR'] } })], 'PUT /admin/roles/5': () => [204] });
     wrap(<RolesPage initialId={5} />, '/roles/5?mode=edit');
     fireEvent.click(await screen.findByRole('tab', { name: 'Phân quyền' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Xem hàng hóa (PRODUCT.VIEW)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Xem hàng hóa và danh mục mua hàng (PRODUCT.VIEW)' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tạo đề nghị mua hàng (PR.CREATE)' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.CREATE/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Do mình tạo' }));

@@ -75,7 +75,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
     void qc.invalidateQueries({ queryKey: [cfg.key, id] });
   }, [cfg.key, id, qc, fromCreate, navigate, location.pathname, location.search]);
   const scopeDenied = doc.error instanceof ApiError && [403, 404].includes(doc.error.status);
-  if (!me.data || (!creating && (!doc.data || scopeDenied))) return <DetailPageLayout title={t(`${cfg.key}.title`)} loading error={doc.error ?? me.error} />;
+  if (!me.data || (!creating && (!doc.data || scopeDenied))) return <DetailPageLayout title={t(cfg.key === 'pr' ? 'pr.detailTitle' : `${cfg.key}.title`)} loading error={doc.error ?? me.error} />;
   const d: DocDetail = doc.data ?? {
     id: 0, documentNumber: '', approvalStatus: 'DRAFT', version: 0, createdBy: me.data.id,
     createdByName: me.data.fullName ?? '', assignedApproverId: null, assignedApproverName: null,
@@ -164,7 +164,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
   );
   const renderPage = (editor?: PrEditorModel) => (
       <DetailPageLayout
-        title={t(creating ? 'pr.createTitle' : `${cfg.key}.title`)} documentNumber={d.documentNumber}
+        title={t(creating ? 'pr.createTitle' : isPr ? 'pr.detailTitle' : `${cfg.key}.title`)} documentNumber={d.documentNumber}
         subtitle={isPr ? String(d.purpose || d.customerName || '') : undefined}
         onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : 'gr.back')}
         breadcrumbs={isPr ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseRequisitions'), onClick: editor?.onBack ?? onBack },
@@ -284,7 +284,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
             return true;
           } : undefined}
           currentAssignee={action.assignee} currentAssigneeId={d.assignedApproverId} contextChanged={Boolean(action.context && (action.context.version !== d.version || action.context.round !== (d.approvalRound ?? 0)))}
-          document={isPr ? { type: t('pr.title'), number: d.documentNumber } : undefined}
+          document={isPr ? { type: t('pr.detailTitle'), number: d.documentNumber } : undefined}
           onResult={isPr ? outcome => {
             setAction(null);
             const nextStatus: Partial<Record<DocAction, string>> = {

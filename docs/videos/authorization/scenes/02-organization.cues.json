@@ -1,0 +1,60 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in the original MP3 (-35 dB, 0.25 s). Retimed to ElevenLabs Mark (AO4.2b) on the new silence map.",
+  "cues": [
+    {
+      "start": 0.07,
+      "end": 2.82,
+      "vi": "Nền tảng đầu tiên của mô hình này\nlà cơ cấu tổ chức doanh nghiệp.",
+      "en": "The first foundation of this model\nis the enterprise organization structure."
+    },
+    {
+      "start": 3.81,
+      "end": 6.71,
+      "vi": "Mini ERP cho phép xây dựng\ncơ cấu tổ chức nhiều cấp,",
+      "en": "Mini ERP supports\nmulti-level organization structures,"
+    },
+    {
+      "start": 6.9,
+      "end": 9.71,
+      "vi": "từ công ty, phòng ban\nđến các nhóm nghiệp vụ trực thuộc.",
+      "en": "from the company and departments\nto their subordinate business teams."
+    },
+    {
+      "start": 10.55,
+      "end": 15.79,
+      "vi": "Một nhân sự có thể tham gia nhiều đơn vị, đảm nhiệm\ncác chức danh khác nhau và có một đơn vị công tác chính.",
+      "en": "An employee can belong to multiple units, hold different\njob titles, and have one primary organization unit."
+    },
+    {
+      "start": 16.59,
+      "end": 19,
+      "vi": "Thông tin nhân sự được quản lý\nđộc lập với tài khoản đăng nhập.",
+      "en": "Employee records are managed\nindependently of sign-in accounts."
+    },
+    {
+      "start": 19.76,
+      "end": 23.56,
+      "vi": "Điều này cho phép doanh nghiệp quản lý cả những\nnhân sự không trực tiếp sử dụng hệ thống.",
+      "en": "This allows businesses to manage employees\nwho do not directly use the system."
+    },
+    {
+      "start": 24.26,
+      "end": 29.08,
+      "vi": "Đặc biệt, chức danh, trưởng đơn vị hay quản lý trực tiếp\nkhông tự động cấp quyền truy cập.",
+      "en": "Importantly, job titles, unit leadership, and direct reporting\nrelationships do not automatically grant access permissions."
+    },
+    {
+      "start": 30,
+      "end": 32.22,
+      "vi": "Việc tách biệt cơ cấu tổ chức và phân quyền\ngiúp doanh nghiệp linh hoạt hơn",
+      "en": "Separating organization structure from authorization\ngives businesses greater flexibility"
+    },
+    {
+      "start": 32.32,
+      "end": 36.29,
+      "vi": "khi phân công trách nhiệm\nhoặc thay đổi cơ cấu nhân sự.",
+      "en": "when assigning responsibilities\nor reorganizing their workforce."
+    }
+  ]
+}

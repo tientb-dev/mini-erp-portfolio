@@ -1,0 +1,44 @@
+1
+00:00:00,300 --> 00:00:03,640
+The first foundation of this model
+is the enterprise organization structure.
+
+2
+00:00:04,200 --> 00:00:07,070
+Mini ERP supports
+multi-level organization structures,
+
+3
+00:00:07,500 --> 00:00:10,570
+from the company and departments
+to their subordinate business teams.
+
+4
+00:00:11,120 --> 00:00:16,610
+An employee can belong to multiple units, hold different
+job titles, and have one primary organization unit.
+
+5
+00:00:17,050 --> 00:00:19,640
+Employee records are managed
+independently of sign-in accounts.
+
+6
+00:00:20,280 --> 00:00:24,200
+This allows businesses to manage employees
+who do not directly use the system.
+
+7
+00:00:24,710 --> 00:00:29,690
+Importantly, job titles, unit leadership, and direct reporting
+relationships do not automatically grant access permissions.
+
+8
+00:00:30,230 --> 00:00:32,370
+Separating organization structure from authorization
+gives businesses greater flexibility
+
+9
+00:00:32,680 --> 00:00:36,700
+when assigning responsibilities
+or reorganizing their workforce.

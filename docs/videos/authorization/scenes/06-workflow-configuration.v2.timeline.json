@@ -1,0 +1,17 @@
+{
+  "id": "06-workflow-configuration",
+  "audio": "source/audio/vi/ElevenLabs_Mark_06-workflow-configuration.mp3",
+  "cues": "scenes/06-workflow-configuration.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    { "motion": "scenes/06-workflow-configuration/a-ui-steps.html", "duration": 5.5 },
+    { "motion": "scenes/06-workflow-configuration/b-responsibilities.html", "duration": 8.15 },
+    { "motion": "scenes/06-workflow-configuration/c-eligibility-v2.html", "duration": 9.65 },
+    { "motion": "scenes/06-workflow-configuration/d-approval-paths.html", "duration": 14.1 },
+    { "motion": "scenes/06-workflow-configuration/f-editor.html", "duration": 3.35 },
+    { "motion": "scenes/06-workflow-configuration/g-candidates.html", "duration": 3.65 },
+    { "motion": "scenes/06-workflow-configuration/h-sales-contracts.html", "duration": 8.1 }
+  ],
+  "output": "06-workflow-configuration-v2"
+}

@@ -1,0 +1,17 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in the original MP3 (-35 dB, 0.25 s; -30 dB, 0.08 s inside long sentences).",
+  "cues": [
+    { "start": 0.20, "end": 5.69, "vi": "Sau khi xác định cơ cấu tổ chức và xây dựng các vai trò,\ndoanh nghiệp có thể phân công quyền truy cập cho từng nhân sự.", "en": "Once the organization structure and roles are defined,\nbusinesses can assign access permissions to individual employees." },
+    { "start": 6.22, "end": 9.51, "vi": "Trong Mini ERP, một nhân sự có thể được gán nhiều vai trò,", "en": "In Mini ERP, an employee can be assigned multiple roles" },
+    { "start": 9.86, "end": 12.01, "vi": "phù hợp với những trách nhiệm công việc\nmà họ đang đảm nhiệm.", "en": "according to their actual job responsibilities." },
+    { "start": 12.53, "end": 15.74, "vi": "Việc gán vai trò được quản lý độc lập\nvới chức danh và đơn vị công tác,", "en": "Role assignments are managed independently\nof job titles and organization memberships," },
+    { "start": 16.06, "end": 18.53, "vi": "giúp doanh nghiệp linh hoạt hơn\ntrong việc phân công nhiệm vụ.", "en": "giving businesses greater flexibility\nin assigning responsibilities." },
+    { "start": 19.00, "end": 20.07, "vi": "Đối với các nghiệp vụ kho,", "en": "For warehouse operations," },
+    { "start": 20.39, "end": 23.26, "vi": "hệ thống còn cho phép xác định những kho\nmà người dùng được phép truy cập,", "en": "the system also allows businesses to specify\nwhich warehouses a user can access," },
+    { "start": 23.58, "end": 24.92, "vi": "bên cạnh quyền thao tác tương ứng.", "en": "alongside the relevant action permissions." },
+    { "start": 25.47, "end": 26.65, "vi": "Khi trách nhiệm công việc thay đổi,", "en": "As job responsibilities change," },
+    { "start": 26.93, "end": 31.45, "vi": "quản trị viên có thể điều chỉnh vai trò,\nđơn vị công tác hoặc phạm vi kho của nhân sự.", "en": "administrators can adjust an employee's roles,\norganization memberships, or warehouse access." },
+    { "start": 32.01, "end": 35.71, "vi": "Từ những thông tin này, hệ thống xác định\nquyền truy cập hiệu lực của từng người dùng.", "en": "Based on these configurations,\nthe system determines each user's effective access." }
+  ]
+}

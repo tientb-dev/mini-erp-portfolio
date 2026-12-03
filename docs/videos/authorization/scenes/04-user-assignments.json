@@ -1,0 +1,14 @@
+{
+  "id": "04-user-assignments",
+  "note": "One-time filming: roles-empty and the assign shot need E1001 without roles (state left by scene 03). The assign shot really saves SALES + SALES_MANAGER on Test; re-run only the read-only shots afterwards.",
+  "shots": [
+    { "name": "roles-empty", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Roles" }] },
+    { "name": "roles-saved", "path": "/users", "steps": [{ "clickText": "E1001" }, { "button": "Edit" }, { "tab": "Roles" }, { "button": "Add roles" },
+      { "checkRow": "SALES" }, { "checkRow": "SALES_MANAGER", "shot": "roles-picked" }, { "button": "Add to the list", "shot": "roles-staged" },
+      { "button": "Save", "shot": "save-confirm" }, { "button": "Save" }] },
+    { "name": "user-roles", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Roles" }] },
+    { "name": "user-organization", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Organization" }] },
+    { "name": "user-warehouses", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Warehouses" }] },
+    { "name": "user-access", "path": "/users", "steps": [{ "clickText": "E1001" }, { "tab": "Effective access" }] }
+  ]
+}

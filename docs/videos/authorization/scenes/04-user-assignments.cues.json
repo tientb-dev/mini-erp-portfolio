@@ -1,0 +1,72 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s), cut at the pauses ffmpeg silencedetect finds in the original MP3 (-35 dB, 0.25 s; -30 dB, 0.08 s inside long sentences). Retimed to ElevenLabs Mark (AO4.2b) on the new silence map.",
+  "cues": [
+    {
+      "start": 0.06,
+      "end": 5.44,
+      "vi": "Sau khi xác định cơ cấu tổ chức và xây dựng các vai trò,\ndoanh nghiệp có thể phân công quyền truy cập cho từng nhân sự.",
+      "en": "Once the organization structure and roles are defined,\nbusinesses can assign access permissions to individual employees."
+    },
+    {
+      "start": 6.12,
+      "end": 9.36,
+      "vi": "Trong Mini ERP, một nhân sự có thể được gán nhiều vai trò,",
+      "en": "In Mini ERP, an employee can be assigned multiple roles"
+    },
+    {
+      "start": 9.72,
+      "end": 12.09,
+      "vi": "phù hợp với những trách nhiệm công việc\nmà họ đang đảm nhiệm.",
+      "en": "according to their actual job responsibilities."
+    },
+    {
+      "start": 13,
+      "end": 16.28,
+      "vi": "Việc gán vai trò được quản lý độc lập\nvới chức danh và đơn vị công tác,",
+      "en": "Role assignments are managed independently\nof job titles and organization memberships,"
+    },
+    {
+      "start": 16.76,
+      "end": 18.97,
+      "vi": "giúp doanh nghiệp linh hoạt hơn\ntrong việc phân công nhiệm vụ.",
+      "en": "giving businesses greater flexibility\nin assigning responsibilities."
+    },
+    {
+      "start": 19.96,
+      "end": 21.08,
+      "vi": "Đối với các nghiệp vụ kho,",
+      "en": "For warehouse operations,"
+    },
+    {
+      "start": 21.31,
+      "end": 24.44,
+      "vi": "hệ thống còn cho phép xác định những kho\nmà người dùng được phép truy cập,",
+      "en": "the system also allows businesses to specify\nwhich warehouses a user can access,"
+    },
+    {
+      "start": 24.92,
+      "end": 26.39,
+      "vi": "bên cạnh quyền thao tác tương ứng.",
+      "en": "alongside the relevant action permissions."
+    },
+    {
+      "start": 27.14,
+      "end": 28.32,
+      "vi": "Khi trách nhiệm công việc thay đổi,",
+      "en": "As job responsibilities change,"
+    },
+    {
+      "start": 28.64,
+      "end": 32.78,
+      "vi": "quản trị viên có thể điều chỉnh vai trò,\nđơn vị công tác hoặc phạm vi kho của nhân sự.",
+      "en": "administrators can adjust an employee's roles,\norganization memberships, or warehouse access."
+    },
+    {
+      "start": 33.81,
+      "end": 37.63,
+      "vi": "Từ những thông tin này, hệ thống xác định\nquyền truy cập hiệu lực của từng người dùng.",
+      "en": "Based on these configurations,\nthe system determines each user's effective access."
+    }
+  ]
+}

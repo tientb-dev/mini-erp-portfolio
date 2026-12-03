@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- B · Multi-level organization (voice: "Mini ERP cho phép xây dựng cơ cấu tổ chức nhiều cấp, từ công ty, phòng ban đến các nhóm nghiệp vụ trực thuộc.")
+     Stills: org-collapsed → org-expanded (Expand all) on Test. One colour per level (L1 blue, L2 teal, L3 amber); parents stay
+     highlighted while their children light up, and parent→child connectors follow the real tree rows. Boxes in 1920×1080 frame px. -->
+<body><style>
+  .shot{position:absolute;inset:0;width:1920px;height:1080px}
+  .hl{position:absolute;border:4px solid var(--c);border-radius:10px;background:color-mix(in srgb,var(--c) 9%,transparent);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 16%,transparent)}
+  .call{position:absolute;display:flex;align-items:center;gap:12px;padding:12px 26px;border-radius:999px;background:var(--c);color:#fff;font-size:34px;font-weight:600;box-shadow:0 10px 26px color-mix(in srgb,var(--c) 35%,transparent);white-space:nowrap}
+  .call b{font-weight:700;opacity:.8}
+  .l1{--c:#1F5FC4} .l2{--c:#0D9488} .l3{--c:#D97706}
+  .dim{position:absolute;background:rgba(245,247,251,.55)}
+</style>
+<img class="shot" src="../../source/footage/02-organization/org-collapsed.png">
+<img class="shot fade" style="--d:1.6" src="../../source/footage/02-organization/org-expanded.png">
+<div class="hl l1 flash" style="--d:1.35;--o:1.9;left:279px;top:224px;width:52px;height:44px"></div>
+<!-- Level 1 -->
+<div class="l1 flash" style="--d:3.3"><div class="hl" style="left:303px;top:265px;width:442px;height:46px"></div>
+  <div class="call" style="left:790px;top:258px"><b>Level 1</b>Company</div></div>
+<!-- Level 2: HQ → FIN, PROC, SALES, WH -->
+<div class="l2 flash" style="--d:4.2"><div class="hl" style="left:326px;top:324px;width:419px;height:42px"></div><div class="hl" style="left:326px;top:381px;width:419px;height:42px"></div>
+  <div class="hl" style="left:326px;top:438px;width:419px;height:42px"></div><div class="hl" style="left:326px;top:609px;width:419px;height:42px"></div>
+  <div class="call" style="left:790px;top:400px"><b>Level 2</b>Departments</div></div>
+<!-- Level 3: SALES → SALES-HCM, SALES-HN · WH → WH-HCM -->
+<div class="l3 flash" style="--d:5.1"><div class="hl" style="left:349px;top:494px;width:396px;height:42px"></div><div class="hl" style="left:349px;top:551px;width:396px;height:42px"></div>
+  <div class="hl" style="left:349px;top:665px;width:396px;height:42px"></div>
+  <div class="call" style="left:790px;top:560px"><b>Level 3</b>Business teams</div></div>
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#0D9488"><path class="draw" pathLength="1" style="--d:4.0" d="M296 311V619q0 10 10 10h18"/>
+    <path class="draw" pathLength="1" style="--d:4.3" d="M296 345h28M296 401h28M296 458h28"/></g>
+  <g stroke="#D97706"><path class="draw" pathLength="1" style="--d:4.9" d="M318 480V561q0 10 10 10h19M318 515h29"/>
+    <path class="draw" pathLength="1" style="--d:4.9" d="M318 651V676q0 10 10 10h19"/></g>
+  <g fill="#fff" stroke-width="4"><circle class="fade" style="--d:4.0" cx="296" cy="311" r="6" stroke="#1F5FC4"/>
+    <circle class="fade" style="--d:4.9" cx="318" cy="480" r="6" stroke="#0D9488"/><circle class="fade" style="--d:4.9" cx="318" cy="651" r="6" stroke="#0D9488"/></g>
+</svg>
+</body>

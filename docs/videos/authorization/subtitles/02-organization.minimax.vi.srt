@@ -1,0 +1,44 @@
+1
+00:00:00,300 --> 00:00:03,640
+Nền tảng đầu tiên của mô hình này
+là cơ cấu tổ chức doanh nghiệp.
+
+2
+00:00:04,200 --> 00:00:07,070
+Mini ERP cho phép xây dựng
+cơ cấu tổ chức nhiều cấp,
+
+3
+00:00:07,500 --> 00:00:10,570
+từ công ty, phòng ban
+đến các nhóm nghiệp vụ trực thuộc.
+
+4
+00:00:11,120 --> 00:00:16,610
+Một nhân sự có thể tham gia nhiều đơn vị, đảm nhiệm
+các chức danh khác nhau và có một đơn vị công tác chính.
+
+5
+00:00:17,050 --> 00:00:19,640
+Thông tin nhân sự được quản lý
+độc lập với tài khoản đăng nhập.
+
+6
+00:00:20,280 --> 00:00:24,200
+Điều này cho phép doanh nghiệp quản lý cả những
+nhân sự không trực tiếp sử dụng hệ thống.
+
+7
+00:00:24,710 --> 00:00:29,690
+Đặc biệt, chức danh, trưởng đơn vị hay quản lý trực tiếp
+không tự động cấp quyền truy cập.
+
+8
+00:00:30,230 --> 00:00:32,370
+Việc tách biệt cơ cấu tổ chức và phân quyền
+giúp doanh nghiệp linh hoạt hơn
+
+9
+00:00:32,680 --> 00:00:36,700
+khi phân công trách nhiệm
+hoặc thay đổi cơ cấu nhân sự.

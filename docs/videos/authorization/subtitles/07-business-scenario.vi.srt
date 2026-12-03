@@ -1,0 +1,128 @@
+1
+00:00:00,350 --> 00:00:05,400
+Hãy cùng xem cách mô hình phân quyền của Mini ERP
+được áp dụng trong một tình huống nghiệp vụ thực tế.
+
+2
+00:00:06,540 --> 00:00:11,540
+Một doanh nghiệp vừa nhận được hợp đồng bán hàng từ khách hàng
+và cần mua hàng để đáp ứng các yêu cầu của hợp đồng.
+
+3
+00:00:12,630 --> 00:00:14,290
+Nhân sự kinh doanh đăng nhập vào hệ thống.
+
+4
+00:00:14,920 --> 00:00:17,010
+Với quyền và phạm vi dữ liệu đã được cấu hình,
+
+5
+00:00:17,470 --> 00:00:20,100
+nhân sự này có thể tạo hợp đồng,
+xác định người phụ trách,
+
+6
+00:00:20,530 --> 00:00:23,130
+khai báo các mặt hàng
+và đính kèm hồ sơ hợp đồng.
+
+7
+00:00:24,190 --> 00:00:28,500
+Sau khi hợp đồng được chốt, nhân sự kinh doanh
+có thể lập đề nghị mua hàng từ hợp đồng đó.
+
+8
+00:00:29,450 --> 00:00:33,800
+Các mặt hàng cần mua được xác định và liên kết
+với những dòng hàng tương ứng trên hợp đồng bán.
+
+9
+00:00:34,700 --> 00:00:39,190
+Thông tin này giúp doanh nghiệp theo dõi mối liên hệ
+giữa nhu cầu bán hàng và hoạt động mua hàng.
+
+10
+00:00:40,380 --> 00:00:43,600
+Trước khi gửi đề nghị, hệ thống xác định danh sách
+những nhân sự phù hợp
+
+11
+00:00:43,600 --> 00:00:46,180
+để đảm nhận trách nhiệm phê duyệt và tiếp nhận,
+
+12
+00:00:46,710 --> 00:00:49,060
+dựa trên cấu hình quy trình và điều kiện phân quyền.
+
+13
+00:00:50,080 --> 00:00:53,730
+Sau khi được gửi, đề nghị mua hàng
+chuyển sang trạng thái chờ phê duyệt.
+
+14
+00:00:54,590 --> 00:00:55,960
+Khi người quản lý kinh doanh đăng nhập,
+
+15
+00:00:56,520 --> 00:01:00,460
+hệ thống hiển thị các chức năng và dữ liệu
+phù hợp với quyền truy cập của người này.
+
+16
+00:01:01,450 --> 00:01:05,840
+Người quản lý có thể mở đề nghị được giao,
+kiểm tra nội dung và thực hiện phê duyệt.
+
+17
+00:01:06,790 --> 00:01:10,520
+Đề nghị mua hàng sau đó được chuyển đến
+nhân sự mua hàng đã được phân công tiếp nhận.
+
+18
+00:01:11,350 --> 00:01:15,090
+Nhân sự mua hàng có thể xem những thông tin
+cần thiết để thực hiện trách nhiệm của mình,
+
+19
+00:01:15,480 --> 00:01:18,730
+mà không nhất thiết phải có quyền truy cập
+toàn bộ thông tin hợp đồng bán.
+
+20
+00:01:19,780 --> 00:01:23,060
+Sau khi đề nghị được tiếp nhận,
+quy trình đề nghị mua hàng hoàn tất.
+
+21
+00:01:23,860 --> 00:01:27,600
+Cùng một chứng từ, nhưng mỗi nhân sự
+có quyền truy cập, phạm vi dữ liệu
+
+22
+00:01:27,600 --> 00:01:31,130
+và khả năng xử lý khác nhau,
+phù hợp với trách nhiệm được giao.
+
+23
+00:01:32,070 --> 00:01:34,700
+Các thao tác nghiệp vụ cũng được ghi nhận
+trong lịch sử chứng từ,
+
+24
+00:01:35,150 --> 00:01:39,340
+giúp doanh nghiệp theo dõi quá trình xử lý
+và xác định trách nhiệm của từng người tham gia.
+
+25
+00:01:40,270 --> 00:01:44,930
+Thông qua việc kết hợp cơ cấu tổ chức, vai trò,
+phạm vi dữ liệu và cấu hình quy trình,
+
+26
+00:01:45,390 --> 00:01:51,550
+Mini ERP giúp doanh nghiệp tổ chức hoạt động nghiệp vụ
+một cách linh hoạt, có kiểm soát và có khả năng truy vết.
+
+27
+00:01:52,390 --> 00:01:55,500
+Đó chính là mục tiêu của mô hình phân quyền trong Mini ERP.

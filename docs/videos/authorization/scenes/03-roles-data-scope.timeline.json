@@ -1,0 +1,317 @@
+{
+  "id": "03-roles-data-scope",
+  "output": "03-roles-data-scope-elevenlabs-mark",
+  "audio": "source/audio/vi/ElevenLabs_Mark_03-roles-data-scope.mp3",
+  "cues": "scenes/03-roles-data-scope.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/03-roles-data-scope/a-roles.html",
+      "duration": 6.476,
+      "warp": [
+        [
+          0,
+          0.12
+        ],
+        [
+          0.37,
+          0.49
+        ],
+        [
+          1.57,
+          1.84
+        ],
+        [
+          1.86,
+          2.27
+        ],
+        [
+          5.88,
+          6.17
+        ],
+        [
+          6.45,
+          6.66
+        ],
+        [
+          6.476,
+          6.684
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/b-sales.html",
+      "duration": 5.193,
+      "warp": [
+        [
+          0,
+          0.018
+        ],
+        [
+          0.224,
+          0.21
+        ],
+        [
+          2.094,
+          1.92
+        ],
+        [
+          2.224,
+          2.29
+        ],
+        [
+          3.524,
+          3.36
+        ],
+        [
+          3.814,
+          3.76
+        ],
+        [
+          4.744,
+          4.73
+        ],
+        [
+          4.964,
+          5
+        ],
+        [
+          5.193,
+          5.274
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/b-sales-head.html",
+      "duration": 1.598,
+      "warp": [
+        [
+          0,
+          -0.025
+        ],
+        [
+          0.021,
+          0
+        ],
+        [
+          0.981,
+          1.15
+        ],
+        [
+          1.598,
+          1.62
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/c-two-dimensions.html",
+      "duration": 11.039,
+      "warp": [
+        [
+          0,
+          0.03
+        ],
+        [
+          0.263,
+          0.23
+        ],
+        [
+          4.663,
+          4.35
+        ],
+        [
+          4.763,
+          4.64
+        ],
+        [
+          5.953,
+          6.06
+        ],
+        [
+          6.723,
+          6.62
+        ],
+        [
+          10.453,
+          10.21
+        ],
+        [
+          11.039,
+          10.738
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/d-flexible-scopes.html",
+      "duration": 9.032,
+      "warp": [
+        [
+          0,
+          0.012
+        ],
+        [
+          0.264,
+          0.25
+        ],
+        [
+          1.034,
+          1.07
+        ],
+        [
+          1.314,
+          1.38
+        ],
+        [
+          3.874,
+          3.83
+        ],
+        [
+          4.184,
+          4.13
+        ],
+        [
+          8.274,
+          8.3
+        ],
+        [
+          9.032,
+          8.809
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/e-scope-comparison.html",
+      "duration": 8.953,
+      "warp": [
+        [
+          0,
+          0.041
+        ],
+        [
+          0.252,
+          0.21
+        ],
+        [
+          0.602,
+          0.56
+        ],
+        [
+          0.902,
+          0.89
+        ],
+        [
+          3.682,
+          3.48
+        ],
+        [
+          4.062,
+          3.93
+        ],
+        [
+          7.042,
+          6.63
+        ],
+        [
+          7.172,
+          6.9
+        ],
+        [
+          8.202,
+          7.85
+        ],
+        [
+          8.953,
+          8.36
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/f-scope-per-permission.html",
+      "duration": 10.806,
+      "warp": [
+        [
+          0,
+          0.04
+        ],
+        [
+          0.309,
+          0.25
+        ],
+        [
+          4.079,
+          3.87
+        ],
+        [
+          4.709,
+          4.37
+        ],
+        [
+          7.109,
+          6.75
+        ],
+        [
+          7.459,
+          7.23
+        ],
+        [
+          10.169,
+          10.15
+        ],
+        [
+          10.806,
+          10.679
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/03-roles-data-scope/g-least-privilege.html",
+      "duration": 8.423,
+      "warp": [
+        [
+          0,
+          0.021
+        ],
+        [
+          0.263,
+          0.24
+        ],
+        [
+          1.163,
+          1.14
+        ],
+        [
+          1.443,
+          1.42
+        ],
+        [
+          4.753,
+          4.43
+        ],
+        [
+          5.063,
+          4.72
+        ],
+        [
+          8.323,
+          7.9
+        ],
+        [
+          8.423,
+          8
+        ]
+      ]
+    },
+    {
+      "image": "source/footage/03-roles-data-scope/user-roles.png",
+      "duration": 1.301,
+      "overlay": {
+        "card": "tag",
+        "position": "top-right",
+        "text": "User roles",
+        "from": 0.201,
+        "to": 1.301
+      }
+    }
+  ]
+}

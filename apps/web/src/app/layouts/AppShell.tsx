@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AppBar, Box, Button, Drawer, IconButton, Toolbar, Typography, useMediaQuery } from '@mui/material';
+import { AppBar, Box, Button, Drawer, IconButton, Toolbar, useMediaQuery } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { fillMedia, tokens } from '../../config/theme';
 import { DossierConfigurationRoute } from '../../features/document-dossier';
@@ -11,8 +11,9 @@ import { NavContext, pagePath } from '../../shared/navigation';
 import { NAV, PAGE_CREATE, PageKey, PAGES } from '../routes';
 import { HeaderNav } from './HeaderNav';
 import { setColumnWidthAccount } from '../../shared/utils/column-widths';
-import { SideNav } from './SideNav';
+import { readMini, SideNav, writeMini } from './SideNav';
 import { ErrorPage, PageErrorBoundary } from '../../shared/components/ErrorPage';
+import { BrandLogo } from '../../shared/components/BrandLogo';
 
 const pageOf = (path?: string) => (Object.keys(PAGES) as PageKey[]).find((k) => pagePath(k) === `/${path}`) ?? null;
 
@@ -39,6 +40,8 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
   const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
     || (k === 'workflowConfiguration' && me.data?.permissions.includes('PR.CONFIGURE')));
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mini, setMini] = useState(readMini);
+  const toggleMini = () => setMini(m => { writeMini(!m); return !m; });
   const desktop = useMediaQuery('(min-width:900px)');
   const first = NAV.flatMap((g) => g.items).find(allowed);
   const openDoc = (p: string, id: number) => navigate(pagePath(p, id));
@@ -51,7 +54,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {!desktop && (
             <IconButton edge="start" aria-label={t('nav.open')} onClick={() => setMobileOpen(true)}><MenuIcon /></IconButton>
           )}
-          <Typography component="span" sx={{ fontWeight: 700, color: 'primary.main', mr: 2 }}>{t('app.title')}</Typography>
+          <Box sx={{ mr: 2, display: 'flex' }}><BrandLogo iconOnly={desktop && mini} /></Box>
           <Box sx={{ flexGrow: 1 }} />
           {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
           {desktop && <HeaderNav active={active} allowed={allowed} />}
@@ -64,10 +67,12 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
         variant={desktop ? 'permanent' : 'temporary'}
         open={desktop || mobileOpen}
         onClose={() => setMobileOpen(false)}
-        sx={{ width: desktop ? tokens.sidebarWidth : 0, flexShrink: 0 }}
+        sx={{ width: desktop ? (mini ? tokens.sidebarMiniWidth : tokens.sidebarWidth) : 0, flexShrink: 0,
+          '& .MuiDrawer-paper': { overflowX: 'hidden', display: 'flex', flexDirection: 'column' } }}
       >
         <Toolbar variant="dense" />
-        <SideNav active={active} allowed={allowed} withHeaderGroups={!desktop} onNavigate={() => setMobileOpen(false)} />
+        <SideNav active={active} allowed={allowed} withHeaderGroups={!desktop} onNavigate={() => setMobileOpen(false)}
+          mini={desktop && mini} onToggleMini={desktop ? toggleMini : undefined} />
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <Toolbar variant="dense" sx={{ flexShrink: 0 }} />

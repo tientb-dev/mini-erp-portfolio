@@ -1,0 +1,274 @@
+{
+  "id": "04-user-assignments",
+  "audio": "source/audio/vi/ElevenLabs_Mark_04-user-assignments.mp3",
+  "cues": "scenes/04-user-assignments.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/04-user-assignments/a-empty.html",
+      "duration": 3.274,
+      "warp": [
+        [
+          0,
+          0.14
+        ],
+        [
+          0.36,
+          0.5
+        ],
+        [
+          3.09,
+          3.13
+        ],
+        [
+          3.24,
+          3.5
+        ],
+        [
+          3.274,
+          3.534
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/a-picked.html",
+      "duration": 2.886,
+      "warp": [
+        [
+          0,
+          -0.084
+        ],
+        [
+          0.066,
+          -0.02
+        ],
+        [
+          0.216,
+          0.35
+        ],
+        [
+          2.716,
+          2.84
+        ],
+        [
+          2.886,
+          2.972
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/b-multiple-roles.html",
+      "duration": 4.502,
+      "warp": [
+        [
+          0,
+          0.01
+        ],
+        [
+          0.08,
+          0.09
+        ],
+        [
+          0.76,
+          0.62
+        ],
+        [
+          1.77,
+          1.68
+        ],
+        [
+          2.17,
+          2.07
+        ],
+        [
+          4,
+          3.91
+        ],
+        [
+          4.36,
+          4.26
+        ],
+        [
+          4.502,
+          4.389
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/c-roles-assigned.html",
+      "duration": 2.805,
+      "warp": [
+        [
+          0,
+          0.005
+        ],
+        [
+          0.108,
+          0.11
+        ],
+        [
+          2.478,
+          2.26
+        ],
+        [
+          2.805,
+          2.447
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/d-organization.html",
+      "duration": 3.968,
+      "warp": [
+        [
+          0,
+          0.054
+        ],
+        [
+          0.834,
+          0.53
+        ],
+        [
+          3.968,
+          3.597
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/e-roles.html",
+      "duration": 3.411,
+      "warp": [
+        [
+          0,
+          0.003
+        ],
+        [
+          0.396,
+          0.39
+        ],
+        [
+          0.876,
+          0.71
+        ],
+        [
+          3.086,
+          3.18
+        ],
+        [
+          3.411,
+          3.334
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/f-warehouses.html",
+      "duration": 7.545,
+      "warp": [
+        [
+          0,
+          0.066
+        ],
+        [
+          0.915,
+          0.5
+        ],
+        [
+          2.035,
+          1.57
+        ],
+        [
+          2.265,
+          1.89
+        ],
+        [
+          5.395,
+          4.76
+        ],
+        [
+          5.875,
+          5.08
+        ],
+        [
+          7.345,
+          6.42
+        ],
+        [
+          7.545,
+          6.567
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/g-flexible.html",
+      "duration": 6.795,
+      "warp": [
+        [
+          0,
+          0.024
+        ],
+        [
+          0.05,
+          0.07
+        ],
+        [
+          0.8,
+          0.62
+        ],
+        [
+          1.98,
+          1.8
+        ],
+        [
+          2.3,
+          2.08
+        ],
+        [
+          6.44,
+          6.6
+        ],
+        [
+          6.795,
+          6.793
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/h-effective-access.html",
+      "duration": 3.905,
+      "warp": [
+        [
+          0,
+          0.057
+        ],
+        [
+          0.925,
+          0.56
+        ],
+        [
+          3.905,
+          3.446
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-user-assignments/i-access.html",
+      "duration": 1.78,
+      "warp": [
+        [
+          0,
+          0.004
+        ],
+        [
+          1.09,
+          1.06
+        ],
+        [
+          1.78,
+          1.75
+        ]
+      ]
+    }
+  ],
+  "output": "04-user-assignments-elevenlabs-mark"
+}

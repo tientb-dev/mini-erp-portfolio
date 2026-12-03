@@ -1,0 +1,61 @@
+1
+00:00:00,350 --> 00:00:04,900
+In business operations, every workflow requires
+clearly defined responsibilities for its participants.
+
+2
+00:00:05,580 --> 00:00:11,000
+Mini ERP allows businesses to configure
+candidate groups for each workflow responsibility
+
+3
+00:00:11,000 --> 00:00:12,770
+through roles or specific employees.
+
+4
+00:00:13,540 --> 00:00:17,370
+However, membership in a candidate group does not
+automatically grant permission to perform a business operation.
+
+5
+00:00:18,230 --> 00:00:22,320
+The system also checks
+the relevant permissions and data scopes.
+
+6
+00:00:22,760 --> 00:00:24,440
+For example, in the purchase requisition workflow,
+
+7
+00:00:24,920 --> 00:00:28,710
+requisitions created by sales employees
+and those created by project management employees
+
+8
+00:00:29,130 --> 00:00:31,270
+can be routed to different approval groups.
+
+9
+00:00:32,160 --> 00:00:36,000
+Once approved, the purchase requisition
+moves to the designated receiver.
+
+10
+00:00:36,830 --> 00:00:39,270
+This approach allows businesses
+to assign responsibilities flexibly
+
+11
+00:00:39,710 --> 00:00:42,430
+while maintaining control
+at every processing step.
+
+12
+00:00:43,420 --> 00:00:45,860
+To better understand how these components
+work together,
+
+13
+00:00:46,300 --> 00:00:50,200
+let's follow a practical business scenario
+in Mini ERP.

@@ -10,6 +10,7 @@ import { api, ApiError } from '../../services/api-client';
 import { ActionResultDialog, ActiveChip, DataTable, DetailPageLayout, PageBreadcrumbs, DetailTabs, FilterToolbar, FormDialog } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
+import { localizeCatalog } from './permission-names';
 import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { RouteDiscardGuard } from '../../shared/components/FormDialog';
@@ -45,6 +46,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   const creating = id === 0;
   const role = useRole(creating ? copyId ?? 0 : id, !creating || Boolean(copyId));
   const catalog = usePermissionCatalog();
+  const localized = useMemo(() => localizeCatalog(t, catalog.data ?? []), [t, catalog.data]);
   const loaded = role.data;
   const loadedDraft = useMemo<Draft | undefined>(() => {
     if (creating && !copyId) return { code: '', name: '', description: '', permissions: [], users: [] };
@@ -85,7 +87,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
   const value = draft ?? initial;
   const system = Boolean(loaded?.isSystem) && !creating;
   const version = editBase?.version ?? loaded?.version;
-  const missing = (catalog.data ?? []).filter(p => value?.permissions.includes(p.code)
+  const missing = localized.filter(p => value?.permissions.includes(p.code)
     && p.supportedScopes?.length && !value.scopes?.[p.code]?.length).map(p => p.code);
   const dirty = Boolean(draft && initial && (draft.name !== initial.name || draft.description !== initial.description || draft.code !== initial.code
     || permissionChanges(initial, draft, []).length > 0 || !sameSet(draft.users.map(u => u.id), initial.users.map(u => u.id))));
@@ -156,7 +158,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
     return <DetailPageLayout title={title} loading error={role.error ?? catalog.error} backTo={backTo} />;
   }
   const baseline = creating ? { ...initial!, permissions: [], scopes: {} } : initial!;
-  const changes = permissionChanges(baseline, value, catalog.data ?? []);
+  const changes = permissionChanges(baseline, value, localized);
   const members = memberChanges(baseline.users, value.users);
   const infoChanged = value.name !== baseline.name || value.description !== baseline.description;
   const requestSave = () => {
@@ -170,7 +172,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
     if (!system && missing.length) {
       setSubmitted(true);
       setTab('permissions');
-      const first = displayOrder(catalog.data ?? []).find(code => missing.includes(code))!;
+      const first = displayOrder(localized).find(code => missing.includes(code))!;
       setJump(previous => ({ code: first, seq: (previous?.seq ?? 0) + 1 }));
       return;
     }
@@ -217,7 +219,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
             <GeneralTab value={value} editing={editing} creating={creating}
               errorOf={errorOf} refs={fieldRefs} onTouch={field => setTouched(previous => ({ ...previous, [field]: true }))} onChange={update} /> },
           { key: 'permissions', label: t('roles.tabPermissions'), invalid: submitted && missing.length > 0, content:
-            <PermissionEditor catalog={catalog.data ?? []} selected={value.permissions} readOnly={!editing || system} system={system}
+            <PermissionEditor catalog={localized} selected={value.permissions} readOnly={!editing || system} system={system}
               scopes={value.scopes ?? {}} missing={missing} view={permissionView} onViewChange={setPermissionView} jump={jump}
               onChange={permissions => update({ permissions, scopes: Object.fromEntries(Object.entries(value.scopes ?? {}).filter(([code]) => permissions.includes(code))) })}
               onScopeChange={(code, scopes) => update({ scopes: { ...value.scopes, [code]: scopes } })} /> },
@@ -234,7 +236,7 @@ export function RoleDetailPage({ id, copyId, startEditing, backTo }: { id: numbe
       </DetailPageLayout>
       {editing && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
       {confirmSave && <RoleSaveConfirm target={value.code + ' · ' + value.name} changes={changes} members={members}
-        active={creating || (loaded?.isActive ?? true)} catalog={catalog.data ?? []} pending={save.isPending}
+        active={creating || (loaded?.isActive ?? true)} catalog={localized} pending={save.isPending}
         onConfirm={() => save.mutate()} onClose={() => setConfirmSave(false)} />}
       {confirmStatus && loaded && <FormDialog title={t(loaded.isActive ? 'roles.deactivateTitle' : 'roles.activateTitle')}
         description={`${loaded.code} · ${loaded.name}`} submitLabel={t(loaded.isActive ? 'roles.deactivate' : 'roles.activate')}

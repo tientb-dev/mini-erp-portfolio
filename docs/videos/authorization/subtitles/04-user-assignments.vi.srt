@@ -1,0 +1,50 @@
+1
+00:00:00,360 --> 00:00:05,740
+Sau khi xác định cơ cấu tổ chức và xây dựng các vai trò,
+doanh nghiệp có thể phân công quyền truy cập cho từng nhân sự.
+
+2
+00:00:06,420 --> 00:00:09,660
+Trong Mini ERP, một nhân sự có thể được gán nhiều vai trò,
+
+3
+00:00:10,020 --> 00:00:12,390
+phù hợp với những trách nhiệm công việc
+mà họ đang đảm nhiệm.
+
+4
+00:00:13,300 --> 00:00:16,580
+Việc gán vai trò được quản lý độc lập
+với chức danh và đơn vị công tác,
+
+5
+00:00:17,060 --> 00:00:19,270
+giúp doanh nghiệp linh hoạt hơn
+trong việc phân công nhiệm vụ.
+
+6
+00:00:20,260 --> 00:00:21,380
+Đối với các nghiệp vụ kho,
+
+7
+00:00:21,610 --> 00:00:24,740
+hệ thống còn cho phép xác định những kho
+mà người dùng được phép truy cập,
+
+8
+00:00:25,220 --> 00:00:26,690
+bên cạnh quyền thao tác tương ứng.
+
+9
+00:00:27,440 --> 00:00:28,620
+Khi trách nhiệm công việc thay đổi,
+
+10
+00:00:28,940 --> 00:00:33,080
+quản trị viên có thể điều chỉnh vai trò,
+đơn vị công tác hoặc phạm vi kho của nhân sự.
+
+11
+00:00:34,110 --> 00:00:37,930
+Từ những thông tin này, hệ thống xác định
+quyền truy cập hiệu lực của từng người dùng.

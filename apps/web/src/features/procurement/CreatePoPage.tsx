@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
@@ -30,19 +30,27 @@ function PoGeneralLayout({ fields }: { fields: Record<
   'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'rate' | 'contract' |
   'payment' | 'location' | 'contact' | 'description', ReactNode> }) {
   const cell = (name: keyof typeof fields, span: number) => <DocumentFormCell span={span}>{fields[name]}</DocumentFormCell>;
+  const pair = (first: keyof typeof fields, second: keyof typeof fields, span: number) => (
+    <DocumentFormCell span={span}>
+      <Stack direction={{ xs: 'column', md: 'row' }} useFlexGap spacing={{ xs: 1.5, md: 2 }}
+        sx={{ '& > *': { flex: '1 1 0', minWidth: 0 } }}>
+        {fields[first]}{fields[second]}
+      </Stack>
+    </DocumentFormCell>
+  );
   return <Stack spacing={2}>
     <DocumentFormGrid compact>
       {cell('supplier', 5)}{cell('owner', 4)}{cell('buyer', 3)}
     </DocumentFormGrid>
     <DocumentFormGrid>
-      {cell('orderDate', 2)}{cell('deliveryDate', 2)}{cell('currency', 2)}{cell('rate', 3)}{cell('contract', 3)}
-      <DocumentFormCell span={7}>
-        <DocumentFormGrid>
-          {cell('payment', 5)}{cell('location', 7)}
-          {cell('contact', 12)}
-        </DocumentFormGrid>
+      {pair('orderDate', 'deliveryDate', 5)}{pair('currency', 'rate', 4)}{cell('contract', 3)}
+      {cell('payment', 5)}{cell('location', 4)}{cell('contact', 3)}
+      <DocumentFormCell>
+        {/* The general grid's textarea minimum also affects the mirror MUI uses to measure a single row. */}
+        <Box sx={{ '&& .MuiOutlinedInput-root.MuiInputBase-multiline textarea': { minHeight: 0 } }}>
+          {fields.description}
+        </Box>
       </DocumentFormCell>
-      {cell('description', 5)}
     </DocumentFormGrid>
   </Stack>;
 }
@@ -74,7 +82,7 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
     contract: field('po.supplierContractNumber', 'supplierContractNumber'),
     payment: field('po.paymentTerm', 'paymentTermName'), location: field('po.deliveryLocation', 'deliveryLocationName'),
     contact: field('po.supplierContact', 'supplierContact'),
-    description: <ReadOnlyField label={t('needs.description')} multiline minRows={2} value={String(detail.description ?? '')} />,
+    description: <ReadOnlyField label={t('needs.description')} multiline rows={2} value={String(detail.description ?? '')} />,
   }} />;
 }
 
@@ -200,7 +208,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   }
   function text(key: 'supplierContractNumber' | 'supplierContact' | 'description', label: string, maxLength?: number) {
     return <TextField fullWidth size="small" label={t(label)} value={header[key]} onChange={e => set(key, e.target.value)}
-      multiline={key === 'description'} minRows={key === 'description' ? 2 : undefined}
+      multiline={key === 'description'} rows={key === 'description' ? 2 : undefined}
       slotProps={{ htmlInput: { maxLength } }} />;
   }
   function select(key: 'paymentTermId' | 'deliveryLocationId', label: string, choices: Choice[] = [], savedName?: unknown) {
@@ -232,10 +240,10 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
         currency: <ReadOnlyField label={t('needs.currency')} value={currency} />,
-        rate: currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
+        rate: currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack>
           <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
             error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
-          <FormControlLabel label={t('prPhase.manual')} control={<Checkbox checked={header.manual} onChange={e => {
+          <FormControlLabel label={t('prPhase.manual')} control={<Checkbox size="small" checked={header.manual} onChange={e => {
             set('exchangeRate', rate); set('manual', e.target.checked); set('rateTouched', true);
           }} />} />
         </Stack>,

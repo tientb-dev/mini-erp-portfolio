@@ -135,11 +135,11 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     }
 
     // No VIEW → 403 everywhere; grant without scope rows (fail-closed) → empty list, 404.
-    const noView = await employee([await role(['PO.VIEW'], {})]);
+    const noView = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] })]);
     await get(noView.token, '/sales-contracts').expect(403);
     await get(noView.token, `/sales-contracts/${docs.child}`).expect(403);
     await get(noView.token, `/sales-contracts/${docs.child}/lines`).expect(403);
-    const emptyRole = await role(['PO.VIEW'], {});
+    const emptyRole = await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] });
     await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT $1, id FROM permissions WHERE code = $2`, [emptyRole, VIEW]);
     const empty = await employee([emptyRole]);
     expect((await get(empty.token, '/sales-contracts?page=1').expect(200)).body).toEqual({ items: [], total: 0 });
@@ -318,7 +318,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['CREATOR'] })], [u]);
       const reader = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [u]);
       const outsider = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [await unit()]);
-      const noView = await employee([await role(['PO.VIEW'], {})], [u]);
+      const noView = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] })], [u]);
       const sc = (await create(creator.token, { responsibleSalesUserId: creator.id }).expect(201)).body.id as number;
       const url = `/sales-contracts/${sc}/notes`;
 

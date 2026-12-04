@@ -80,7 +80,7 @@ export const PR_TOTALS = `
 export async function assertPrReady(m: EntityManager, id: number) {
   const [header] = await m.query('SELECT name, sales_contract_id, category, currency_id FROM purchase_requisitions WHERE id = $1', [id]);
   const lines = await m.query(`
-    SELECT l.id, l.sales_contract_line_id, l.brand_id, l.supplier_id, l.unit_of_measure_id, l.tax_rate,
+    SELECT l.id, l.sales_contract_line_id, l.brand_id, l.unit_of_measure_id, l.tax_rate,
            l.unit_price > 0 AS positive_price, money.net, money.tax
       FROM purchase_requisition_lines l JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id
       ${PR_AMOUNTS} WHERE d.id = $1 ORDER BY l.id`, [id]);
@@ -98,7 +98,7 @@ export async function assertPrReady(m: EntityManager, id: number) {
       ['unitPrice', !line.positive_price], ['taxRateId', line.tax_rate === null],
     ].find(([, invalid]) => invalid);
     if (missing) {
-      throw new PrLineError(new BusinessError('PR_LINE_INCOMPLETE', `Line ${line.id} requires a brand, supplier, unit, positive price and tax rate`),
+      throw new PrLineError(new BusinessError('PR_LINE_INCOMPLETE', `Line ${line.id} requires a brand, unit, positive price and tax rate`),
         { index, field: String(missing[0]) });
     }
     if (line.net === null || line.tax === null) throw new BusinessError('PR_INVALID_TOTAL', `Could not calculate the total for line ${line.id}`);

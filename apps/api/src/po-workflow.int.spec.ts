@@ -166,11 +166,13 @@ describe('PO4 workflow (PostgreSQL)', () => {
   });
 
   it('commits only the owning session’s supplemental files and retains removed files in the DONE dossier history', async () => {
-    const { id } = await newPo();
+    const { id, line } = await newPo();
     await act(admin, id, 'submit', { approverId }).expect(204);
     await act(approver, id, 'approve').expect(204);
     await act(admin, id, 'confirm').expect(204);
     const url = `/purchase-orders/${id}/dossier`;
+    const outsideScope = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['CREATOR'] })], false);
+    const withoutView = await employee([await role(['PR.VIEW'], { 'PR.VIEW': ['ALL'] })], false);
     const session = '68a03597-19ad-483f-bce2-5bf541e99fe6';
     const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');
     const file = (await http().post(`${url}/files/0?session=${session}`).set(as(admin))
@@ -182,6 +184,11 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await save({ added: [file.id] }).expect(200);
     expect((await get(approver, url).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
     await get(approver, `${url}/files/${file.id}`).expect(200);
+    await get(outsideScope.token, `${url}/files/${file.id}`).expect(404);
+    await get(withoutView.token, `${url}/files/${file.id}`).expect(403);
+    const [{ purchase_requisition_id: prId }] = await ds.query(
+      'SELECT purchase_requisition_id FROM purchase_requisition_lines WHERE id = $1', [line]);
+    await get(admin, `/purchase-requisitions/${prId}/dossier/files/${file.id}`).expect(404);
     await save({ removed: [file.id] }).expect(200);
     expect((await get(admin, url).expect(200)).body.supplements).toEqual([]);
     await get(approver, `${url}/files/${file.id}`).expect(200);

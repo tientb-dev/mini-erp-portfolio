@@ -10,7 +10,7 @@ import { WORKFLOW_STEPS, WorkflowStep } from '../workflow/action-context';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
 import { IncomingDossierFile } from '../document-dossier/dossier-storage';
-import { DossierUpdate, MAX_DOSSIER_ID, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+import { DossierUpdate, MAX_DOSSIER_ID, NewDossierUpdate, NewPoDossierUpdate, PoDossierUpdate } from '../document-dossier/dossier-update.dto';
 
 const dossierIdRange = {
   transform(value: number) {
@@ -30,6 +30,17 @@ class PrListQuery {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) to?: string;
   @IsOptional() @IsIn(Object.keys(PR_SORT)) sort?: keyof typeof PR_SORT;
   @IsOptional() @IsIn(['asc','desc']) direction?: 'asc' | 'desc';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
+  @IsOptional() @Type(() => Number) @IsIn([25,50,100]) size?: number;
+}
+class PoListQuery {
+  @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @IsString() @MaxLength(200) supplier?: string;
+  @IsOptional() @IsString() @MaxLength(200) buyer?: string;
+  @IsOptional() @IsIn(['DRAFT','WAITING_FOR_APPROVE','WAITING_FOR_CONFIRMATION','DONE','REJECTED','CANCELED']) status?: string;
+  @IsOptional() @IsIn(['NOT_RECEIVED','PARTIALLY_RECEIVED','RECEIVED']) receipt?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) to?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
   @IsOptional() @Type(() => Number) @IsIn([25,50,100]) size?: number;
 }
@@ -85,6 +96,9 @@ class CreatorCandidateQuery extends CandidatePageQuery {
   @Transform(({ value }) => value === 'null' ? null : Number(value))
   @IsOptional() @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number | null;
 }
+class NewPoCandidateQuery extends CandidatePageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number;
+}
 class SavedCandidateQuery extends CandidatePageQuery {
   @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) version!: number;
 }
@@ -131,6 +145,7 @@ class CreatePrDto extends PrDraftSelection {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** PO header (spec §6); omitted fields keep their value, `null` clears an optional one. */
 class PoHeaderDto {
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
   @ApiPropertyOptional({ format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) orderDate?: string;
   @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) expectedDeliveryDate?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() paymentTermId?: number | null;
@@ -155,6 +170,7 @@ class AssignNeedSupplierDto {
 }
 
 class CreatePoDto extends PoHeaderDto {
+  @IsOptional() @ValidateNested() @Type(() => NewPoDossierUpdate) dossier?: NewPoDossierUpdate;
   @ApiProperty() @IsInt() supplierId!: number;
   @ApiPropertyOptional({ nullable: true, description: 'Owner unit: omitted → primary unit; fixed after creation' })
   @IsOptional() @IsInt() ownerOrgUnitId?: number | null;
@@ -285,8 +301,9 @@ export class ProcurementController {
 
   @Get('purchase-needs')
   @RequirePermissions('PO.CREATE')
-  purchaseNeeds(@Req() req: AuthedRequest) {
-    return this.svc.purchaseNeeds(req.user);
+  purchaseNeeds(@Req() req: AuthedRequest,
+    @Query('excludePurchaseOrderId', new ParseIntPipe({ optional: true })) excludePurchaseOrderId?: number) {
+    return this.svc.purchaseNeeds(req.user, excludePurchaseOrderId);
   }
 
   @Post('purchase-needs/supplier')
@@ -326,6 +343,70 @@ export class ProcurementController {
   @RequirePermissions('PO.VIEW')
   listPos(@Req() req: AuthedRequest, @Query('assignedToMe', new ParseBoolPipe({ optional: true })) mine?: boolean) {
     return this.svc.listPos(req.user, mine ?? false);
+  }
+
+  @Get('purchase-orders/list')
+  @RequirePermissions('PO.VIEW')
+  poPage(@Req() req: AuthedRequest, @Query() query: PoListQuery) {
+    return this.svc.poPage(req.user, query);
+  }
+
+  @Get('purchase-orders/new/candidates')
+  @RequirePermissions('PO.CREATE')
+  newPoCandidates(@Req() req: AuthedRequest, @Query() query: NewPoCandidateQuery) {
+    return this.svc.newPoCandidates(req.user, query.ownerOrgUnitId, query);
+  }
+
+  @Get('purchase-orders/catalog/dossier')
+  @RequirePermissions('PO.CREATE')
+  poDossierTemplate(@Req() req: AuthedRequest, @Query('ownerOrgUnitId', new ParseIntPipe({ optional: true })) owner?: number) {
+    return this.svc.poDossierTemplate(req.user, owner);
+  }
+
+  @Get('purchase-orders/:id/dossier')
+  @RequirePermissions('PO.VIEW')
+  poDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number) {
+    return this.svc.poDossier(req.user, id);
+  }
+
+  @Put('purchase-orders/:id/dossier')
+  @RequirePermissions('PO.VIEW', 'PO.DOSSIER_MANAGE')
+  savePoDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() body: PoDossierUpdate) {
+    return this.svc.savePoDossier(req.user, id, body);
+  }
+
+  @Post('purchase-orders/dossier-staging/:session/:typeId')
+  @RequirePermissions('PO.CREATE', 'PO.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload)
+  stageNewPoDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('ownerOrgUnitId', new ParseIntPipe({ optional: true })) owner: number | undefined,
+    @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.svc.stagePoDossier(req.user, null, typeId === 0 ? null : typeId, session, file, owner);
+  }
+
+  @Post('purchase-orders/:id/dossier/files/:typeId')
+  @RequirePermissions('PO.VIEW', 'PO.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload)
+  stageSavedPoDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.svc.stagePoDossier(req.user, id, typeId === 0 ? null : typeId, session, file);
+  }
+
+  @Get('purchase-orders/dossier-staging/:session/:fileId')
+  @RequirePermissions('PO.CREATE', 'PO.DOSSIER_MANAGE')
+  async downloadNewPoDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number,
+    @Query('ownerOrgUnitId', new ParseIntPipe({ optional: true })) owner?: number) {
+    return this.dossierDownload(await this.svc.downloadPoDossier(req.user, null, fileId, session, owner));
+  }
+
+  @Get('purchase-orders/:id/dossier/files/:fileId')
+  @RequirePermissions('PO.VIEW')
+  async downloadSavedPoDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number,
+    @Query('session', new ParseUUIDPipe({ version: '4', optional: true })) session?: string) {
+    return this.dossierDownload(await this.svc.downloadPoDossier(req.user, id, fileId, session));
   }
 
   @Get('purchase-orders/:id')
@@ -385,6 +466,20 @@ export class ProcurementController {
   @RequirePermissions('PO.VIEW')
   poLines(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.svc.poLines(req.user, id);
+  }
+
+  @Get('purchase-orders/:id/notes')
+  @RequirePermissions('PO.VIEW')
+  poNotes(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.poNotes(req.user, id, before);
+  }
+
+  @Post('purchase-orders/:id/notes')
+  @HttpCode(204)
+  @RequirePermissions('PO.VIEW')
+  addPoNote(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrNoteDto) {
+    return this.svc.addPoNote(req.user, id, dto.body);
   }
 
   @Post('purchase-requisitions/:id/notes')

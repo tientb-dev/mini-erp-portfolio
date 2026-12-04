@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { PurchaseNeedsPage, PurchaseOrdersPage } from '.';
-import { CreatePoPage, type CreatePoState } from './CreatePoPage';
+import type { CreatePoState } from './CreatePoPage';
 import type { PurchaseNeed } from './purchase-needs';
 
 const need = (id: number, supplierId: number | null, currencyCode = 'VND', extra: Partial<PurchaseNeed> = {}): PurchaseNeed => ({
@@ -32,7 +32,7 @@ describe('PO3 purchase needs', () => {
   it('PO list "Tạo đơn đặt hàng" opens the needs page, not a popup', async () => {
     mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-orders': [] });
     renderAt("/purchase-orders", "/purchase-orders", <PurchaseOrdersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Tạo đơn đặt hàng' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Tạo đơn đặt hàng' }));
     expect((await screen.findByTestId('where')).textContent).toContain('/purchase-needs');
   });
 
@@ -97,12 +97,14 @@ describe('PO3 purchase needs', () => {
 
   it('Create PO defaults to the remaining quantity, caps it, adds same-supplier/currency items and saves once', async () => {
     const posts = mockApi({ '/auth/me': me(['PO.CREATE']), '/purchase-needs': [...needs, need(6, 7), need(7, 7, 'EUR')] });
-    renderAt("/purchase-orders/new", { pathname: '/purchase-orders/new', state: { supplierId: 7, supplierName: 'Supplier 7', lines: [need(2, 7)] } }, <CreatePoPage />);
+    renderAt("/purchase-orders/new", { pathname: '/purchase-orders/new', state: { supplierId: 7, supplierName: 'Supplier 7', lines: [need(2, 7)] } }, <PurchaseOrdersPage initialId={0} />);
     const qty = await screen.findByRole('textbox', { name: 'SL đặt' });
     expect((qty as HTMLInputElement).value).toBe('6');
     const save = screen.getByRole('button', { name: 'Lưu PO' }) as HTMLButtonElement;
     fireEvent.change(qty, { target: { value: '7' } });
-    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(posts).toHaveLength(0);
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
     fireEvent.change(qty, { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Thêm hàng' }));
     const dialog = await screen.findByRole('dialog');
@@ -114,8 +116,11 @@ describe('PO3 purchase needs', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm (1)' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(save);
-    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-orders', body: {
-      supplierId: 7, lines: [{ sourceLineId: 2, quantity: 5 }, { sourceLineId: 6, quantity: 6 }],
-    } }]));
+    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-orders', body: expect.objectContaining({
+      supplierId: 7, lines: [
+        { sourceLineId: 2, quantity: 5, unitPrice: '100', orderDescription: null },
+        { sourceLineId: 6, quantity: 6, unitPrice: '100', orderDescription: null },
+      ],
+    }) }]));
   });
 });

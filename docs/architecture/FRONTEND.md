@@ -231,6 +231,8 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **COMMON-EDITABLE-GRID-002.** Dành sẵn một hàng thông báo lỗi. Khi xác nhận, đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
 
+**Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
+
 Giữa toolbar, vùng validation và grid header dùng khoảng cách 8px. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
 
 **COMMON-DOC-TOTAL-001.** Một hàng dưới grid, bên trái là số dòng, bên phải là tổng trước thuế, tổng thuế và tổng thanh toán. Mã tiền tệ theo sau tổng thanh toán. Preview dùng số nguyên theo đơn vị tiền nhỏ nhất, làm tròn mỗi dòng theo DEC-19-07. Chứng từ đã lưu dùng số tiền do backend trả.

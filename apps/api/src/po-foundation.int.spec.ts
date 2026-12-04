@@ -105,6 +105,11 @@ describe('PO1 foundation (PostgreSQL)', () => {
     expect(await listed(b.token)).toEqual(expect.arrayContaining([inU2]));
     expect(await listed(c.token)).toEqual([noOwner, inU2, inU1]);
     expect(await listed(assigned.token)).toEqual([inU2]);
+    expect((await get(a.token, '/purchase-orders/list?supplier=Supplier&buyer=PO%20employee').expect(200)).body)
+      .toMatchObject({ total: 1, items: [{ id: inU1, handlerName: expect.stringContaining('PO employee') }] });
+    await get(none.token, '/purchase-orders/list').expect(403);
+    await get(a.token, `/purchase-orders/${inU2}/dossier`).expect(404);
+    await get(a.token, `/purchase-orders/${inU2}/notes`).expect(404);
     await get(a.token, `/purchase-orders/${inU1}`).expect(200);
     await get(a.token, `/purchase-orders/${inU2}`).expect(404);
     await get(a.token, `/purchase-orders/${noOwner}/lines`).expect(404);

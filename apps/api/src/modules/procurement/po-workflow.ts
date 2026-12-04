@@ -56,9 +56,12 @@ export async function poCandidate(m: EntityManager, doc: PoHeader, userId: numbe
 }
 
 export async function poCandidates(m: EntityManager, doc: PoHeader, page: CandidatePage, exclude?: number) {
-  const context = await candidateContext(m, doc);
+  return projectedPoCandidates(m, await candidateContext(m, doc), page, exclude);
+}
+
+export async function projectedPoCandidates(m: EntityManager, context: ScopeDraft & { creatorId: number }, page: CandidatePage, exclude?: number) {
   const options = (await eligibleGroupOptions(m, GROUP, page.q, page.candidateId))
-    .filter(option => option.id !== doc.created_by && option.id !== exclude);
+    .filter(option => option.id !== context.creatorId && option.id !== exclude);
   const scopes = new Map((await loadDataScopes(m, options.map(option => option.id), true)).map(scope => [scope.userId, scope]));
   const items = options.flatMap(option => {
     const role = eligibleRole(scopes.get(option.id)!, projected(context, option.id, true));

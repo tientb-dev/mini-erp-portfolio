@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsBoolean, IsDateString, IsInt, IsObject, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsInt, IsObject, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export const MAX_DOSSIER_ID = 2_147_483_647;
 
@@ -23,4 +23,15 @@ export class DossierUpdate {
 
 export class NewDossierUpdate extends DossierUpdate {
   @ApiProperty() @Matches(/^[0-9a-f]{64}$/) revision!: string;
+}
+
+export class PoDossierUpdate extends DossierUpdate {
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true })
+  @Max(MAX_DOSSIER_ID, { each: true }) added?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true })
+  @Max(MAX_DOSSIER_ID, { each: true }) removed?: number[];
+}
+
+export class NewPoDossierUpdate extends PoDossierUpdate {
+  @Matches(/^[0-9a-f]{64}$/) revision!: string;
 }

@@ -8,35 +8,38 @@ type DossierType = { dossierTypeId: number; code: string; name: string; position
 export type PrDossierRow = DossierType & {
   hasPaper: boolean; issuedOn: string | null; issuer: string | null; note: string | null; version: number; file: DossierFile | null;
 };
-type DossierTemplate = { revision: string; rows: DossierType[] };
-type SavedDossier = { rows: PrDossierRow[]; canManage: boolean };
+type DossierTemplate = { revision: string; rows: DossierType[]; canManage?: boolean };
+type SavedDossier = { rows: PrDossierRow[]; canManage: boolean; supplements?: DossierFile[] };
 type Editable = { hasPaper: boolean; date: string; issuer: string; note: string; file: DossierFile | null };
 const paper = (row: PrDossierRow): Editable => ({
   hasPaper: row.hasPaper, date: formatDocumentDate(row.issuedOn ?? '', 'vi'), issuer: row.issuer ?? '', note: row.note ?? '', file: row.file,
 });
 
-export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean) {
+export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean, type: 'pr' | 'po' = 'pr', ownerId?: number) {
   const [editing, setEditing] = useState<Map<number, Editable>>(new Map());
   const [working, setWorking] = useState<Set<number>>(new Set());
   const [template, setTemplate] = useState<DossierTemplate>();
   const [base, setBase] = useState<PrDossierRow[]>();
+  const [added, setAdded] = useState<DossierFile[]>([]);
+  const [removed, setRemoved] = useState<number[]>([]);
   const session = useRef<string | undefined>(undefined);
   const formId = useId();
   const qc = useQueryClient();
   const sessionKey = () => session.current ??= crypto.randomUUID();
-  const basePath = '/purchase-requisitions';
+  const basePath = type === 'po' ? '/purchase-orders' : '/purchase-requisitions';
+  const ownerQuery = type === 'po' && ownerId ? `?ownerOrgUnitId=${ownerId}` : '';
   const path = `${basePath}/${id}/dossier`;
-  const queryKey = id ? ['pr-dossier', id] : ['pr-dossier', 0, formId];
+  const queryKey = id ? [`${type}-dossier`, id] : [`${type}-dossier`, 0, formId, ownerQuery];
   const query = useQuery<SavedDossier | DossierTemplate>({ queryKey, enabled, staleTime: id ? 0 : Infinity,
-    queryFn: () => id ? api<SavedDossier>(path) : api<DossierTemplate>(`${basePath}/catalog/dossier`) });
+    queryFn: () => id ? api<SavedDossier>(path) : api<DossierTemplate>(`${basePath}/catalog/dossier${ownerQuery}`) });
   const server = query.data && 'revision' in query.data ? query.data : undefined;
-  const saved = query.data && 'canManage' in query.data ? query.data : undefined;
+  const saved = query.data && !('revision' in query.data) ? query.data : undefined;
   const current = template ?? server;
   const rows = id ? base ?? saved?.rows ?? [] : (current?.rows ?? []).map<PrDossierRow>(row => ({
     ...row, version: 0, hasPaper: false, issuedOn: null, issuer: null, note: null, file: null,
   }));
   const pending = working.size > 0;
-  const dirty = editing.size > 0;
+  const dirty = editing.size > 0 || added.length > 0 || removed.length > 0;
   const values = (row: PrDossierRow) => editing.get(row.dossierTypeId) ?? paper(row);
   const invalid = [...editing.values()].some(row => Boolean(row.date && !parseDocumentDate(row.date, 'vi')));
   const patches = rows.flatMap(row => {
@@ -45,8 +48,9 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     return [{ dossierTypeId: row.dossierTypeId, version: row.version, hasPaper: v.hasPaper,
       issuedOn: parseDocumentDate(v.date, 'vi') || null, issuer: v.issuer || null, note: v.note || null, fileId: v.file?.id ?? null }];
   });
-  const payload = id ? (dirty ? { rows: patches, sessionKey: sessionKey() } : undefined)
-    : (current ? { revision: current.revision, rows: patches, ...(dirty && { sessionKey: sessionKey() }) } : undefined);
+  const supplementPatch = type === 'po' ? { added: added.map(file => file.id), removed } : {};
+  const payload = id ? (dirty ? { rows: patches, sessionKey: sessionKey(), ...supplementPatch } : undefined)
+    : (current ? { revision: current.revision, rows: patches, ...(dirty && { sessionKey: sessionKey() }), ...supplementPatch } : undefined);
   function update(row: PrDossierRow, change: Partial<Editable>) {
     if (id) setBase(previous => previous ?? rows);
     else if (current) setTemplate(previous => previous ?? current);
@@ -59,7 +63,7 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
       return next;
     });
   }
-  function revert() { setEditing(new Map()); setBase(undefined); setTemplate(undefined); }
+  function revert() { setEditing(new Map()); setBase(undefined); setTemplate(undefined); setAdded([]); setRemoved([]); }
   async function refreshTemplate(discardRemoved = false) {
     const latest = (await query.refetch()).data;
     if (!latest || !('revision' in latest)) throw new Error('Dossier configuration could not be refreshed.');
@@ -71,22 +75,32 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     setTemplate(latest);
     return true;
   }
-  async function upload(row: PrDossierRow, file: File) {
+  async function stage(typeId: number, file: File) {
     if (!id && current) setTemplate(previous => previous ?? current);
-    const typeId = row.dossierTypeId;
     setWorking(previous => new Set(previous).add(typeId));
     try {
       const form = new FormData();
       form.append('file', file);
-      const target = id ? `${path}/files/${typeId}?session=${sessionKey()}` : `${basePath}/dossier-staging/${sessionKey()}/${typeId}`;
-      update(row, { file: await api<DossierFile>(target, { method: 'POST', body: form }) });
+      const target = id ? `${path}/files/${typeId}?session=${sessionKey()}` : `${basePath}/dossier-staging/${sessionKey()}/${typeId}${ownerQuery}`;
+      return await api<DossierFile>(target, { method: 'POST', body: form });
     } finally {
       setWorking(previous => { const result = new Set(previous); result.delete(typeId); return result; });
     }
   }
+  async function upload(row: PrDossierRow, file: File) {
+    update(row, { file: await stage(row.dossierTypeId, file) });
+  }
+  async function uploadSupplement(file: File) {
+    const staged = await stage(0, file);
+    setAdded(previous => [...previous, staged]);
+  }
+  function removeSupplement(file: DossierFile) {
+    if (added.some(item => item.id === file.id)) setAdded(previous => previous.filter(item => item.id !== file.id));
+    else setRemoved(previous => [...previous, file.id]);
+  }
   async function download(file: DossierFile) {
     const sessionQuery = session.current ? `?session=${session.current}` : '';
-    const target = id ? `${path}/files/${file.id}${sessionQuery}` : `${basePath}/dossier-staging/${sessionKey()}/${file.id}`;
+    const target = id ? `${path}/files/${file.id}${sessionQuery}` : `${basePath}/dossier-staging/${sessionKey()}/${file.id}${ownerQuery}`;
     const url = URL.createObjectURL(await (await apiResponse(target)).blob());
     const link = document.createElement('a');
     link.href = url;
@@ -102,7 +116,10 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     return latest;
   }
   return { rows, values, update, upload, download, pending, working, dirty, invalid, payload, save, revert, refreshTemplate,
-    canManage: id ? saved?.canManage ?? false : canCreateManage, loading: query.isLoading, error: query.error };
+    supplements: [...(saved?.supplements ?? []).filter(file => !removed.includes(file.id)), ...added],
+    uploadSupplement, removeSupplement,
+    canManage: id ? saved?.canManage ?? false : type === 'po' ? server?.canManage ?? false : canCreateManage,
+    loading: query.isLoading, error: query.error };
 }
 
 export type PrDossierModel = ReturnType<typeof usePrDossier>;

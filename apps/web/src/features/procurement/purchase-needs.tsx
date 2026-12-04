@@ -14,6 +14,7 @@ export interface PurchaseNeed {
   quantity: string; allocated: string; remaining: string; unitPrice: string;
   currencyId: number; currencyCode: string; decimalPlaces: number; requiredDate: string | null;
   supplierId: number | null; supplierName: string | null;
+  taxRateId?: number | null; taxRate?: string | null;
 }
 
 export const NEEDS_KEY = ['purchase-needs'];

@@ -7,13 +7,13 @@ import { fmtDate } from '../../shared/utils/format';
 import type { PrNote } from './types';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 
-export function PrNotes({ id, notes, nextCursor, onSaved }: {
-  id: number; notes: PrNote[]; nextCursor?: number | null; onSaved: () => void;
+export function PrNotes({ id, notes, nextCursor, onSaved, basePath = '/purchase-requisitions' }: {
+  id: number; notes: PrNote[]; nextCursor?: number | null; onSaved: () => void; basePath?: string;
 }) {
   const { t } = useTranslation();
   const [body, setBody] = useState('');
   const save = useMutation({
-    mutationFn: () => api(`/purchase-requisitions/${id}/notes`, { method: 'POST', body: JSON.stringify({ body }) }),
+    mutationFn: () => api(`${basePath}/${id}/notes`, { method: 'POST', body: JSON.stringify({ body }) }),
     onSuccess: () => { setBody(''); onSaved(); },
   });
   const submit = (event: FormEvent) => {
@@ -25,7 +25,7 @@ export function PrNotes({ id, notes, nextCursor, onSaved }: {
       {save.error && <Alert severity="error">{save.error.message}</Alert>}
       <TextField label={t('pr.note')} value={body} onChange={e => setBody(e.target.value)} multiline slotProps={{ htmlInput: { maxLength: 4000 } }} />
       <Button type="submit" variant="contained" disabled={!body.trim() || save.isPending} sx={{ alignSelf: 'flex-end' }}>{t('pr.sendNote')}</Button>
-      <DocumentRecordList key={`${id}-${notes[0]?.id ?? 0}`} path={`/purchase-requisitions/${id}/notes`} items={notes} nextCursor={nextCursor}
+      <DocumentRecordList key={`${id}-${notes[0]?.id ?? 0}`} path={`${basePath}/${id}/notes`} items={notes} nextCursor={nextCursor}
         render={items => items.map(note => (
         <div key={note.id}>
           <Typography variant="caption">{note.authorName} · {fmtDate(note.createdAt)}</Typography>

@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { activateContract, attachContractFile, bootTestApp, login, PCS_UOM_ID as pcs, poContext, prContext, prFixturePrice, prSubmission,
-  readyPo, scBody } from './test-utils';
+  poFixtureHeader, readyPo, scBody } from './test-utils';
 
 jest.setTimeout(30_000);
 const PW = 'initial passphrase 1';
@@ -144,6 +144,76 @@ describe('PO4 workflow (PostgreSQL)', () => {
       expect((await act(admin, id, 'submit', { approverId }).expect(422)).body.code).toBe(code);
       expect(await nodes(id)).toEqual([]);
     }
+  });
+
+  it('rolls back line edits when atomic PO submission fails and lists the submitted order within scope', async () => {
+    const { id } = await newPo();
+    const original = await detail(id);
+    const update = (candidate: number) => http().patch(`/purchase-orders/${id}`).set(as(admin)).send({
+      version: original.version, supplierContractNumber: 'PO6-REF', submitApproverId: candidate,
+      lines: [{ id: original.lines[0].id, quantity: 3, orderDescription: 'Updated inline' }],
+    });
+    await update(adminId).expect(422);
+    expect(await detail(id)).toMatchObject({ approvalStatus: 'DRAFT', version: original.version, supplierContractNumber: null,
+      lines: [{ quantity: original.lines[0].quantity }] });
+    await update(approverId).expect(204);
+    const result = (await get(approver, '/purchase-orders/list?q=PO6-REF&status=WAITING_FOR_APPROVE&page=1&size=25').expect(200)).body;
+    expect(result).toMatchObject({ total: 1, items: [{ id, supplierContractNumber: 'PO6-REF',
+      approvalStatus: 'WAITING_FOR_APPROVE', receiptStatus: null, handlerName: expect.any(String) }] });
+    expect((await get(admin, '/purchase-orders/list?q=PO6-REF&receipt=NOT_RECEIVED').expect(200)).body).toEqual({ total: 0, items: [] });
+    await post(approver, `/purchase-orders/${id}/notes`, { body: 'Workflow note' }).expect(204);
+    expect((await get(admin, `/purchase-orders/${id}/notes`).expect(200)).body.items).toMatchObject([{ body: 'Workflow note' }]);
+  });
+
+  it('commits only the owning session’s supplemental files and retains removed files in the DONE dossier history', async () => {
+    const { id } = await newPo();
+    await act(admin, id, 'submit', { approverId }).expect(204);
+    await act(approver, id, 'approve').expect(204);
+    await act(admin, id, 'confirm').expect(204);
+    const url = `/purchase-orders/${id}/dossier`;
+    const session = '68a03597-19ad-483f-bce2-5bf541e99fe6';
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');
+    const file = (await http().post(`${url}/files/0?session=${session}`).set(as(admin))
+      .attach('file', pdf, { filename: 'purchase-order.pdf', contentType: 'application/pdf' }).expect(201)).body;
+    await get(approver, `${url}/files/${file.id}?session=${session}`).expect(404);
+    const save = (body: object) => http().put(url).set(as(admin)).send({ sessionKey: session, rows: [], ...body });
+    await save({ added: [file.id, file.id + 1] }).expect(404);
+    expect((await get(admin, url).expect(200)).body.supplements).toEqual([]);
+    await save({ added: [file.id] }).expect(200);
+    expect((await get(approver, url).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
+    await get(approver, `${url}/files/${file.id}`).expect(200);
+    await save({ removed: [file.id] }).expect(200);
+    expect((await get(admin, url).expect(200)).body.supplements).toEqual([]);
+    await get(approver, `${url}/files/${file.id}`).expect(200);
+    const done = await detail(id);
+    expect(done).toMatchObject({ approvalStatus: 'DONE', approvalRound: 1 });
+    expect(done.history.slice(0, 2)).toMatchObject([{ action: 'DOSSIER_UPDATE' }, { action: 'DOSSIER_UPDATE' }]);
+  });
+
+  it('snapshots configured dossier and claims its staged file only if atomic PO creation and submission succeed', async () => {
+    const line = await prLine(4);
+    const { id: typeId } = (await post(admin, '/dossier-types', { code: 'PO-AGREEMENT', name: 'Supplier agreement' }).expect(201)).body;
+    const configUrl = '/dossier-configurations/PO';
+    const config = (await get(admin, configUrl).expect(200)).body;
+    await http().put(configUrl).set(as(admin)).send({ version: config.version, dossierTypeIds: [typeId] }).expect(204);
+    const template = (await get(admin, '/purchase-orders/catalog/dossier').expect(200)).body;
+    expect(template).toMatchObject({ canManage: true, rows: [{ dossierTypeId: typeId }] });
+    const session = 'ad88587e-03d6-46cc-b38f-abbef9af9a29';
+    const stagePath = `/purchase-orders/dossier-staging/${session}`;
+    const { id: fileId } = (await http().post(`${stagePath}/${typeId}`).set(as(admin))
+      .attach('file', Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),
+        { filename: 'agreement.pdf', contentType: 'application/pdf' }).expect(201)).body;
+    const draft = { supplierId: prFixturePrice.supplierId, ...poFixtureHeader, supplierContractNumber: 'PO6-CREATE',
+      lines: [{ sourceLineId: line, quantity: 2 }], dossier: { revision: template.revision, sessionKey: session,
+        rows: [{ dossierTypeId: typeId, version: 0, hasPaper: true, fileId }] } };
+    await post(admin, '/purchase-orders', { ...draft, submitApproverId: adminId }).expect(422);
+    expect(Number(await remaining(line))).toBe(4);
+    await get(admin, `${stagePath}/${fileId}`).expect(200);
+    const { id } = (await post(admin, '/purchase-orders', { ...draft, submitApproverId: approverId  }).expect(201)).body;
+    expect(await detail(id)).toMatchObject({ approvalStatus: 'WAITING_FOR_APPROVE', approvalRound: 1 });
+    expect((await get(admin, `/purchase-orders/${id}/dossier`).expect(200)).body.rows)
+      .toMatchObject([{ dossierTypeId: typeId, hasPaper: true, file: { id: fileId } }]);
+    await get(admin, `${stagePath}/${fileId}`).expect(404);
   });
 
   it('applies ASSIGNED across handover, recall, previous decisions and confirmation', async () => {

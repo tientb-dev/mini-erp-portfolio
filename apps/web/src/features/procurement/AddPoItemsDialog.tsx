@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Stack } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { api } from '../../services/api-client';
 import { DataTable, FilterToolbar, FormDialog } from '../../shared/components';
 import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
 import { SearchInput } from '../../shared/components/SearchInput';
@@ -11,14 +12,18 @@ import { fetchNeeds, matchesNeed, NEEDS_KEY, needColumns, PurchaseNeed } from '.
  * PO3 "Thêm hàng" (po0-ba-specification §2): needs of the PO's supplier and currency only, without the lines already on
  * the PO; no grouping and no supplier change here. The caller adds the picked rows at their remaining quantity.
  */
-export function AddPoItemsDialog({ supplierId, currencyId, excluded, onClose, onConfirm }: {
-  supplierId: number; currencyId: number; excluded: number[]; onClose: () => void; onConfirm: (rows: PurchaseNeed[]) => void;
+export function AddPoItemsDialog({ supplierId, currencyId, excluded, poId, onClose, onConfirm }: {
+  supplierId: number; currencyId: number; excluded: number[]; poId?: number;
+  onClose: () => void; onConfirm: (rows: PurchaseNeed[]) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState(new Map<number, PurchaseNeed>());
   const [page, setPage] = useState({ page: 0, pageSize: 25 });
-  const needs = useQuery({ queryKey: NEEDS_KEY, queryFn: fetchNeeds });
+  const needs = useQuery({
+    queryKey: poId ? [...NEEDS_KEY, 'po', poId] : NEEDS_KEY,
+    queryFn: ({ signal }) => poId ? api<PurchaseNeed[]>(`/purchase-needs?excludePurchaseOrderId=${poId}`, { signal }) : fetchNeeds(),
+  });
   const keyword = search.trim().toLocaleLowerCase();
   const rows = (needs.data ?? []).filter(row => row.supplierId === supplierId && row.currencyId === currencyId
     && !excluded.includes(row.id) && matchesNeed(row, keyword));

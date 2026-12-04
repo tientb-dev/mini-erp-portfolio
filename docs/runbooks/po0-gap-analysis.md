@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 CLOSED · PO6 chờ BA review. Căn cứ [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -220,8 +220,8 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO2** Phân bổ SL & giá | §5 | PO1 | **CLOSED** |
 | **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **CLOSED** (§5b) |
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
-| **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | Chờ BA review |
-| **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |
+| **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | CLOSED |
+| **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | Chờ BA review |
 | **PO7** Tài liệu & nghiệm thu | 02/03/04, ADR mới, full regression, Clean Reset một lần, PR merge | PO1–PO6 | |
 
 ## PO4 Refinement
@@ -236,3 +236,12 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 - ĐNNK lưu mã thực tế và snapshot của dòng, cho phép mã tạm ở Nháp và chặn gửi duyệt đến khi xác định mã chính cùng ĐVT. PNK và lô kế thừa mã từ ĐNNK và giữ chuỗi truy xuất PO/PR. ĐNXK hỗ trợ nhiều mã trên một dòng PR theo CT10 với hạn mức chung. PXK chọn lô/SN theo mã, kho và dòng PR.
 - Migration `1735171200000` bổ sung snapshot mapping và ĐNNK, đổi khóa duy nhất ĐNXK theo (chứng từ, dòng PR, mã hàng). Kiến trúc đích dùng snapshot bắt buộc cho dòng ĐNNK. Kiểm chứng qua PostgreSQL Test theo OA7.
 - Kiểm chứng PO5 gồm 108 test API tích hợp, 29 test web, build API/web và `git diff --check`. Đã chạy kịch bản PR 10 → PO 7 A + 3 B → nhập/xuất kho, kiểm tra hạn mức dùng chung và lô/SN theo mã. Chromium kiểm tra thao tác đổi mã PO/ĐNNK ở 1366×768 và 1920×1080. Ảnh trước/sau ở `docs/screenshots/po5/`.
+
+### PO6 — Danh sách, chi tiết và hồ sơ PO
+
+- Danh sách có 11 cột, tìm kiếm và lọc trên toàn bộ tập PO người dùng được xem, phân trang ở API và lưu truy vấn trên URL. Mã PO mở trang chi tiết. PO Hoàn tất lấy tình trạng nhập từ số lượng đã nhập thực tế. Luồng tạo PO tiếp tục đi từ Danh sách hàng cần mua.
+- Tạo, Sửa và Xem dùng Common Document. Bốn ô sửa trực tiếp là mô tả đặt hàng, số lượng, đơn giá và thuế suất. Lưu và gửi duyệt có thể thực hiện trong cùng transaction. Người tạo xác nhận đặt hàng theo workflow PO4. Ghi chú và lịch sử tiếp tục qua Common Document Records.
+- Đặc tả BA §7 chốt hồ sơ PO độc lập, thay phần cho phép kế thừa PR của DOSSIER-007 trong tài liệu nền. Tab Hồ sơ có phần theo cấu hình và phần bổ sung nhiều file. PO mới chụp cấu hình khi tạo. PO đã tạo trước PO6 và chưa có snapshot khởi tạo snapshot ở lần lưu hồ sơ đầu tiên. Hồ sơ đã lưu cập nhật độc lập với workflow, gồm PO Hoàn tất trong phạm vi quyền. Migration `1735257600000` bổ sung liên kết file bổ sung vào Common Dossier và giữ audit khi bỏ liên kết.
+- Migration PO5 `1735171200000` đã áp dụng trên Dev cục bộ đã xác minh. Migration PO6 `1735257600000` đã chạy qua bootstrap OA7 trên PostgreSQL Test. Dev giữ nguyên dữ liệu, chưa áp dụng migration PO6.
+- Chromium với API và PostgreSQL Test đã kiểm tra ở 1366×768 và 1920×1080. Kịch bản gồm mở mã PO qua Ctrl+Click, giữ tìm kiếm khi quay lại, tạo từ nhu cầu mua, kiểm tra hạn mức khi sửa, xem PO Hoàn tất, tải lên và lưu hồ sơ bổ sung, chọn người duyệt và gửi duyệt. Ảnh trước/sau ở [docs/screenshots/po6/](../screenshots/po6/).
+- Kiểm thử mục tiêu đạt 116 test API trên PostgreSQL Test và 46 test web, gồm hồi quy PR, hồ sơ PR, HĐ, nhập và xuất kho. `pnpm build` và `git diff --check` đạt.

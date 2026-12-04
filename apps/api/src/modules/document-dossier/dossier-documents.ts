@@ -13,7 +13,7 @@ export type DossierRow = Paper & {
 export class DossierDocuments {
   constructor(private readonly storage: DossierStorage) {}
 
-  stage(actor: number, context: string, typeId: number, file: IncomingDossierFile) {
+  stage(actor: number, context: string, typeId: number | null, file: IncomingDossierFile) {
     return this.storage.stage(actor, context, typeId, file);
   }
 
@@ -73,6 +73,32 @@ export class DossierDocuments {
     return { hasPaper: row.hasPaper, issuedOn: row.issuedOn ?? null, issuer: row.issuer ?? null, note: row.note ?? null };
   }
 
+  supplements(m: EntityManager, type: DocumentTarget, id: number): Promise<DossierFile[]> {
+    return m.query(`SELECT f.id, f.original_name AS name, f.media_type AS "mediaType", f.size_bytes::int AS size
+      FROM document_dossier_supplements a JOIN document_dossier_files f ON f.id = a.file_id
+      WHERE a.document_type = $1 AND a.document_id = $2 AND a.ended_at IS NULL ORDER BY f.id`, [type, id]);
+  }
+
+  async saveSupplements(m: EntityManager, type: DocumentTarget, id: number, actor: number, context: string,
+    added: number[], removed: number[]) {
+    if (!m.queryRunner?.isTransactionActive) throw new Error('Dossier save requires the document transaction');
+    const active = new Map((await this.supplements(m, type, id)).map(file => [file.id, file]));
+    for (const fileId of removed) {
+      const file = active.get(fileId);
+      if (!file) throw new ConflictException('Supplemental dossier changed in another session');
+      await m.query(`UPDATE document_dossier_supplements SET ended_at = now(), ended_by = $2 WHERE file_id = $1`, [fileId, actor]);
+      await appendActivity(m, type, id, 'DOSSIER_UPDATE', actor, undefined,
+        { metadata: { supplemental: true, before: { file }, after: { file: null }, fileAction: 'REMOVE' } });
+    }
+    for (const fileId of [...added].sort((a, b) => a - b)) {
+      const file = await this.storage.claim(m, fileId, actor, context, null);
+      await m.query(`INSERT INTO document_dossier_supplements (document_type, document_id, file_id, attached_by)
+        VALUES ($1, $2, $3, $4)`, [type, id, fileId, actor]);
+      await appendActivity(m, type, id, 'DOSSIER_UPDATE', actor, undefined,
+        { metadata: { supplemental: true, before: { file: null }, after: { file }, fileAction: 'UPLOAD' } });
+    }
+  }
+
   async download(m: EntityManager, type: DocumentTarget, documentId: number | null, fileId: number,
     temporary?: { actor: number; context: string }) {
     const [file]: (DossierFile & { key: string })[] = await m.query(`
@@ -81,6 +107,8 @@ export class DossierDocuments {
         (f.committed_at IS NULL AND f.expires_at > now() AND f.uploaded_by = $4 AND f.staging_context = $5)
         OR ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM document_dossier_attachments a
           JOIN document_dossiers d ON d.id = a.dossier_id WHERE a.file_id = f.id AND d.document_type = $3 AND d.document_id = $2))
+        OR ($2::int IS NOT NULL AND EXISTS (SELECT 1 FROM document_dossier_supplements a
+          WHERE a.file_id = f.id AND a.document_type = $3 AND a.document_id = $2))
       ) FOR SHARE OF f`, [fileId, documentId, type, temporary?.actor ?? null, temporary?.context ?? null]);
     if (!file) throw new NotFoundException('Dossier file not found');
     return { name: file.name, mediaType: file.mediaType, size: file.size, stream: await this.storage.open(file.key) };

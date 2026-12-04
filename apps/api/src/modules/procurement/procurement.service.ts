@@ -9,6 +9,7 @@ import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-cont
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
 import * as poWorkflow from './po-workflow';
+import { PO_LINE_PRODUCT_JOINS } from './po-line-product';
 import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
 import { assignedUsers } from '../workflow/assigned-users';
 import { CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
@@ -1202,10 +1203,12 @@ export class ProcurementService {
           WHERE d.id = $1`,
         [id],
       );
-      // Item shown from the PR line (main or temporary); PO5 adds the shared mapping and the per-line replacement.
       const lines = await m.query(
         `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref",
-                CASE WHEN prl.product_id IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
+                CASE WHEN p.id IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
+                p.id AS "productId",
+                CASE WHEN l.replacement_product_id IS NOT NULL THEN l.replacement_reason
+                     WHEN prl.product_id IS NULL THEN mapping.reason END AS "productChangeReason",
                 COALESCE(p.part_number, prl.snapshot_code) AS "partNumber", COALESCE(p.name, prl.snapshot_name) AS "productName",
                 u.code AS uom, l.order_description AS "orderDescription", l.quantity,
                 prl.quantity - ${allocatedQuantitySql('prl.id')} + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
@@ -1217,7 +1220,7 @@ export class ProcurementService {
            JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           LEFT JOIN products p ON p.id = prl.product_id
+           ${PO_LINE_PRODUCT_JOINS}
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
            ${PO_AMOUNTS}
           WHERE l.purchase_order_id = $1 ORDER BY l.id`,

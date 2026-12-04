@@ -7,6 +7,7 @@ import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate
 import { assignedUsers } from '../workflow/assigned-users';
 import * as wf from '../workflow/workflow';
 import type { CandidatePage } from './pr-candidates';
+import { PO_LINE_PRODUCT_JOINS } from './po-line-product';
 
 /**
  * PO4 (po0-ba-specification §8): DRAFT → WAITING_FOR_APPROVE → WAITING_FOR_CONFIRMATION → DONE, one approval by a
@@ -143,7 +144,22 @@ export async function decide(m: EntityManager, doc: PoHeader, user: CurrentUser,
     await m.query(`UPDATE po_workflow_nodes SET result = 'APPROVED', actor_id = $3, acted_at = now()
       WHERE po_id = $1 AND round = $2 AND step = 'CONFIRMATION'`, [doc.id, round, user.id]);
     await wf.setStatus(m, 'PO', doc, 'DONE', ', assigned_approver_id = NULL');
-    await history(m, doc, 'CONFIRM_ORDER', user.id, 'DONE', round);
+    const products = await m.query(
+      `SELECT l.id AS "lineId", p.id AS "productId",
+              COALESCE(p.part_number, prl.snapshot_code) AS "partNumber",
+              COALESCE(p.name, prl.snapshot_name) AS "productName",
+              brand.name AS "brandName", u.code AS uom
+         FROM purchase_order_lines l
+         JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+         ${PO_LINE_PRODUCT_JOINS}
+         LEFT JOIN brands brand ON brand.id = CASE WHEN p.id IS NULL THEN prl.brand_id ELSE p.brand_id END
+         JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+        WHERE l.purchase_order_id = $1 ORDER BY l.id`,
+      [doc.id],
+    );
+    await wf.record(m, 'PO', doc.id, 'CONFIRM_ORDER', user.id, undefined, {
+      previousStatus: doc.approval_status, nextStatus: 'DONE', round, metadata: { products },
+    });
     await resolveTasks(m, doc.id, round);
     if (approver) await notify(m, doc.id, [approver], 'CONFIRM_ORDER', round);
     return;

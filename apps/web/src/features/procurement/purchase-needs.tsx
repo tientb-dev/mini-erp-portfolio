@@ -8,6 +8,7 @@ import { formatDocumentDate } from '../../shared/utils/document-date';
 
 /** A DONE PR line with quantity left to order (po0-ba-specification §2). `prId` is set only when the user can read the PR. */
 export interface PurchaseNeed {
+  productId?: number | null; uomId?: number;
   id: number; prId: number | null; prNumber: string; itemType: 'MAIN' | 'TEMPORARY'; partNumber: string; productName: string;
   requirementDescription: string | null; brandId: number | null; brandName: string | null; uom: string;
   quantity: string; allocated: string; remaining: string; unitPrice: string;

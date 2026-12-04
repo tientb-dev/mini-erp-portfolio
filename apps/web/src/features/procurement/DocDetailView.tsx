@@ -149,6 +149,8 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
     { field: 'ref', headerName: t(`${cfg.key}.lineRef`), flex: 1, minWidth: 150 },
     { field: 'partNumber', headerName: t('product.partNumber'), width: 150 },
     { field: 'productName', headerName: t('product.name'), flex: 1, minWidth: 160 },
+    ...((isPo || cfg.key === 'grr') && d.lines.some(line => line.productChangeReason)
+      ? [{ field: 'productChangeReason', headerName: t('productChange.reason'), flex: 1, minWidth: 180 }] : []),
     { field: 'quantity', headerName: t('gr.quantity'), type: 'number', width: 110, valueGetter: (v: string) => num(v) },
     ...(hasUsed ? [{ field: 'usedQuantity', headerName: t(`${cfg.key}.used`), type: 'number' as const, width: 130, valueGetter: (v: string) => num(v) }] : []),
     ...(hasReceived ? [{ field: 'receivedQuantity', headerName: t('po.received'), type: 'number' as const, width: 120, valueGetter: (v: string) => num(v) }] : []),

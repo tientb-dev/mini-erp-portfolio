@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, Matches, MaxLength } from "class-validator";
+import { IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, Matches, MaxLength, ValidateIf } from "class-validator";
+
+export class ProductChangeDto {
+  @ApiProperty({ type: Number, nullable: true })
+  @ValidateIf((change: ProductChangeDto) => change.fromProductId !== null)
+  @IsInt() @IsPositive() fromProductId!: number | null;
+
+  @ApiProperty() @IsInt() @IsPositive() productId!: number;
+  @ApiProperty() @IsString() @Matches(/\S/) @MaxLength(2000) reason!: string;
+}
 
 /** A line created from a source document line (PO from PR, GRR from PO, ...). */
 export class SourceLineDto {

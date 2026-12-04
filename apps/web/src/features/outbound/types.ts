@@ -6,6 +6,7 @@ export interface GirRow {
   salesContractNumber: string | null; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string;
 }
 export interface PrLineOption {
+  productId: number;
   id: number; purchaseRequisitionId: number; prNumber: string; category: string; partNumber: string; productName: string; uom: string;
   quantity: string; receivedQuantity: string; remainingQuantity: number;
 }

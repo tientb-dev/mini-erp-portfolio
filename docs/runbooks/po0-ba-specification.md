@@ -74,6 +74,7 @@
 - Khi xác định thành công, các PO cùng dòng PR đang dùng mã tạm **tự hiển thị** mã chính đã xác định. Không cập nhật vật lý PO cũ hay PR gốc.
 - Danh sách hàng cần mua và PO lập sau kế thừa mã chính đã xác định.
 - Không xác định lại khi còn PO/ĐNNK chưa hủy ràng buộc với kết quả đó, kể cả PO lưu mã tạm nhưng đang hiển thị mã chính theo mapping.
+- Tự động giải phóng mapping khi không còn PO hoặc ĐNNK chưa hủy sử dụng, trong cùng transaction với thao tác bỏ ràng buộc cuối cùng. PO mới dùng lại mã tạm gốc và có thể xác định mã chính khác. Giữ lịch sử và snapshot của các chứng từ cũ. Giải phóng không cần thao tác thủ công, quyền riêng hoặc tác vụ nền.
 
 ### 5.2 Mã chính → mã chính khác (thay thế theo dòng PO)
 

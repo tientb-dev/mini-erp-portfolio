@@ -192,11 +192,93 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(tempLine).toMatchObject({ sourceType: 'TEMPORARY', productName: 'Temporary fixture' });
     // PO done now; the temporary line itself stays out of GIR sources until PO5.
     expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
-    // Until PO5 determines a main product, a temporary-item PO line cannot reach inbound.
-    expect((await post(admin, '/goods-receipt-requests', { purchaseOrderId: tempPo, warehouseId: hcmId, lines: [{ sourceLineId: tempLine.id, quantity: 1 }] })
-      .expect(422)).body.code).toBe('GRR_MAIN_PRODUCT_REQUIRED');
+    const grrInput = { sourceLineId: tempLine.id, quantity: 1 };
+    const grrPath = '/goods-receipt-requests/' + (await post(admin, '/goods-receipt-requests', {
+      purchaseOrderId: tempPo, warehouseId: hcmId, lines: [grrInput],
+    }).expect(201)).body.id;
+    expect((await post(admin, grrPath + '/submit', { approverId }).expect(422)).body.code).toBe('GRR_LINE_NOT_MAPPED');
     expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
+    const grr = (await get(admin, grrPath).expect(200)).body;
+    const change = { fromProductId: null, productId, reason: 'Receive official item' };
+    await http().patch(grrPath).set(as(admin)).send({ version: grr.version,
+      lines: [{ ...grrInput, id: grr.lines[0].id, productChange: change }] }).expect(204);
+    expect((await get(admin, grrPath).expect(200)).body).toMatchObject({
+      lines: [{ productId, productChangeReason: change.reason }],
+      history: expect.arrayContaining([expect.objectContaining({ action: 'CHANGE_PRODUCT', reason: change.reason })]),
+    });
+    expect((await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0]).toMatchObject({ productId, partNumber: 'PN-P1' });
+    const resolvedGrr = (await get(admin, grrPath).expect(200)).body;
+    expect((await http().patch(grrPath).set(as(admin)).send({ version: resolvedGrr.version,
+      lines: [{ ...grrInput, id: grr.lines[0].id, productChange: { ...change, fromProductId: productId, productId: productId + 100 } }],
+    }).expect(422)).body.code).toBe('PRODUCT_CHANGE_INVALID');
+    await post(admin, grrPath + '/submit', { approverId }).expect(204);
     await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [temporary] }).expect(422);
+  });
+
+  it('PO5 serializes mapping, keeps each PO commercial line, and freezes canceled documents before releasing', async () => {
+    const { sc, lineId } = await activeContract();
+    const [{ id: temporaryProductId }] = await ds.query(
+      "INSERT INTO temporary_products (code, name) VALUES ('PO5-TMP','PO5 temporary') RETURNING id");
+    const alternate = (await post(admin, '/products', { brandId: 1, partNumber: 'PO5-B', name: 'PO5 B',
+      unitOfMeasureId: pcs, isSerialTracked: false }).expect(201)).body.id;
+    const [{ id: otherUom }] = await ds.query("INSERT INTO units_of_measure (code, name) VALUES ('PO5U', 'Other UoM') RETURNING id");
+    const wrongUom = (await post(admin, '/products', { brandId: 1, partNumber: 'PO5-UOM', name: 'PO5 other UoM',
+      unitOfMeasureId: otherUom, isSerialTracked: false }).expect(201)).body.id;
+    const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [
+      { salesContractLineId: lineId, temporaryProductId, brandId: 1, unitOfMeasureId: pcs, quantity: 10 },
+      { salesContractLineId: lineId, productId, quantity: 1 },
+    ] }).expect(201)).body.id;
+    await approved('purchase-requisitions', pr);
+    const [{ usedQuantity: initialUsed, ...initialPr }, otherPrLine] = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines;
+    expect(Number(initialUsed)).toBe(0);
+    const makePo = async (quantity: number) => (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId,
+      lines: [{ sourceLineId: initialPr.id, quantity, orderDescription: 'Commercial description' }],
+    }).expect(201)).body.id as number;
+    const detail = async (id: number) => (await get(admin, `/purchase-orders/${id}`).expect(200)).body;
+    const change = async (id: number, fromProductId: number | null, to: number, quantity?: number) => {
+      const po = await detail(id);
+      return http().patch(`/purchase-orders/${id}`).set(as(admin)).send({ version: po.version, lines: [
+        { id: po.lines[0].id, quantity: quantity ?? Number(po.lines[0].quantity), productChange: { fromProductId, productId: to, reason: 'PO5 reason' } },
+      ] });
+    };
+    const cancel = async (id: number) => post(admin, `/purchase-orders/${id}/cancel`,
+      { ...await poContext(ds, id), reason: 'Release quantity' }).expect(204);
+    const done = await makePo(4);
+    const one = await makePo(3);
+    const two = await makePo(3);
+    await approved('purchase-orders', done);
+    expect((await change(one, null, wrongUom)).body.code).toBe('PRODUCT_UOM_MISMATCH');
+    expect((await change(one, null, productId, 4)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+    expect((await detail(done)).lines[0].productId).toBeNull();
+    const [first, second] = await Promise.all([change(one, null, productId), change(two, null, alternate)]);
+    expect([first.status, second.status].sort()).toEqual([204, 409]);
+    const winner = first.status === 204 ? one : two;
+    const other = winner === one ? two : one;
+    const mapped = winner === one ? productId : alternate;
+    const replacement = mapped === productId ? alternate : productId;
+    const before = (await detail(done)).lines[0];
+    expect(before).toMatchObject({ productId: mapped, orderDescription: 'Commercial description', productChangeReason: 'PO5 reason' });
+    expect(Number(before.quantity)).toBe(4);
+    await ds.query('UPDATE products SET name = $2 WHERE id = $1', [mapped, 'Catalog updated after mapping']);
+    expect((await detail(done)).lines[0].productName).toBe(before.productName);
+    await ds.query('UPDATE products SET name = $2 WHERE id = $1', [mapped, before.productName]);
+    expect((await change(other, mapped, replacement)).status).toBe(204);
+    expect((await detail(other)).lines[0].productId).toBe(replacement);
+    await cancel(winner);
+    expect((await detail(done)).lines[0].productId).toBe(mapped);
+    await cancel(done);
+    expect(await ds.query('SELECT 1 FROM purchase_requisition_line_products WHERE purchase_requisition_line_id = $1', [initialPr.id])).toHaveLength(0);
+    const fresh = await makePo(4);
+    expect((await detail(fresh)).lines[0].partNumber).toBe('PO5-TMP');
+    expect((await change(fresh, null, replacement)).status).toBe(204);
+    expect((await detail(done)).lines[0]).toMatchObject({ productId: mapped, partNumber: before.partNumber, productName: before.productName });
+    const { usedQuantity: finalUsed, ...finalPr } = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0];
+    expect(finalPr).toEqual(initialPr);
+    expect(Number(finalUsed)).toBe(7);
+    await http().patch(`/purchase-orders/${fresh}`).set(as(admin)).send({ version: (await detail(fresh)).version,
+      lines: [{ sourceLineId: otherPrLine.id, quantity: 1 }],
+    }).expect(204);
+    expect(await ds.query('SELECT 1 FROM purchase_requisition_line_products WHERE purchase_requisition_line_id = $1', [initialPr.id])).toHaveLength(0);
   });
 
   it('validates draft and submit at their respective boundaries', async () => {
@@ -299,9 +381,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const runner = ds.createQueryRunner();
     await runner.startTransaction();
     try {
-      // Replaying this older migration predates the USER (OA1.2) and SALES_CONTRACT History (OA6.1) rows: hide them inside the rolled-back transaction.
+      // The rollback cannot represent later activity metadata or longer target types. Isolate the legacy data in this test transaction.
       await runner.query(`ALTER TABLE approval_histories DISABLE TRIGGER protect_document_activity_rows;
-        DELETE FROM approval_histories WHERE document_type IN ('USER', 'SALES_CONTRACT');
+        DELETE FROM approval_histories
+          WHERE document_type NOT IN ('PR', 'PO', 'GRR', 'GR', 'GIR', 'GI') OR metadata IS NOT NULL;
         ALTER TABLE approval_histories ENABLE TRIGGER protect_document_activity_rows`);
       const migration = new CommonDocumentRecords1732492800000();
       await migration.down(runner);

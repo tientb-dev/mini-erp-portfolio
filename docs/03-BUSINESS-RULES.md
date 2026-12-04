@@ -139,7 +139,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **Hạn mức dòng PR (A, C):** Σ số lượng dòng GIR tham chiếu một dòng PR không vượt số lượng dòng PR Hoàn tất. Trạng thái chiếm hạn mức, thời điểm kiểm tra và đồng thời theo §10.1 (CT2).
 - **`PO done`** (CT1 và giới hạn PR #19): GIR A/C chỉ lấy dòng mã chính của PR Done. Tất cả dòng mã chính của PR phải có tổng lượng PO `APPROVED` bằng đúng lượng yêu cầu trên từng dòng. Một dòng PR có thể mua qua nhiều PO, cộng dồn theo ID dòng và giới hạn theo §1. Backend áp dụng điều kiện này cho picker và mỗi lần Gửi duyệt GIR A/C. GIR A/C có thể lập và duyệt trước khi nhận hàng.
 - **Mất `PO done`** (đã chốt 2026-11-13): `PO done` là **điều kiện để Gửi duyệt** GIR A/C, kiểm tra tại backend ở mỗi lần Gửi duyệt (GIR `DRAFT`, và GIR `REJECTED` sửa rồi Gửi duyệt lại), không chỉ khi hiển thị danh sách PR. PR không còn `PO done` → chặn Gửi duyệt. GIR **đã Gửi duyệt hợp lệ** không bị tự động Hủy, Thu hồi hay đổi trạng thái khi PR mất `PO done` sau đó; tiếp tục theo workflow và hạn mức hiện hữu (không hồi tố). PR đạt lại `PO done` → được Gửi duyệt.
-- **Lượng đã nhập tham khảo (A, C):** cộng số lượng GR `APPROVED` theo chuỗi dòng PR → dòng PO → dòng GRR → dòng GR; chưa nhập hiển thị 0. Không ghép theo Product; **không dùng làm hạn mức GIR**.
+- **Lượng đã nhập tham khảo (A, C):** cộng số lượng GR `APPROVED` theo chuỗi dòng PR → dòng PO → dòng GRR → dòng GR và mã thực tế của dòng GIR. Chưa nhập hiển thị 0. Hạn mức GIR tính chung theo dòng PR.
 - Dòng hàng bán (A) kế thừa `sales_contract_line_id` từ dòng PR nguồn và áp dụng mã hàng thực tế theo CT10. Không còn điều kiện Sales xác nhận Product (OA6.3a, D01).
 - Không tự suy ra, tự gán hoặc tự gộp dòng HĐ/dòng PR theo Product.
 - **Luồng theo PR (A, C):** phê duyệt một cấp (mặc định 03 §6); không áp dụng duyệt hai bước của `AVAILABLE_STOCK`. `issue_type` của luồng A/C: `PURCHASE_REQUISITION` (CT10); loại `SALES_CONTRACT` cũ ngừng dùng.
@@ -158,7 +158,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Hạn mức, hoàn thành xuất, thu hồi: §10.
 
 ## 3a. GR tham chiếu trên dòng GIR — đã chốt (2026-11-13, ADR-0013)
-- Áp dụng dòng GIR luồng A/C; mỗi dòng tham chiếu **chính xác một dòng PR** (CT10). Luồng B/D không có GR tham chiếu. Mỗi dòng hiển thị tối đa **một GR + kho**: GR `APPROVED` đầu tiên trong chuỗi dòng PR → PO → GRR → GR. Chưa có → để trống.
+- Áp dụng dòng GIR luồng A/C; mỗi dòng tham chiếu một dòng PR và một mã thực tế (CT10). Luồng B/D không có GR tham chiếu. Mỗi dòng hiển thị tối đa một GR và kho, lấy GR `APPROVED` đầu tiên của đúng tổ hợp dòng PR và mã thực tế. Chưa có GR thì để trống.
 - Hệ thống tự cập nhật khi GR đầu tiên được Duyệt, cho mọi dòng GIR liên quan chưa có GR tham chiếu, kể cả GIR `WAITING_FOR_APPROVE`/`APPROVED`. GR tiếp theo **không ghi đè**.
 - Ngoại lệ có chủ đích giống mapping (§1a): thông tin hiển thị trên GIR đã duyệt có thể thay đổi; **không** đổi số lượng đề nghị, trạng thái, hạn mức, người duyệt; **không** giữ chỗ hay phân bổ tồn. GI vẫn chọn tồn/SN theo §4–§5.
 - GR đang là GR tham chiếu của dòng GIR chưa `CANCELED` không được Thu hồi (§2.2, CT11).

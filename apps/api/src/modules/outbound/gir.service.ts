@@ -14,7 +14,7 @@ import { BusinessError } from '../workflow/workflow';
  * A line names one PR line (or, when retained on edit, its GIR line id); product, HĐ line and category come from the PR.
  * Issuing stock of another HĐ (former B/D, AVAILABLE_STOCK) is out of MVP and removed in OA6.3b (D01, D09-N).
  */
-export interface GirLineInput { id?: number; purchaseRequisitionLineId?: number; quantity: number }
+export interface GirLineInput { id?: number; purchaseRequisitionLineId?: number; productId?: number; quantity: number }
 interface ResolvedLine { purchaseRequisitionLineId: number; salesContractLineId: number | null; productId: number; quantity: number }
 interface GirHeader extends wf.DocHeader {
   category: LineCategory;
@@ -72,13 +72,12 @@ export class GirService {
       const inputs = lines.map(line => {
         if (line.id === undefined) return line;
         const saved = byId.get(line.id);
-        if (!saved || line.purchaseRequisitionLineId !== undefined) {
+        if (!saved || line.purchaseRequisitionLineId !== undefined || line.productId !== undefined) {
           throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Supply only line ID and quantity to retain an existing GIR line');
         }
-        return { quantity: line.quantity, purchaseRequisitionLineId: saved.purchaseRequisitionLineId };
+        return { id: line.id, quantity: line.quantity, purchaseRequisitionLineId: saved.purchaseRequisitionLineId, productId: saved.productId };
       });
-      const retainedPrLines = new Set(previous.map(line => line.purchaseRequisitionLineId));
-      const resolved = await this.resolveLines(m, scope, head.sales_contract_id, inputs, retainedPrLines);
+      const resolved = await this.resolveLines(m, scope, head.sales_contract_id, inputs, byId);
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
       wf.assertWarehouse(user, doc.warehouse_id);
       wf.assertCreator(doc, user);
@@ -264,11 +263,11 @@ export class GirService {
       if (hiddenPr && gir.category === 'MATERIAL') gir.purpose = null;
       // First approved GR and received quantity of the PR line, for reference only (03 §3a; never a condition).
       const prLineIds: number[] = lines.flatMap((l: { purchaseRequisitionLineId: number | null }) => (l.purchaseRequisitionLineId ? [l.purchaseRequisitionLineId] : []));
-      const first = await InboundFacade.firstReceipts(m, prLineIds);
-      const received = prLineIds.length ? await ProcurementFacade.receivedByPrLine(m, prLineIds) : new Map<number, number>();
-      for (const l of lines as { purchaseRequisitionLineId: number | null; firstGoodsReceipt?: unknown; receivedQuantity?: number | null }[]) {
-        l.firstGoodsReceipt = l.purchaseRequisitionLineId ? first.get(l.purchaseRequisitionLineId) ?? null : null;
-        l.receivedQuantity = l.purchaseRequisitionLineId ? received.get(l.purchaseRequisitionLineId) ?? 0 : null;
+      const receipts = await InboundFacade.receiptsByActualProduct(m, prLineIds);
+      for (const l of lines as { purchaseRequisitionLineId: number | null; productId: number; firstGoodsReceipt?: unknown; receivedQuantity?: number | null }[]) {
+        const receipt = receipts.get(`${l.purchaseRequisitionLineId}:${l.productId}`);
+        l.firstGoodsReceipt = receipt?.first ?? null;
+        l.receivedQuantity = l.purchaseRequisitionLineId ? receipt?.quantity ?? 0 : null;
       }
       const issues = await m.query(
         `SELECT id, document_number AS "documentNumber", approval_status AS "approvalStatus" FROM goods_issues WHERE goods_issue_request_id = $1 ORDER BY id`,
@@ -335,14 +334,13 @@ export class GirService {
    * Every PR line belongs to a PR of this HĐ, all PRs share one category (CM3); product and HĐ line are inherited
    * (material lines keep no HĐ line: no HĐ quota).
    */
-  private async resolveLines(m: EntityManager, scope: DataScope, salesContractId: number, input: GirLineInput[], retainedPrLines = new Set<number>())
+  private async resolveLines(m: EntityManager, scope: DataScope, salesContractId: number, input: GirLineInput[], retained = new Map<number, ResolvedLine>())
     : Promise<{ lines: ResolvedLine[]; category: LineCategory }> {
     if (input.some((l) => !l.purchaseRequisitionLineId)) {
       throw new BusinessError('GIR_LINE_SOURCE_INVALID', 'Each line references exactly one PR line; product and HĐ line come from it');
     }
-    const ids = input.map((l) => l.purchaseRequisitionLineId!);
-    wf.assertUniqueSourceLines(ids);
-    const newSources = ids.filter(id => !retainedPrLines.has(id));
+    const ids = [...new Set(input.map(line => line.purchaseRequisitionLineId!))];
+    const newSources = [...new Set(input.filter(line => line.id === undefined || !retained.has(line.id)).map(line => line.purchaseRequisitionLineId!))];
     if ((await ProcurementFacade.readableLines(m, scope, newSources)).size !== newSources.length) throw new NotFoundException();
     const peek = new Map((await ProcurementFacade.peekLines(m, ids)).map((p) => [p.id, p]));
     const foreign = ids.filter((id) => peek.get(id)?.salesContractId !== salesContractId);
@@ -350,16 +348,24 @@ export class GirService {
     await SalesContractFacade.lockActiveLines(m, salesContractId, [...peek.values()].flatMap((p) => (p.salesContractLineId ? [p.salesContractLineId] : [])));
     await ProcurementFacade.lockReadableLines(m, scope, newSources);
     const pr = await ProcurementFacade.lockLinesForIssue(m, ids); // a PR line never changes PR, so the HĐ check above still holds
+    const products = await ProcurementFacade.doneProductsForIssue(m, ids);
     const categories = new Set([...pr.values()].map((l) => l.category));
     if (categories.size > 1) throw new BusinessError('GIR_CATEGORY_MIXED', 'Sales goods and materials cannot be mixed in one request');
     const prCategory = [...categories][0]; // PR-based: the category always comes from the PRs
-    return {
-      category: prCategory,
-      lines: input.map((l) => {
-        const p = pr.get(l.purchaseRequisitionLineId!)!;
-        return { purchaseRequisitionLineId: p.id, salesContractLineId: prCategory === 'SALES_GOODS' ? p.salesContractLineId : null, productId: p.productId, quantity: l.quantity };
-      }),
-    };
+    const lines = input.map((line) => {
+      const p = pr.get(line.purchaseRequisitionLineId!)!;
+      const choices = products.get(p.id) ?? (!p.poDone && p.originalProductId !== null ? [p.originalProductId] : []);
+      const saved = line.id === undefined ? undefined : retained.get(line.id);
+      const productId = saved?.productId ?? line.productId ?? (choices.length === 1 ? choices[0] : undefined);
+      if (productId === undefined || (!saved && !choices.includes(productId))) {
+        throw new BusinessError('GIR_LINE_PRODUCT_INVALID', 'Choose a valid actual product for the PR line');
+      }
+      return { purchaseRequisitionLineId: p.id, salesContractLineId: prCategory === 'SALES_GOODS' ? p.salesContractLineId : null, productId, quantity: line.quantity };
+    });
+    if (new Set(lines.map(line => `${line.purchaseRequisitionLineId}:${line.productId}`)).size !== lines.length) {
+      throw new BusinessError('DUPLICATE_SOURCE_LINE', 'A PR line and product may only appear once');
+    }
+    return { category: prCategory, lines };
   }
 
   /** C: purpose is an optional reference, inherited from the PRs when left empty. A: none. */
@@ -413,6 +419,15 @@ export class GirService {
       throw new BusinessError('PR_NOT_PO_DONE', 'A source PR is not fully ordered on approved POs (PO done)');
     }
     const ids = [...doc.prLines.keys()];
+    if (phase === 'submit') {
+      const products = await ProcurementFacade.doneProductsForIssue(m, ids);
+      const lines: { prLineId: number; productId: number }[] = await m.query(`
+        SELECT purchase_requisition_line_id AS "prLineId", product_id AS "productId"
+        FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [doc.id]);
+      if (lines.some(line => !products.get(line.prLineId)?.includes(line.productId))) {
+        throw new BusinessError('GIR_LINE_PRODUCT_INVALID', 'A requested product is no longer on a DONE PO for its PR line');
+      }
+    }
     const used = await this.prLineUsage(m, ids, null, doc.id);
     if (ids.some((id) => (used.get(id) ?? 0) > doc.prLines.get(id)!.quantity)) {
       throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');

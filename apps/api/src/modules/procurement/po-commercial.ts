@@ -3,6 +3,7 @@ import { DOCUMENT_MONEY_PRECISION, documentLineMoneySql } from '../../common/doc
 import { CatalogFacade } from '../master-data/catalog.facade';
 import { BusinessError } from '../workflow/workflow';
 import { assertDecimal } from './pr-commercial';
+import type { ProductChangeDto } from '../../common/dto';
 
 /**
  * PO2 (po0-ba-specification §3, §4, §6): allocation of PR-line quantity, price/tax/currency rules and the commercial header.
@@ -39,6 +40,7 @@ export interface PoLineInput {
   unitPrice?: string;
   taxRateId?: number;
   orderDescription?: string | null;
+  productChange?: ProductChangeDto;
 }
 
 export interface PoSource {

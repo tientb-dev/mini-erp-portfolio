@@ -96,6 +96,8 @@ describe('PO1 foundation (PostgreSQL)', () => {
     const none = await employee([]);
     const inU1 = await po(c.id, u1);
     const inU2 = await po(c.id, u2, assigned.id);
+    await ds.query(`INSERT INTO po_workflow_nodes (po_id, round, step, assignee_role_label, assignee_id)
+      SELECT id, approval_round, 'APPROVAL', 'PO approver', $2 FROM purchase_orders WHERE id = $1`, [inU2, assigned.id]);
     const noOwner = await po(c.id, null);
 
     expect(await listed(a.token)).toEqual(expect.arrayContaining([inU1]));

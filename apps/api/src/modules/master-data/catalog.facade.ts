@@ -8,7 +8,7 @@ const selectionTables = {
 
 export class CatalogFacade {
   static productPicker(ds: DataSource, source: 'main' | 'temporary', query: {
-    q?: string; brandId?: number; sort?: string; direction?: 'asc' | 'desc'; page?: number; size?: number;
+    q?: string; brandId?: number; unitOfMeasureId?: number; excludeProductId?: number; sort?: string; direction?: 'asc' | 'desc'; page?: number; size?: number;
   }) {
     const main = source === 'main';
     const code = main ? 'p.part_number' : 'p.code';
@@ -18,13 +18,15 @@ export class CatalogFacade {
     const sort = query.sort && Object.hasOwn(columns, query.sort) ? columns[query.sort as keyof typeof columns] : code;
     const where = `FROM ${table} WHERE p.is_active AND
       (strpos(lower(${code}), lower($1)) > 0 OR strpos(lower(p.name), lower($1)) > 0)
-      ${main ? 'AND ($2::int IS NULL OR p.brand_id = $2)' : 'AND $2::int IS NULL'}`;
-    const values = [query.q?.trim() ?? '', main ? query.brandId ?? null : null];
+      ${main ? 'AND ($2::int IS NULL OR p.brand_id = $2) AND ($3::int IS NULL OR p.unit_of_measure_id = $3) AND ($4::int IS NULL OR p.id <> $4)'
+        : 'AND $2::int IS NULL AND $3::int IS NULL AND $4::int IS NULL'}`;
+    const values = [query.q?.trim() ?? '', main ? query.brandId ?? null : null,
+      main ? query.unitOfMeasureId ?? null : null, main ? query.excludeProductId ?? null : null];
     const size = query.size ?? 25;
     return ds.transaction('REPEATABLE READ', async m => {
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${where}`, values);
       const items = await m.query(`SELECT p.id, ${code} AS code, p.name, p.description ${details} ${where}
-        ORDER BY ${sort} ${query.direction === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, p.id LIMIT $3 OFFSET $4`,
+        ORDER BY ${sort} ${query.direction === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, p.id LIMIT $5 OFFSET $6`,
         [...values, size, ((query.page ?? 1) - 1) * size]);
       return { items, total };
     });

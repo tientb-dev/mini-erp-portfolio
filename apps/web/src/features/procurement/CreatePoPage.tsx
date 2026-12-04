@@ -16,9 +16,10 @@ import { defaultOwnerOrgUnit, OwnerOrgUnitField, useMe } from '../identity';
 import { AddPoItemsDialog } from './AddPoItemsDialog';
 import { trimDecimal } from '../../shared/utils/format';
 import { NEEDS_KEY, needColumns, PurchaseNeed } from './purchase-needs';
+import { ChangeProduct, PendingProductChange, productChangeInput } from './ChangeProduct';
 
 export interface CreatePoState { supplierId: number; supplierName: string; lines: PurchaseNeed[] }
-type Line = PurchaseNeed & { orderQuantity: string };
+type Line = PurchaseNeed & { orderQuantity: string; pendingProduct?: PendingProductChange };
 
 /**
  * PO3 Tạo PO from the needs list (po0-ba-specification §2–§3): one supplier, one currency, quantity defaulting to the
@@ -45,7 +46,7 @@ function CreatePoForm({ initial }: { initial: CreatePoState }) {
   const save = useMutation({
     mutationFn: () => api<{ id: number }>('/purchase-orders', { method: 'POST', body: JSON.stringify({
       supplierId: initial.supplierId, ownerOrgUnitId: ownerId, expectedDeliveryDate: expected || undefined, description: description || undefined,
-      lines: lines.map(line => ({ sourceLineId: line.id, quantity: Number(line.orderQuantity) })),
+      lines: lines.map(line => ({ sourceLineId: line.id, quantity: Number(line.orderQuantity), productChange: productChangeInput(line.pendingProduct) })),
     }) }),
     onSuccess: ({ id }) => {
       void qc.invalidateQueries({ queryKey: NEEDS_KEY });
@@ -73,13 +74,20 @@ function CreatePoForm({ initial }: { initial: CreatePoState }) {
         <ActionButton action="add" variant="outlined" onClick={() => setAdding(true)}>{t('needs.addItems')}</ActionButton>
       </Stack>
       <DataTable rows={lines} hideFooter disableColumnSorting columns={[
-        ...(needColumns(t, i18n.language) as GridColDef<Line>[]).filter(column => !['currencyCode', 'requiredDate', 'requirementDescription'].includes(column.field)),
+        ...(needColumns(t, i18n.language) as GridColDef<Line>[]).filter(column => !['currencyCode', 'requiredDate', 'requirementDescription'].includes(column.field))
+          .map(column => column.field === 'partNumber' || column.field === 'productName' ? { ...column,
+            valueGetter: (_: unknown, row: Line) => (column.field === 'partNumber' ? row.pendingProduct?.code : row.pendingProduct?.name) ?? row[column.field as 'partNumber' | 'productName'],
+          } : column),
         { field: 'orderQuantity', headerName: t('needs.orderQuantity'), width: 140, sortable: false,
           renderCell: ({ row }) => <DocumentNumericInput value={row.orderQuantity} precision={3} alignRight inputLabel={t('needs.orderQuantity')}
             error={invalid(row)} onChange={value => setQty(row.id, value)} /> },
-        { field: 'actions', headerName: '', width: 56, sortable: false,
-          renderCell: ({ row }) => <Tooltip title={t('needs.removeLine')}><IconButton size="small" aria-label={t('needs.removeLine')}
-            onClick={() => setLines(rows => rows.filter(line => line.id !== row.id))}><DeleteOutlined fontSize="small" /></IconButton></Tooltip> },
+        { field: 'actions', headerName: '', width: 218, sortable: false,
+          renderCell: ({ row }) => <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <ChangeProduct line={row} pending={row.pendingProduct} onChange={pendingProduct =>
+              setLines(rows => rows.map(line => line.id === row.id ? { ...line, pendingProduct } : line))} />
+            <Tooltip title={t('needs.removeLine')}><IconButton size="small" aria-label={t('needs.removeLine')}
+              onClick={() => setLines(rows => rows.filter(line => line.id !== row.id))}><DeleteOutlined fontSize="small" /></IconButton></Tooltip>
+          </Stack> },
       ]} />
       {adding && <AddPoItemsDialog supplierId={initial.supplierId} currencyId={currencyId} excluded={lines.map(line => line.id)}
         onClose={() => setAdding(false)} onConfirm={rows => { setAdding(false); setLines(previous => [...previous, ...rows.map(withRemaining)]); }} />}

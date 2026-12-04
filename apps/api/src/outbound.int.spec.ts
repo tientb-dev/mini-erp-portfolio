@@ -791,10 +791,86 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await create(prGirBody(sc, foreign, 0, 1))).body.code).toBe('PR_LINE_NOT_IN_CONTRACT');
     expect((await create({ ...prGirBody(sc, pr, 0, 1), lines: [{ purchaseRequisitionLineId: pr.cableLine, quantity: 1 }, { purchaseRequisitionLineId: pr.cableLine, quantity: 1 }] })).body.code)
       .toBe('DUPLICATE_SOURCE_LINE');
-    expect((await create({ ...prGirBody(sc, pr, 0, 1), lines: [{ purchaseRequisitionLineId: pr.cableLine, productId: router, quantity: 1 }] })).status)
-      .toBe(400); // product and HĐ line are not inputs any more (OA6.3b)
+    expect((await create({ ...prGirBody(sc, pr, 0, 1), lines: [{ purchaseRequisitionLineId: pr.cableLine, productId: router, quantity: 1 }] })
+      .expect(422)).body.code).toBe('GIR_LINE_PRODUCT_INVALID');
     expect((await create({ issueType: 'SALES_CONTRACT', salesContractId: sc.id, warehouseId: hcm, lines: [{ salesContractLineId: sc.cableLine, productId: cable, quantity: 1 }] })).status)
       .toBe(400);
+  });
+
+  it('PO5 receives and issues 7 A and 3 B under one PR line and one quota', async () => {
+    const sc = await contract(10, 10);
+    const proc = app.get(ProcurementService);
+    const inbound = app.get(InboundService);
+    const [{ id: temporaryProductId }] = await ds.query(
+      "INSERT INTO temporary_products (code, name) VALUES ('PO5-MIX', 'Temporary mixed') RETURNING id");
+    const pr = await proc.createPurchaseRequisition(pmUser, sc.id, [{ ...prFixturePrice,
+      temporaryProductId, brandId: 1, unitOfMeasureId: pcs, salesContractLineId: sc.cableLine, quantity: 10,
+    }], undefined, undefined, undefined, prFixtureHeader);
+    await proc.submitPr(pr.id, pmUser, await prSubmission(ds, pr.id, 'PM'));
+    for (const [username, action] of [['pm-head', 'approve'], ['purchaser', 'receive']] as const) {
+      const [{ id }] = await ds.query('SELECT id FROM users WHERE username = $1', [username]);
+      await proc.actOnPr(pr.id, (await app.get(IdentityService).loadCurrentUser(id))!, action, await prContext(ds, pr.id));
+    }
+    const [{ id: prLine }] = await ds.query('SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1', [pr.id]);
+    const plain = await proc.createPurchaseOrder(pmUser, prFixturePrice.supplierId, [{ sourceLineId: prLine, quantity: 4 }]);
+    await completePoAs(app, ds, plain.id, pmUser, salesUser);
+    const mapped = await proc.createPurchaseOrder(pmUser, prFixturePrice.supplierId, [{ sourceLineId: prLine, quantity: 3,
+      productChange: { fromProductId: null, productId: cable, reason: 'Official cable' },
+    }]);
+    const replaced = await proc.createPurchaseOrder(pmUser, prFixturePrice.supplierId, [{ sourceLineId: prLine, quantity: 3,
+      productChange: { fromProductId: cable, productId: router, reason: 'Agreed substitute' },
+    }]);
+    await completePoAs(app, ds, mapped.id, pmUser, salesUser);
+    await completePoAs(app, ds, replaced.id, pmUser, salesUser);
+    await ds.query("UPDATE products SET name = 'Master rename fixture' WHERE id = $1", [router]);
+    expect((await get(pm, `/purchase-orders/${replaced.id}`)).lines[0].productName).toBe('Router');
+    await ds.query("UPDATE products SET name = 'Router' WHERE id = $1", [router]);
+    const serials: number[] = [];
+    for (const [po, product, quantity] of [[plain, cable, 4], [mapped, cable, 3], [replaced, router, 3]] as const) {
+      const [{ id }] = await ds.query('SELECT id FROM purchase_order_lines WHERE purchase_order_id = $1', [po.id]);
+      const grr = await inbound.createGrr(pmUser, po.id, hcm, [{ sourceLineId: id, quantity }]);
+      expect((await get(pm, `/goods-receipt-requests/${grr.id}`)).lines[0].productId).toBe(product);
+      await inbound.submitGrr(grr.id, pmUser, salesId);
+      await inbound.approveGrr(grr.id, salesUser);
+      const gr = await inbound.createGr(pmUser, grr.id);
+      const details: { id: number }[] = await ds.query(`SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l
+        ON l.id = d.goods_receipt_line_id WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`, [gr.id, product]);
+      if (product === router) {
+        await inbound.updateGrDetails(gr.id, pmUser, 1, details.map(detail => ({ id: detail.id, serialNumber: `PO5-${++snSeq}` })));
+        serials.push(...details.map(detail => detail.id));
+      }
+      await inbound.submitGr(gr.id, pmUser, salesId);
+      await inbound.approveGr(gr.id, salesUser);
+    }
+    const options = await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`);
+    expect(options).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: prLine, productId: cable, remainingQuantity: 10 }),
+      expect.objectContaining({ id: prLine, productId: router, remainingQuantity: 10 }),
+    ]));
+    const requestLines = [{ purchaseRequisitionLineId: prLine, productId: cable, quantity: 7 },
+      { purchaseRequisitionLineId: prLine, productId: router, quantity: 3 }];
+    const gir = (await post(pm, '/goods-issue-requests', { salesContractId: sc.id, warehouseId: hcm, lines: requestLines }).expect(201)).body;
+    const extra = (await post(pm, '/goods-issue-requests', { salesContractId: sc.id, warehouseId: hcm, lines: [{ ...requestLines[1], quantity: 1 }] }).expect(201)).body;
+    await post(pm, `/goods-issue-requests/${gir.id}/submit`, { approverId: salesId }).expect(204);
+    expect((await post(pm, `/goods-issue-requests/${extra.id}/submit`, { approverId: salesId }).expect(422)).body.code).toBe('PR_LINE_QUOTA_EXCEEDED');
+    await post(sales, `/goods-issue-requests/${gir.id}/approve`).expect(204);
+    const [a, b] = (await get(pm, `/goods-issue-requests/${gir.id}`)).lines;
+    expect([a.receivedQuantity, b.receivedQuantity]).toEqual([7, 3]);
+    expect((await get(pm, `/goods-issue-request-lines/${b.id}/available-serials`))
+      .map((serial: { goodsReceiptDetailId: number }) => serial.goodsReceiptDetailId)).toEqual(serials);
+    expect(await get(pm, `/goods-issue-request-lines/${a.id}/available-serials`)).toEqual([]);
+    const [{ id: wrongLot }] = await ds.query('SELECT id FROM inventory_lots WHERE purchase_requisition_line_id = $1 AND product_id = $2', [prLine, router]);
+    await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [
+      { goodsIssueRequestLineId: a.id, quantity: 1, lots: [{ inventoryLotId: wrongLot, quantity: 1 }] },
+    ] }).expect(409);
+    const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [
+      { goodsIssueRequestLineId: a.id, quantity: 7 },
+      { goodsIssueRequestLineId: b.id, quantity: 3, goodsReceiptDetailIds: serials },
+    ] }).expect(201)).body;
+    await post(pm, `/goods-issues/${gi.id}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issues/${gi.id}/approve`).expect(204);
+    expect(await ds.query('SELECT product_id, quantity::int FROM goods_issue_lines WHERE goods_issue_id = $1 ORDER BY id', [gi.id]))
+      .toEqual([{ product_id: cable, quantity: 7 }, { product_id: router, quantity: 3 }]);
   });
 
   it('GI of an A GIR allocates only lots of its own HĐ even when an older lot of another HĐ exists (C74)', async () => {
@@ -897,7 +973,8 @@ describe('Outbound: GIR → GI (integration)', () => {
       // What a valid recall of gr1 leaves behind (03 §2.2, IM25): status back to DRAFT with approved_at cleared, PO progress reversed.
       await m.query(`UPDATE goods_receipts SET approval_status = 'DRAFT', approved_at = NULL WHERE id = $1`, [gr1]);
       await ProcurementFacade.applyReceipt(m, [{ purchaseOrderLineId: po1.poLine, quantity: '5' }], -1);
-      const out = { first: (await InboundFacade.firstReceipts(m, [prLine])).get(prLine), received: (await ProcurementFacade.receivedByPrLine(m, [prLine])).get(prLine) };
+      const receipt = (await InboundFacade.receiptsByActualProduct(m, [prLine])).get(`${prLine}:${cable}`);
+      const out = { first: receipt?.first, received: receipt?.quantity };
       throw Object.assign(new Error('rollback'), { out });
     }).catch((e: Error & { out?: unknown }) => { if (e.message !== 'rollback') throw e; return e.out as { first?: { goodsReceiptId: number }; received?: number }; });
     expect(result.first?.goodsReceiptId).toBe(gr2);

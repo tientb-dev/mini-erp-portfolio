@@ -9,7 +9,8 @@ import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-cont
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
 import * as poWorkflow from './po-workflow';
-import { PO_LINE_PRODUCT_JOINS } from './po-line-product';
+import { lockProductSources, PO_LINE_PRODUCT_JOINS, PO_PRODUCT_BRAND, PO_PRODUCT_CODE, PO_PRODUCT_HISTORY_JOIN, PO_PRODUCT_ID,
+  PO_PRODUCT_NAME, PO_PRODUCT_REASON, PO_PRODUCT_UOM, releaseUnusedMappings, saveProductChange } from './po-line-product';
 import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
 import { assignedUsers } from '../workflow/assigned-users';
 import { CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
@@ -76,7 +77,12 @@ export type PrCreateSelection = prWorkflow.PrSelection & PrCommercialHeader & { 
 /** A PR line as seen by a GIR (A/C): its PR, HĐ, category and approved PO coverage. */
 export interface PrLineForIssue {
   id: number; category: LineCategory;
-  salesContractLineId: number | null; productId: number; quantity: number; poDone: boolean;
+  salesContractLineId: number | null; originalProductId: number | null; quantity: number; poDone: boolean;
+}
+
+interface PoReceiptProduct {
+  id: number; prLineId: number; prNumber: string; uomId: number; productId: number | null;
+  partNumber: string; productName: string; productChangeReason: string | null; uom: string; quantity: string;
 }
 
 function assertPrLines(lines: PrLineInput[]) {
@@ -129,6 +135,27 @@ const prPoDone = (alias: string) => `${alias}.approval_status = 'DONE' AND NOT E
  * Facade for Inbound (ADR-0003): Inbound calls Procurement, never the reverse. Runs inside the caller's transaction.
  */
 export class ProcurementFacade {
+  static lockProductSources = lockProductSources;
+  static releaseUnusedMappings = releaseUnusedMappings;
+  static saveProductChange = saveProductChange;
+
+  static async poProductsForReceipt(m: EntityManager, poId: number, lock = false): Promise<PoReceiptProduct[]> {
+    if (lock) {
+      const sources: { id: number }[] = await m.query(
+        'SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [poId]);
+      await lockProductSources(m, sources.map(source => source.id));
+    }
+    return m.query(`SELECT l.id, prl.id AS "prLineId", pr.document_number AS "prNumber",
+       l.unit_of_measure_id AS "uomId", ${PO_PRODUCT_ID} AS "productId", ${PO_PRODUCT_CODE} AS "partNumber",
+       ${PO_PRODUCT_NAME} AS "productName", ${PO_PRODUCT_UOM} AS uom, ${PO_PRODUCT_REASON} AS "productChangeReason",
+       l.quantity
+      FROM purchase_order_lines l JOIN purchase_orders d ON d.id = l.purchase_order_id
+      JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+      JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+      JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+      ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
+      WHERE d.id = $1 AND d.approval_status = 'DONE' ORDER BY l.id`, [poId]);
+  }
   static async readableLines(m: EntityManager, scope: DataScope, ids: number[]): Promise<Set<number>> {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!ids.length || !filter) return new Set();
@@ -171,25 +198,27 @@ export class ProcurementFacade {
     const sorted = [...new Set(ids)].sort((a, b) => a - b);
     await m.query(`SELECT id FROM purchase_requisition_lines WHERE id = ANY($1) ORDER BY id FOR UPDATE`, [sorted]);
     const rows: PrLineForIssue[] = await m.query(
-      `SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "productId", l.quantity::float AS quantity,
+      `SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "originalProductId", l.quantity::float AS quantity,
               ${prPoDone('pr')} AS "poDone"
-         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1) AND l.product_id IS NOT NULL`,
+         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)`,
       [sorted],
     );
     return new Map(rows.map((r) => [r.id, r]));
   }
 
-  /**
-   * Received quantity per PR line: Σ received_quantity of its PO lines — the PO receipt progress maintained by Inbound
-   * (APPROVED GRs only, reversed on recall), so several POs and GRs add up once each.
-   */
-  static async receivedByPrLine(m: EntityManager, purchaseRequisitionLineIds: number[]): Promise<Map<number, number>> {
-    const rows: { id: number; received: string }[] = await m.query(
-      `SELECT purchase_requisition_line_id AS id, SUM(received_quantity) AS received FROM purchase_order_lines
-        WHERE purchase_requisition_line_id = ANY($1) GROUP BY purchase_requisition_line_id`,
-      [purchaseRequisitionLineIds],
-    );
-    return new Map(rows.map((r) => [r.id, Number(r.received)]));
+  static async doneProductsForIssue(m: EntityManager, ids: number[]) {
+    const rows: { prLineId: number; productId: number }[] = await m.query(`
+      SELECT DISTINCT prl.id AS "prLineId", p.id AS "productId"
+        FROM purchase_order_lines l JOIN purchase_orders d ON d.id = l.purchase_order_id
+        JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+        ${PO_LINE_PRODUCT_JOINS}
+       WHERE prl.id = ANY($1) AND d.approval_status = 'DONE' AND p.id IS NOT NULL`, [ids]);
+    const products = new Map<number, number[]>();
+    for (const row of rows) {
+      if (!products.has(row.prLineId)) products.set(row.prLineId, []);
+      products.get(row.prLineId)!.push(row.productId);
+    }
+    return products;
   }
 
   /** Distinct purposes of the PRs of these PR lines (C inherits them as a reference, CT9). */
@@ -207,7 +236,7 @@ export class ProcurementFacade {
   static peekLines(m: EntityManager, prLineIds: number[]): Promise<{ id: number; salesContractId: number; salesContractLineId: number | null }[]> {
     return m.query(
       `SELECT l.id, pr.sales_contract_id AS "salesContractId", l.sales_contract_line_id AS "salesContractLineId"
-         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1) AND l.product_id IS NOT NULL`,
+         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)`,
       [prLineIds],
     );
   }
@@ -217,15 +246,22 @@ export class ProcurementFacade {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!filter) return [];
     return m.query(
-      `SELECT l.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, l.sales_contract_line_id AS "salesContractLineId",
-              l.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, l.quantity,
-              COALESCE((SELECT SUM(pol.received_quantity) FROM purchase_order_lines pol WHERE pol.purchase_requisition_line_id = l.id), 0) AS "receivedQuantity"
+      `SELECT prl.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
+              actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, prl.quantity,
+              actual.received AS "receivedQuantity"
          FROM ${PR_SOURCE.from}
-         JOIN purchase_requisition_lines l ON l.purchase_requisition_id = d.id
-         JOIN products p ON p.id = l.product_id
-         JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+         JOIN purchase_requisition_lines prl ON prl.purchase_requisition_id = d.id
+         JOIN LATERAL (
+           SELECT p.id AS product_id, SUM(l.received_quantity) AS received
+             FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id
+             ${PO_LINE_PRODUCT_JOINS}
+            WHERE l.purchase_requisition_line_id = prl.id AND po.approval_status = 'DONE' AND p.id IS NOT NULL
+            GROUP BY p.id
+         ) actual ON true
+         JOIN products p ON p.id = actual.product_id
+         JOIN units_of_measure u ON u.id = prl.unit_of_measure_id
         WHERE d.sales_contract_id = $1 AND ${prPoDone('d')} AND ${filter.sql}
-        ORDER BY d.id, l.id`,
+        ORDER BY d.id, prl.id, actual.product_id`,
       [salesContractId, ...filter.params],
     ) as Promise<{ id: number; purchaseRequisitionId: number; prNumber: string; category: LineCategory; salesContractLineId: number | null;
       productId: number; partNumber: string; productName: string; uom: string; quantity: string; receivedQuantity: string }[]>;
@@ -520,6 +556,7 @@ export class ProcurementService {
       [number, supplierId, owner, user.id, currency.currencyId, currency.currencyCode, currency.decimalPlaces]);
       await savePoHeader(m, po.id, header);
       for (const l of lines) await writePoLine(m, po.id, l, sources.get(l.sourceLineId)!);
+      await this.changePoProducts(m, po.id, user.id, lines);
       await assertPoPrices(m, po.id);
       await assertAllocation(m, ids);
       return { id: po.id as number, documentNumber: number };
@@ -555,17 +592,31 @@ export class ProcurementService {
       const ids = resolved.map(line => line.sourceLineId);
       wf.assertUniqueSourceLines(ids);
       await ProcurementFacade.lockSourceLines(m, resolved.filter(line => !line.id).map(line => line.sourceLineId));
-      const sources = await lockPoSources(m, ids);
+      const affectedIds = [...new Set([...ids, ...kept.values()])];
+      const sources = await lockPoSources(m, affectedIds);
       const added = resolved.filter(line => !line.id).map(line => sources.get(line.sourceLineId)!);
       if (added.length) { poCurrency(added, current.currency_id); assertPoSupplier(added, current.supplier_id); }
       await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, resolved.flatMap((l) => (l.id ? [l.id] : [])));
       await savePoHeader(m, id, header);
       for (const l of resolved) await writePoLine(m, id, l, sources.get(l.sourceLineId)!);
+      await this.changePoProducts(m, id, user.id, resolved);
+      await releaseUnusedMappings(m, affectedIds);
       await this.checkPoSources(m, id);
       await assertPoPrices(m, id);
       await assertAllocation(m, ids);
       await wf.markEdited(m, 'PO', id, user.id);
     });
+  }
+
+  private async changePoProducts(m: EntityManager, id: number, userId: number, lines: PoLineInput[]) {
+    for (const line of lines.filter(item => item.productChange).sort((a, b) => a.sourceLineId - b.sourceLineId)) {
+      const [before] = await m.query(`SELECT l.id, l.unit_of_measure_id AS "uomId", p.id AS "productId",
+          COALESCE(p.part_number, prl.snapshot_code) AS "partNumber"
+        FROM purchase_order_lines l JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+        ${PO_LINE_PRODUCT_JOINS} WHERE l.purchase_order_id = $1 AND prl.id = $2`, [id, line.sourceLineId]);
+      await saveProductChange(m, { type: 'PO', id, lineId: before.id, prLineId: line.sourceLineId,
+        uomId: before.uomId, userId, before: { productId: before.productId, partNumber: before.partNumber } }, line.productChange!);
+    }
   }
 
   /** Workflow recheck of Σ allocation ≤ PR line (spec §3), PR lines locked in id order like every PO save. */
@@ -691,7 +742,12 @@ export class ProcurementService {
       await this.assertCanActOnPo(m, user, id, action === 'approve' || action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
       const doc = await poWorkflow.lock(m, id);
       if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
+      const sourceIds = action === 'cancel' || action === 'confirm'
+        ? (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [id]))
+          .map((line: { id: number }) => line.id) : [];
+      if (sourceIds.length) await lockProductSources(m, sourceIds);
       await poWorkflow.decide(m, doc, user, action, reason, context, () => this.poHasChildren(m, id));
+      if (action === 'cancel') await releaseUnusedMappings(m, sourceIds);
     });
   }
 
@@ -1106,6 +1162,7 @@ export class ProcurementService {
       const rows = await m.query(
         `SELECT * FROM (
            SELECT l.id, d.id AS "prId", d.document_number AS "prNumber",
+                  p.id AS "productId", l.unit_of_measure_id AS "uomId",
                   CASE WHEN COALESCE(l.product_id, map.product_id) IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "itemType",
                   COALESCE(p.part_number, l.snapshot_code) AS "partNumber", COALESCE(p.name, l.snapshot_name) AS "productName",
                   l.requirement_description AS "requirementDescription", COALESCE(b.name, l.brand_name) AS "brandName",
@@ -1205,12 +1262,11 @@ export class ProcurementService {
       );
       const lines = await m.query(
         `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref",
-                CASE WHEN p.id IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
-                p.id AS "productId",
-                CASE WHEN l.replacement_product_id IS NOT NULL THEN l.replacement_reason
-                     WHEN prl.product_id IS NULL THEN mapping.reason END AS "productChangeReason",
-                COALESCE(p.part_number, prl.snapshot_code) AS "partNumber", COALESCE(p.name, prl.snapshot_name) AS "productName",
-                u.code AS uom, l.order_description AS "orderDescription", l.quantity,
+                CASE WHEN ${PO_PRODUCT_ID} IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
+                ${PO_PRODUCT_ID} AS "productId", ${PO_PRODUCT_REASON} AS "productChangeReason",
+                ${PO_PRODUCT_CODE} AS "partNumber", ${PO_PRODUCT_NAME} AS "productName",
+                ${PO_PRODUCT_BRAND} AS "brandName",
+                ${PO_PRODUCT_UOM} AS uom, l.unit_of_measure_id AS "uomId", l.order_description AS "orderDescription", l.quantity,
                 prl.quantity - ${allocatedQuantitySql('prl.id')} + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
                 trim_scale(prl.unit_price) AS "approvedUnitPrice", trim_scale(l.unit_price) AS "unitPrice",
                 l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
@@ -1220,7 +1276,8 @@ export class ProcurementService {
            JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           ${PO_LINE_PRODUCT_JOINS}
+           ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
+           LEFT JOIN brands brand ON brand.id = CASE WHEN p.id IS NULL THEN prl.brand_id ELSE p.brand_id END
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
            ${PO_AMOUNTS}
           WHERE l.purchase_order_id = $1 ORDER BY l.id`,

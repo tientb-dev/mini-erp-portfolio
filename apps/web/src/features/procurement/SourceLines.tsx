@@ -2,8 +2,19 @@ import { useTranslation } from 'react-i18next';
 import { Stack, TextField, Typography } from '@mui/material';
 import { num } from '../../shared/utils/format';
 import { DocDetail } from './types';
+import { ChangeProduct, PendingProductChange, ProductLine, productChangeInput } from './ChangeProduct';
 
-export interface SourceLine { id: number; partNumber: string; productName: string; uom: string; quantity: string; remaining: string; prNumber: string | null; salesContractNumber?: string | null }
+export interface SourceLine extends ProductLine { id: number; uom: string; quantity: string; remaining: string; prNumber: string | null; salesContractNumber?: string | null }
+
+export function editableSourceLines(listed: SourceLine[], edit?: DocDetail) {
+  const rows = new Map(listed.map(line => [line.id, line]));
+  for (const line of edit?.lines ?? []) {
+    const key = line.sourceLineId ?? -line.id;
+    const source = rows.get(key);
+    rows.set(key, { ...source, ...line, id: key, prNumber: line.ref, remaining: line.availableQuantity ?? source?.remaining ?? line.quantity });
+  }
+  return [...rows.values()];
+}
 
 /** Quantity input bounded by what the source line still allows. */
 function QtyField({ value, max, onChange, label }: { value: string; max: number; onChange: (v: string) => void; label: string }) {
@@ -16,45 +27,45 @@ function QtyField({ value, max, onChange, label }: { value: string; max: number;
 }
 
 /** Lines of a source document with a quantity per line, prefilled with the remaining quantity. */
-export function SourceLinesPicker({ lines, qty, setQty }: { lines: SourceLine[]; qty: Record<number, string>; setQty: (q: Record<number, string>) => void }) {
+export function SourceLinesPicker({ lines, qty, setQty, changes, onChangeProduct, temporaryOnly }: {
+  lines: SourceLine[]; qty: Record<number, string>; setQty: (q: Record<number, string>) => void;
+  changes?: Record<number, PendingProductChange | undefined>; onChangeProduct?: (id: number, change?: PendingProductChange) => void; temporaryOnly?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <>
       {lines.map((l) => (
         <Stack key={l.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider', alignItems: { sm: 'center' } }}>
           <Stack sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.partNumber}: {l.productName}</Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>{changes?.[l.id]?.code ?? l.partNumber}: {changes?.[l.id]?.name ?? l.productName}</Typography>
+            {(changes?.[l.id]?.reason ?? l.productChangeReason) && <Typography variant="body2">{changes?.[l.id]?.reason ?? l.productChangeReason}</Typography>}
             <Typography variant="body2" color="text.secondary">
               {[l.prNumber, l.salesContractNumber].filter(Boolean).join(', ')}. {t('doc.remaining', { remaining: num(l.remaining), uom: l.uom })}
             </Typography>
           </Stack>
-          <QtyField label={t('gr.quantity')} value={qty[l.id] ?? ''} max={num(l.remaining)} onChange={(v) => setQty({ ...qty, [l.id]: v })} />
+          {onChangeProduct && num(qty[l.id]) > 0 && (!temporaryOnly || l.productId === null) &&
+            <ChangeProduct line={l} pending={changes?.[l.id]} onChange={change => onChangeProduct(l.id, change)} />}
+          <QtyField label={l.id < 0 ? `${l.partNumber}: ${l.productName} · ${t('gr.quantity')}` : t('gr.quantity')}
+            value={qty[l.id] ?? ''} max={num(l.remaining)} onChange={(v) => setQty({ ...qty, [l.id]: v })} />
         </Stack>
       ))}
     </>
   );
 }
 
+export function editableSourceInput(lines: SourceLine[], qty: Record<number, string>, edit: DocDetail | undefined,
+  changes: Record<number, PendingProductChange | undefined>) {
+  const saved = new Map(edit?.lines.map(line => [line.sourceLineId ?? -line.id, line.id]));
+  return pickedLines(lines, qty).map(({ sourceLineId, quantity }) => ({
+    sourceLineId: sourceLineId > 0 ? sourceLineId : undefined, id: saved.get(sourceLineId), quantity,
+    productChange: productChangeInput(changes[sourceLineId]),
+  }));
+}
+
 export const pickedLines = (lines: SourceLine[] | undefined, qty: Record<number, string>) =>
   (lines ?? []).filter((l) => num(qty[l.id] ?? 0) > 0).map((l) => ({ sourceLineId: l.id, quantity: num(qty[l.id]) }));
 export const withinRemaining = (lines: SourceLine[] | undefined, qty: Record<number, string>) => (lines ?? []).every((l) => num(qty[l.id] ?? 0) <= num(l.remaining));
 
-/** Adds existing line ids when editing; edit lines whose source is no longer listed (nothing left) are kept unchanged. */
-export function withEditLines(picked: { sourceLineId: number; quantity: number }[], edit: DocDetail | undefined, listed: SourceLine[] | undefined, qty: Record<number, string> = {}) {
-  if (!edit) return picked;
-  const ids = new Map(edit.lines.map((l) => [l.sourceLineId, l.id]));
-  const shown = new Set((listed ?? []).map((l) => l.id));
-  return [
-    ...picked.map((p) => ({ ...p, id: ids.get(p.sourceLineId) })),
-    ...edit.lines.flatMap<{ id: number; sourceLineId?: number; quantity: number }>(line => {
-      if (line.sourceLineId != null) {
-        return shown.has(line.sourceLineId) ? [] : [{ id: line.id, sourceLineId: line.sourceLineId, quantity: num(line.quantity) }];
-      }
-      const quantity = num(qty[-line.id] ?? line.quantity);
-      return quantity > 0 ? [{ id: line.id, sourceLineId: undefined, quantity }] : [];
-    }),
-  ];
-}
 export const editQty = (edit?: DocDetail) => Object.fromEntries((edit?.lines ?? []).map((l) => [l.sourceLineId ?? -l.id, String(num(l.quantity))]));
 
 export function EditHint({ edit, hint }: { edit?: DocDetail; hint: string }) {

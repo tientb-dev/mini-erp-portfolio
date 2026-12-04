@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Pa
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
-import { SourceLineDto } from "../../common/dto";
+import { ProductChangeDto, SourceLineDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { ProcurementService, PR_SORT } from './procurement.service';
 import { PrRoute } from './pr-candidates';
@@ -34,6 +34,8 @@ class PrListQuery {
   @IsOptional() @Type(() => Number) @IsIn([25,50,100]) size?: number;
 }
 class PickerQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) unitOfMeasureId?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) excludeProductId?: number;
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) brandId?: number;
   @IsOptional() @IsIn(['code','name','brand','uom','description']) sort?: string;
@@ -142,6 +144,7 @@ class PoHeaderDto {
 }
 /** PO line: price, tax and order description default from the PR line on a new line, unchanged on a retained one when omitted. */
 class PoLineDto extends SourceLineDto {
+  @ApiPropertyOptional({ type: ProductChangeDto }) @IsOptional() @ValidateNested() @Type(() => ProductChangeDto) productChange?: ProductChangeDto;
   @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() unitPrice?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() taxRateId?: number;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
@@ -170,6 +173,7 @@ class UpdatePrDto extends PrDraftSelection {
   @ApiPropertyOptional({ type: DossierUpdate }) @IsOptional() @ValidateNested() @Type(() => DossierUpdate) dossier?: DossierUpdate;
 }
 class UpdatePoLineDto {
+  @ApiPropertyOptional({ type: ProductChangeDto }) @IsOptional() @ValidateNested() @Type(() => ProductChangeDto) productChange?: ProductChangeDto;
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() id?: number;
   @ApiPropertyOptional({ description: 'Required for a new PO line; optional on a retained line' })
   @ValidateIf((line: UpdatePoLineDto) => line.id === undefined || line.sourceLineId !== undefined)

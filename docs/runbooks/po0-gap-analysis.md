@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -161,7 +161,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | UI refinement | Common `SupplierPicker` chỉ còn chế độ chọn một (radio). Chỉ định NCC: picker → Confirm (560px) → Action Result, thất bại giữ lựa chọn. Toolbar căn phải (icon mở/thu gọn + *Chỉ định NCC* outlined); *Tạo PO* contained. Bỏ checkbox header grid. Common Back về PO List, menu PO active. Popup *Thêm hàng* cao gần toàn màn hình. Sửa PO đã lưu không kiểm tra lại NCC dòng cũ (đã có từ PO3, thêm test) |
 | UI polish (BA duyệt) | Tiêu đề nhóm nền trắng, tên NCC semibold, số dòng regular `text.secondary`; checkbox nhóm thẳng cột checkbox dòng; nút mở/thu gọn nhóm bên phải sau *Tạo PO* (đóng: ChevronDown, mở: ChevronUp, có tooltip); khoảng cách nhóm 16px; cân lại độ rộng cột; câu hỏi xác nhận chỉ định NCC tự nhiên. **PO3 CLOSED**, sẵn sàng PO4 |
 
-## 5c. PO4 — Workflow (chờ BA review)
+## 5c. PO4 — Workflow (CLOSED)
 
 | Hạng mục | Kết quả |
 |---|---|
@@ -219,8 +219,8 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO1** Schema & Authorization | Migration, Master Data, permission, Scope Engine PO, owner unit | — | **CLOSED** |
 | **PO2** Phân bổ SL & giá | §5 | PO1 | **CLOSED** |
 | **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **CLOSED** (§5b) |
-| **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **Chờ BA review** (§5c) |
-| **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | Đang triển khai |
+| **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
+| **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | Chờ BA review |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |
 | **PO7** Tài liệu & nghiệm thu | 02/03/04, ADR mới, full regression, Clean Reset một lần, PR merge | PO1–PO6 | |
 
@@ -229,8 +229,10 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
 Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp vụ dùng scope và eligibility dự kiến. Luồng nhập kho từ PO yêu cầu PO `DONE` và trả `PO_SOURCE_NOT_DONE` khi điều kiện này không đạt.
-### Tiến độ PO5
+### PO5 — Mã hàng và tích hợp kho
 
-- API chi tiết PO đọc mã theo thứ tự override dòng PO → mã chính gốc PR → mapping dòng PR → mã tạm gốc, kèm lý do khi có thay đổi. Khi xác nhận PO, sự kiện `CONFIRM_ORDER` lưu snapshot mã/tên/hãng/ĐVT theo dòng trong cùng transaction.
-- Quy tắc đích CT10 đã ghi trong Business Rules. Luồng ghi mapping/override, khóa và giải phóng mapping, tích hợp kho, Common Change Product và kiểm thử nghiệp vụ PO5 còn mở.
-- BA Specification §5.1 quy định khóa khi còn ràng buộc. Chờ BA chốt thời điểm mapping hết hiệu lực sau khi ràng buộc cuối cùng kết thúc.
+- API PO xác định mã theo thứ tự override dòng PO → mã chính gốc PR → mapping dòng PR → mã tạm gốc. API đọc snapshot lịch sử của PO đã xác nhận hoặc đã hủy. PO `DONE` có snapshot mã tạm được hưởng mapping hợp lệ, với mã và mô tả hàng chụp tại lúc xác định mapping.
+- Mapping dùng chung khóa theo dòng PR, được giải phóng trong transaction bỏ ràng buộc cuối cùng. Lý do và dữ liệu trước/sau nằm trong lịch sử chứng từ. Common Product Picker và `FormDialog` giữ thay đổi cục bộ đến khi lưu PO/ĐNNK.
+- ĐNNK lưu mã thực tế và snapshot của dòng, cho phép mã tạm ở Nháp và chặn gửi duyệt đến khi xác định mã chính cùng ĐVT. PNK và lô kế thừa mã từ ĐNNK và giữ chuỗi truy xuất PO/PR. ĐNXK hỗ trợ nhiều mã trên một dòng PR theo CT10 với hạn mức chung. PXK chọn lô/SN theo mã, kho và dòng PR.
+- Migration `1735171200000` bổ sung snapshot mapping và ĐNNK, đổi khóa duy nhất ĐNXK theo (chứng từ, dòng PR, mã hàng). Kiến trúc đích dùng snapshot bắt buộc cho dòng ĐNNK. Kiểm chứng qua PostgreSQL Test theo OA7.
+- Kiểm chứng PO5 gồm 108 test API tích hợp, 29 test web, build API/web và `git diff --check`. Đã chạy kịch bản PR 10 → PO 7 A + 3 B → nhập/xuất kho, kiểm tra hạn mức dùng chung và lô/SN theo mã. Chromium kiểm tra thao tác đổi mã PO/ĐNNK ở 1366×768 và 1920×1080. Ảnh trước/sau ở `docs/screenshots/po5/`.

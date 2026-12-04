@@ -22,7 +22,9 @@ const defaults = (): Filters => ({ q: '', brand: '', page: { page: 0, pageSize: 
 const keyOf = (source: Source, id: number) => source + ':' + id;
 
 /** Multi-select by default (PR). `single`: one item, picking another replaces it and there is no page checkbox (HĐ quick fill). */
-export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => void; onConfirm: (items: PickerProduct[]) => void; single?: boolean }) {
+export function ProductPicker({ onClose, onConfirm, single, unitOfMeasureId, excludeProductId }: {
+  onClose: () => void; onConfirm: (items: PickerProduct[]) => void; single?: boolean; unitOfMeasureId?: number; excludeProductId?: number;
+}) {
   const { t } = useTranslation();
   const [source, setSource] = useState<Source>('main');
   const [filters, setFilters] = useState({ main: defaults(), temporary: defaults() });
@@ -32,6 +34,8 @@ export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => v
   const params = new URLSearchParams({ q, page: String(f.page.page + 1), size: String(f.page.pageSize),
     sort: f.sort[0]?.field ?? 'code', direction: f.sort[0]?.sort ?? 'asc' });
   if (source === 'main' && f.brand) params.set('brandId', f.brand);
+  if (unitOfMeasureId !== undefined) params.set('unitOfMeasureId', String(unitOfMeasureId));
+  if (excludeProductId !== undefined) params.set('excludeProductId', String(excludeProductId));
   const rows = useServerList<PickerProduct>('/product-picker/' + source, params, q === f.q);
   const brands = useQuery({ queryKey: ['brands','picker'], queryFn: () => api<{id: number; name: string}[]>('/brands?activeOnly=true') });
   const items = rows.isPlaceholderData ? [] : rows.data?.items ?? [];
@@ -60,9 +64,9 @@ export function ProductPicker({ onClose, onConfirm, single }: { onClose: () => v
     slotProps={{ paper: { sx: { width: 1100, maxWidth: '95vw', height: 'min(760px, calc(100dvh - 16px))', m: 1, display: 'flex', flexDirection: 'column' } } }}>
     <DialogHeading id="product-picker-heading" onClose={onClose}>{t('prPhase.picker')}</DialogHeading>
     <DialogContent sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-      <Tabs value={source} onChange={(_, value: Source) => setSource(value)} sx={{ mb: 1, flexShrink: 0 }}>
+      {unitOfMeasureId === undefined && <Tabs value={source} onChange={(_, value: Source) => setSource(value)} sx={{ mb: 1, flexShrink: 0 }}>
         <Tab value="main" label={t('prPhase.main')} /><Tab value="temporary" label={t('prPhase.temporary')} />
-      </Tabs>
+      </Tabs>}
       <FilterToolbar onRefresh={() => {
         if (JSON.stringify(f) === JSON.stringify(defaults())) void rows.refetch();
         change(defaults());

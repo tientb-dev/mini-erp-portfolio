@@ -2,6 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 const vi = {
+  productChange: { action: 'Đổi mã hàng', undo: 'Bỏ đổi mã', before: 'Mã cũ {{code}} · {{name}}', after: 'Mã mới {{code}} · {{name}}', reason: 'Lý do đổi mã' },
   assignmentUi: {
     open: 'Chọn {{label}}', search: 'Nhập tên hoặc mã nhân sự', moreHint: 'Hiển thị {{n}} người đầu tiên, nhập để tìm thêm', clear: 'Xóa lựa chọn {{label}}', openHint: 'Mở danh sách chọn', clearHint: 'Xóa lựa chọn',
     roleCode: 'Mã vai trò', roleName: 'Tên vai trò', employeeCode: 'Mã nhân sự', fullName: 'Họ tên', businessRole: 'Vai trò nghiệp vụ',
@@ -517,7 +518,7 @@ const vi = {
     approveHint: 'Kiểm tra lại hạn mức và tồn kho trước khi duyệt.', cancelHint: 'Chứng từ đã hủy không thể sửa hay gửi duyệt lại.',
     completeHint: 'Bắt buộc nhập lý do nếu số lượng đã xuất ít hơn số lượng đề nghị.',
     confirm: { submit: 'Gửi duyệt chứng từ', approve: 'Duyệt chứng từ', reject: 'Từ chối chứng từ', recall: 'Thu hồi chứng từ', cancel: 'Hủy chứng từ', complete: 'Xác nhận hoàn thành xuất', reassign: 'Xác nhận phân công lại' },
-    history: { DOSSIER_UPDATE: 'Cập nhật hồ sơ', EDIT: 'Chỉnh sửa', SUBMIT: 'Gửi duyệt', RESUBMIT: 'Gửi duyệt lại', RECEIVE: 'Tiếp nhận', CONFIRM: 'Sales xác nhận', APPROVE: 'Duyệt', REJECT: 'Từ chối', RECALL: 'Thu hồi', CANCEL: 'Hủy chứng từ', COMPLETE: 'Hoàn thành xuất', REASSIGN: 'Phân công lại', CONFIRM_ORDER: 'Xác nhận đặt hàng' },
+    history: { CHANGE_PRODUCT: 'Đổi mã hàng', DOSSIER_UPDATE: 'Cập nhật hồ sơ', EDIT: 'Chỉnh sửa', SUBMIT: 'Gửi duyệt', RESUBMIT: 'Gửi duyệt lại', RECEIVE: 'Tiếp nhận', CONFIRM: 'Sales xác nhận', APPROVE: 'Duyệt', REJECT: 'Từ chối', RECALL: 'Thu hồi', CANCEL: 'Hủy chứng từ', COMPLETE: 'Hoàn thành xuất', REASSIGN: 'Phân công lại', CONFIRM_ORDER: 'Xác nhận đặt hàng' },
   },
   execution: { NOT_STARTED: 'Chưa xuất', IN_PROGRESS: 'Đang xuất', COMPLETED: 'Hoàn thành' },
   category: { SALES_GOODS: 'Hàng bán', MATERIAL: 'Vật tư' },
@@ -855,6 +856,7 @@ const vi = {
 };
 
 const en: typeof vi = {
+  productChange: { action: 'Change Product', undo: 'Undo product change', before: 'Previous product {{code}} · {{name}}', after: 'New product {{code}} · {{name}}', reason: 'Reason for changing product' },
   assignmentUi: {
     open: 'Choose {{label}}', search: 'Type a name or employee code', moreHint: 'Showing the first {{n}} people, type to narrow', clear: 'Clear {{label}}', openHint: 'Open picker', clearHint: 'Clear selection',
     roleCode: 'Role code', roleName: 'Role name', employeeCode: 'Employee code', fullName: 'Full name', businessRole: 'Workflow role',
@@ -1370,7 +1372,7 @@ const en: typeof vi = {
     approveHint: 'Quota and stock are re-checked before approval.', cancelHint: 'A canceled document cannot be edited or resubmitted.',
     completeHint: 'A reason is required when less than the requested quantity was issued.',
     confirm: { submit: 'Submit document', approve: 'Approve document', reject: 'Reject document', recall: 'Recall document', cancel: 'Cancel document', complete: 'Confirm issue completed', reassign: 'Confirm reassignment' },
-    history: { DOSSIER_UPDATE: 'Dossier updated', EDIT: 'Edited', SUBMIT: 'Submitted', RESUBMIT: 'Resubmitted', RECEIVE: 'Received', CONFIRM: 'Confirmed by Sales', APPROVE: 'Approved', REJECT: 'Rejected', RECALL: 'Recalled', CANCEL: 'Canceled', COMPLETE: 'Issue completed', REASSIGN: 'Reassigned', CONFIRM_ORDER: 'Order confirmed' },
+    history: { CHANGE_PRODUCT: 'Product changed', DOSSIER_UPDATE: 'Dossier updated', EDIT: 'Edited', SUBMIT: 'Submitted', RESUBMIT: 'Resubmitted', RECEIVE: 'Received', CONFIRM: 'Confirmed by Sales', APPROVE: 'Approved', REJECT: 'Rejected', RECALL: 'Recalled', CANCEL: 'Canceled', COMPLETE: 'Issue completed', REASSIGN: 'Reassigned', CONFIRM_ORDER: 'Order confirmed' },
   },
   execution: { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', COMPLETED: 'Completed' },
   category: { SALES_GOODS: 'Sales goods', MATERIAL: 'Materials' },

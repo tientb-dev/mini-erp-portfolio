@@ -7,7 +7,7 @@ export interface DocRow {
   id: number; documentNumber: string; approvalStatus: string; version: number; createdBy: number; createdByName: string;
   assignedApproverId: number | null; assignedApproverName: string | null; createdAt: string; [extra: string]: unknown;
 }
-export interface DocLine { id: number; sourceLineId: number | null; productId?: number; ref: string | null; partNumber: string; productName: string; uom: string; quantity: string; usedQuantity?: string; receivedQuantity?: string }
+export interface DocLine { id: number; sourceLineId: number | null; productId?: number | null; uomId?: number; productChangeReason?: string | null; ref: string | null; partNumber: string; productName: string; uom: string; quantity: string; availableQuantity?: string; usedQuantity?: string; receivedQuantity?: string }
 export interface PrNote { id: number; authorName: string; body: string; createdAt: string }
 export interface PrNode {
   step: 'APPROVAL' | 'RECEIPT'; round: number; /** Role name snapshot when the step was assigned (OA6.4). */ assigneeRoleLabel: string; result: 'APPROVED' | 'REJECTED' | null;

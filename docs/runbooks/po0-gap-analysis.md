@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7.1–PO7.2 BA ACCEPTED. PO7.3 đã thực hiện Clean Reset và Final UAT, chờ BA Final Acceptance. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
+**Trạng thái:** PO0–PO7 BA ACCEPTED / CLOSED. BA Final Acceptance tại `d47b1ac` trên `feat/po-purchase-order` ngày 2026-12-05. Baseline UI PO6 `4a67498`, closure PO6 `610559f`. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`. Branch đang trong quy trình Pull Request vào `main`.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -222,7 +222,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | CLOSED |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | **ACCEPTED / CLOSED** · `4a67498` |
-| **PO7** Tài liệu & nghiệm thu | Đồng bộ tài liệu nghiệp vụ/ADR, full regression, Clean Reset Q7 và Final UAT | PO1–PO6 | PO7.1–PO7.2 BA ACCEPTED. PO7.3 đã thực hiện, chờ BA Final Acceptance |
+| **PO7** Tài liệu & nghiệm thu | Đồng bộ tài liệu nghiệp vụ/ADR, full regression, Clean Reset Q7 và Final UAT | PO1–PO6 | PO7.1, PO7.2, PO7.3 BA ACCEPTED. PO7 CLOSED tại baseline nghiệm thu `d47b1ac` |
 
 ## PO4 Refinement
 
@@ -277,7 +277,7 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 
 ## PO7 — Đồng bộ tài liệu, hồi quy và chuẩn bị Q7
 
-**Trạng thái:** PO7 đang mở, chờ BA review. Baseline chức năng `4a67498`, closure `610559f`, branch `feat/po-purchase-order`. BA giữ phân công nghiệp vụ lập ĐNNK ở giai đoạn nhập kho. Giữ authorization theo permission và Data Scope hiện hành.
+**Trạng thái:** PO7.1, PO7.2 và PO7.3 BA ACCEPTED, PO7 CLOSED. Baseline chức năng PO6 `4a67498`, closure PO6 `610559f`, baseline Final Acceptance `d47b1ac` trên `feat/po-purchase-order`. Phân công nghiệp vụ lập ĐNNK thuộc giai đoạn nhập kho. Authorization theo permission và Data Scope hiện hành.
 
 ### PO7.1 — Tài liệu
 
@@ -307,7 +307,7 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 
 **Mức độ đáp ứng.** Các quyết định PO1–PO6 trong BA Specification được đối chiếu qua tài liệu và các ca tự động nêu trên. Phân công lập ĐNNK còn hoãn theo quyết định BA. Q7 chính thức và nghiệm thu cuối chờ BA. Không đề xuất thay đổi nghiệp vụ mới.
 
-### PO7.3 — Kế hoạch Clean Reset Q7 chờ xác nhận
+### PO7.3 — Kế hoạch Clean Reset Q7 (trước khi thực hiện)
 
 Kiểm kê chỉ đọc trên PostgreSQL 16.16. Cấu hình `.env` dùng `localhost:5442`, Compose publish `127.0.0.1:5442 → 5432`, container `mini-erp-portfolio-postgres-1` và volume `mini-erp-portfolio_pgdata` tại `/var/lib/postgresql/data` trong container. Hai database Dev/Test dùng chung volume. Các đường dẫn storage bên dưới tương đối từ repo root.
 
@@ -329,9 +329,9 @@ Kiểm kê chỉ đọc trên PostgreSQL 16.16. Cấu hình `.env` dùng `localh
 
 Tại thời điểm báo cáo PO7.2, Clean Reset chính thức chưa thực hiện.
 
-### PO7.3 — Clean Reset Q7 và Final UAT · chờ BA Final Acceptance
+### PO7.3 — Clean Reset Q7 và Final UAT · BA ACCEPTED
 
-**Phê duyệt.** BA chấp nhận PO7.1–PO7.2 và cho phép reset riêng Test. Clean Reset chính thức thực hiện đúng một lần lúc 00:55 ngày 05/12/2026 (UTC+7). PO7 vẫn mở. Phân công nghiệp vụ lập ĐNNK tiếp tục thuộc giai đoạn nhập kho.
+**Phê duyệt.** BA chấp nhận PO7.1–PO7.2 và cho phép reset riêng Test. Clean Reset chính thức thực hiện đúng một lần lúc 00:55 ngày 05/12/2026 (UTC+7). BA Final Acceptance tại `d47b1ac` đóng PO7 và phạm vi PO0–PO7. Phân công nghiệp vụ lập ĐNNK tiếp tục thuộc giai đoạn nhập kho.
 
 #### Reset và kiểm chứng môi trường
 
@@ -361,4 +361,15 @@ Viewport 1366×768. Tất cả thao tác tạo, gửi, duyệt, tiếp nhận v�
 - Đã rà diff từ `main` qua các nhóm foundation, allocation và thương mại, Danh sách hàng cần mua, workflow/scope, mã và tích hợp kho, hồ sơ/UI, tài liệu và test. Sáu migration PO áp dụng trong lần dựng Test rỗng. `git diff --check main...HEAD` đạt sau khi chuẩn hóa kết thúc dòng của `.graphifyignore`. `graphify update .` chạy AST cục bộ, topology không đổi.
 - **Tiêu đề PR đề xuất:** Hoàn thiện Đơn đặt hàng (PO), workflow và tích hợp nhập/xuất kho.
 - **Nội dung PR đề xuất:** PO1–PO6 triển khai nguồn PR, quản lý phân bổ, NCC, thương mại, workflow và Data Scope, mã thực tế, hồ sơ độc lập và tích hợp kho theo đặc tả BA. PO7 đồng bộ tài liệu, sửa lỗi hồi quy fixture/thông báo PR, chạy 386 test API và 239 test web, reset riêng Test và nghiệm thu Chromium xuyên chuỗi. Dev giữ nguyên. Phân công lập ĐNNK ngoài phạm vi.
-- **Trạng thái:** sẵn sàng để BA quyết định đóng PO7 và nghiệm thu module PO. Chưa push, mở PR hoặc merge.
+- **Trạng thái:** BA đã nghiệm thu phạm vi PO0–PO7. Đóng nghiệp vụ và nghiệm thu độc lập với quyết định merge Pull Request.
+
+#### Quyết định BA Final Acceptance
+
+BA chấp nhận PO7.1, PO7.2 và PO7.3, đóng PO7 và toàn bộ phạm vi PO0–PO7 tại baseline `d47b1ac`. Kết quả nghiệm thu gồm 386/386 test API trên 30 suite, 239/239 test web trên 31 suite, 45 migrations từ DB rỗng, một lần Clean Reset Q7 trên Test và diễn tập khôi phục DB cùng hồ sơ. Bằng chứng bảo toàn Dev, Chromium xuyên chuỗi, quản lý hồ sơ sau DONE và quyền tải file nằm tại các mục trên. Các ca nhiều mã thực tế, mã tạm, SN, đồng thời và rollback dùng bằng chứng PO5 và PO7.2. Giữ bộ chứng từ UAT tại Test phục vụ BA review.
+
+| Nội dung chuyển tiếp | Nơi theo dõi |
+|---|---|
+| Hướng dẫn danh sách ĐNNK trống ghi “PO đã duyệt” | Backlog nhập kho. Điều kiện nguồn đúng là PO `DONE` |
+| Phân công nghiệp vụ lập ĐNNK | Giai đoạn nhập kho, dùng authorization hiện hành |
+| Nhãn danh mục fixture bị lỗi dấu | Technical debt kiểm thử về mã hóa khi nạp dữ liệu fixture |
+| Cảnh báo chunk Vite và giới hạn picker/filter tại PO6.2b | Giới hạn đã được BA chấp nhận, không chặn nghiệm thu PO |

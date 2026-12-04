@@ -4,6 +4,8 @@
 
 **Baseline nghiệm thu UI PO6.** BA chấp nhận PO6.2b ngày 2026-12-05 tại `4a67498` trên `feat/po-purchase-order`, gồm bố cục Thông tin chung trên Create/Edit/View và Final UI/UX Polish. [Bằng chứng và giới hạn](po0-gap-analysis.md#po62b--final-uiux-polish--accepted--closed).
 
+**Final Acceptance:** BA chấp nhận PO7.1–PO7.3 và đóng PO0–PO7 ngày 2026-12-05 tại `d47b1ac` trên `feat/po-purchase-order`. Kết quả nghiệm thu gồm 386/386 test API (30 suite), 239/239 test web (31 suite), 45 migrations từ DB rỗng, Clean Reset Q7 một lần trên Test, diễn tập khôi phục, bảo toàn Dev và Final UAT Chromium xuyên chuỗi. [Gap Analysis và bằng chứng](po0-gap-analysis.md#quyết-định-ba-final-acceptance).
+
 **Quyết định có hiệu lực:** PO7 đồng bộ các quyết định trong đặc tả này vào [Business Flows](../02-BUSINESS-FLOWS.md), [Business Rules](../03-BUSINESS-RULES.md), [Permissions](../04-PERMISSIONS.md) và ADR liên quan.
 
 ## 1. Thuật ngữ

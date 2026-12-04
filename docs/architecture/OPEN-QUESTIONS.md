@@ -103,3 +103,10 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 | CT8 | Outbound → Procurement qua `ProcurementFacade` (`peekLines`, `lockLinesForIssue`, `poDoneLines`); thứ tự khóa dòng HĐ → dòng PR → GIR; Procurement không phụ thuộc Outbound (không vòng) | ARCHITECTURE §2.1a |
 | CT10 | Phương án (b): giá trị mới `PURCHASE_REQUISITION` cho A/C; `SALES_CONTRACT` ngừng dùng, chỉ còn trên GIR `CANCELED` (CHECK); migration dừng nếu còn GIR `SALES_CONTRACT` chưa Hủy | migration `1732147200000` |
 | CT7 | Bước 1 GIR `AVAILABLE_STOCK` giữ mã quyền `GIR.SALES_CONFIRM`; người được giao **bắt buộc** là Sales nguồn ghi trên GIR (= Sales trên lô, CT17), API `approvers` chỉ trả người đó; thay IM15 (người tạo chọn bất kỳ ai có quyền) | IM30 |
+
+## Nội dung chuyển tiếp sau nghiệm thu PO0–PO7
+
+- **Nhập kho.** Rà soát câu hướng dẫn danh sách ĐNNK trống còn ghi “PO đã duyệt”. Nguồn ĐNNK là PO `DONE`. Phân công nghiệp vụ lập ĐNNK thuộc giai đoạn nhập kho, theo authorization hiện hành.
+- **Kiểm thử.** Nhãn danh mục fixture UAT bị lỗi dấu khi nạp qua terminal. Theo dõi mã hóa đầu vào của fixture.
+- **Giới hạn đã được BA chấp nhận.** Cảnh báo chunk Vite và giới hạn picker/filter đã ghi tại PO6.2b, không chặn đóng PO.
+- **Căn cứ.** [BA Final Acceptance](../runbooks/po0-gap-analysis.md#quyết-định-ba-final-acceptance) tại `d47b1ac`.

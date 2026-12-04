@@ -33,7 +33,6 @@ export const positiveDecimal = (value: string) => /[1-9]/.test(value);
 export function prLineErrors(line: PrLine, submit: boolean, salesGoods: boolean, sourceHidden = false) {
   const values: Partial<Record<keyof PrLine, string>> = {};
   if (submit && !line.brandId) values.brandId = 'required';
-  if (submit && !line.supplierId) values.supplierId = 'required';
   if (submit && !line.unitOfMeasureId) values.unitOfMeasureId = 'required';
   if (!decimalInput(line.quantity, 3) || !positiveDecimal(line.quantity) || line.quantity.split('.')[0].replace(/^0+/, '').length > 15) values.quantity = 'badQuantity';
   if (!decimalInput(line.unitPrice, 4) || line.unitPrice.length > 1000 || (submit && !positiveDecimal(line.unitPrice))) values.unitPrice = submit ? 'positivePrice' : 'badPrice';

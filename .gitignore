@@ -47,3 +47,7 @@ docs/videos/**/*.mp4
 docs/videos/**/*.mp3
 docs/videos/authorization/references/
 docs/videos/authorization/source/footage/
+
+# Local AI development tools
+.codex/
+graphify-out/

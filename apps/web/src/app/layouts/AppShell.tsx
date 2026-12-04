@@ -36,7 +36,8 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
   setColumnWidthAccount(me.data?.id); // list column widths are kept per account (AO3.2 F24/F29)
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const active = pageOf(pathname.split('/')[1]);
+  const page = pageOf(pathname.split('/')[1]);
+  const active = page === 'purchaseNeeds' ? 'purchaseOrders' : page; // PO3: Hàng cần mua lives under the PO menu
   const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
     || (k === 'workflowConfiguration' && me.data?.permissions.includes('PR.CONFIGURE')));
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -59,7 +60,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
           {desktop && <HeaderNav active={active} allowed={allowed} />}
           <Button size="small" onClick={() => void i18n.changeLanguage(i18n.language === 'en' ? 'vi' : 'en')}>{t('app.language')}</Button>
-          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} />}
+          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} openPo={id => openDoc("purchase-orders", id)} />}
           {me.data && <AccountMenu me={me.data} onLogout={onLogout} onPasswordChanged={onPasswordChanged} />}
         </Toolbar>
       </AppBar>

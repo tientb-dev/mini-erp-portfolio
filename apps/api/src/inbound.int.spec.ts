@@ -1,4 +1,5 @@
 import { scBody, activateContract } from './test-utils';
+import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -6,7 +7,7 @@ import { DataSource } from 'typeorm';
 import { ProcurementFacade } from './modules/procurement/procurement.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
 import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
-import { prContext, prSubmission } from './test-utils';
+import { prContext, prSubmission, prFixturePrice } from './test-utils';
 
 /** HĐ → PR → PO → GRR → GR → Inventory, against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
 describe('Inbound chain and GR (integration)', () => {
@@ -49,6 +50,7 @@ describe('Inbound chain and GR (integration)', () => {
       await post(await login(app, 'purchaser', 'role-users-test'), `/${path}/${id}/receive`, await prContext(ds, id)).expect(204);
       return;
     }
+    if (path === 'purchase-orders') return completePo(app, ds, creator, approver, approverId, id);
     await post(creator, `/${path}/${id}/submit`, { approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }
@@ -57,7 +59,7 @@ describe('Inbound chain and GR (integration)', () => {
   async function approvedGrr(qtySn: number, qtyBulk: number, afterPo?: (supplierId: number) => Promise<void>): Promise<number> {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
-    const sup = (await post(creator, '/suppliers', { code: `S-${tag}`, name: 'Supplier' }).expect(201)).body.id;
+    const sup = prFixturePrice.supplierId;
     const sc = (await post(creator, '/sales-contracts', scBody({
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'R', itemName: 'Router', unitOfMeasureId: pcs, quantity: 100 }, { itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: 100 }],
@@ -254,7 +256,7 @@ describe('Inbound chain and GR (integration)', () => {
   it('PO receipt status follows APPROVED GRs line by line (C68, C68a, C68b) and is recomputed on reversal (C68c)', async () => {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
-    const sup = (await post(creator, '/suppliers', { code: `S-${tag}`, name: 'Supplier' }).expect(201)).body.id;
+    const sup = prFixturePrice.supplierId;
     const sc = (await post(creator, '/sales-contracts', scBody({
       customerId: cust, responsibleSalesUserId: salesUserId,
       lines: [{ itemCode: 'A', itemName: 'A', unitOfMeasureId: pcs, quantity: 10 }, { itemCode: 'B', itemName: 'B', unitOfMeasureId: pcs, quantity: 5 }],

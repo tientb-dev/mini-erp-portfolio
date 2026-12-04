@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { me, mockApi, wrap } from '../../test/helpers/api';
-import { BrandsPage, CustomersPage } from '.';
+import { CustomersPage } from '.';
 import { CatalogPage } from './CatalogPage';
 import { catalogs } from './catalogs';
 
@@ -34,29 +34,4 @@ it('opens a customer copy in the create popup with inherited repeatable fields a
   expect(dialog.queryByRole('button', { name: /Xóa/ })).toBeNull();
   fireEvent.click(dialog.getByRole('button', { name: 'Hủy bỏ' }));
   expect(posts).toEqual([]);
-});
-
-it('stages supplier selections across search and refresh and submits them with the brand', async () => {
-  const posts = mockApi({ '/auth/me': me(['PRODUCT.VIEW', 'PROCUREMENT_CATALOG.MANAGE', 'SUPPLIER.VIEW']), '/brands': [],
-    '/suppliers': [{ id: 1, code: 'A', name: 'First', isActive: true }, { id: 2, code: 'B', name: 'Second', isActive: true },
-      { id: 3, code: 'C', name: 'Inactive', isActive: false }] });
-  wrap(<BrandsPage initialId={0} />, '/brands/new');
-  expect(await screen.findByRole('columnheader', { name: 'Tên nhà cung cấp' })).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Thêm nhà cung cấp' }));
-  const dialog = within(await screen.findByRole('dialog'));
-  fireEvent.click(await dialog.findByRole('checkbox', { name: 'A' }));
-  expect(dialog.queryByRole('checkbox', { name: 'C' })).toBeNull();
-  expect(dialog.getAllByRole('checkbox')[0].getAttribute('aria-checked')).toBe('mixed');
-  fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Second' } });
-  fireEvent.click(await dialog.findByRole('checkbox', { name: 'B' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Làm mới' }));
-  await waitFor(() => expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: 'A' }).checked).toBe(true));
-  fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận (2)' }));
-  expect(posts).toEqual([]);
-  fireEvent.change(screen.getByRole('textbox', { name: /^Mã/ }), { target: { value: 'NEW' } });
-  fireEvent.change(screen.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'New brand' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
-  await waitFor(() => expect(posts).toEqual([{
-    url: '/brands', body: { code: 'NEW', name: 'New brand', description: '', supplierIds: [1, 2] },
-  }]));
 });

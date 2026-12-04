@@ -4,10 +4,10 @@
 - **Thay thế:** phương án port interface trong bản đề xuất ban đầu
 
 ## Bối cảnh
-Procurement cần: hạn mức GRR theo dòng PO, tiến độ nhập trên PO, điều kiện "không có GRR chưa Hủy" khi Thu hồi/Hủy PO Đã duyệt. Dữ liệu phát sinh ở Inbound. Inbound đã phụ thuộc Procurement (đọc dòng PO).
+Procurement cần: hạn mức GRR theo dòng PO, tiến độ nhập trên PO, điều kiện "không có GRR chưa Hủy" khi Hủy PO Hoàn tất. Dữ liệu phát sinh ở Inbound. Inbound đã phụ thuộc Procurement (đọc dòng PO).
 
 ## Quyết định
-Phụ thuộc một chiều **Inbound → Procurement**. Dòng PO (hoặc PO) lưu số lượng tổng hợp; Inbound cập nhật qua facade Procurement trong cùng transaction:
+Phụ thuộc một chiều **Inbound → Procurement**. GRR chỉ lấy PO `DONE` và thừa kế mã thực tế dòng PO theo ADR-0008. Dòng PO (hoặc PO) lưu số lượng tổng hợp; Inbound cập nhật qua facade Procurement trong cùng transaction:
 - Gửi duyệt GRR: khóa dòng PO, kiểm tra và cộng lượng cam kết nhập.
 - Từ chối / Thu hồi / Hủy GRR: trừ lượng cam kết.
 - Duyệt GR: cộng lượng thực nhập → tình trạng nhập kho PO Chưa nhập kho / Nhập kho một phần / Đã nhập kho (03 §1).

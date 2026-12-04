@@ -14,7 +14,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
@@ -25,6 +25,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   currentAssigneeId?: number | null;
   document?: { type: string; number: string };
   onResult?: (result: ActionResult) => void;
+  /** PO (PO4): submit picks only the approver; the creator confirms the order, so there is no receiver. */ singleApprover?: boolean;
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
@@ -40,7 +41,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const selectPrCandidates = action === 'submit' && Boolean(context);
   const replacements = useSelectedPerson(reassignPath, replacementId, reassign && !contextChanged, 'reassign');
   const approvalCheck = useSelectedPerson(candidatePath, approverId, selectPrCandidates && !contextChanged, 'approvers');
-  const receiptCheck = useSelectedPerson(candidatePath, receiverId, selectPrCandidates && !contextChanged, 'receivers');
+  const receiptCheck = useSelectedPerson(candidatePath, receiverId, selectPrCandidates && !singleApprover && !contextChanged, 'receivers');
   const selectApprover = action === 'submit' && Boolean(approversPath);
   const approvers = useQuery({
     queryKey: ['approvers', approversPath],
@@ -59,14 +60,14 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
       body: JSON.stringify({
         ...context,
         approverId: selectPrCandidates ? Number(approverId) : selectApprover ? Number(chosen) : undefined,
-        receiverId: selectPrCandidates ? Number(receiverId) : undefined,
+        receiverId: selectPrCandidates && !singleApprover ? Number(receiverId) : undefined,
         assigneeId: reassign ? Number(replacementId) : undefined,
         reason: needsReason || action === 'complete' ? reason || undefined : undefined,
       }),
     }),
     onSuccess: () => { onDone(); onResult?.({ success: true }); },
     onError: error => {
-      if (error instanceof ApiError && error.code === 'PR_CANDIDATE_NOT_ELIGIBLE') {
+      if (error instanceof ApiError && (error.code === 'PR_CANDIDATE_NOT_ELIGIBLE' || error.code === 'PO_CANDIDATE_NOT_ELIGIBLE')) {
         if (reassign) void replacements.refetch();
         if (selectPrCandidates) { void approvalCheck.refetch(); void receiptCheck.refetch(); }
       }
@@ -77,11 +78,12 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const stale = contextChanged || [run.error, replacements.error, approvalCheck.error, receiptCheck.error].some(error => error instanceof ApiError && error.status === 409);
   const rejectedSlots = run.error instanceof ApiError ? run.error.candidateSlots : undefined;
   const receive = action === 'receive';
-  const validCandidates = approvalCheck.data && receiptCheck.data && !approvalCheck.isFetching && !receiptCheck.isFetching;
+  const validCandidates = approvalCheck.data && (singleApprover || receiptCheck.data) && !approvalCheck.isFetching && !receiptCheck.isFetching;
   const sameAssignee = reassign && Boolean(replacementId) && Number(replacementId) === currentAssigneeId;
   const validReplacement = !sameAssignee && replacements.isSuccess && replacements.data && !replacements.isFetching;
-  const label = receive ? t('pr.receive') : t(`doc.${action}`);
-  const effect = action === 'approve' ? 'pr.approveHint' : receive ? 'pr.receiveHint' : `pr.confirmEffect.${action}`;
+  const label = receive ? t('pr.receive') : action === 'confirm' ? t('po.confirmOrder') : t(`doc.${action}`);
+  const hints = singleApprover ? 'po' : 'pr';
+  const effect = action === 'approve' ? `${hints}.approveHint` : receive ? 'pr.receiveHint' : action === 'confirm' ? 'po.confirmHint' : `${hints}.confirmEffect.${action}`;
   return (
     <FormDialog title={document ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
       description={document && <>{document.type} {document.number}</>}
@@ -100,7 +102,10 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
           disabled={stale || reload.data === false} warning={sameAssignee && !stale ? t('assignmentUi.sameAssignee') : replacements.isSuccess && !replacements.isFetching && replacements.data === null ? t('assignmentUi.invalidReplacement') : undefined}
           onChange={(id, name) => { setReplacementId(id); setReplacementName(name); }} required />
       </>}
-      {selectPrCandidates && <>
+      {selectPrCandidates && singleApprover && <PersonPickerField label={t('gr.approver')} path={candidatePath} pageType='approvers' id={approverId} name={approverName}
+        disabled={stale} warning={run.error instanceof ApiError && run.error.code === 'PO_CANDIDATE_NOT_ELIGIBLE' || approvalCheck.data === null ? t('pr.staleCandidate') : undefined}
+        onChange={(id, name) => { setApproverId(id); setApproverName(name); run.reset(); }} required />}
+      {selectPrCandidates && !singleApprover && <>
         <PersonPickerField label={t('gr.approver')} path={candidatePath} pageType="approvers" id={approverId} name={approverName}
           disabled={stale} warning={rejectedSlots?.includes('APPROVAL') || approvalCheck.data === null ? t('pr.staleCandidate') : undefined}
           onChange={(id, name) => { setApproverId(id); setApproverName(name); if (rejectedSlots) run.reset(); }} required />

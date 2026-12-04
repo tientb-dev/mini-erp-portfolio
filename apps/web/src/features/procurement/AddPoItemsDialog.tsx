@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import { Stack } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { api } from '../../services/api-client';
+import { DataTable, FilterToolbar, FormDialog } from '../../shared/components';
+import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
+import { SearchInput } from '../../shared/components/SearchInput';
+import { fetchNeeds, matchesNeed, NEEDS_KEY, needColumns, PurchaseNeed } from './purchase-needs';
+
+/**
+ * PO3 "Thêm hàng" (po0-ba-specification §2): needs of the PO's supplier and currency only, without the lines already on
+ * the PO; no grouping and no supplier change here. The caller adds the picked rows at their remaining quantity.
+ */
+export function AddPoItemsDialog({ supplierId, currencyId, excluded, poId, onClose, onConfirm }: {
+  supplierId: number; currencyId: number; excluded: number[]; poId?: number;
+  onClose: () => void; onConfirm: (rows: PurchaseNeed[]) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState(new Set<number>());
+  const [page, setPage] = useState({ page: 0, pageSize: 25 });
+  const needs = useQuery({
+    queryKey: poId ? [...NEEDS_KEY, 'po', poId] : NEEDS_KEY,
+    queryFn: ({ signal }) => poId ? api<PurchaseNeed[]>(`/purchase-needs?excludePurchaseOrderId=${poId}`, { signal }) : fetchNeeds(),
+  });
+  const keyword = search.trim().toLocaleLowerCase();
+  const eligible = (needs.data ?? []).filter(row => row.supplierId === supplierId && row.currencyId === currencyId
+    && !excluded.includes(row.id));
+  const rows = eligible.filter(row => matchesNeed(row, keyword));
+  const selected = eligible.filter(row => picked.has(row.id));
+  const allColumns = needColumns(t, i18n.language);
+  const columns = ['prNumber', 'partNumber', 'productName', 'remaining', 'unitPrice', 'requiredDate', 'uom',
+    'itemType', 'brandName', 'quantity', 'allocated', 'requirementDescription']
+    .map(field => allColumns.find(column => column.field === field)!);
+  const change = (items: PurchaseNeed[], checked: boolean) => setPicked(previous => {
+    const next = new Set(previous);
+    for (const item of items) { if (checked) next.add(item.id); else next.delete(item.id); }
+    return next;
+  });
+  return <FormDialog title={t('needs.addItems')} width={1600} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
+    canSubmit={selected.length > 0 && !needs.isFetching} pending={false} error={needs.error}
+    footerAside={t('needs.selected', { count: selected.length })} onClose={onClose} onSubmit={() => onConfirm(selected)}>
+    <Stack spacing={1}>
+      <FilterToolbar refreshing={needs.isFetching} onRefresh={() => { setSearch(''); setPage(model => ({ ...model, page: 0 })); void needs.refetch(); }}>
+        <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search}
+          onChange={value => { setSearch(value); setPage(model => ({ ...model, page: 0 })); }} sx={{ flex: '1 1 240px' }} />
+      </FilterToolbar>
+      <DataTable rows={rows} loading={needs.isFetching} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
+        emptyHint={t('po.noLines')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
+        columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, needs.isFetching),
+          ...columns]} />
+    </Stack>
+  </FormDialog>;
+}

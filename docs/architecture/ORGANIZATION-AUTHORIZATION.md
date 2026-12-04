@@ -248,7 +248,7 @@ Mọi câu hỏi Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Các 
 | BA-OA3-01 | Giữ supported scopes theo §7, gồm G/O/T/A cho `PR.APPROVE`, `PR.RECEIVE` |
 | BA-OA3-02 | ADMIN nhận ALL nếu permission hỗ trợ ALL; nếu không, nhận toàn bộ supported scopes. Không ngoại lệ trigger, không bypass Business Rule |
 | BA-OA3-03 | Ma trận grant khởi tạo §7.1 (BA-N-13). Không tự cấp O/T cho trưởng bộ phận. Gỡ quyền HĐ khỏi COMMON |
-| BA-OA3-04 | ASSIGNED gồm lịch sử phân công; quyền xử lý vẫn yêu cầu đúng người đang được giao |
+| BA-OA3-04 | Quyết định OA3 gốc về lịch sử phân công. Phạm vi ASSIGNED hiện hành theo PO4 Refinement ở §5.3. |
 | BA-OA3-05 | Permission và Scope độc lập; hợp scope chỉ trong cùng permission; grant thiếu scope không làm mất grant hợp lệ từ Role khác |
 | BA-OA3-06 | Đơn vị chịu trách nhiệm: đã có membership thì phải chọn đơn vị (mặc định đơn vị chính), không sửa sau khi tạo; NULL chỉ khi không có membership (D-05) |
 | BA-OA3-07 | Có VIEW nhưng ngoài scope → 404 như ID không tồn tại; không có VIEW → 403 (D-06) |
@@ -518,10 +518,14 @@ interface AuthorizationService {
 | ALL | `TRUE` |
 | CREATOR | `{creator} = :uid` |
 | RESPONSIBLE | `:uid IN ({responsible…})`. HĐ: Sales/PM phụ trách; PR: Sales/PM phụ trách của HĐ nguồn |
-| ASSIGNED | `EXISTS` node workflow có `assignee_id = :uid` (đang hoặc đã) |
+| ASSIGNED | Người được giao bước hiện tại còn hiệu lực hoặc actor có kết quả xử lý ở bất kỳ workflow round nào |
 | ORG_UNIT | `{owner_org_unit} = ANY(:units)` (mọi membership ACTIVE) |
 | ORG_UNIT_TREE | `{owner_org_unit} = ANY(:unitsAndDescendants)` |
 | WAREHOUSE | `{warehouse} = ANY(:warehouseIds)` |
+
+PO dùng `PO_SOURCE` với owner unit riêng và scope theo [ma trận PO](../04-PERMISSIONS.md#quyền-po). Seed hiện hành cấp PURCHASING `PO.VIEW` CREATOR + ORG_UNIT và `PO.CREATE` CREATOR, WAREHOUSE_MANAGER `PO.VIEW` ALL. `PO.CREATE` thấy nhu cầu mua đủ điều kiện toàn công ty. Quyền đọc PR/HĐ nguồn tiếp tục được kiểm độc lập. Phân công nghiệp vụ ĐNNK thuộc giai đoạn nhập kho.
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
 - Kết quả là OR các scope của chính permission đó (BA-AUTH-05). Không có scope nào thì trả `null`, tức từ chối (BA-AUTH-07).
 - Module không khai báo cột cho một scope thì scope đó không được nằm trong `supported_scopes`. Test kiểm điều này.
@@ -631,7 +635,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | PR · `PR.APPROVE`, `PR.RECEIVE` | Xử lý bước được giao | G O T A | Theo Role hiện có: G |
 | PR · `PR.REASSIGN` | Phân công lại (quản lý nghiệp vụ, không `admin_only`) | A C R G O T | ADMIN; Role nghiệp vụ theo BA-N-13 |
 | PR · `PR.DOSSIER_MANAGE` | Hồ sơ PR | A C R G O T | ADMIN |
-| PO · `PO.VIEW/CREATE/APPROVE` | | A (P1) | Như baseline; scope C/G làm ở phase PO |
+| PO · Grant lịch sử OA3 | | A (P1) | Grant hiệu lực theo [Permissions §Quyền PO](../04-PERMISSIONS.md#quyền-po) và ghi chú bên dưới |
 | Kho · `GRR/GR/GIR/GI.*`, `GIR.COMPLETE`, `GIR.SALES_CONFIRM`, `GR.DECLARE_DETAILS` | | W (P1) | Như baseline. Đọc ngầm qua người tạo hoặc người được giao **bị bỏ ở phase kho**, không bỏ ở OA |
 | Tồn kho · `INVENTORY.VIEW` | | W | Như baseline |
 | `SN_HISTORY.VIEW` | | – | Phase kho (BA-SCOPE-05) |
@@ -904,7 +908,7 @@ Các phase triển khai tuần tự. Mỗi phase có UI tương ứng và UI-EVI
 - **D03 — PO con.** Dùng `PO.VIEW` đã nạp trong snapshot Detail để trả danh sách PO con. Rà soát đầy đủ điều kiện đọc PO tại OA3.3c.
 - **Bỏ đọc ngầm (ADR-0014 bị thay thế):** xóa `assertPrReadScope`, `readablePr`, nhánh `SALES_CONTRACT.VIEW`/người tạo/người phụ trách/`wasAssigned` trong list và detail, `SalesContractFacade.responsibleSalesOf`. PO con trên Detail hiện theo `PO.VIEW` (trước theo `PR.VIEW` toàn cục).
 - **Ghi** (`lockPr`): `loadDataScope(m, uid, true)` (gate shared) → PR `FOR UPDATE` → `assertCanAct(VIEW, action)` trên dòng đã khóa → Business Rule hiện hành. Action theo bước: approve/reject ở bước duyệt → `PR.APPROVE`; receive/reject ở bước nhận → `PR.RECEIVE`; submit, recall, cancel, edit, submit-edited → `PR.CREATE`; dossier → `PR.DOSSIER_MANAGE`; note → chỉ VIEW. Edit/submit-edited giữ thứ tự khóa HĐ lines → PR: kiểm `assertCanAct` sau gate (trả 403/404 trước mọi rule) rồi **kiểm lại** sau khi khóa PR. Reassign: VIEW + scope của đúng nhánh Business Rule (người tạo → `PR.CREATE`, quản lý → `PR.REASSIGN`, người nhận hiện tại → `PR.RECEIVE`); `canReassign` nhận danh sách quyền có scope khớp PR (`scopedOn`). Cờ Detail `canEdit`, `canCancel`, `canReassign`, dossier `canManage` dùng cùng scope.
-- **ASSIGNED chỉ cấp đọc:** người từng được giao (lịch sử, vòng cũ, bị reassign/recall) đọc được nếu có PR.VIEW ASSIGNED; thao tác vẫn đòi đúng node hiện tại + eligibility live (Business Rule không đổi).
+- **ASSIGNED thời OA3.3b (lịch sử):** đã được thay thế bằng quyết định PO4 Refinement ở §5.3.
 - **F01 — Ghi.** Giữ gate `grants` shared, khóa HĐ nguồn `FOR SHARE` để ổn định Sales/PM phụ trách, rồi khóa PR và kiểm VIEW/action scope trước Business Rule. Sửa PR vẫn khóa dòng HĐ trước PR và kiểm lại scope sau khi khóa PR. Save-new replay kiểm quyền hiện tại trước khi trả chứng từ đã tạo. CREATE kiểm `canAccessDraft(VIEW, CREATE)` và scope dossier nếu có dòng hồ sơ trước kiểm tra tuyến tạo PR.
 - **F02 — Reassign.** Cả hai endpoint kiểm VIEW và scope của nhánh creator/`PR.CREATE`, quản lý/`PR.REASSIGN` hoặc người nhận hiện tại/`PR.RECEIVE`. Business Rule giữ trạng thái chờ, node hiện tại, eligibility và ngữ cảnh thao tác.
 - **F03 — ASSIGNED và prospective scope.** Đối chiếu SQL/TS qua reassign nhiều lần, recall, reject và resubmit. History lưu assignee cũ ở `metadata.from.id`, tách khỏi actor. Các cập nhật PR giữ creator/owner/HĐ nguồn và chỉ mở rộng tập assignee do lịch sử giữ người cũ, nên chỉ CREATE cần prospective scope. Đổi PM qua facade HĐ có thể đổi RESPONSIBLE của PR nguồn. Closure ổn định quan hệ này khi ghi PR, còn rà soát quyền trên endpoint đổi PM thuộc OA3.3c. Cải tổ eligibility thuộc OA4.
@@ -931,7 +935,7 @@ Bảng đầu ghi nhận phạm vi bản vá ban đầu. Các điều chỉnh th
 | PR `:id/candidates`, `:id/reassignment-candidates`, lines, notes, history, dossier | PR.VIEW + scope và quyền thao tác tương ứng với candidates | F08. Giữ kiểm tra theo PR của OA3.3b. | `pr-scope.int.spec.ts` |
 | PR catalog contracts/suppliers, creator-candidates, POST/PATCH PR có dòng HĐ, `creatorRoute` | PR.CREATE theo đường hiện hành; HĐ.VIEW + scope khi chọn nguồn hoặc ghi dòng HĐ; giữ route Sales/PM phụ trách | F08/carryover. Kiểm lại trong snapshot hoặc sau khóa HĐ. Route của PR đã tồn tại dùng nội bộ theo PR scope. | `procurement.int.spec.ts`, `pr-scope.int.spec.ts`, `editing.int.spec.ts` |
 | `PUT /pr-workflow/contracts/:id/responsible-pm`, `assignResponsiblePm` | PR.CONFIGURE + HĐ.VIEW/scope trên HĐ đã khóa; PM đích còn eligibility | Carryover. Grants gate trước khóa HĐ; cập nhật RESPONSIBLE của PR qua quan hệ hiện hành. | PR18 và kiểm thử proposal trong `procurement.int.spec.ts` |
-| `available-for-po`, POST/PATCH PO, PO Detail, `GET /purchase-orders/:id/lines` | PO.CREATE + PR.VIEW/scope cho picker và nguồn ghi; PO.VIEW cho Detail/lines, tham chiếu PR cần PR.VIEW/scope; mã HĐ cần HĐ.VIEW/scope | F09. Lọc picker, kiểm lại nguồn trong transaction và che tham chiếu. `:id/lines` là đường lộ PR-line ID mới tìm thấy. | OA3.3c trong `procurement.int.spec.ts` kiểm thiếu quyền, ngoài scope, ID gửi trực tiếp, thu hồi scope sau picker và luồng thành công. |
+| `available-for-po`, POST/PATCH PO, PO Detail, `GET /purchase-orders/:id/lines` | Lịch sử OA3.3c. PO3 chuyển picker sang `/purchase-needs` và áp quy tắc `PO.CREATE` ở §5.3. | F09. Lọc picker, kiểm lại nguồn trong transaction và che tham chiếu. `:id/lines` là đường lộ PR-line ID mới tìm thấy. | OA3.3c trong `procurement.int.spec.ts` kiểm thiếu quyền, ngoài scope, ID gửi trực tiếp, thu hồi scope sau picker và luồng thành công. |
 | PO approvers, submit/approve, PO con trên PR Detail | Approvers cần PO.CREATE, PO.VIEW và creator; submit/approve kiểm điều kiện actor trước rule nguồn; PO con dùng cùng điều kiện đọc với PO Detail, hiện là PO.VIEW toàn cục | F09/D03. Dùng dữ liệu PO đầy đủ cho rule hủy PR. Che `usedQuantity` khi thiếu quyền đọc PO và số lượng giới hạn PR trong lỗi PO. | `procurement.int.spec.ts`, `pr-scope.int.spec.ts`, `editing.int.spec.ts` |
 | `inventories/lots`, `available-stock-sources`, `SalesContractFacade.summaries` | Permission endpoint, phạm vi kho và HĐ.VIEW/scope | F11. Lọc cả dòng lô hoặc lựa chọn theo HĐ để che mã, owner, số lượng và COUNT của nguồn. Số dư tổng hợp theo kho vẫn phục vụ nghiệp vụ kho. | OA3.3c trong `outbound.int.spec.ts` |
 | GIR quota, gir-pr-lines, POST/PATCH GIR | Permission GIR, HĐ.VIEW/scope, PR.VIEW/scope với dòng PR; thao tác ghi giữ kiểm tra kho hiện hành | F12. Kiểm nguồn trong snapshot hoặc transaction. `excludeGirId` chỉ nhận phiếu có thể sửa của người gọi ở cùng HĐ và trong kho được cấp. | `outbound.int.spec.ts` |

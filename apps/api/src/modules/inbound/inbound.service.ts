@@ -10,7 +10,9 @@ import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
-export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number }
+import type { ProductChangeDto } from '../../common/dto';
+
+export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 
 /** First approved GR of a PR line (reference shown on GIR A/C lines, 03 §3a). */
 export interface FirstReceipt { goodsReceiptId: number; documentNumber: string; warehouseId: number; warehouseCode: string; approvedAt: Date }
@@ -20,24 +22,24 @@ export interface FirstReceipt { goodsReceiptId: number; documentNumber: string; 
  * only GRs APPROVED now count, so a recalled GR disappears and the next one takes its place.
  */
 export class InboundFacade {
-  /** Per PR line: the APPROVED GR with the earliest approval in effect (approved_at, then GR id) through GR → GRR → PO line. */
-  static async firstReceipts(m: EntityManager, purchaseRequisitionLineIds: number[]): Promise<Map<number, FirstReceipt>> {
-    if (!purchaseRequisitionLineIds.length) return new Map();
-    const rows: (FirstReceipt & { prLineId: number })[] = await m.query(
-      `SELECT DISTINCT ON (pol.purchase_requisition_line_id)
-              pol.purchase_requisition_line_id AS "prLineId", gr.id AS "goodsReceiptId", gr.document_number AS "documentNumber",
-              gr.warehouse_id AS "warehouseId", w.code AS "warehouseCode", gr.approved_at AS "approvedAt"
-         FROM purchase_order_lines pol
-         JOIN goods_receipt_request_lines grrl ON grrl.purchase_order_line_id = pol.id
-         JOIN goods_receipt_lines grl ON grl.goods_receipt_request_line_id = grrl.id
-         JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.approval_status = 'APPROVED'
-         JOIN warehouses w ON w.id = gr.warehouse_id
-        WHERE pol.purchase_requisition_line_id = ANY($1)
-        ORDER BY pol.purchase_requisition_line_id, gr.approved_at, gr.id`,
-      [purchaseRequisitionLineIds],
-    );
-    return new Map(rows.map(({ prLineId, ...r }) => [prLineId, r]));
+  static async receiptsByActualProduct(m: EntityManager, prLineIds: number[]) {
+    if (!prLineIds.length) return new Map<string, { first: FirstReceipt; quantity: number }>();
+    const rows: (FirstReceipt & { prLineId: number; productId: number; quantity: string })[] = await m.query(`
+      SELECT DISTINCT ON (pol.purchase_requisition_line_id, grl.product_id)
+             pol.purchase_requisition_line_id AS "prLineId", grl.product_id AS "productId",
+             gr.id AS "goodsReceiptId", gr.document_number AS "documentNumber", gr.warehouse_id AS "warehouseId",
+             w.code AS "warehouseCode", gr.approved_at AS "approvedAt",
+             SUM(grl.quantity) OVER (PARTITION BY pol.purchase_requisition_line_id, grl.product_id) AS quantity
+        FROM goods_receipt_lines grl JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
+        JOIN goods_receipt_request_lines gl ON gl.id = grl.goods_receipt_request_line_id
+        JOIN purchase_order_lines pol ON pol.id = gl.purchase_order_line_id
+        JOIN warehouses w ON w.id = gr.warehouse_id
+       WHERE gr.approval_status = 'APPROVED' AND pol.purchase_requisition_line_id = ANY($1)
+       ORDER BY pol.purchase_requisition_line_id, grl.product_id, gr.approved_at, gr.id`, [prLineIds]);
+    return new Map(rows.map(({ prLineId, productId, quantity, ...first }) =>
+      [`${prLineId}:${productId}`, { first, quantity: Number(quantity) }]));
   }
+
 }
 export interface DetailInput { id: number; serialNumber?: string | null; location?: string | null; warrantyInfo?: string | null }
 
@@ -48,52 +50,70 @@ export class InboundService {
 
   // ---------- GRR ----------
 
-  /** GRR from one APPROVED PO and one warehouse; lines inherit PO line UoM (T7). */
-  createGrr(user: CurrentUser, purchaseOrderId: number, warehouseId: number, lines: { sourceLineId: number; quantity: number }[]) {
+  /** GRR from one DONE PO (spec §8) and one warehouse; lines inherit PO line UoM (T7). */
+  createGrr(user: CurrentUser, purchaseOrderId: number, warehouseId: number, lines: SourceLineInput[]) {
     wf.assertWarehouse(user, warehouseId);
     wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
     return this.ds.transaction(async (m) => {
       await CatalogFacade.assertActiveWarehouse(m, warehouseId);
       const [po] = await m.query(`SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE`, [purchaseOrderId]);
       if (!po) throw new NotFoundException('PO not found');
-      if (po.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'GRR requires an APPROVED PO');
+      if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', 'GRR requires a DONE PO');
       const number = await wf.nextDocumentNumber(m, 'GRR');
       const [grr] = await m.query(
         `INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
         [number, purchaseOrderId, warehouseId, user.id],
       );
-      for (const l of lines) await this.writeGrrLine(m, grr.id, purchaseOrderId, l);
+      const sources = await this.lockGrrProductSources(m, purchaseOrderId);
+      for (const l of lines) await this.writeGrrLine(m, grr.id, sources, l, user.id);
       await this.checkGrrLimits(m, grr.id, true);
       return { id: grr.id as number, documentNumber: number };
     });
   }
 
   /** New line: must be a line of the GRR PO, UoM inherited (T7). Existing line: only the quantity changes. */
-  private async writeGrrLine(m: EntityManager, grrId: number, purchaseOrderId: number, l: SourceLineInput) {
+  private async lockGrrProductSources(m: EntityManager, purchaseOrderId: number) {
+    const lines = await ProcurementFacade.poProductsForReceipt(m, purchaseOrderId, true);
+    return new Map(lines.map(line => [line.id, line]));
+  }
+
+  private async writeGrrLine(m: EntityManager, grrId: number, sources: Awaited<ReturnType<InboundService['lockGrrProductSources']>>,
+    l: SourceLineInput, userId: number) {
+    const source = sources.get(l.sourceLineId);
+    if (!source) throw new BusinessError('SOURCE_LINE_MISMATCH', `PO line ${l.sourceLineId} does not belong to the PO`);
+    let lineId: number;
+    let before: { productId: number | null; partNumber: string };
     if (l.id) {
       wf.assertLineUpdated(await m.query(
         `UPDATE goods_receipt_request_lines SET quantity = $4 WHERE id = $1 AND goods_receipt_request_id = $2 AND purchase_order_line_id = $3`,
         [l.id, grrId, l.sourceLineId, l.quantity],
       ), l.id);
-      return;
+      const [saved] = await m.query(`SELECT product_id AS "productId", product_snapshot->>'partNumber' AS "partNumber"
+        FROM goods_receipt_request_lines WHERE id = $1`, [l.id]);
+      lineId = l.id;
+      before = saved;
+    } else {
+      if (source.productId !== null) await ProductUsage.markUsed(m, source.productId, { stock: true, existingReference: true });
+      const [{ id }] = await m.query(
+        `INSERT INTO goods_receipt_request_lines (goods_receipt_request_id, purchase_order_line_id, unit_of_measure_id, quantity,
+          product_id, product_snapshot, product_change_reason) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [grrId, l.sourceLineId, source.uomId, l.quantity, source.productId,
+          { partNumber: source.partNumber, productName: source.productName }, source.productChangeReason],
+      );
+      lineId = id;
+      before = { productId: source.productId, partNumber: source.partNumber };
     }
-    const [pol] = await m.query(
-      `SELECT pol.unit_of_measure_id, prl.product_id FROM purchase_order_lines pol
-         JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
-        WHERE pol.id = $1 AND pol.purchase_order_id = $2`,
-      [l.sourceLineId, purchaseOrderId],
-    );
-    if (!pol) throw new BusinessError("SOURCE_LINE_MISMATCH", `PO line ${l.sourceLineId} does not belong to the PO`);
-    await ProductUsage.markUsed(m, pol.product_id, { stock: true, existingReference: true }); // product now appears on a GRR (03 §1b)
-    await m.query(
-      `INSERT INTO goods_receipt_request_lines (goods_receipt_request_id, purchase_order_line_id, unit_of_measure_id, quantity) VALUES ($1, $2, $3, $4)`,
-      [grrId, l.sourceLineId, pol.unit_of_measure_id, l.quantity],
-    );
+    if (l.productChange) {
+      const snapshot = await ProcurementFacade.saveProductChange(m, { type: 'GRR', id: grrId, lineId,
+        prLineId: source.prLineId, uomId: source.uomId, before, userId }, l.productChange);
+      await m.query(`UPDATE goods_receipt_request_lines SET product_id = $2, product_snapshot = $3,
+        product_change_reason = $4 WHERE id = $1`, [lineId, snapshot.productId, snapshot, snapshot.productChangeReason]);
+    }
   }
 
   /**
    * Edit a DRAFT/REJECTED GRR by its creator: line quantities, add/remove PO lines. PO and warehouse stay the same.
-   * Σ GRR ≤ PO is re-checked under the PO line locks (03 §1); the PO must still be APPROVED (source re-check).
+   * Σ GRR ≤ PO is re-checked under the PO line locks (03 §1); the PO must still be DONE (source re-check).
    */
   updateGrr(user: CurrentUser, id: number, version: number, lines: SourceLineInput[]) {
     return this.ds.transaction(async (m) => {
@@ -103,8 +123,10 @@ export class InboundService {
       wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
       const [{ purchase_order_id: poId }] = await m.query(`SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1`, [id]);
       await this.checkGrrSource(m, id);
+      const sources = await this.lockGrrProductSources(m, poId);
       await wf.deleteOmittedLines(m, "goods_receipt_request_lines", "goods_receipt_request_id", id, lines.flatMap((l) => (l.id ? [l.id] : [])));
-      for (const l of lines) await this.writeGrrLine(m, id, poId, l);
+      for (const l of lines) await this.writeGrrLine(m, id, sources, l, user.id);
+      await ProcurementFacade.releaseUnusedMappings(m, [...sources.values()].map(source => source.prLineId));
       await this.checkGrrLimits(m, id, true);
       await wf.markEdited(m, "GRR", id, user.id);
     });
@@ -132,13 +154,13 @@ export class InboundService {
   /** Every GRR line needs a main product whose UoM equals the line UoM (T1, T8). */
   private async checkGrrProducts(m: EntityManager, grrId: number) {
     const [bad] = await m.query(
-      `SELECT gl.id FROM goods_receipt_request_lines gl
-         JOIN purchase_order_lines pol ON pol.id = gl.purchase_order_line_id
-         JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
-         JOIN products p ON p.id = prl.product_id
-        WHERE gl.goods_receipt_request_id = $1 AND p.unit_of_measure_id <> gl.unit_of_measure_id`,
+      `SELECT gl.id, gl.product_id FROM goods_receipt_request_lines gl
+         LEFT JOIN products p ON p.id = gl.product_id
+        WHERE gl.goods_receipt_request_id = $1 AND (p.id IS NULL OR p.unit_of_measure_id <> gl.unit_of_measure_id)
+        ORDER BY gl.id LIMIT 1`,
       [grrId],
     );
+    if (bad?.product_id === null) throw new BusinessError('GRR_LINE_NOT_MAPPED', `GRR line ${bad.id} requires a main product`);
     if (bad) throw new BusinessError('GRR_LINE_UOM_MISMATCH', `GRR line ${bad.id}: UoM differs from the product UoM`);
   }
 
@@ -187,6 +209,7 @@ export class InboundService {
       if (!grr) throw new NotFoundException('GRR not found');
       wf.assertWarehouse(user, grr.warehouse_id);
       if (grr.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'GR requires an APPROVED GRR');
+      await this.checkGrrProducts(m, grrId);
       const [active] = await m.query(`SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1 AND approval_status <> 'CANCELED'`, [grrId]);
       if (active) throw new BusinessError('GR_ALREADY_EXISTS', 'This GRR already has a non-canceled GR', HttpStatus.CONFLICT);
 
@@ -196,11 +219,9 @@ export class InboundService {
         [number, grrId, grr.warehouse_id, user.id],
       );
       const lines: { id: number; product_id: number; unit_of_measure_id: number; quantity: string; is_serial_tracked: boolean }[] = await m.query(
-        `SELECT gl.id, prl.product_id, gl.unit_of_measure_id, gl.quantity, p.is_serial_tracked
+        `SELECT gl.id, gl.product_id, gl.unit_of_measure_id, gl.quantity, p.is_serial_tracked
            FROM goods_receipt_request_lines gl
-           JOIN purchase_order_lines pol ON pol.id = gl.purchase_order_line_id
-           JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
-           JOIN products p ON p.id = prl.product_id
+           JOIN products p ON p.id = gl.product_id
           WHERE gl.goods_receipt_request_id = $1 ORDER BY gl.id`,
         [grrId],
       );
@@ -357,15 +378,14 @@ export class InboundService {
     const prLines = [...new Set(lines.map((l) => l.purchase_requisition_line_id))];
     await ProcurementFacade.lockLinesForIssue(m, prLines);
     // GIR rules (CT11, final rule 2026-11-14), on live GIRs (not CANCELED) with a line on one of this GR's PR lines —
-    // matched by PR line id only, never by product/warehouse/HĐ:
-    //  - such a GIR has a GI that is not CANCELED → every GR of those PR lines is blocked (GR_LINKED_TO_GOODS_ISSUE);
-    //  - otherwise only the GR shown as first GR on those lines is blocked (GR_REFERENCED_BY_GIR).
+    //  - a live GI blocks every GR of its PR lines (GR_LINKED_TO_GOODS_ISSUE);
+    //  - otherwise the first GR shown on the actual PR line/product is blocked (GR_REFERENCED_BY_GIR).
     // The GIR rows are locked FOR UPDATE (after the PR lines, the GIR lock order) so a GI cannot be created or submitted
     // for them meanwhile: GI create/submit lock the GIR row first.
     // shortcut: reads Outbound's GIR/GI tables directly (Outbound → Inbound already exists, so a facade call back would
     // create a cycle); replace with a usage count kept by Outbound if this check grows.
-    const girs: { id: number; document_number: string; pr_lines: number[] }[] = await m.query(
-      `SELECT g.id, g.document_number, array_agg(l.purchase_requisition_line_id) AS pr_lines
+    const girs: { id: number; document_number: string; source_products: string[] }[] = await m.query(
+      `SELECT g.id, g.document_number, array_agg(l.purchase_requisition_line_id || ':' || l.product_id) AS source_products
          FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id
         WHERE l.purchase_requisition_line_id = ANY($1) AND g.approval_status <> 'CANCELED'
         GROUP BY g.id, g.document_number ORDER BY g.id`,
@@ -383,8 +403,8 @@ export class InboundService {
         throw new BusinessError('GR_LINKED_TO_GOODS_ISSUE',
           `${withGi.gir} already has goods issue ${withGi.gi} on this receipt's PR line; cancel the goods issues first`, HttpStatus.CONFLICT);
       }
-      const first = await InboundFacade.firstReceipts(m, prLines);
-      const shownOn = girs.find((g) => g.pr_lines.some((p) => first.get(p)?.goodsReceiptId === doc.id));
+      const first = await InboundFacade.receiptsByActualProduct(m, prLines);
+      const shownOn = girs.find(g => g.source_products.some(key => first.get(key)?.first.goodsReceiptId === doc.id));
       if (shownOn) {
         throw new BusinessError('GR_REFERENCED_BY_GIR', `This receipt is the first receipt shown on ${shownOn.document_number}; cancel that request first`, HttpStatus.CONFLICT);
       }
@@ -466,14 +486,14 @@ export class InboundService {
     return { ...gr, lines, details, history: histories };
   }
 
-  /** GRR source re-check (03 §7): the PO must still be APPROVED; locked for share against a concurrent PO recall/cancel. */
+  /** GRR source re-check (03 §7): the PO must still be DONE; locked for share against a concurrent PO recall/cancel. */
   private async checkGrrSource(m: EntityManager, grrId: number) {
     const [po] = await m.query(
       `SELECT document_number, approval_status FROM purchase_orders
         WHERE id = (SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1) FOR SHARE`,
       [grrId],
     );
-    if (po.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', `PO ${po.document_number} is no longer APPROVED`);
+    if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', `PO ${po.document_number} is no longer DONE`);
   }
 
   /** Reject / recall / cancel GRR; an APPROVED GRR needs no non-canceled GR (03 §6). */
@@ -481,8 +501,14 @@ export class InboundService {
     return this.ds.transaction(async (m) => {
       const doc = await wf.lockDocument(m, 'GRR', id);
       wf.assertWarehouse(user, doc.warehouse_id!);
+      const sourceIds = action === 'cancel' ? (await m.query(`
+        SELECT pol.purchase_requisition_line_id AS id FROM goods_receipt_request_lines l
+        JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id WHERE l.goods_receipt_request_id = $1`, [id]))
+        .map((line: { id: number }) => line.id) : [];
+      if (sourceIds.length) await ProcurementFacade.lockProductSources(m, sourceIds);
       await wf.decide(m, 'GRR', doc, user, action, reason, async () =>
         (await m.query(`SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`, [id])).length > 0);
+      if (action === 'cancel') await ProcurementFacade.releaseUnusedMappings(m, sourceIds);
     });
   }
 
@@ -512,13 +538,13 @@ export class InboundService {
         throw new ForbiddenException('Warehouse is outside your scope');
       }
       const lines = await m.query(
-        `SELECT l.id, l.purchase_order_line_id AS "sourceLineId", pr.document_number AS "ref", prl.id AS "prLineId", p.part_number AS "partNumber",
-                p.name AS "productName", u.code AS uom, l.quantity
+        `SELECT l.id, l.purchase_order_line_id AS "sourceLineId", pr.document_number AS "ref", prl.id AS "prLineId",
+                l.product_id AS "productId", l.unit_of_measure_id AS "uomId", l.product_change_reason AS "productChangeReason",
+                l.product_snapshot->>'partNumber' AS "partNumber", l.product_snapshot->>'productName' AS "productName", u.code AS uom, l.quantity
            FROM goods_receipt_request_lines l
            JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id
            JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           JOIN products p ON p.id = prl.product_id
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
           WHERE l.goods_receipt_request_id = $1 ORDER BY l.id`,
         [id],
@@ -532,24 +558,21 @@ export class InboundService {
     });
   }
 
-  /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (APPROVED POs only). */
+  /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (DONE POs only). */
   poLinesAvailableForGrr(user: CurrentUser, purchaseOrderId: number) {
     return readSnapshot(this.ds, async m => {
-      const lines = await m.query(
-        `SELECT * FROM (
-           SELECT l.id, pr.document_number AS "prNumber", prl.id AS "prLineId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, l.quantity,
-                  l.quantity - COALESCE((SELECT SUM(gl.quantity) FROM goods_receipt_request_lines gl JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
-                                          WHERE gl.purchase_order_line_id = l.id AND g.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS remaining
-             FROM purchase_order_lines l
-             JOIN purchase_orders po ON po.id = l.purchase_order_id
-             JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
-             JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-             JOIN products p ON p.id = prl.product_id
-             JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-            WHERE l.purchase_order_id = $1 AND po.approval_status = 'APPROVED') x
-          WHERE remaining > 0 ORDER BY id`,
-        [purchaseOrderId],
-      );
+      const source = await ProcurementFacade.poProductsForReceipt(m, purchaseOrderId);
+      const quantities: { id: number; remaining: string }[] = await m.query(`
+        SELECT l.id, balance.remaining FROM purchase_order_lines l
+        CROSS JOIN LATERAL (
+          SELECT l.quantity - COALESCE(SUM(gl.quantity), 0) AS remaining FROM goods_receipt_request_lines gl
+          JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
+          WHERE gl.purchase_order_line_id = l.id AND g.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')
+        ) balance
+        WHERE l.purchase_order_id = $1 AND balance.remaining > 0`, [purchaseOrderId]);
+      const remaining = new Map(quantities.map(row => [row.id, row.remaining]));
+      const lines = source.flatMap(line =>
+        remaining.has(line.id) ? [{ ...line, remaining: remaining.get(line.id)! }] : []);
       return this.withVisiblePrReferences(m, user, lines, 'prNumber');
     });
   }

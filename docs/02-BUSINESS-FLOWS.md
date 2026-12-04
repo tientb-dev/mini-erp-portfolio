@@ -15,15 +15,15 @@
 1. HĐ `ACTIVE` là nguồn của PR (xem §0). Sales hoặc PM phụ trách HĐ tạo PR; người được giao từ nhóm duyệt tương ứng và từ nhóm tiếp nhận xử lý hai bước để PR hoàn tất (ADR-0015).
 2. Khi lập PR, chọn một HĐ `ACTIVE` và một phân loại Hàng bán hoặc Vật tư. Cả hai chọn hàng từ toàn bộ danh mục. Trước Gửi duyệt, từng dòng Hàng bán phải liên kết một dòng HĐ; Vật tư có thể để trống. Một dòng HĐ có thể phục vụ nhiều dòng PR. Xem DEC-19-02.
 2a. Dòng PR chọn **mã tạm** (`temporary_products`, kèm chọn UoM từ dropdown) hoặc **mã chính** (`products`, UoM lấy từ danh mục). Dòng PR lưu snapshot mã, tên, mô tả, UoM ban đầu.
-3. Chọn dòng từ nhiều PR Hoàn tất để lập PO của **một nhà cung cấp**. Mỗi dòng PO giữ liên kết đến đúng một dòng PR; có thể chia một dòng PR qua nhiều dòng/PO.
-4. Mô hình mục tiêu cho phép mã tạm trên PO, giữ nguyên mã trên chứng từ nguồn. Trong PR #19, chỉ dòng PR mã chính được lập PO. Dòng PO kế thừa ĐVT và liên kết nguồn của dòng PR.
-5. Từ PO Đã duyệt, lập nhiều GRR cho các đợt nhập, mỗi GRR một PO và một kho; dòng GRR kế thừa UoM dòng PO. Mỗi dòng PO được chọn tối đa một lần trong cùng GRR. Không vượt hạn mức số lượng PO. GRR Nháp được giữ mã tạm; Gửi duyệt yêu cầu mọi dòng có mã chính và UoM dòng GRR trùng UoM mã chính. Điều chỉnh PO là nghiệp vụ ngoài MVP.
+3. Danh sách hàng cần mua lấy dòng PR `DONE` còn số lượng được đặt. NCC trên PR là đề xuất và có thể bỏ trống. Nhóm theo NCC chỉ định hoặc NCC đề xuất nếu chưa chỉ định. Purchasing dùng `PO.CREATE` để chỉ định lại NCC, giữ nguyên PR và PO đã lưu. Một PO lấy dòng từ nhiều PR cùng nhóm NCC và tiền tệ. Mỗi ID dòng PR xuất hiện tối đa một lần trong một PO.
+4. Lưu PO giữ số lượng ngay, kể cả Nháp. PO có thể gửi duyệt và hoàn tất với mã tạm. Luồng chính: Nháp → Chờ duyệt → Chờ xác nhận → Hoàn tất. Người tạo xác nhận với `PO.CREATE` đúng scope. Xem [quy tắc workflow PO](03-BUSINESS-RULES.md#6-vòng-đời-chứng-từ--đã-chốt-chung).
+5. Từ PO Hoàn tất (`DONE`), lập nhiều GRR cho các đợt nhập, mỗi GRR một PO và một kho; dòng GRR kế thừa UoM dòng PO. Mỗi dòng PO được chọn tối đa một lần trong cùng GRR. Không vượt hạn mức số lượng PO. GRR kế thừa mã thực tế của dòng PO. GRR Nháp được giữ mã tạm; Gửi duyệt yêu cầu mọi dòng có mã chính và UoM dòng GRR trùng UoM mã chính. Điều chỉnh PO là nghiệp vụ ngoài MVP.
 6. Từ GRR Đã duyệt, tạo GR kế thừa nguyên dòng, PN, số lượng, kho. Người có quyền khai báo kho nhập chi tiết hàng.
 7. Hàng quản lý SN: mỗi đơn vị một dòng chi tiết (`goods_receipt_details`, số lượng 1) và SN duy nhất; hàng không quản lý SN: một dòng chi tiết mang toàn bộ số lượng.
 8. GR Nháp có thể thiếu SN; Gửi duyệt yêu cầu đủ và hợp lệ; GR Chờ duyệt không giữ chỗ SN. Duyệt GR kiểm tra lại SN chưa từng nhập kho, rồi mới tăng tồn thực tế và tạo SN tồn kho.
 8a. GR Nháp/Bị từ chối có thể Hủy; GRR khi đó được tạo GR mới.
 8b. GR Đã duyệt có thể được người tạo Thu hồi về Nháp nếu không SN nào còn được GI chưa Hủy tham chiếu và số lượng không-SN đủ hoàn tác (chi tiết 03 §2.2); tồn kho được hoàn tác, sau đó sửa và duyệt lại.
-9. PO có tình trạng nhập kho (03 §1, CT12): **Chưa nhập kho** (chưa dòng nào được nhập) / **Nhập kho một phần** (đã nhập nhưng chưa đủ toàn bộ) / **Đã nhập kho** (mọi dòng PO nhập đủ). Chỉ tính GR `APPROVED` còn hiệu lực; được nhập kho từng phần qua nhiều GRR/GR. Trạng thái này độc lập trạng thái duyệt PO.
+9. PO `DONE` có tình trạng nhập kho (03 §1, CT12): **Chưa nhập kho** (chưa dòng nào được nhập) / **Nhập kho một phần** (đã nhập nhưng chưa đủ toàn bộ) / **Đã nhập kho** (mọi dòng PO nhập đủ). Chỉ tính GR `APPROVED` còn hiệu lực; được nhập kho từng phần qua nhiều GRR/GR. Trạng thái này độc lập trạng thái duyệt PO.
 
 ## B. Bốn luồng GIR → GI (ADR-0012, ADR-0013)
 Hai luồng chính (cập nhật 2026-11-13, ADR-0013):
@@ -42,14 +42,14 @@ PM lập GIR theo nhu cầu HĐ, không phụ thuộc tồn thực tế; GIR lu�
 Chung: PM tạo GIR, chọn HĐ `ACTIVE` và một kho; một GIR chỉ một phân loại (không trộn hàng bán và vật tư). Luồng A và B dùng chung hạn mức giao của dòng HĐ (03 §10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
 
 ### B.1 Luồng A/C — theo PR
-1. Chỉ PR đã `PO done` của HĐ xuất hiện để chọn: mọi dòng PR đã được đặt mua đủ đúng số lượng trên các PO `APPROVED` (có thể qua nhiều PO, cộng theo dòng PR). `PO done` không có nghĩa là đã nhập kho; có thể lập và duyệt GIR khi hàng chưa về.
+1. Chỉ PR đã `PO done` của HĐ xuất hiện để chọn: mọi dòng PR đã được đặt mua đủ đúng số lượng trên các PO `DONE`, kể cả dòng mã tạm (có thể qua nhiều PO, cộng theo dòng PR). `PO done` không có nghĩa là đã nhập kho; có thể lập và duyệt GIR khi hàng chưa về.
 1b. `PO done` được kiểm tra lại khi Gửi duyệt GIR (kể cả GIR `REJECTED` Gửi duyệt lại); mất `PO done` → chặn Gửi duyệt. GIR đã Gửi duyệt hợp lệ tiếp tục theo workflow, không bị hồi tố (03 §3).
 1a. Luồng C: mục đích sử dụng chỉ là thông tin tham khảo, có thể kế thừa từ PR nếu PR có; không bắt buộc nhập lại tại GIR; không ảnh hưởng hạn mức hay phê duyệt. Luồng A/C lưu `issue_type = PURCHASE_REQUISITION` (CT10).
-2. Mỗi dòng GIR tham chiếu đúng một dòng PR (giữ riêng từng dòng PR, không gộp theo Product); dòng hàng bán đồng thời giữ `sales_contract_line_id` của dòng PR.
+2. Mỗi dòng GIR tham chiếu đúng một cặp (dòng PR, mã chính thực tế). Một dòng PR có thể xuất hiện nhiều lần với các mã khác nhau. Dòng hàng bán giữ `sales_contract_line_id` từ dòng PR.
 3. Số lượng đề nghị không vượt hạn mức còn lại của dòng PR; luồng A còn không vượt hạn mức giao còn lại của dòng HĐ. Hạn mức được kiểm tra khi Gửi duyệt và Duyệt; GIR `DRAFT` không chiếm hạn mức (03 §10.1).
-4. UI hiển thị lượng đã nhập thực tế của dòng PR (dòng PR → PO → GRR → GR `APPROVED`, cộng nhiều đợt nhập; chưa nhập = 0). Chỉ để tham khảo, không phải hạn mức.
-5. Luồng A: dòng GIR kế thừa dòng HĐ và Product từ dòng PR nguồn (mapping tại PR, OA6.3a). Phê duyệt một cấp.
-6. **GR tham chiếu (luồng A/C):** mỗi dòng GIR hiển thị tối đa **một GR và kho tương ứng** — GR `APPROVED` đầu tiên của chuỗi dòng PR → PO → GRR → GR. Chưa có GR được duyệt → để trống. Khi GR đầu tiên được duyệt, hệ thống tự cập nhật trên mọi dòng GIR liên quan, kể cả GIR `WAITING_FOR_APPROVE`/`APPROVED`; GR tiếp theo không ghi đè. Không đổi số lượng đề nghị hay trạng thái GIR; không giữ chỗ hay phân bổ tồn (03 §3a).
+4. UI hiển thị lượng đã nhập thực tế theo cặp dòng PR và mã thực tế (dòng PR → PO → GRR → GR `APPROVED`, cộng nhiều đợt nhập; chưa nhập = 0). Chỉ để tham khảo, không phải hạn mức.
+5. Luồng A/C kế thừa mã thực tế từ PO theo dòng PR. ĐNXK dùng mã chính và không đổi mã. Phê duyệt một cấp.
+6. **GR tham chiếu (luồng A/C):** mỗi dòng GIR hiển thị tối đa **một GR và kho tương ứng** — GR `APPROVED` đầu tiên của đúng cặp (dòng PR, mã thực tế) trong chuỗi PR → PO → GRR → GR. Chưa có GR được duyệt → để trống. Khi GR đầu tiên được duyệt, hệ thống tự cập nhật trên mọi dòng GIR liên quan, kể cả GIR `WAITING_FOR_APPROVE`/`APPROVED`; GR tiếp theo không ghi đè. Không đổi số lượng đề nghị hay trạng thái GIR; không giữ chỗ hay phân bổ tồn (03 §3a).
 7. Tình trạng nhập kho (Chưa nhập kho / Nhập kho một phần / Đã nhập kho) thuộc **PO** (§A.9), không thuộc GIR.
 8. GR được dòng GIR chưa `CANCELED` hiển thị làm GR tham chiếu thì không được Thu hồi (03 §2.2).
 

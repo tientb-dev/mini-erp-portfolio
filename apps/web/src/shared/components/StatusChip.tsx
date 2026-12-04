@@ -14,6 +14,7 @@ export const approvalTone: Record<string, StatusTone> = {
   DRAFT: 'neutral',
   WAITING_FOR_APPROVE: 'pending',
   WAITING_FOR_RECEIPT: 'pending',
+  WAITING_FOR_CONFIRMATION: 'pending',
   APPROVED: 'success',
   DONE: 'success',
   REJECTED: 'danger',

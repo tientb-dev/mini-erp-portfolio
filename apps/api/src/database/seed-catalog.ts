@@ -14,8 +14,6 @@ const SUPPLIERS = [
   ['NCC-FPT', 'Công ty TNHH Phân phối FPT'], ['NCC-DGW', 'Công ty CP Thế Giới Số (Digiworld)'],
   ['NCC-PSD', 'Công ty CP Dịch vụ Phân phối Tổng hợp Dầu khí (PSD)'], ['NCC-SMC', 'Công ty TNHH Thiết bị mạng Sao Mai'],
 ];
-const BRAND_SUPPLIERS = [['INTEL', 'NCC-FPT'], ['INTEL', 'NCC-DGW'], ['KINGSTON', 'NCC-DGW'], ['KINGSTON', 'NCC-PSD'], ['SAMSUNG', 'NCC-DGW'],
-  ['LG', 'NCC-PSD'], ['LG', 'NCC-DGW'], ['DELL', 'NCC-FPT'], ['CISCO', 'NCC-SMC'], ['CISCO', 'NCC-FPT'], ['APC', 'NCC-SMC'], ['AMP', 'NCC-SMC']];
 // [part number, name, description, UoM, brand, SN-tracked]
 const PRODUCTS: [string, string, string, string, string, boolean][] = [
   ['KF560C36BBE-32', 'RAM Kingston Fury Beast DDR5 32GB 6000MHz', 'DDR5 6000 CL36, 1x32GB', 'PCS', 'KINGSTON', true],
@@ -53,12 +51,6 @@ async function seedCatalog(m: EntityManager) {
   await insert('tax_rates', ['code', 'name', 'rate'], TAX_RATES);
   await insert('brands', ['code', 'name'], BRANDS);
   await insert('suppliers', ['code', 'name'], SUPPLIERS);
-  let links = 0;
-  for (const [brand, supplier] of BRAND_SUPPLIERS) {
-    links += (await m.query(`INSERT INTO brand_suppliers (brand_id, supplier_id)
-      SELECT b.id, s.id FROM brands b, suppliers s WHERE b.code = $1 AND s.code = $2 ON CONFLICT DO NOTHING RETURNING 1`, [brand, supplier])).length;
-  }
-  console.log(`brand_suppliers: +${links} / ${BRAND_SUPPLIERS.length}`);
   let products = 0;
   for (const [part, name, description, uom, brand, serial] of PRODUCTS) {
     products += (await m.query(`INSERT INTO products (part_number, name, description, unit_of_measure_id, brand_id, is_serial_tracked)

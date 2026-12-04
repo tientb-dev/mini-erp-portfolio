@@ -9,9 +9,9 @@
 | A01 | Một HĐ `ACTIVE` tạo PR-1 và PR-2 | Cả hai PR cùng tham chiếu HĐ, mỗi PR chỉ một HĐ; dòng PR hàng bán tham chiếu dòng HĐ |
 | A02 | PO gom dòng từ hai PR khác HĐ nhưng cùng nhà cung cấp | Cho phép; từng dòng giữ nguồn PR |
 | A03 | PO chứa dòng từ hai nhà cung cấp | Không cho phép |
-| A04 | Tổng PO Chờ duyệt + Đã duyệt vượt lượng dòng PR | Chặn Gửi duyệt |
+| A04 | Tổng PO chưa hủy (kể cả Nháp) vượt lượng dòng PR | Chặn khi lưu, giữ nguyên phân bổ nếu thất bại |
 | A05 | PR lặp mã chính hoặc mã tạm, kể cả cùng NCC | Cảnh báo mềm; lưu thành các dòng độc lập |
-| A06 | PR Đã duyệt có PO chưa Hủy | Chặn Thu hồi/Hủy PR |
+| A06 | PR Hoàn tất có PO chưa Hủy | Chặn Hủy PR |
 | A07 | Dòng PR chọn mã tạm, không chọn UoM | Không lưu được dòng |
 | A08 | Dòng PR chọn mã chính | UoM lấy từ `products`; snapshot mã/tên/mô tả/UoM được lưu |
 | A13 | GRR Nháp còn dòng mã tạm | Lưu Nháp được; Gửi duyệt bị chặn — `GRR_LINE_NOT_MAPPED` |
@@ -30,7 +30,7 @@
 | A33c | PR trộn dòng hàng bán và dòng vật tư | Không cho phép trong MVP |
 | A34 | Dòng PR hàng bán tham chiếu dòng HĐ thuộc HĐ khác HĐ của PR | Không cho phép |
 | A35 | Tạo PR vật tư tại màn hình PR: chọn HĐ `ACTIVE` rồi chọn vật tư, không chọn dòng HĐ | Cho phép; dòng PR phân loại vật tư, `sales_contract_line_id` rỗng; PR gắn HĐ |
-| A35a | PR hoàn tất có cả mã chính và mã tạm | PR #19 cho phép lập PO từ dòng mã chính; dòng mã tạm bị chặn với lý do rõ ràng |
+| A35a | PR hoàn tất có cả mã chính và mã tạm | Lập, gửi duyệt và hoàn tất PO được với cả hai loại. GRR yêu cầu mã chính khi Gửi duyệt |
 | A36 | Product mua trùng Product đã xác nhận được phép giao nhưng không trùng định danh đã chọn của dòng HĐ | Không gợi ý mapping từ Product được phép giao |
 | A37 | PR vật tư chọn HĐ `DRAFT` hoặc `CANCELED` | Không cho phép |
 | A23 | Tạo dòng PO từ dòng PR | Dòng PO lưu UoM = UoM snapshot dòng PR; dòng GRR tạo từ dòng PO lưu UoM = UoM dòng PO |
@@ -116,10 +116,10 @@
 | C42 | Luồng C: dòng PR vật tư 5, GIR đề nghị 5 | Chỉ kiểm soát hạn mức dòng PR; không đụng hạn mức dòng HĐ |
 | C43 | Luồng A với Product chưa được Sales xác nhận cho dòng HĐ | ~~Lưu `DRAFT` được; Gửi duyệt bị chặn~~ Gỡ tại OA6.3a (D01) |
 | C44 | Luồng A/C | Phê duyệt một cấp; không có bước người phụ trách nguồn hàng |
-| C45 | PR 2 dòng; dòng 1 có PO `APPROVED` đủ, dòng 2 có PO `APPROVED` 6/10 | Chưa `PO done`; PR không xuất hiện khi lập GIR theo PR |
-| C46 | Dòng PR 10 mua qua PO-1 `APPROVED` 4 và PO-2 `APPROVED` 6; các dòng khác đủ | `PO done` |
-| C47 | Dòng PR 10: PO `APPROVED` 6 và PO `WAITING_FOR_APPROVE` 4 | Chưa `PO done` (chỉ tính PO `APPROVED`) |
-| C48 | Đã `PO done`, sau đó một PO `APPROVED` được Thu hồi/Hủy | Không còn `PO done`; PR không xuất hiện khi lập GIR mới; GIR đã có xử lý theo C58–C61 |
+| C45 | PR 2 dòng; dòng 1 có PO `DONE` đủ, dòng 2 có PO `DONE` 6/10 | Chưa `PO done`; PR không xuất hiện khi lập GIR theo PR |
+| C46 | Dòng PR 10 mua qua PO-1 `DONE` 4 và PO-2 `DONE` 6; các dòng khác đủ | `PO done` |
+| C47 | Dòng PR 10: PO `DONE` 6 và PO `WAITING_FOR_APPROVE` 4 | Chưa `PO done` (chỉ tính PO `DONE`) |
+| C48 | Đã `PO done`, sau đó một PO `DONE` được Hủy | Không còn `PO done`; PR không xuất hiện khi lập GIR mới; GIR đã có xử lý theo C58–C61 |
 | C49 | Hai dòng PR cùng Product, dòng 1 có PO đủ, dòng 2 chưa | Chưa `PO done` — cộng theo dòng PR, không theo Product |
 | C50 | Dòng HĐ 10 đã có GIR `APPROVED` 10; lưu GIR `DRAFT` mới 5 cùng dòng HĐ | Lưu được (`DRAFT` không chiếm); Gửi duyệt bị chặn |
 | C51 | Hai GIR `DRAFT` cùng dòng HĐ 10, mỗi GIR 8 | Lưu được cả hai; GIR Gửi duyệt trước thành công, GIR sau bị chặn |
@@ -132,7 +132,7 @@
 | C58 | GIR `DRAFT` luồng A/C lập khi PR `PO done`; trước khi Gửi duyệt, PR mất `PO done` | Gửi duyệt bị chặn (backend); GIR vẫn `DRAFT` |
 | C59 | GIR `REJECTED` luồng A/C sửa và Gửi duyệt lại khi PR không còn `PO done` | Gửi duyệt bị chặn; GIR vẫn `REJECTED` |
 | C60 | GIR luồng A/C đã Gửi duyệt hợp lệ (`WAITING_FOR_APPROVE` hoặc `APPROVED`), sau đó PR mất `PO done` | GIR không bị tự Hủy/Thu hồi/đổi trạng thái; tiếp tục duyệt, lập GI theo workflow và hạn mức hiện hữu |
-| C61 | Như C58, sau đó PR đạt lại `PO done` (PO `APPROVED` mới bù đủ) | Gửi duyệt được |
+| C61 | Như C58, sau đó PR đạt lại `PO done` (PO `DONE` mới bù đủ) | Gửi duyệt được |
 | C62 | GIR luồng A lập và Gửi duyệt khi PR `PO done` nhưng chưa có GR | Được lập, Gửi duyệt, Duyệt; không kiểm tồn *PR code #5: GIR `PURCHASE_REQUISITION`.* |
 | C63 | Dòng GIR A/C chưa có GR `APPROVED` trong chuỗi dòng PR | GR tham chiếu và kho để trống *PR code #6.* |
 | C64 | GIR A `APPROVED`; GR đầu tiên của dòng PR (kho HCM) được duyệt | Dòng GIR tự hiển thị GR đó + kho HCM; số lượng, trạng thái, người duyệt GIR không đổi *PR code #6.* |
@@ -226,7 +226,7 @@
 | E12 | Người dùng mở chứng từ không đủ quyền thao tác | Thấy lý do rõ ràng trên UI |
 | E13 | Người có quyền duyệt nhưng không phải người được giao duyệt chứng từ | Không thấy trong "Chờ tôi duyệt", không nhận thông báo, Duyệt bị chặn |
 | E14 | Sửa tên dịch (`en`) của Product đã được dùng | Chặn |
-| E15 | Thu hồi/Hủy PO Đã duyệt khi còn GRR chưa Hủy | Chặn |
+| E15 | Hủy PO Hoàn tất khi còn GRR chưa Hủy | Chặn |
 | E16 | Tải lên file đính kèm | Lưu file ở storage backend, metadata trong DB |
 
 ## G. HĐ bán

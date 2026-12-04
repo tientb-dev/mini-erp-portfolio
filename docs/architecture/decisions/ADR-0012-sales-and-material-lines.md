@@ -32,12 +32,12 @@ Tài liệu này tách ba loại nội dung: **nghiệp vụ đã chốt**, **hi
 | D. Vật tư trực tiếp | Vật tư | `AVAILABLE_STOCK` | Không cần PR hay dòng HĐ; vẫn gắn HĐ; **bắt buộc ghi mục đích sử dụng**; không áp hạn mức PR/HĐ |
 
 - Hàng bán (A và B) **dùng chung hạn mức giao của dòng HĐ**, kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
-- **`PO done`** (CT1 và giới hạn PR #19): GIR A/C chỉ dùng dòng mã chính của PR Done. Tất cả dòng mã chính phải có tổng số lượng PO `APPROVED` bằng đúng lượng của từng dòng PR. Một dòng PR có thể mua qua nhiều PO, cộng dồn theo ID dòng. Điều kiện áp dụng khi chọn nguồn và Gửi duyệt GIR A/C. Chi tiết tại [Business Rules §3](../../03-BUSINESS-RULES.md).
+- **`PO done` (CT1):** PR `DONE` có từng dòng được đặt đủ theo tổng PO `DONE`, kể cả mã tạm. Kiểm tra khi chọn nguồn và Gửi duyệt GIR A/C. GIR chỉ dùng mã chính thực tế. Chi tiết tại [Business Rules §3](../../03-BUSINESS-RULES.md).
 - **Mất `PO done`** (đã chốt 2026-11-13): `PO done` là **điều kiện để Gửi duyệt** GIR A/C, kiểm tra tại backend ở mỗi lần Gửi duyệt (GIR `DRAFT`, và GIR `REJECTED` sửa rồi Gửi duyệt lại), không chỉ khi hiển thị danh sách PR. PR không còn `PO done` → chặn Gửi duyệt. GIR **đã Gửi duyệt hợp lệ** không bị tự động Hủy, Thu hồi hay đổi trạng thái khi PR mất `PO done` sau đó; tiếp tục theo workflow và hạn mức hiện hữu (không hồi tố). PR đạt lại `PO done` → được Gửi duyệt.
 - **Hạn mức GIR** (CT2, áp dụng cho dòng HĐ và dòng PR): `WAITING_FOR_APPROVE`, `REJECTED`, `APPROVED` chiếm; `DRAFT`, `CANCELED` không. Kiểm tra khi Gửi duyệt (kể cả `DRAFT` tạo trước) và Duyệt; sửa số lượng GIR `REJECTED` kiểm tra lại, không tính trùng chính nó; có kiểm soát đồng thời. GIR `COMPLETED` chỉ chiếm lượng thực xuất (ADR-0010); không cộng trùng GIR và GI. Thay thế quy tắc cũ "`DRAFT` chiếm hạn mức".
 - **Luồng C** (CT9): mục đích sử dụng chỉ tham khảo, có thể kế thừa từ PR, không bắt buộc nhập lại, không là điều kiện hạn mức/duyệt. Luồng D vẫn bắt buộc ghi mục đích sử dụng.
-- Luồng A/C phê duyệt một cấp (mặc định); duyệt hai bước chỉ áp dụng `AVAILABLE_STOCK` (B/D). Giá trị `issue_type` của A/C: chưa chốt (CT10).
-- Luồng A/C hiển thị **lượng đã nhập thực tế** của từng dòng PR theo chuỗi dòng PR → PO → GRR → GR, cộng các GR hợp lệ (`APPROVED`); chưa nhập hiển thị 0. Không ghép theo Product. Lượng nhập **chỉ để tham khảo**, không dùng làm hạn mức GIR.
+- Luồng A/C phê duyệt một cấp (mặc định); duyệt hai bước chỉ áp dụng `AVAILABLE_STOCK` (B/D). A/C dùng `issue_type = PURCHASE_REQUISITION` (CT10). Trong một GIR, cặp (dòng PR, mã chính thực tế) là duy nhất, giữ hạn mức chung theo dòng PR. GI kế thừa mã và kiểm tra lô theo mã, dòng PR và kho.
+- Luồng A/C hiển thị lượng đã nhập của đúng cặp dòng PR và mã thực tế qua GR `APPROVED`. Lượng nhập dùng để tham khảo. Hạn mức GIR tính chung theo dòng PR.
 - Vật tư trực tiếp (D) dùng `AVAILABLE_STOCK`. Nguồn hàng (`AVAILABLE_STOCK`) và mục đích sử dụng (vật tư) là hai thông tin riêng.
 
 ### 1.5 Nguồn hàng và phê duyệt (luồng B/D)
@@ -74,4 +74,4 @@ Toàn bộ mục 1 **chưa được triển khai**.
 - ADR-0004 phải mở rộng chiều người phụ trách nguồn hàng; mô hình cụ thể chưa chốt.
 
 ## 4. Chưa chốt (OPEN-QUESTIONS §1)
-Thiết kế `issue_type` cho luồng A/C (CT10); mô hình tồn kho theo người phụ trách và cơ chế phân bổ xuất theo dòng GR/lô; nguồn tồn của GI cho luồng A/C; cách xác định người phụ trách nguồn hàng mặc định khi duyệt GR; schema phân loại dòng và mục đích sử dụng. Không triển khai theo giả định.
+Các câu hỏi tại baseline của §2 (lịch sử): mô hình tồn kho theo người phụ trách và cơ chế phân bổ xuất theo dòng GR/lô; nguồn tồn của GI cho luồng A/C; cách xác định người phụ trách nguồn hàng mặc định khi duyệt GR; schema phân loại dòng và mục đích sử dụng. Không triển khai theo giả định.

@@ -91,9 +91,8 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
   const draftOf = async (id: number) => {
     const [r] = await ds.query(`SELECT d.created_by AS "creatorId", s.responsible_sales_user_id AS rs, s.responsible_pm_user_id AS rp,
         d.owner_org_unit_id AS "orgUnitId",
-        ARRAY(SELECT n.assignee_id FROM pr_workflow_nodes n WHERE n.pr_id = d.id
-          UNION SELECT (h.metadata->'from'->>'id')::int FROM approval_histories h
-           WHERE h.document_type = 'PR' AND h.document_id = d.id AND h.action = 'REASSIGN') AS "assigneeIds"
+        ARRAY(SELECT n.actor_id FROM pr_workflow_nodes n WHERE n.pr_id = d.id AND n.result IS NOT NULL
+          UNION SELECT d.assigned_approver_id WHERE d.assigned_approver_id IS NOT NULL) AS "assigneeIds"
       FROM purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id WHERE d.id = $1`, [id]);
     return { creatorId: r.creatorId, responsibleIds: [r.rs, r.rp], orgUnitId: r.orgUnitId, assigneeIds: r.assigneeIds };
   };
@@ -343,16 +342,20 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       // A draft approver is not an assignment yet (no workflow node).
       await reads(a.token, id, 404);
       expect((await submit(creator.token, id, a.id, rcv.id)).status).toBe(204);
-      for (const u of [a, rcv]) await reads(u.token, id, 200);
+      await reads(a.token, id, 200);
+      await reads(rcv.token, id, 404);
       await reads(never.token, id, 404);
       expect(await listed(a.token, [id], '&assignedToMe=true')).toEqual([id]);
       await post(never.token, `${path}/approve`, await ctx()).expect(404); // VIEW scope first
 
-      // Reassigned away (REASSIGN overwrites the node): A keeps reading through history, cannot act any more.
+      // An unacted assignment ends at handover.
       await post(admin, `${path}/reassign`, { ...await ctx(), assigneeId: b.id, reason: 'Handover' }).expect(204);
-      for (const u of [a, b]) await reads(u.token, id, 200);
-      expect([await parity(a.id, id), await parity(b.id, id)]).toEqual([true, true]);
-      await post(a.token, `${path}/approve`, await ctx()).expect(403);
+      await reads(a.token, id, 404);
+      await reads(b.token, id, 200);
+      expect(await listed(a.token, [id])).toEqual([]);
+      expect(await listed(b.token, [id])).toEqual([id]);
+      expect([await parity(a.id, id), await parity(b.id, id)]).toEqual([false, true]);
+      await post(a.token, `${path}/approve`, await ctx()).expect(404);
       const dispatcher = await employee([await role([VIEW, 'PR.REASSIGN'], {
         [VIEW]: ['ASSIGNED', 'RESPONSIBLE'], 'PR.REASSIGN': ['ALL'],
       }), await role([CREATE], { [CREATE]: ['CREATOR'] }), await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
@@ -376,28 +379,31 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       await reads(dispatcher.token, id, 404);
       await post(c.token, `${path}/approve`, await ctx()).expect(204);
 
-      // Recall in the receipt step invalidates round 1: everyone assigned so far still reads, nobody acts.
+      await reads(rcv.token, id, 200);
       await post(creator.token, `${path}/recall`, { ...await ctx(), reason: 'Fix lines' }).expect(204);
-      for (const u of [a, b, rcv]) await reads(u.token, id, 200);
-      expect((await post(rcv.token, `${path}/receive`, await ctx())).status).toBe(409);
+      for (const u of [a, b, rcv]) await reads(u.token, id, 404);
+      await reads(c.token, id, 200);
+      expect(await listed(c.token, [id])).toEqual([id]);
+      await post(rcv.token, `${path}/receive`, await ctx()).expect(404);
 
-      // Round 2 with a new approver: all rounds count for ASSIGNED; only the current assignee acts.
       expect((await submit(creator.token, id, c.id, rcv.id)).status).toBe(204);
-      for (const u of [a, b, c, rcv]) await reads(u.token, id, 200);
+      await post(admin, `${path}/reassign`, { ...await ctx(), assigneeId: b.id, reason: 'Prior actor hands over' }).expect(204);
+      await reads(c.token, id, 200);
+      await post(c.token, `${path}/approve`, await ctx()).expect(403);
       await reads(never.token, id, 404);
-      await post(b.token, `${path}/approve`, await ctx()).expect(403);
-      await post(c.token, `${path}/reject`, { ...await ctx(), reason: 'Fix quantity' }).expect(204);
-      for (const u of [a, b, c, rcv]) await reads(u.token, id, 200);
+      await post(b.token, `${path}/reject`, { ...await ctx(), reason: 'Fix quantity' }).expect(204);
+      await reads(b.token, id, 200);
       expect((await submit(creator.token, id, c.id, rcv.id)).status).toBe(204);
       await post(c.token, `${path}/approve`, await ctx()).expect(204);
       await post(rcv.token, `${path}/receive`, await ctx()).expect(204);
-      expect((await get(a.token, path).expect(200)).body.approvalStatus).toBe('DONE');
+      expect((await get(rcv.token, path).expect(200)).body.approvalStatus).toBe('DONE');
+      await reads(b.token, id, 200);
       for (const u of [a, b, c, rcv, never]) await parity(u.id, id);
       const [{ id: sourceLineId }] = (await get(admin, `${path}/lines`).expect(200)).body;
       const { id: poId } = (await post(admin, '/purchase-orders', {
         supplierId: 900001, lines: [{ sourceLineId, quantity: 1 }],
       }).expect(201)).body;
-      expect((await get(a.token, path).expect(200)).body.children).toEqual([]);
+      expect((await get(c.token, path).expect(200)).body.children).toEqual([]);
       expect((await get(admin, path).expect(200)).body.children).toMatchObject([{ id: poId }]);
     });
 

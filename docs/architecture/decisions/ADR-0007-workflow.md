@@ -2,6 +2,10 @@
 
 - **Trạng thái:** Đã chấp nhận — 2026-11-12
 
+## Workflow PO
+
+PO dùng `DRAFT`, `WAITING_FOR_APPROVE`, `WAITING_FOR_CONFIRMATION`, `REJECTED`, `DONE`, `CANCELED`. Trạng thái `APPROVED` của chứng từ kho không áp dụng cho PO. Phê duyệt qua nhóm `PO_APPROVE`, xác nhận chỉ bởi người tạo có `PO.CREATE` đúng scope. Workflow lưu vòng, node, thông báo và lịch sử, cập nhật atomic cùng action. Thu hồi vô hiệu vòng cũ và giữ lịch sử. ASSIGNED theo quyết định PO4 Refinement cho cả PR và PO. Xem [Business Rules §6](../../03-BUSINESS-RULES.md#6-vòng-đời-chứng-từ--đã-chốt-chung) và [Permissions](../../04-PERMISSIONS.md#quyền-po).
+
 ## Quyết định
 - Một cấp phê duyệt cho PR, PO, GRR, GR, GIR `SALES_CONTRACT`, GI theo 03 §6. **Ngoại lệ duy nhất:** GIR `AVAILABLE_STOCK` hai bước tuần tự người phụ trách nguồn hàng → Quản lý kho (ADR-0010, ADR-0012). HĐ không duyệt, dùng `DRAFT`/`ACTIVE`/`CANCELED` (ADR-0009).
 - Thu hồi luôn về `DRAFT`, phải Gửi duyệt và duyệt lại (W2, 2026-11-13). Điều kiện Thu hồi PR/PO/GRR/GR giữ như đã chốt.

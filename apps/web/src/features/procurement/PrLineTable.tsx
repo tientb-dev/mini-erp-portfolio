@@ -1,5 +1,5 @@
 import { Fragment, ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Box, Checkbox, Chip, Dialog, DialogActions, DialogContent, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import Delete from '@mui/icons-material/DeleteOutlined';
 import Edit from '@mui/icons-material/EditOutlined';
@@ -113,7 +113,6 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
   prId?: number; strict: boolean; salesGoods: boolean; backendMessage?: string; fieldIssue?: { index: number; field: string }; onClose: () => void; onConfirm: (lines: PrLine[]) => void;
 }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const [lines, setLines] = useState(initial);
   const [validated, setValidated] = useState(strict || Boolean(fieldIssue));
   const [focusRequest, requestFocus] = useState(strict || fieldIssue ? 1 : 0);
@@ -124,14 +123,13 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
   const brands = useQuery({ queryKey: ['brands','pr-active'], queryFn: () => api<Choice[]>('/brands?activeOnly=true') });
   const units = useQuery({ queryKey: ['uom','pr-active'], queryFn: () => api<Choice[]>('/units-of-measure?activeOnly=true') });
   const taxes = useQuery({ queryKey: ['tax','pr-active'], queryFn: () => api<Choice[]>('/tax-rates?activeOnly=true') });
-  const brandIds = [...new Set(lines.flatMap(line => line.brandId ? [line.brandId] : []))];
-  const supplierQuery = (id: number) => ({
-    queryKey: ['pr-suppliers', contract, route, prId, id], enabled: Boolean(contract || prId), queryFn: () => api<Choice[]>(
+  // PO3 refinement: the PR supplier is only a proposal, any active supplier whatever the brand.
+  const suppliers = useQuery({
+    queryKey: ['pr-suppliers', contract, route, prId], enabled: Boolean(contract || prId), queryFn: () => api<Choice[]>(
       contract
-        ? `/purchase-requisitions/catalog/suppliers?salesContractId=${contract}&brandId=${id}${route ? '&route=' + route : ''}`
-        : `/purchase-requisitions/${prId}/catalog/suppliers?brandId=${id}`),
+        ? `/purchase-requisitions/catalog/suppliers?salesContractId=${contract}${route ? '&route=' + route : ''}`
+        : `/purchase-requisitions/${prId}/catalog/suppliers`),
   });
-  const suppliers = useQueries({ queries: brandIds.map(supplierQuery) });
   const errors = new Map(lines.map(line => [line.key, validated ? prLineErrors(line, strict, salesGoods, !contract) : {}]));
   const serverLine = serverIssue && initial[serverIssue.index];
   if (serverLine && serverIssue) (errors.get(serverLine.key) as RowErrors)[serverIssue.field as Field] = 'server';
@@ -147,14 +145,7 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
     setLines(previous => previous.map(item => item.key === line.key ? { ...item, ...update } : item));
   }
   function changeBrand(line: PrLine, brand?: Choice) {
-    patch(line, { brandId: brand?.id ?? null, brandName: brand?.name, supplierId: null, supplierName: undefined });
-    if (!brand || !line.supplierId) return;
-    void qc.fetchQuery(supplierQuery(brand.id)).then(options => {
-      const supplier = options.find(choice => choice.id === line.supplierId);
-      if (!supplier) return;
-      setLines(previous => previous.map(item => item.key === line.key && item.brandId === brand.id && !item.supplierId
-        ? { ...item, supplierId: supplier.id, supplierName: supplier.name } : item));
-    }, () => undefined);
+    patch(line, { brandId: brand?.id ?? null, brandName: brand?.name });
   }
   function control(line: PrLine, key: Field, fallback: string) {
     const error = (errors.get(line.key) as RowErrors)?.[key];
@@ -183,8 +174,7 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
         input = select(line.brandId, brands.data ?? [], b => changeBrand(line, b));
         break;
       case 'supplierId':
-        input = select(line.supplierId, suppliers[brandIds.indexOf(line.brandId ?? 0)]?.data ?? [],
-          s => patch(line, { supplierId: s?.id ?? null, supplierName: s?.name }), !line.brandId);
+        input = select(line.supplierId, suppliers.data ?? [], s => patch(line, { supplierId: s?.id ?? null, supplierName: s?.name }));
         break;
       case 'unitOfMeasureId':
         if (!line.temporaryProductId) return <GridText value={fallback} />;
@@ -214,7 +204,7 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
     }
     onConfirm(lines);
   }
-  const fetchError = brands.error ?? units.error ?? taxes.error ?? suppliers.find(q => q.error)?.error;
+  const fetchError = brands.error ?? units.error ?? taxes.error ?? suppliers.error;
   return <Fragment>
     <Dialog open onClose={onClose} aria-labelledby="pr-line-editor-heading" maxWidth={false} slotProps={{ paper: { sx: { width: '98vw', maxWidth: '98vw', m: 1 } } }}>
       <DialogHeading id="pr-line-editor-heading" onClose={onClose}>{t('prPhase.editor')}</DialogHeading>

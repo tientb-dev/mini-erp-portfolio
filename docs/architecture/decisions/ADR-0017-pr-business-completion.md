@@ -28,7 +28,7 @@ Tiền tệ và thuế thuộc Master Data. PR có một tiền tệ (mặc đ�
 
 Đơn giá PR là hạn mức mua trước thuế theo dòng, mặc định 0, nháp chấp nhận 0 và Gửi duyệt yêu cầu lớn hơn 0. Không có đơn giá âm. Giá bán HĐ không cung cấp đơn giá PR. PO về sau kiểm tra hạn mức theo ID dòng với cùng ĐVT, tiền tệ và cơ sở trước thuế. Tăng hạn mức cần điều chỉnh PR và phê duyệt lại; xử lý trong giai đoạn PO.
 
-PO hiện có số lượng, NCC và ĐVT. Để khóa hạn mức cần bổ sung đơn giá mua trước thuế, tiền tệ, cơ sở so sánh và kiểm tra ở backend trên từng dòng nguồn khi lập, sửa, gửi và duyệt PO. Phase 2 cung cấp hạn mức và căn cứ của PR cho phần nghiệp vụ PO.
+PO2 bổ sung giá mua trước thuế, tiền tệ và tỷ giá riêng của PO. PO4 kiểm tra đơn giá dương và không vượt giá duyệt PR trước thuế khi gửi duyệt. PO3 cho phép gửi duyệt và hoàn tất PR khi thiếu NCC, giữ NCC trên PR là đề xuất độc lập với Hãng.
 
 ## DEC-19-06 · Common Dossier
 

@@ -99,6 +99,7 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
 - Đang chạy: nút chính disabled bởi `pending` của mutation.
 - Thao tác theo dòng trong bảng: `IconButton` + `Tooltip` + `aria-label` (kèm mã chứng từ); thao tác ít dùng vào menu ba chấm; click thao tác không mở dòng. Mã chứng từ là Link thật (mở tab mới/copy URL được); click vùng còn lại của dòng hoặc Enter cũng mở chi tiết.
 - Vị trí: dialog/form → footer căn phải (Hủy bỏ trước, hành động chính cuối). Trang chi tiết → theo [COMMON-DETAIL-PAGE-001](#common-detail-page-001): Back là mũi tên cạnh tiêu đề; **mọi thao tác lưu/thay đổi đối tượng nằm ở footer cố định** (`DetailPageLayout.footer`), không ở góc trên bên phải. Danh sách → thao tác chung ở header (`ListPageLayout.actions`); thao tác theo dòng ở cột cuối bảng (hoặc bấm dòng để mở).
+- <a id="common-doc-footer-001"></a>**COMMON-DOC-FOOTER-001 — Footer chứng từ (BA PO6.2a, thay mọi mô tả footer chứng từ khác):** căn phải, thứ tự trái → phải **Hủy bỏ → Hủy chứng từ → Lưu → Gửi duyệt**; ẩn theo trạng thái/quyền nhưng giữ thứ tự tương đối. Hủy bỏ có dirty guard. Hủy chứng từ **luôn** `outlined` `color="error"`, kể cả khi là nút duy nhất, xác nhận và bắt buộc lý do. Không có chức năng xóa chứng từ đã lưu. Hồ sơ ở Create/Edit lưu cùng chứng từ; ở View người đủ quyền lưu hồ sơ độc lập.
 - Hiển thị thao tác theo quyền + trạng thái + vai trò (người tạo/người duyệt) — do feature quyết định; server kiểm tra lại.
 
 ## 8. Test
@@ -125,7 +126,7 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 | Form | Nhãn luôn nằm trên ô (không nổi trong viền), ô cao 40px, khoảng cách bội số 8. Thanh lọc không có nhãn trên: giá trị rỗng ghi "Tất cả …", tên trường là `aria-label`. |
 | Bảng | DataGrid dòng 44px, header 40px, chữ 14px; số căn phải; ngày trong danh sách `dd/MM/yyyy`, giờ đầy đủ ở tooltip; phân trang tiếng Việt ("1–3 trên 3"). |
 | Thao tác theo dòng | Mỗi dòng đúng một menu `⋯` (`MoreHoriz`) trong ô cố định, căn phải. Menu **chỉ liệt kê thao tác chạy được ngay**: không có quyền, hoặc trạng thái/điều kiện chưa cho phép (cùng điều kiện server) → ẩn, không hiện mờ. Lý do chưa đủ điều kiện (vd. chưa thể Chốt) do trang chi tiết giải thích. DataGrid tắt menu cột (`disableColumnMenu`). |
-| Chi tiết chứng từ | Tiêu đề là mã chứng từ, chip trạng thái ngay cạnh, phụ đề là loại chứng từ. Header không chứa nút thao tác. Mọi thao tác (Hủy: outlined đỏ, có xác nhận; Sửa thông tin: outlined; Chốt: contained, ngoài cùng phải) nằm ở `DetailPageLayout.footer`, căn phải (COMMON-DETAIL-PAGE-001). Không có thao tác nào thì không hiện footer. |
+| Chi tiết chứng từ | Tiêu đề là mã chứng từ, chip trạng thái ngay cạnh, phụ đề là loại chứng từ. Header không chứa nút thao tác. Mọi thao tác nằm ở `DetailPageLayout.footer`, thứ tự và kiểu nút theo [COMMON-DOC-FOOTER-001](#common-doc-footer-001). Không có thao tác nào thì không hiện footer. |
 | Layout và cuộn | `AppShell` cao đúng `100dvh` nên document không bao giờ cuộn. Topbar cố định; sidebar cuộn riêng; `[data-main-scroll]` là vùng cuộn dọc duy nhất của nội dung. `DetailPageLayout` lấp đầy vùng đó, footer `sticky` ở đáy (nằm trong luồng trang nên không che dòng cuối). Bảng rộng cuộn ngang trong khung bảng; bảng ít dòng không có vùng cuộn riêng (DataGrid `autoHeight`). Menu, select, dialog render qua portal nên không bị overflow cắt. |
 | Dialog | Tiêu đề + X, một dòng `description`, footer có đường kẻ, Hủy bỏ + nút chính căn phải. Trường văn bản chiếm cả hàng; cặp giá trị đọc cùng nhau (Số lượng + ĐVT) chung một hàng. |
 
@@ -169,7 +170,7 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 - Chuông phân biệt yêu cầu phê duyệt/tiếp nhận với sự kiện đã phê duyệt, từ chối, tiếp nhận, thu hồi hoặc phân công lại.
 - Cảnh báo dữ liệu chưa lưu khi rời trang, ưu tiên giữ search, filter và paging khi trở về danh sách. Mở rộng nghiệp vụ dòng hàng thuộc PR #19. Import/Export/In theo mẫu thuộc backlog.
 
-**COMMON-DOC-PAGE-001, COMMON-DOC-LAYOUT-001.** PR dùng chung DetailPageLayout cho Tạo, Sửa và Xem. Nháp hoặc Bị từ chối của người tạo có quyền sửa mở thẳng chế độ Sửa. Header có lối quay về danh sách. Footer dành cho thao tác nghiệp vụ, primary nằm cuối bên phải và footer vẫn chiếm diện tích trong luồng bố cục.
+**COMMON-DOC-PAGE-001, COMMON-DOC-LAYOUT-001.** PR dùng chung DetailPageLayout cho Tạo, Sửa và Xem. Nháp hoặc Bị từ chối của người tạo có quyền sửa mở thẳng chế độ Sửa. Header có lối quay về danh sách. Footer dành cho thao tác nghiệp vụ theo [COMMON-DOC-FOOTER-001](#common-doc-footer-001) và footer vẫn chiếm diện tích trong luồng bố cục.
 
 **COMMON-DOC-FORM-001.** DocumentFormGrid có 12 cột, khoảng cách ngang 16px và dọc 12px. Trường ngắn dùng 2–3 cột, trung bình 4–6 cột, dài 6–12 cột. Màn hình hẹp xếp một trường mỗi hàng. Label semibold nằm trên input cao khoảng 36–40px. Textarea mặc định hai dòng và tự giãn. Đặt trường bắt buộc lên trước và dùng cùng bố cục cho Tạo, Sửa, Xem.
 
@@ -206,7 +207,7 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 - Mỗi danh mục có mục điều hướng riêng. List dùng ListPageLayout, FilterToolbar, SearchInput và DataTable. Mã mở View; cột Thao tác sticky cuối bảng dùng Pencil mở Edit và Copy mở Create theo quyền. URL giữ từ khóa, bộ lọc, sort, trang và cỡ trang qua các mode. Làm mới theo Thanh bộ lọc ở trên: ngay sau bộ lọc cuối, luôn khả dụng ngoài lúc đang làm mới, đặt lại trạng thái danh sách (giữ số hàng mỗi trang) rồi tải lại. Picker giữ quy tắc refresh và selection riêng.
 - Dùng cùng form cho Create, View và Edit. Create chưa có ID, View/Edit dùng cùng ID. Mở Edit, Create hoặc Copy từ List thì Hủy bỏ, Đóng, Quay lại hoặc lưu thành công trở về đúng List. Mở Edit từ View thì Hủy bỏ, Đóng, Quay lại hoặc lưu thành công trở về View tại chỗ, với dữ liệu mới sau lưu. Lưu thất bại giữ mode và dữ liệu nhập. Đóng View trở về List. View chỉ đọc, hiện Chỉnh sửa theo quyền. Create/Edit dùng cùng validation, chỉ rõ lỗi tại trường tương ứng và xác nhận bỏ thay đổi chưa lưu.
 - Mã chính và Hãng dùng DetailPageLayout với footer dùng chung. Mã tạm, ĐVT, Kho, Khách hàng, NCC, Tiền tệ, Thuế suất và Loại hồ sơ dùng FormDialog. Mỗi danh mục dùng chung form, lưới 12 cột ưu tiên mã/tên 4:8. Mô tả tùy chọn mặc định 2 dòng, cột đứng sau Tên. View chuyển Edit tại chỗ. Trạng thái dùng StatusChip và chỉnh ở danh sách. Nút chính ở bên phải.
-- Hiển thị tỷ giá, thuế suất theo locale và bỏ số 0 cuối phần thập phân. Kết quả tạo và sửa dùng Action Result Dialog theo UI-15; lỗi trường tiếp tục hiển thị inline. Hãng hiển thị grid NCC trong cả ba mode. Picker giữ lựa chọn qua lọc, phân trang và refresh, chỉ cập nhật form cục bộ khi xác nhận.
+- Hiển thị tỷ giá, thuế suất theo locale và bỏ số 0 cuối phần thập phân. Kết quả tạo và sửa dùng Action Result Dialog theo UI-15; lỗi trường tiếp tục hiển thị inline. Hãng và NCC được quản lý độc lập.
 
 ## COMMON-MASTER-DATA-STATUS-001 — Trạng thái danh mục
 
@@ -216,9 +217,11 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 ## UI-EVIDENCE-001 — Kiểm chứng bằng trình duyệt
 
-- PR thay đổi UI/UX phải kiểm chứng trên trình duyệt thật kết nối với backend và database test đã xác minh. Unit test và build là các bước kiểm chứng bổ sung.
-- Dùng Playwright MCP nếu có hoặc Playwright Test trực tiếp. Chụp trước và sau ở 1920×1080 và 1366×768, kiểm tra luồng E2E, quyền thao tác, console và lỗi API ngoài dự kiến.
-- Mở lại ảnh để kiểm tra căn chỉnh, tràn nội dung, màu và chữ. Sửa lỗi rồi chụp lại màn bị ảnh hưởng. Lưu ảnh, report và trace trong `artifacts/evidence/`. Báo các kịch bản đã kiểm chứng và đánh dấu BLOCKED nếu trình duyệt không chạy được.
+- Trước khi triển khai, mở màn hình đã nghiệm thu gần nhất có cùng thao tác. Đối chiếu mã nguồn và giao diện ở trạng thái có dữ liệu. Chọn pattern dùng lại và ghi rõ điểm khác do nghiệp vụ.
+- Chạy Chromium có backend và PostgreSQL Test đã xác minh. Kiểm tra trước và sau ở 1366×768. Kiểm thêm 1920×1080 khi layout thay đổi theo chiều rộng hoặc cần đối chiếu màn hình rộng. Kiểm tra dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
+- Agent phải mở ảnh sau triển khai, tự kiểm thứ tự đọc, vùng nhìn ban đầu, mật độ, cuộn, lỗi nhập liệu và khả năng tìm thao tác. Sửa rồi chạy lại các kịch bản liên quan. Test và build đạt hay việc dùng Common chỉ là kiểm chứng bổ sung.
+- Lưu ảnh cuối cần BA xem tại `docs/screenshots/<phase>/`. Giữ ảnh trước và trace phục vụ chẩn đoán trong `artifacts/evidence/` khi cần. Bàn giao các kịch bản đã kiểm thực tế và giới hạn còn lại. Đánh dấu BLOCKED nếu không chạy được trình duyệt.
+
 ## Danh sách và grid chứng từ PR
 
 **COMMON-LIST-001.** Với danh sách phân trang phía server, gửi tìm kiếm sau khoảng 300 ms, lọc và sắp xếp một cột trên toàn bộ tập dữ liệu. API áp dụng phạm vi dữ liệu trước khi tính tổng và dùng danh sách trường sort cho phép. Danh sách PR lưu truy vấn và trang trên URL, mặc định 25 dòng theo ngày tạo mới nhất với ID giảm dần làm tiêu chí phụ. Cột tiền thanh toán tắt sắp xếp vì danh sách có nhiều tiền tệ. Query key riêng theo tham số và tín hiệu hủy giữ phản hồi cũ khỏi lượt tìm mới.
@@ -231,7 +234,9 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **COMMON-EDITABLE-GRID-002.** Dành sẵn một hàng thông báo lỗi. Khi xác nhận, đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
 
-Giữa toolbar, vùng validation và grid header dùng khoảng cách 8px. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
+**Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
+
+Đặt thông báo lỗi ở vùng cố định cạnh toolbar khi còn đủ chỗ. Giữa toolbar và grid header dùng khoảng cách 8px. Với bảng rộng, ưu tiên dữ liệu cần xử lý ở vùng nhìn đầu tiên. Khai báo chiều rộng cột sticky để ScrollTable chừa đủ khoảng khi cuộn tới ô cần focus. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
 
 **COMMON-DOC-TOTAL-001.** Một hàng dưới grid, bên trái là số dòng, bên phải là tổng trước thuế, tổng thuế và tổng thanh toán. Mã tiền tệ theo sau tổng thanh toán. Preview dùng số nguyên theo đơn vị tiền nhỏ nhất, làm tròn mỗi dòng theo DEC-19-07. Chứng từ đã lưu dùng số tiền do backend trả.
 
@@ -258,6 +263,8 @@ Danh mục Loại hồ sơ dùng Common Master Data với Search Input, filter t
 ## COMMON-CONFIRM-001 — Confirm Dialog
 
 `FormDialog` làm xác nhận: tiêu đề nêu thao tác, `description` nêu mã · tên đối tượng, nội dung nêu hệ quả (số người dùng bị ảnh hưởng, phần được giữ nguyên). Thao tác phá hủy (Ngừng hoạt động, Hủy) dùng `submitAction="void"` (outlined đỏ); khôi phục/xác nhận dùng primary. Thay đổi quyền cần xác nhận trước khi lưu. Nội dung tính từ dữ liệu ban đầu và dữ liệu sắp lưu, nêu đúng đối tượng: người dùng được thêm (nhận quyền nếu đối tượng đang hoạt động), bị gỡ, giữ nguyên (chỉ chịu tác động khi quyền đổi), số quyền thêm/gỡ, tổng sau khi lưu; đối tượng ngừng hoạt động thì nói rõ chưa tạo quyền hiệu lực; không đếm trùng; không khẳng định người dùng mất hẳn một quyền vì có thể còn từ vai trò khác. Chỉ đổi tên/mô tả thì không hiện cảnh báo quyền. Khi chưa tính hợp quyền từ nhiều Role, dùng số người dùng được gán vai trò sau khi lưu. Bảng thay đổi Role trình bày Quyền chức năng, Trước thay đổi và Sau thay đổi trong vùng cuộn của FormDialog.
+
+**Đổi mã hàng trên PO và ĐNNK.** Dùng ActionButton, Common Product Picker ở chế độ chọn một mã chính đang hoạt động cùng ĐVT và `FormDialog` xác nhận mã trước/sau với lý do bắt buộc. Kết quả xác nhận được giữ trong form chứng từ đến khi lưu, có thao tác bỏ đổi mã. ĐNNK chỉ hiện thao tác trên dòng mã tạm. Chi tiết chứng từ và lịch sử hiển thị lý do trên các dòng đã đổi mã.
 
 ## COMMON-LIST-TOOLBAR-001 — Toolbar của danh sách
 
@@ -294,7 +301,7 @@ Checklist bắt buộc trước khi tạo màn hình mới và khi nghiệm thu:
 4. Validation theo FE-VALIDATION-001; Dirty Guard khi rời trang có thay đổi.
 5. Nút theo COMMON-BUTTON-001; xác nhận theo COMMON-CONFIRM-001; kết quả bằng `ActionResultDialog` (UI-15).
 6. Picker theo COMMON-PICKER-001; lịch sử theo COMMON-ACTIVITY-001 hoặc `DocumentHistoryTable` với chứng từ.
-7. Kiểm tra trình duyệt thật ở 1920×1080 và 1366×768 theo UI-EVIDENCE-001, gồm các màn hình dùng chung component vừa sửa.
+7. Tự nghiệm thu theo UI-EVIDENCE-001, gồm các màn hình dùng chung component vừa sửa.
 
 ## COMMON-BUTTON-001
 

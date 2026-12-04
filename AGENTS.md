@@ -6,8 +6,26 @@
 - Reset Dev/Test DB và kho dữ liệu nghiệp vụ tương ứng khi BA phê duyệt, sau khi xác minh môi trường, instance, database, storage và quan hệ phụ thuộc. Fixture phá hủy chỉ chạy trên PostgreSQL Test đã xác minh. Dev chỉ seed dữ liệu nền.
 - Giữ thay đổi dữ liệu nghiệp vụ trong transaction. Bảo đảm migration, rollback, audit và tính toàn vẹn theo kiến trúc đích.
 - Kiểm thử phía API và UI theo phạm vi thay đổi, gồm hồi quy các chứng từ liên quan. Chạy build và kiểm tra diff. Báo kết quả thực tế, các phần trì hoãn và giới hạn kiểm chứng.
-- Với PR thay đổi UI/UX, kiểm tra trình duyệt thật và visual evidence trước/sau theo UI-EVIDENCE-001 trong `docs/architecture/FRONTEND.md`.
+- Với mọi thay đổi UI/UX, tự nghiệm thu theo [UI-EVIDENCE-001](docs/architecture/FRONTEND.md#ui-evidence-001). Tham chiếu màn hình đã nghiệm thu trước khi sửa, chạy trình duyệt thật, mở ảnh và sửa các vấn đề phát hiện được trước khi bàn giao BA.
 - Screenshot bàn giao: lưu tại `docs/screenshots/<phase>/` (ví dụ `docs/screenshots/oa2.2/`); tên file có số thứ tự và nội dung màn hình (`01-tree-detail.png`); viewport chuẩn 1366×768; báo cáo bằng đường dẫn tương đối từ repo root. Không bàn giao ảnh qua thư mục Temp hoặc `.playwright-mcp/`.
+- Với mọi việc tạo, sửa, polish hoặc review UI trong `apps/web`, dùng skill [mini-erp-ui-ux](.agents/skills/mini-erp-ui-ux/SKILL.md) (nguồn duy nhất; `.claude/skills/mini-erp-ui-ux` chỉ trỏ tới đây).
 - Với nút thao tác nghiệp vụ, dùng [COMMON-BUTTON-001](docs/architecture/FRONTEND.md#common-button-001).
 - Trước khi tạo hoặc sửa màn hình và khi nghiệm thu, đối chiếu [COMMON-UI-CHECKLIST-001](docs/architecture/FRONTEND.md#common-ui-checklist-001); sửa ở Common component và FRONTEND.md trước khi thêm style riêng cho một màn hình.
 - Bám phạm vi đợt đang làm. Thực hiện commit, push, PR hoặc merge theo phạm vi đã được người dùng cho phép.
+
+## Graphify — Phân tích source code
+
+Dự án sử dụng Graphify để hỗ trợ tìm kiếm source code, phân tích dependency và giảm context/token cho coding agent.
+
+- Ưu tiên Graphify khi tìm implementation chưa biết vị trí, phân tích kiến trúc, dependency, phạm vi ảnh hưởng hoặc tìm Common Components.
+- Sử dụng `graphify query "..." --budget 1500` với câu hỏi cụ thể. Tăng budget khi thực sự cần thiết.
+- Sử dụng `graphify explain`, `graphify path` và `graphify affected` khi cần phân tích symbol, quan hệ hoặc phạm vi ảnh hưởng.
+- Không bắt buộc truy vấn Graphify nếu đã biết chính xác file hoặc symbol cần đọc.
+- Graphify là công cụ điều hướng, không phải nguồn xác nhận nghiệp vụ. Luôn đối chiếu source thực tế và tài liệu BA/ADR liên quan trước khi thay đổi.
+- Graph hiện tại chỉ index source code bằng AST. Đọc trực tiếp các tài liệu nghiệp vụ cần thiết.
+- Không đọc toàn bộ `graph.json` hoặc `GRAPH_REPORT.md` nếu truy vấn có mục tiêu đã đủ.
+- Nếu graph thiếu, lỗi hoặc không cập nhật, sử dụng công cụ tìm kiếm source thông thường; không để Graphify cản trở triển khai.
+- Chạy `graphify update .` một lần sau khi hoàn thành thay đổi code của mỗi phase, trước khi bàn giao.
+- Không commit `graphify-out/` vào Git.
+- Không tự bật hooks, semantic extraction bằng LLM, cấu hình API key hoặc gửi source code ra dịch vụ bên ngoài.
+- Không mở rộng phạm vi refactoring chỉ vì Graphify phát hiện God Nodes, circular dependencies hoặc các vấn đề kiến trúc ngoài phạm vi phase.

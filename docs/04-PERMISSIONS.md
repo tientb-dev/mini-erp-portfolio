@@ -1,5 +1,5 @@
 # Mini ERP MVP — Phân quyền, duyệt và thông báo
-**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Kho và PO giữ quy tắc quyền hiện hành theo phase.
+**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Quyền PO theo quyết định BA PO1–PO6. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
 
 ## 1. Nguyên tắc
 > Hợp đồng bán (HĐ) và PR dùng Common Authorization Standard và ma trận grant OA3 §7.1. [ADR-0018](architecture/decisions/ADR-0018-organization-authorization.md) · [Đặc tả](architecture/ORGANIZATION-AUTHORIZATION.md)
@@ -29,11 +29,29 @@ Phân công duyệt các loại chứng từ khác giữ nguyên theo tài liệ
 
 Hợp scope giữa các Role đang hoạt động theo từng permission. Grant có permission phân scope mà thiếu scope bị từ chối ở grant đó. CREATE kiểm trạng thái dự kiến gồm người tạo, người phụ trách và owner hợp lệ. HĐ và PR giữ owner đã lưu lúc tạo. Người tạo không có membership có thể tạo chứng từ với owner NULL nếu các điều kiện scope khác khớp. ORG_UNIT dùng membership trực tiếp và ORG_UNIT_TREE bao gồm các đơn vị con.
 
-PR cần VIEW riêng cho danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử và thông báo. ASSIGNED có hiệu lực đọc cho lịch sử phân công, kể cả sau reassign hoặc vòng đã thu hồi. Duyệt và Tiếp nhận cần phân công ở bước hiện tại, eligibility và scope hành động. Quyền đọc HĐ được đánh giá độc lập khi lấy dữ liệu khách hàng cho PR.
+PR cần VIEW riêng cho danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử và thông báo. Duyệt và Tiếp nhận cần phân công ở bước hiện tại, eligibility và scope hành động. Quyền đọc HĐ được đánh giá độc lập khi lấy dữ liệu khách hàng cho PR.
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
 Picker và lưu nguồn mới kiểm quyền nguồn. Tham chiếu được che theo D04–D07 ở các đường đọc liên quan. Inventory giữ lô theo `INVENTORY.VIEW` và kho. D04 che ID/mã HĐ và ID/tên Sales nguồn khi HĐ bị ẩn. D07 áp dụng Sales nguồn đủ eligibility cho bước đầu GIR B/D.
 
 Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận §7.1. Seed chỉ tạo Role còn thiếu và giữ cấu hình quản trị đã lưu. Fixture quyền nằm trên Test. [Runbook Clean Reset](runbooks/oa3-migration-deployment.md)
+
+### Quyền PO
+
+| Permission | Scope hỗ trợ | Thao tác |
+|---|---|---|
+| `PO.VIEW` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Danh sách, chi tiết, dòng, hồ sơ, ghi chú và lịch sử theo scope PO |
+| `PO.CREATE` | CREATOR, ORG_UNIT, ORG_UNIT_TREE | Danh sách hàng cần mua, chỉ định NCC, tạo PO, sửa/gửi/thu hồi/hủy/xác nhận PO của mình theo trạng thái và scope |
+| `PO.APPROVE` | ALL, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Duyệt hoặc từ chối khi là người được giao hiện tại |
+| `PO.REASSIGN` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Chuyển giao Chờ duyệt; người tạo có `PO.CREATE` đúng scope cũng được chuyển giao |
+| `PO.DOSSIER_MANAGE` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Quản lý hồ sơ theo quyền đọc và scope của PO, kể cả sau `DONE` |
+| `PO.CONFIGURE` | Admin-only, không scope | Cấu hình nhóm `PO_APPROVE` |
+
+- `PO.CREATE` mở toàn bộ nhu cầu mua đủ điều kiện, độc lập Data Scope PR. Quyền xem PO hoặc nhu cầu mua không cấp quyền đọc PR/HĐ nguồn. Liên kết PR chỉ trả khi đọc được PR. Danh sách nhu cầu không trả HĐ/khách hàng.
+- Ứng viên duyệt thuộc nhóm `PO_APPROVE`, có tài khoản và nhân sự hoạt động, đủ quyền và scope và khác người tạo. Chỉ người tạo được xác nhận. Không có `PO.CONFIRM` hoặc cơ chế xác nhận thay.
+- Quyền đọc PO ngoài scope trả 404; thiếu VIEW hoặc đọc được nhưng thiếu quyền thao tác trả 403. Truy cập hồ sơ và tải file kiểm tra quyền đọc của PO sở hữu.
+- ĐNNK lấy nguồn PO `DONE` theo quyền hiện hành. Cấu hình `PO.VIEW` ALL cho role nghiệp vụ được giao lập ĐNNK. Không có `PO.VIEW_ALL`, không tự cấp VIEW từ `GRR.CREATE`. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
 
 ## 3. Người duyệt mặc định
 

@@ -1,4 +1,5 @@
 import { scBody, activateContract } from './test-utils';
+import { completePo, poContext, readyPo } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -19,7 +20,6 @@ describe('Document editing (integration)', () => {
   let customerId: number;
   let customer2: number;
   let supplierId: number;
-  let supplier2: number;
 
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -43,8 +43,7 @@ describe('Document editing (integration)', () => {
     p2 = (await post(admin, '/products', { brandId: 1, partNumber: 'PN-E2', name: 'Cable', unitOfMeasureId: box, isSerialTracked: false }).expect(201)).body.id;
     customerId = (await post(admin, '/customers', { code: 'EC1', name: 'Customer 1' }).expect(201)).body.id;
     customer2 = (await post(admin, '/customers', { code: 'EC2', name: 'Customer 2' }).expect(201)).body.id;
-    supplierId = (await post(admin, '/suppliers', { code: 'ES1', name: 'Supplier 1' }).expect(201)).body.id;
-    supplier2 = (await post(admin, '/suppliers', { code: 'ES2', name: 'Supplier 2' }).expect(201)).body.id;
+    supplierId = prFixturePrice.supplierId;
   });
 
   afterAll(async () => {
@@ -68,6 +67,7 @@ describe('Document editing (integration)', () => {
       await post(await login(app, 'purchaser', 'role-users-test'), `/${path}/${id}/receive`, await prContext(ds, id)).expect(204);
       return;
     }
+    if (path === 'purchase-orders') return completePo(app, ds, admin, approver, approverId, id);
     await post(admin, `/${path}/${id}/submit`, { approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }
@@ -203,7 +203,7 @@ describe('Document editing (integration)', () => {
     await approved('purchase-requisitions', pr);
     const { lines, version } = (await get(admin, `/purchase-requisitions/${pr}`)).body;
     const po = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: lines[0].id, quantity: 5 }] }).expect(201)).body.id;
-    await post(admin, `/purchase-orders/${po}/cancel`).expect(204);
+    await post(admin, `/purchase-orders/${po}/cancel`, { ...await poContext(ds, po), reason: 'x' }).expect(204);
     expect((await post(admin, `/purchase-requisitions/${pr}/recall`, { ...await prContext(ds, pr), reason: 'Sửa' }).expect(409)).body.code).toBe('INVALID_STATUS');
     expect((await patch(admin, `/purchase-requisitions/${pr}`, { version, lines: [{ id: lines[0].id, salesContractLineId: lineId, productId: p2, quantity: 5 }] }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
@@ -257,11 +257,11 @@ describe('Document editing (integration)', () => {
       .toBe('LINE_NOT_EDITABLE'); // the source of an existing line cannot be swapped
 
     const results = await Promise.all([3, 2].map((q) =>
-      patch(admin, `/purchase-orders/${po2}`, { version: d.version, supplierId: supplier2, lines: [{ id: line.id, sourceLineId: prLine, quantity: q }] })));
+      patch(admin, `/purchase-orders/${po2}`, { version: d.version, supplierId, lines: [{ id: line.id, sourceLineId: prLine, quantity: q }] })));
     expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
     expect(results.find((r) => r.status === 409)!.body.code).toBe('STALE_VERSION');
     d = (await get(admin, `/purchase-orders/${po2}`)).body;
-    expect(d).toMatchObject({ supplierName: 'Supplier 2', version: d.version });
+    expect(d).toMatchObject({ supplierName: 'PR fixture supplier', version: d.version });
     expect(d.lines).toHaveLength(1);
     expect(d.lines[0].id).toBe(line.id);
     await approved('purchase-orders', po2);
@@ -271,12 +271,14 @@ describe('Document editing (integration)', () => {
     const prLine = await approvedPrLine(10);
     const a = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: prLine, quantity: 1 }] }).expect(201)).body.id;
     const b = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: prLine, quantity: 6 }] }).expect(201)).body.id;
-    await post(admin, `/purchase-orders/${b}/submit`, { approverId }).expect(204);
+    await readyPo(ds, b);
+    await post(admin, `/purchase-orders/${b}/submit`, { ...await poContext(ds, b), approverId }).expect(204);
     const da = (await get(admin, `/purchase-orders/${a}`)).body;
+    const bContext = await poContext(ds, b);
     // Both race for the PR line lock: editing A to 6 while B (6) is waiting must fail; at most 10 is ever committed.
     const [edit] = await Promise.all([
       patch(admin, `/purchase-orders/${a}`, { version: da.version, supplierId, lines: [{ id: da.lines[0].id, sourceLineId: prLine, quantity: 6 }] }),
-      post(approver, `/purchase-orders/${b}/approve`),
+      post(approver, `/purchase-orders/${b}/approve`, bContext),
     ]);
     expect(edit.body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
     const [{ used }] = await ds.query(

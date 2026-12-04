@@ -1,7 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { BusinessError, DocHeader } from './workflow';
 
-export const WORKFLOW_STEPS = ['CREATE', 'APPROVAL', 'RECEIPT', 'CLOSED'] as const;
+export const WORKFLOW_STEPS = ['CREATE', 'APPROVAL', 'RECEIPT', 'CONFIRMATION', 'CLOSED'] as const;
 export type WorkflowStep = typeof WORKFLOW_STEPS[number];
 export interface ActionContext {
   version: number;

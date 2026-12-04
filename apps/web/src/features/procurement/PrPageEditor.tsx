@@ -167,7 +167,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           return;
         }
         const candidateError = error.code === 'PR_CANDIDATE_NOT_ELIGIBLE';
-        const lineError = Boolean(error.fieldIssue) || ['PR_LINE_INCOMPLETE','PR_INVALID_LINE','PR_INVALID_UNIT_PRICE','PR_INVALID_TAX_RATE','PR_SUPPLIER_NOT_LINKED',
+        const lineError = Boolean(error.fieldIssue) || ['PR_LINE_INCOMPLETE','PR_INVALID_LINE','PR_INVALID_UNIT_PRICE','PR_INVALID_TAX_RATE',
           'SALES_CONTRACT_LINE_MISMATCH','SALES_CONTRACT_LINE_REQUIRED','PR_PRODUCT_DETAILS_MISMATCH','PR_TEMPORARY_PRODUCT_NOT_FOUND',
           'PRODUCT_NOT_FOUND','SUPPLIER_NOT_FOUND','BRAND_NOT_FOUND','UOM_NOT_FOUND','TAX_RATE_NOT_FOUND'].includes(error.code);
         const headerError = error.status === 400 || ['PR_HEADER_INCOMPLETE','PR_INVALID_CURRENCY','PR_INVALID_EXCHANGE_RATE',

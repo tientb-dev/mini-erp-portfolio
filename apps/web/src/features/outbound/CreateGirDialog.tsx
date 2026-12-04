@@ -8,26 +8,30 @@ import { num } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { PrLineOption } from './types';
 
-/** GIR from the PO-done PR lines of one HĐ (A sales goods / C materials, OA6.3b); product and HĐ line come from the PR. */
+const lineKey = (line: PrLineOption) => `${line.id}:${line.productId}`;
+
+/** GIR from actual products on the PO-done PR lines of one contract. */
 export function CreateGirDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
   const { t } = useTranslation();
   const me = useMe();
   const [category, setCategory] = useState('SALES_GOODS');
-  const [prQty, setPrQty] = useState<Record<number, string>>({});
+  const [prQty, setPrQty] = useState<Record<string, string>>({});
   const [purpose, setPurpose] = useState('');
   const [scId, setScId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const contracts = useQuery({ queryKey: ['scs'], queryFn: () => api<{ id: number; documentNumber: string; status: string; customerName: string }[]>('/sales-contracts') });
   const warehouses = useQuery({ queryKey: ['warehouses', 'selection'], queryFn: () => api<{ id: number; code: string; name: string; isActive?: boolean }[]>(catalogSelectionPath('/warehouses')) });
   const prLines = useQuery({ queryKey: ['gir-pr-lines', scId], queryFn: () => api<PrLineOption[]>(`/sales-contracts/${scId}/gir-pr-lines`), enabled: Boolean(scId) });
-  const prChosen = (prLines.data ?? []).filter((l) => l.category === category && num(prQty[l.id] ?? '') > 0);
+  const prChosen = (prLines.data ?? []).filter((l) => l.category === category && num(prQty[lineKey(l)] ?? '') > 0);
+  const totals = new Map<number, number>();
+  for (const line of prChosen) totals.set(line.id, (totals.get(line.id) ?? 0) + num(prQty[lineKey(line)]));
   const qc = useQueryClient();
   const create = useMutation({
     mutationFn: () => api<{ id: number }>('/goods-issue-requests', {
       method: 'POST',
       body: JSON.stringify({
         salesContractId: Number(scId), warehouseId: Number(warehouseId), purpose: purpose.trim() || undefined,
-        lines: prChosen.map((l) => ({ purchaseRequisitionLineId: l.id, quantity: num(prQty[l.id]) })),
+        lines: prChosen.map((l) => ({ purchaseRequisitionLineId: l.id, productId: l.productId, quantity: num(prQty[lineKey(l)]) })),
       }),
     }),
     onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['girs'] }); onCreated(r.id); },
@@ -40,7 +44,7 @@ export function CreateGirDialog({ onClose, onCreated }: { onClose: () => void; o
       <TextField select label={t('pr.category')} value={category} onChange={(e) => { setCategory(e.target.value); setPrQty({}); }} helperText={t('gir.categoryHint')}>
         {['SALES_GOODS', 'MATERIAL'].map((c) => <MenuItem key={c} value={c}>{t(`category.${c}`)}</MenuItem>)}
       </TextField>
-      <TextField select label={t('gir.salesContract')} value={scId} onChange={(e) => setScId(e.target.value)} required>
+      <TextField select label={t('gir.salesContract')} value={scId} onChange={(e) => { setScId(e.target.value); setPrQty({}); }} required>
         {(contracts.data ?? []).filter((c) => c.status === 'ACTIVE').map((c) => <MenuItem key={c.id} value={c.id}>{c.documentNumber}: {c.customerName}</MenuItem>)}
       </TextField>
       <TextField select label={t('inventory.warehouse')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required>
@@ -53,16 +57,17 @@ export function CreateGirDialog({ onClose, onCreated }: { onClose: () => void; o
         <Typography variant="body2" color="text.secondary">{t('gir.noPoDonePr')}</Typography>
       )}
       {(prLines.data ?? []).filter((l) => l.category === category).map((l) => (
-        <Stack key={l.id} spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+        <Stack key={lineKey(l)} spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.prNumber} · {l.partNumber}: {l.productName}</Typography>
           <Typography variant="body2" color="text.secondary">
             {t('gir.prLineHint', { quantity: num(l.quantity), remaining: l.remainingQuantity, received: num(l.receivedQuantity), uom: l.uom })}
           </Typography>
           {/* Over the remaining quota: warn only; a DRAFT may still be saved (CT2), the server blocks at submit. */}
-          <TextField label={t('gr.quantity')} type="number" value={prQty[l.id] ?? ''} sx={{ maxWidth: { sm: 260 } }}
-            error={num(prQty[l.id] ?? '') > l.remainingQuantity}
-            helperText={num(prQty[l.id] ?? '') > l.remainingQuantity ? t('gir.overRemaining', { max: l.remainingQuantity }) : undefined}
-            slotProps={{ htmlInput: { min: 0 } }} onChange={(e) => setPrQty({ ...prQty, [l.id]: e.target.value })} />
+          <TextField label={t('gr.quantity')} type="number" value={prQty[lineKey(l)] ?? ''} sx={{ maxWidth: { sm: 260 } }}
+            error={(totals.get(l.id) ?? 0) > l.remainingQuantity}
+            helperText={(totals.get(l.id) ?? 0) > l.remainingQuantity
+              ? t('gir.overRemaining', { max: l.remainingQuantity }) : undefined}
+            slotProps={{ htmlInput: { min: 0 } }} onChange={(e) => setPrQty({ ...prQty, [lineKey(l)]: e.target.value })} />
         </Stack>
       ))}
     </FormDialog>

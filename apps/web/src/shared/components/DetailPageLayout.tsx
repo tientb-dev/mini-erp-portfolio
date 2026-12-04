@@ -15,7 +15,7 @@ import { PageHeader } from './PageHeader';
  * and only a `data-fill-grow` region (DetailTabs → ScrollTable) shrinks and scrolls. While `loading` it shows only the
  * error (if any) or a progress bar.
  */
-export function DetailPageLayout({ title, documentNumber, status, subtitle, actions, notice, loading, error, breadcrumbs, backTo, footer, footerAside, children, onBack, backLabel, naturalFlow }: {
+export function DetailPageLayout({ title, documentNumber, status, subtitle, actions, notice, loading, error, breadcrumbs, backTo, footer, footerAside, children, onBack, backLabel, naturalFlow, compact }: {
   title: string; documentNumber?: string; status?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; notice?: ReactNode;
   loading?: boolean; error?: unknown; children?: ReactNode;
   /** Shown above the title. */ breadcrumbs?: ReactNode; /** Back arrow next to the title, to this route. */ backTo?: string;
@@ -24,6 +24,7 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
   onBack?: () => void; backLabel?: string;
   /** Use the main scroller when tab panels must sit above independent content such as a line grid. */
   naturalFlow?: boolean;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   // AO3.2 F23: a document that does not exist or lies outside the data scope is the same 404 (its existence stays hidden).
@@ -35,8 +36,8 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
       <PageHeader title={documentNumber ? `${title} ${documentNumber}` : title} status={status} subtitle={subtitle} action={actions} breadcrumbs={breadcrumbs} backTo={backTo}
         onBack={onBack} backLabel={backLabel} />
       {notice && <Typography variant="body2" color="text.secondary" sx={{ mt: -1.5, mb: 2 }}>{notice}</Typography>}
-      <Stack spacing={naturalFlow ? { xs: 1.25, xl: 2 } : 2}
-        sx={{ mb: footer ? naturalFlow ? { xs: 1.25, xl: 3 } : 3 : 0,
+      <Stack spacing={naturalFlow || compact ? { xs: 1.25, xl: 2 } : 2}
+        sx={{ mb: footer ? naturalFlow || compact ? { xs: 1.25, xl: 3 } : 3 : 0,
           ...(!naturalFlow && { [fillMedia]: { flex: '1 1 0', minHeight: 0, '& > :not([data-fill-grow])': { flexShrink: 0 } } }) }}>
         <ErrorAlert error={error} />
         {children}

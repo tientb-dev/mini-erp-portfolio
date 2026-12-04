@@ -6,9 +6,11 @@ import { dataSourceOptions } from './database/data-source';
 import { OA3_DEFAULT_SCOPES } from './database/oa3-default-scopes';
 import { SUPPORTED_SCOPES } from './database/migrations/1734048000000-DataScope';
 import { seed } from './database/seed';
+import { NEW_PERMISSIONS, PO_SCOPES } from './database/migrations/1734825600000-PurchaseOrderFoundation';
 
 const currentSupportedScopes: Record<string, string[]> = {
   ...SUPPORTED_SCOPES, 'SALES_CONTRACT.ASSIGN_PM': ['ALL', 'CREATOR', 'RESPONSIBLE', 'ORG_UNIT', 'ORG_UNIT_TREE'],
+  ...PO_SCOPES, ...Object.fromEntries(NEW_PERMISSIONS.filter(p => p[3].length).map(p => [p[0], p[3]])),
 };
 
 /** OA3.1 Data Scope schema and Role API (ADR-0018 §4.1).  */
@@ -40,7 +42,7 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
       { code: string; adminOnly: boolean; supportedScopes: string[] }[];
     for (const p of catalog) expect(p.supportedScopes).toEqual(currentSupportedScopes[p.code] ?? []);
     expect(catalog.filter(p => p.adminOnly).every(p => !p.supportedScopes.length)).toBe(true);
-    for (const key of ['PO.VIEW', 'GIR.VIEW', 'INVENTORY.VIEW', 'PRODUCT.VIEW']) expect(catalog.find(p => p.code === key)!.supportedScopes).toEqual([]);
+    for (const key of ['GRR.VIEW', 'GIR.VIEW', 'INVENTORY.VIEW', 'PRODUCT.VIEW']) expect(catalog.find(p => p.code === key)!.supportedScopes).toEqual([]);
   });
 
   it('gives the system role ALL when supported, otherwise every supported scope', async () => {
@@ -77,7 +79,7 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
     await reject('TRUNCATE role_permission_scopes', /truncated/);
     await reject(`UPDATE permissions SET supported_scopes = '{CREATOR}' WHERE code = 'PR.VIEW'`, /outside the new supported/);
     await reject(`UPDATE permissions SET supported_scopes = '{ALL}' WHERE code = 'ROLE.VIEW'`, /check constraint/);
-    await reject(`UPDATE permissions SET supported_scopes = '{ANYTHING}' WHERE code = 'PO.VIEW'`, /check constraint/);
+    await reject(`UPDATE permissions SET supported_scopes = '{ANYTHING}' WHERE code = 'GRR.VIEW'`, /check constraint/);
     // Removing a grant removes its scopes (no orphan scope rows).
     const qr = ds.createQueryRunner();
     await qr.startTransaction();
@@ -96,10 +98,10 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
       const role = (await qr.query(`INSERT INTO roles (code, name) VALUES ('OA31_F01', 'F01') RETURNING id`))[0].id;
       const perm = (code: string) => `(SELECT id FROM permissions WHERE code = '${code}')`;
       // (1) Direct SQL grant without scope, (2) last scope deleted, (3) an unscoped key becomes scoped.
-      await qr.query(`INSERT INTO role_permissions VALUES ($1, ${perm('PR.VIEW')}), ($1, ${perm('PR.CREATE')}), ($1, ${perm('PO.VIEW')})`, [role]);
+      await qr.query(`INSERT INTO role_permissions VALUES ($1, ${perm('PR.VIEW')}), ($1, ${perm('PR.CREATE')}), ($1, ${perm('GRR.VIEW')})`, [role]);
       await qr.query(`INSERT INTO role_permission_scopes VALUES ($1, ${perm('PR.CREATE')}, 'CREATOR')`, [role]);
       await qr.query(`DELETE FROM role_permission_scopes WHERE role_id = $1`, [role]);
-      await qr.query(`UPDATE permissions SET supported_scopes = '{ALL}' WHERE code = 'PO.VIEW'`);
+      await qr.query(`UPDATE permissions SET supported_scopes = '{ALL}' WHERE code = 'GRR.VIEW'`);
       expect(await qr.query(`SELECT count(*)::int AS n FROM role_permission_scopes WHERE role_id = $1`, [role])).toEqual([{ n: 0 }]);
       // Such a grant is fail-closed at runtime from OA3.2; the API refusal is covered by the SCOPE_REQUIRED test below.
     } finally { await qr.rollbackTransaction(); await qr.release(); }
@@ -112,10 +114,10 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
       const admin_ = async (code: string) => (await qr.query(`SELECT s.scope_type FROM role_permission_scopes s
         JOIN roles r ON r.id = s.role_id AND r.is_system JOIN permissions p ON p.id = s.permission_id WHERE p.code = $1
         ORDER BY s.scope_type COLLATE "C"`, [code])).map((r: { scope_type: string }) => r.scope_type);
-      await qr.query(`UPDATE permissions SET supported_scopes = '{WAREHOUSE}' WHERE code = 'PO.VIEW'`);
-      expect(await admin_('PO.VIEW')).toEqual(['WAREHOUSE']); // unscoped → scoped
-      await qr.query(`UPDATE permissions SET supported_scopes = '{CREATOR,ALL}' WHERE code = 'PO.VIEW'`);
-      expect(await admin_('PO.VIEW')).toEqual(['ALL']); // ALL appears
+      await qr.query(`UPDATE permissions SET supported_scopes = '{WAREHOUSE}' WHERE code = 'GRR.VIEW'`);
+      expect(await admin_('GRR.VIEW')).toEqual(['WAREHOUSE']); // unscoped → scoped
+      await qr.query(`UPDATE permissions SET supported_scopes = '{CREATOR,ALL}' WHERE code = 'GRR.VIEW'`);
+      expect(await admin_('GRR.VIEW')).toEqual(['ALL']); // ALL appears
       await qr.query(`UPDATE permissions SET supported_scopes = '{CREATOR,RESPONSIBLE,ORG_UNIT,ORG_UNIT_TREE,ASSIGNED}' WHERE code = 'PR.CREATE'`);
       expect(await admin_('PR.CREATE')).toEqual(['ASSIGNED', 'CREATOR', 'ORG_UNIT', 'ORG_UNIT_TREE', 'RESPONSIBLE']); // widened
       await qr.query(`UPDATE permissions SET supported_scopes = '{ASSIGNED,ORG_UNIT}' WHERE code = 'PR.APPROVE'`);
@@ -130,9 +132,10 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
   it('adds HĐ/PR responsible unit columns, nullable, referencing org_units, without backfill', async () => {
     const cols = await ds.query(`SELECT table_name, is_nullable FROM information_schema.columns
       WHERE column_name = 'owner_org_unit_id' AND table_schema = current_schema() ORDER BY 1`);
-    expect(cols).toEqual([{ table_name: 'purchase_requisitions', is_nullable: 'YES' }, { table_name: 'sales_contracts', is_nullable: 'YES' }]);
+    expect(cols).toEqual([{ table_name: 'purchase_orders', is_nullable: 'YES' }, { table_name: 'purchase_requisitions', is_nullable: 'YES' },
+      { table_name: 'sales_contracts', is_nullable: 'YES' }]);
     expect(await ds.query(`SELECT count(*)::int AS n FROM pg_constraint WHERE contype = 'f' AND confrelid = 'org_units'::regclass
-      AND conrelid IN ('sales_contracts'::regclass, 'purchase_requisitions'::regclass)`)).toEqual([{ n: 2 }]);
+      AND conrelid IN ('sales_contracts'::regclass, 'purchase_requisitions'::regclass, 'purchase_orders'::regclass)`)).toEqual([{ n: 3 }]);
   });
 
   it('seeds the approved matrix, removes HĐ access from COMMON and leaves administered roles alone', async () => {
@@ -156,18 +159,18 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
 
   it('blocks a role save with a missing, unsupported or orphan scope; never defaults to ALL', async () => {
     const code = (res: request.Response) => res.body.code;
-    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PR.VIEW', 'PO.VIEW'] }).expect(422))).toBe('SCOPE_REQUIRED');
+    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PR.VIEW', 'GRR.VIEW'] }).expect(422))).toBe('SCOPE_REQUIRED');
     expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PR.VIEW'], scopes: { 'PR.VIEW': [] } }).expect(422))).toBe('SCOPE_REQUIRED');
     expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PR.CREATE'], scopes: { 'PR.CREATE': ['ALL'] } }).expect(422))).toBe('SCOPE_NOT_SUPPORTED');
-    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PO.VIEW'], scopes: { 'PO.VIEW': ['ALL'] } }).expect(422))).toBe('SCOPE_NOT_SUPPORTED');
+    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['GRR.VIEW'], scopes: { 'GRR.VIEW': ['ALL'] } }).expect(422))).toBe('SCOPE_NOT_SUPPORTED');
     expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PR.VIEW'], scopes: { 'PR.VIEW': 'ALL' } }).expect(422))).toBe('SCOPE_NOT_SUPPORTED');
-    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['PO.VIEW'], scopes: { 'PR.VIEW': ['ALL'] } }).expect(422))).toBe('SCOPE_WITHOUT_PERMISSION');
+    expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: ['GRR.VIEW'], scopes: { 'PR.VIEW': ['ALL'] } }).expect(422))).toBe('SCOPE_WITHOUT_PERMISSION');
     expect(code(await create({ code: 'OA31_MISS', name: 'x', permissions: [], scopes: [] }).expect(400))).toBe('BAD_REQUEST');
     expect(await ds.query(`SELECT 1 FROM roles WHERE code = 'OA31_MISS'`)).toEqual([]);
   });
 
   it('creates, reads, rescopes and copies scopes with before/after audit, version and atomic rollback', async () => {
-    const { id } = (await create({ code: 'OA31_ROLE', name: 'Scoped', permissions: ['PR.VIEW', 'PR.APPROVE', 'PO.VIEW'],
+    const { id } = (await create({ code: 'OA31_ROLE', name: 'Scoped', permissions: ['PR.VIEW', 'PR.APPROVE', 'GRR.VIEW'],
       scopes: { 'PR.VIEW': ['ASSIGNED', 'CREATOR', 'CREATOR'], 'PR.APPROVE': ['ASSIGNED'] } }).expect(201)).body;
     let role = await detail(id);
     expect(role.scopes).toEqual({ 'PR.VIEW': ['ASSIGNED', 'CREATOR'], 'PR.APPROVE': ['ASSIGNED'] });
@@ -175,7 +178,7 @@ describe('Data Scope schema & Role API OA3.1 (PostgreSQL, HTTP)', () => {
 
     const base = { name: role.name, description: role.description, userIds: [] };
     // Widen PR.VIEW, add PR.RECEIVE, drop PR.APPROVE (its scopes go with it).
-    await put(id, { ...base, version: role.version, permissions: ['PR.VIEW', 'PR.RECEIVE', 'PO.VIEW'],
+    await put(id, { ...base, version: role.version, permissions: ['PR.VIEW', 'PR.RECEIVE', 'GRR.VIEW'],
       scopes: { 'PR.VIEW': ['ORG_UNIT_TREE', 'CREATOR'], 'PR.RECEIVE': ['ALL'] } }).expect(204);
     const next = await detail(id);
     expect(next.version).toBe(role.version + 1);

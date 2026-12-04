@@ -8,7 +8,12 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
-import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
+import * as poWorkflow from './po-workflow';
+import { lockProductSources, PO_LINE_PRODUCT_JOINS, PO_PRODUCT_BRAND, PO_PRODUCT_CODE, PO_PRODUCT_HISTORY_JOIN, PO_PRODUCT_ID,
+  PO_PRODUCT_NAME, PO_PRODUCT_REASON, PO_PRODUCT_UOM, releaseUnusedMappings, saveProductChange } from './po-line-product';
+import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
+import { assignedUsers } from '../workflow/assigned-users';
+import { CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
 import * as wf from '../workflow/workflow';
@@ -16,26 +21,38 @@ import { BusinessError } from '../workflow/workflow';
 import { DossierDocuments } from '../document-dossier/dossier-documents';
 import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
 import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
-import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+import { DossierUpdate, NewDossierUpdate, NewPoDossierUpdate, PoDossierUpdate } from '../document-dossier/dossier-update.dto';
 import { grantRole } from '../identity/authorization';
 import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, matchesDraft,
   ownerOrgUnit, scopeFilter } from '../identity/data-scope';
 
-// PO currently has no document-level read predicate. Both direct and nested reads use its VIEW grant.
-const canReadPo = (scope: DataScope) => hasPermission(scope, 'PO.VIEW');
+const PO_VIEW = 'PO.VIEW';
+const PO_CREATE = 'PO.CREATE';
+const PO_DOSSIER = 'PO.DOSSIER_MANAGE';
+/** Scoped PO permissions a detail or a reassignment may use, checked against one PO (`poScopedOn`). */
+const PO_ACTIONS = [PO_CREATE, 'PO.APPROVE', 'PO.REASSIGN'];
+export const PO_SOURCE: ScopeSource = {
+  from: 'purchase_orders d', id: 'd.id',
+  cols: {
+    creator: 'd.created_by', orgUnit: 'd.owner_org_unit_id',
+    assigned: `:uid IN (${assignedUsers('PO', 'd')})`,
+  },
+};
+/** PO ids among `ids` inside the user's PO.VIEW scope (nested PO references on other documents). */
+async function readablePoIds(m: EntityManager, s: DataScope, ids: number[]): Promise<Set<number>> {
+  const f = scopeFilter(s, PO_VIEW, PO_SOURCE.cols, 2);
+  if (!ids.length || !f) return new Set();
+  const rows: { id: number }[] = await m.query(`SELECT d.id FROM ${PO_SOURCE.from} WHERE d.id = ANY($1) AND ${f.sql}`, [ids, ...f.params]);
+  return new Set(rows.map(row => row.id));
+}
 const VIEW = 'PR.VIEW';
 const CREATE = 'PR.CREATE';
 const DOSSIER = 'PR.DOSSIER_MANAGE';
-/**
- * PR scope columns (§5.3): creator, responsible Sales/PM of the source HĐ, owner unit, and ASSIGNED = assignee of any
- * workflow node, current or past (invalidated rounds included), or reassigned away (REASSIGN overwrites the node
- * assignee; the append-only history keeps `from`), BA-OA3-04. Acting still needs the current assignment (Business Rule).
- */
 export const PR_SOURCE: ScopeSource = {
   from: 'purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id', id: 'd.id',
   cols: {
     creator: 'd.created_by', responsible: ['s.responsible_sales_user_id', 's.responsible_pm_user_id'], orgUnit: 'd.owner_org_unit_id',
-    assigned: `:uid IN (${assignedUsers('d.id')})`,
+    assigned: `:uid IN (${assignedUsers('PR', 'd')})`,
   },
 };
 /** Scoped PR permissions that a detail or a reassignment may use, checked against one PR (`scopedOn`). */
@@ -61,7 +78,12 @@ export type PrCreateSelection = prWorkflow.PrSelection & PrCommercialHeader & { 
 /** A PR line as seen by a GIR (A/C): its PR, HĐ, category and approved PO coverage. */
 export interface PrLineForIssue {
   id: number; category: LineCategory;
-  salesContractLineId: number | null; productId: number; quantity: number; poDone: boolean;
+  salesContractLineId: number | null; originalProductId: number | null; quantity: number; poDone: boolean;
+}
+
+interface PoReceiptProduct {
+  id: number; prLineId: number; prNumber: string; uomId: number; productId: number | null;
+  partNumber: string; productName: string; productChangeReason: string | null; uom: string; quantity: string;
 }
 
 function assertPrLines(lines: PrLineInput[]) {
@@ -79,7 +101,6 @@ function assertPrLines(lines: PrLineInput[]) {
   }
 }
 const scLineIds = (lines: PrLineInput[]) => lines.flatMap((l) => (l.salesContractLineId ? [l.salesContractLineId] : []));
-export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number }
 
 export const PR_SORT = {
   documentNumber: 'd.document_number', name: 'd.name', category: 'd.category',
@@ -102,18 +123,40 @@ const RECEIPT_STATUS_SQL = `CASE
     WHEN NOT EXISTS (SELECT 1 FROM purchase_order_lines x WHERE x.purchase_order_id = d.id AND x.received_quantity < x.quantity) THEN 'RECEIVED'
     ELSE 'PARTIALLY_RECEIVED' END`;
 
+/** `PO done` (Q1, Q2): every PR line, temporary item included, fully ordered on DONE POs. */
 const prPoDone = (alias: string) => `${alias}.approval_status = 'DONE' AND NOT EXISTS (
   SELECT 1 FROM purchase_requisition_lines x
-   WHERE x.purchase_requisition_id = ${alias}.id AND x.product_id IS NOT NULL
+   WHERE x.purchase_requisition_id = ${alias}.id
      AND x.quantity <> COALESCE((
        SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        WHERE pol.purchase_requisition_line_id = x.id AND po.approval_status = 'APPROVED'
+        WHERE pol.purchase_requisition_line_id = x.id AND po.approval_status = 'DONE'
      ), 0))`;
 
 /**
  * Facade for Inbound (ADR-0003): Inbound calls Procurement, never the reverse. Runs inside the caller's transaction.
  */
 export class ProcurementFacade {
+  static lockProductSources = lockProductSources;
+  static releaseUnusedMappings = releaseUnusedMappings;
+  static saveProductChange = saveProductChange;
+
+  static async poProductsForReceipt(m: EntityManager, poId: number, lock = false): Promise<PoReceiptProduct[]> {
+    if (lock) {
+      const sources: { id: number }[] = await m.query(
+        'SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [poId]);
+      await lockProductSources(m, sources.map(source => source.id));
+    }
+    return m.query(`SELECT l.id, prl.id AS "prLineId", pr.document_number AS "prNumber",
+       l.unit_of_measure_id AS "uomId", ${PO_PRODUCT_ID} AS "productId", ${PO_PRODUCT_CODE} AS "partNumber",
+       ${PO_PRODUCT_NAME} AS "productName", ${PO_PRODUCT_UOM} AS uom, ${PO_PRODUCT_REASON} AS "productChangeReason",
+       l.quantity
+      FROM purchase_order_lines l JOIN purchase_orders d ON d.id = l.purchase_order_id
+      JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+      JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+      JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+      ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
+      WHERE d.id = $1 AND d.approval_status = 'DONE' ORDER BY l.id`, [poId]);
+  }
   static async readableLines(m: EntityManager, scope: DataScope, ids: number[]): Promise<Set<number>> {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!ids.length || !filter) return new Set();
@@ -124,9 +167,9 @@ export class ProcurementFacade {
     return new Set(rows.map(row => row.id));
   }
 
-  static async lockReadableLines(m: EntityManager, scope: DataScope, ids: number[]) {
+  /** Locks the HĐ and PR of the given lines FOR SHARE (one order for every source save); 404 if a line does not exist. */
+  static async lockSourceLines(m: EntityManager, ids: number[]) {
     const distinct = [...new Set(ids)];
-    if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
     await m.query(
       `SELECT s.id FROM sales_contracts s WHERE EXISTS (
          SELECT 1 FROM purchase_requisitions d JOIN purchase_requisition_lines l ON l.purchase_requisition_id = d.id
@@ -137,6 +180,14 @@ export class ProcurementFacade {
          SELECT 1 FROM purchase_requisition_lines l WHERE l.purchase_requisition_id = d.id AND l.id = ANY($1))
         ORDER BY d.id FOR SHARE`, [distinct],
     );
+    const [{ n }] = await m.query("SELECT count(*)::int AS n FROM purchase_requisition_lines WHERE id = ANY($1)", [distinct]);
+    if (n !== distinct.length) throw new NotFoundException();
+  }
+
+  static async lockReadableLines(m: EntityManager, scope: DataScope, ids: number[]) {
+    const distinct = [...new Set(ids)];
+    if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
+    await this.lockSourceLines(m, distinct);
     if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
   }
 
@@ -148,25 +199,27 @@ export class ProcurementFacade {
     const sorted = [...new Set(ids)].sort((a, b) => a - b);
     await m.query(`SELECT id FROM purchase_requisition_lines WHERE id = ANY($1) ORDER BY id FOR UPDATE`, [sorted]);
     const rows: PrLineForIssue[] = await m.query(
-      `SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "productId", l.quantity::float AS quantity,
+      `SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "originalProductId", l.quantity::float AS quantity,
               ${prPoDone('pr')} AS "poDone"
-         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1) AND l.product_id IS NOT NULL`,
+         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)`,
       [sorted],
     );
     return new Map(rows.map((r) => [r.id, r]));
   }
 
-  /**
-   * Received quantity per PR line: Σ received_quantity of its PO lines — the PO receipt progress maintained by Inbound
-   * (APPROVED GRs only, reversed on recall), so several POs and GRs add up once each.
-   */
-  static async receivedByPrLine(m: EntityManager, purchaseRequisitionLineIds: number[]): Promise<Map<number, number>> {
-    const rows: { id: number; received: string }[] = await m.query(
-      `SELECT purchase_requisition_line_id AS id, SUM(received_quantity) AS received FROM purchase_order_lines
-        WHERE purchase_requisition_line_id = ANY($1) GROUP BY purchase_requisition_line_id`,
-      [purchaseRequisitionLineIds],
-    );
-    return new Map(rows.map((r) => [r.id, Number(r.received)]));
+  static async doneProductsForIssue(m: EntityManager, ids: number[]) {
+    const rows: { prLineId: number; productId: number }[] = await m.query(`
+      SELECT DISTINCT prl.id AS "prLineId", p.id AS "productId"
+        FROM purchase_order_lines l JOIN purchase_orders d ON d.id = l.purchase_order_id
+        JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+        ${PO_LINE_PRODUCT_JOINS}
+       WHERE prl.id = ANY($1) AND d.approval_status = 'DONE' AND p.id IS NOT NULL`, [ids]);
+    const products = new Map<number, number[]>();
+    for (const row of rows) {
+      if (!products.has(row.prLineId)) products.set(row.prLineId, []);
+      products.get(row.prLineId)!.push(row.productId);
+    }
+    return products;
   }
 
   /** Distinct purposes of the PRs of these PR lines (C inherits them as a reference, CT9). */
@@ -184,7 +237,7 @@ export class ProcurementFacade {
   static peekLines(m: EntityManager, prLineIds: number[]): Promise<{ id: number; salesContractId: number; salesContractLineId: number | null }[]> {
     return m.query(
       `SELECT l.id, pr.sales_contract_id AS "salesContractId", l.sales_contract_line_id AS "salesContractLineId"
-         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1) AND l.product_id IS NOT NULL`,
+         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)`,
       [prLineIds],
     );
   }
@@ -194,15 +247,22 @@ export class ProcurementFacade {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!filter) return [];
     return m.query(
-      `SELECT l.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, l.sales_contract_line_id AS "salesContractLineId",
-              l.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, l.quantity,
-              COALESCE((SELECT SUM(pol.received_quantity) FROM purchase_order_lines pol WHERE pol.purchase_requisition_line_id = l.id), 0) AS "receivedQuantity"
+      `SELECT prl.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
+              actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, prl.quantity,
+              actual.received AS "receivedQuantity"
          FROM ${PR_SOURCE.from}
-         JOIN purchase_requisition_lines l ON l.purchase_requisition_id = d.id
-         JOIN products p ON p.id = l.product_id
-         JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+         JOIN purchase_requisition_lines prl ON prl.purchase_requisition_id = d.id
+         JOIN LATERAL (
+           SELECT p.id AS product_id, SUM(l.received_quantity) AS received
+             FROM purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id
+             ${PO_LINE_PRODUCT_JOINS}
+            WHERE l.purchase_requisition_line_id = prl.id AND po.approval_status = 'DONE' AND p.id IS NOT NULL
+            GROUP BY p.id
+         ) actual ON true
+         JOIN products p ON p.id = actual.product_id
+         JOIN units_of_measure u ON u.id = prl.unit_of_measure_id
         WHERE d.sales_contract_id = $1 AND ${prPoDone('d')} AND ${filter.sql}
-        ORDER BY d.id, l.id`,
+        ORDER BY d.id, prl.id, actual.product_id`,
       [salesContractId, ...filter.params],
     ) as Promise<{ id: number; purchaseRequisitionId: number; prNumber: string; category: LineCategory; salesContractLineId: number | null;
       productId: number; partNumber: string; productName: string; uom: string; quantity: string; receivedQuantity: string }[]>;
@@ -286,7 +346,7 @@ export class ProcurementService {
    */
   private async writePrLines(m: EntityManager, id: number, lines: PrLineInput[]) {
     const field: Record<string, string> = {
-      PR_SUPPLIER_NOT_LINKED: 'supplierId', SUPPLIER_NOT_FOUND: 'supplierId', BRAND_NOT_FOUND: 'brandId',
+      SUPPLIER_NOT_FOUND: 'supplierId', BRAND_NOT_FOUND: 'brandId',
       UOM_NOT_FOUND: 'unitOfMeasureId', TAX_RATE_NOT_FOUND: 'taxRateId', PR_INVALID_TAX_RATE: 'taxRateId',
     };
     for (const [index, line] of lines.entries()) {
@@ -330,13 +390,13 @@ export class ProcurementService {
 
     const brandId = productId !== null ? item.brand_id : l.brandId === undefined ? item.brand_id ?? null : l.brandId;
     const uomId = productId !== null ? item.unit_of_measure_id : l.unitOfMeasureId === undefined ? item.unit_of_measure_id ?? null : l.unitOfMeasureId;
-    const supplierId = l.supplierId === undefined ? (sameSource && brandId === existing.brand_id ? existing.supplier_id : null) : l.supplierId;
+    const supplierId = l.supplierId === undefined ? (sameSource ? existing.supplier_id : null) : l.supplierId;
     const taxId = l.taxRateId === undefined ? existing?.tax_rate_id ?? null : l.taxRateId;
     const sameBrand = sameSource && brandId === existing.brand_id;
-    const sameSupplier = sameBrand && supplierId === existing.supplier_id;
+    const sameSupplier = sameSource && supplierId === existing.supplier_id;
 
     if (productId === null && brandId !== null && !sameBrand) await CatalogFacade.assertActive(m, 'brand', brandId);
-    if (supplierId !== null && !sameSupplier) await CatalogFacade.assertBrandSupplier(m, brandId, supplierId);
+    if (supplierId !== null && !sameSupplier) await CatalogFacade.assertActive(m, 'supplier', supplierId);
     if (productId === null && uomId !== null && !(sameSource && uomId === existing.unit_of_measure_id)) {
       await CatalogFacade.assertActive(m, 'uom', uomId);
     }
@@ -472,104 +532,177 @@ export class ProcurementService {
       approverId: doc.draft_approver_id, receiverId: doc.draft_receiver_id });
   }
 
-  /** PO from lines of DONE PRs, one supplier; each PO line inherits the PR line UoM (T7). */
-  createPurchaseOrder(user: CurrentUser, supplierId: number, lines: SourceLineInput[]) {
+  /**
+   * PO from lines of DONE PRs (spec §3–§6): one supplier and one currency, owner unit chosen among the creator's active
+   * memberships (primary by default, fixed afterwards). Quantity is allocated only by this successful save.
+   */
+  createPurchaseOrder(user: CurrentUser, supplierId: number, lines: PoLineInput[],
+    header: PoHeaderInput & { ownerOrgUnitId?: number | null; submitApproverId?: number; dossier?: NewPoDossierUpdate } = {}) {
     wf.assertUniqueSourceLines(lines.map((l) => l.sourceLineId));
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, 'PO.CREATE')) throw new ForbiddenException();
-      await ProcurementFacade.lockReadableLines(m, scope, lines.map(line => line.sourceLineId));
+      // Owner unit never inherited from the PR (spec §9); CREATE and VIEW scope on the projected PO.
+      const owner = await ownerOrgUnit(m, user.id, header.ownerOrgUnitId);
+      if (!canAccessDraft(scope, PO_VIEW, PO_CREATE, { creatorId: user.id, orgUnitId: owner })) throw new ForbiddenException(`Missing permission: ${PO_CREATE}`);
+      const ids = lines.map(line => line.sourceLineId);
+      await ProcurementFacade.lockSourceLines(m, ids);
       await CatalogFacade.assertActive(m, 'supplier', supplierId);
+      const sources = await lockPoSources(m, ids);
+      const currency = poCurrency([...sources.values()]);
+      assertPoSupplier([...sources.values()], supplierId);
       const number = await wf.nextDocumentNumber(m, 'PO');
-      const [po] = await m.query(`INSERT INTO purchase_orders (document_number, supplier_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [
-        number, supplierId, user.id,
-      ]);
-      for (const l of lines) await this.writePoLine(m, po.id, l);
-      await this.checkPoLimits(m, po.id, true);
+      const [po] = await m.query(`INSERT INTO purchase_orders (document_number, supplier_id, supplier_name, owner_org_unit_id, created_by,
+          currency_id, currency_code, currency_decimal_places, exchange_rate_source, exchange_rate)
+        SELECT $1, s.id, s.name, $3, $4, c.id, $6, $7, 'CATALOG', c.exchange_rate FROM suppliers s, currencies c
+         WHERE s.id = $2 AND c.id = $5 RETURNING id`,
+      [number, supplierId, owner, user.id, currency.currencyId, currency.currencyCode, currency.decimalPlaces]);
+      await savePoHeader(m, po.id, header);
+      for (const l of lines) await writePoLine(m, po.id, l, sources.get(l.sourceLineId)!);
+      await this.changePoProducts(m, po.id, user.id, lines);
+      await assertPoPrices(m, po.id);
+      await assertAllocation(m, ids);
+      const dossier = header.dossier;
+      const template = await dossierTemplate(m, 'PO');
+      const changes = dossier && (dossier.rows.length || dossier.added?.length || dossier.removed?.length);
+      if (changes) {
+        if (!matchesDraft(scope, PO_DOSSIER, { creatorId: user.id, orgUnitId: owner })) {
+          throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
+        }
+        if (dossier.revision !== template.revision) throw new BusinessError('PR_DOSSIER_TEMPLATE_CHANGED',
+          'Dossier configuration has changed', HttpStatus.CONFLICT);
+      }
+      await snapshotDocumentDossier(m, 'PO', po.id, user.id, template.rows);
+      if (changes) await this.writePoDossier(m, po.id, user.id, this.poDossierContext('new', dossier.sessionKey), dossier, true);
+      if (header.submitApproverId) await this.submitSavedPo(m, user, po.id, header.submitApproverId);
       return { id: po.id as number, documentNumber: number };
     });
   }
 
-  /** New line: the PR line must be on a DONE PR; UoM inherited. Existing line: only the quantity changes. */
-  private async writePoLine(m: EntityManager, poId: number, l: SourceLineInput) {
-    if (l.id) {
-      wf.assertLineUpdated(await m.query(
-        `UPDATE purchase_order_lines SET quantity = $4 WHERE id = $1 AND purchase_order_id = $2 AND purchase_requisition_line_id = $3`,
-        [l.id, poId, l.sourceLineId, l.quantity],
-      ), l.id);
-      return;
-    }
-    const [prl] = await m.query(
-      `SELECT prl.unit_of_measure_id, prl.product_id FROM purchase_requisition_lines prl
-         JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-        WHERE prl.id = $1 AND pr.approval_status = 'DONE' FOR SHARE OF pr`,
-      [l.sourceLineId],
-    );
-    if (!prl) throw new BusinessError('PR_SOURCE_NOT_DONE', `PR line ${l.sourceLineId} is not on a DONE PR`);
-    if (prl.product_id === null) throw new BusinessError('PR_TEMPORARY_PRODUCT_PO_UNSUPPORTED', 'Temporary PR items cannot source a purchase order');
-    await m.query(`INSERT INTO purchase_order_lines (purchase_order_id, purchase_requisition_line_id, unit_of_measure_id, quantity) VALUES ($1, $2, $3, $4)`, [
-      poId, l.sourceLineId, prl.unit_of_measure_id, l.quantity,
-    ]);
-  }
-
-  /** Edit a DRAFT/REJECTED PO by its creator: supplier and line quantities; Σ PO ≤ PR re-checked under lock (03 §1). */
-  updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number, lines: { id?: number; sourceLineId?: number; quantity: number }[]) {
+  /**
+   * Edit a DRAFT/REJECTED PO by its creator: header, line quantity/price/tax/description, added and removed lines. The
+   * supplier, currency and owner unit are fixed. The PO's own allocation is replaced, never counted twice (spec §3).
+   */
+  updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number | undefined,
+    lines: (Omit<PoLineInput, 'sourceLineId'> & { sourceLineId?: number })[],
+    header: PoHeaderInput & { submitApproverId?: number; dossier?: PoDossierUpdate } = {}) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, 'PO.CREATE')) throw new ForbiddenException();
+      await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
       const doc = await wf.lockDocument(m, 'PO', id);
       wf.assertEditable(doc, user, version);
+      const dossier = header.dossier;
+      const dossierChanged = dossier && (dossier.rows.length || dossier.added?.length || dossier.removed?.length);
+      if (dossierChanged && !await this.canManagePoDossier(m, scope, id)) {
+        throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
+      }
+      const [current] = await m.query('SELECT supplier_id, currency_id FROM purchase_orders WHERE id = $1', [id]);
+      if (supplierId !== undefined && supplierId !== current.supplier_id) {
+        throw new BusinessError('PO_SUPPLIER_READONLY', 'The supplier of a purchase order cannot be changed', HttpStatus.CONFLICT);
+      }
       const existing: { id: number; sourceLineId: number }[] = await m.query(
         'SELECT id, purchase_requisition_line_id AS "sourceLineId" FROM purchase_order_lines WHERE purchase_order_id = $1', [id],
       );
-      const sources = new Map(existing.map(line => [line.id, line.sourceLineId]));
+      const kept = new Map(existing.map(line => [line.id, line.sourceLineId]));
       const resolved = lines.map(line => {
-        const sourceLineId = line.id ? sources.get(line.id) : line.sourceLineId;
+        const sourceLineId = line.id ? kept.get(line.id) : line.sourceLineId;
         if (sourceLineId == null || (line.sourceLineId != null && sourceLineId !== line.sourceLineId)) {
           throw new BusinessError('LINE_NOT_EDITABLE', 'The source of an existing PO line cannot be changed', HttpStatus.CONFLICT);
         }
         return { ...line, sourceLineId };
       });
-      wf.assertUniqueSourceLines(resolved.map(line => line.sourceLineId));
-      await ProcurementFacade.lockReadableLines(m, scope, resolved.filter(line => !line.id).map(line => line.sourceLineId));
-      const [current] = await m.query('SELECT supplier_id FROM purchase_orders WHERE id = $1', [id]);
-      if (current.supplier_id !== supplierId) await CatalogFacade.assertActive(m, 'supplier', supplierId);
-      await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
-      for (const l of resolved) await this.writePoLine(m, id, l);
-      await m.query(`UPDATE purchase_orders SET supplier_id = $2 WHERE id = $1`, [id, supplierId]);
+      const ids = resolved.map(line => line.sourceLineId);
+      wf.assertUniqueSourceLines(ids);
+      await ProcurementFacade.lockSourceLines(m, resolved.filter(line => !line.id).map(line => line.sourceLineId));
+      const affectedIds = [...new Set([...ids, ...kept.values()])];
+      const sources = await lockPoSources(m, affectedIds);
+      const added = resolved.filter(line => !line.id).map(line => sources.get(line.sourceLineId)!);
+      if (added.length) { poCurrency(added, current.currency_id); assertPoSupplier(added, current.supplier_id); }
+      await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, resolved.flatMap((l) => (l.id ? [l.id] : [])));
+      await savePoHeader(m, id, header);
+      for (const l of resolved) await writePoLine(m, id, l, sources.get(l.sourceLineId)!);
+      await this.changePoProducts(m, id, user.id, resolved);
+      await releaseUnusedMappings(m, affectedIds);
       await this.checkPoSources(m, id);
-      await this.checkPoLimits(m, id, true);
+      await assertPoPrices(m, id);
+      await assertAllocation(m, ids);
+      if (dossierChanged) {
+        await snapshotDocumentDossier(m, 'PO', id, user.id);
+        await this.writePoDossier(m, id, user.id, this.poDossierContext(id, dossier.sessionKey), dossier);
+      }
       await wf.markEdited(m, 'PO', id, user.id);
+      if (header.submitApproverId) await this.submitSavedPo(m, user, id, header.submitApproverId);
     });
   }
 
-  /** Σ PO (WAITING + APPROVED, plus this PO) per PR line ≤ PR line quantity; PR lines locked in id order (03 §1). */
-  private async checkPoLimits(m: EntityManager, poId: number, includeThis: boolean) {
-    const rows: { id: number; quantity: string; used: string }[] = await m.query(
-      `WITH locked AS (
-         SELECT prl.id, prl.quantity FROM purchase_requisition_lines prl
-          WHERE prl.id IN (SELECT purchase_requisition_line_id FROM purchase_order_lines WHERE purchase_order_id = $1)
-          ORDER BY prl.id FOR UPDATE)
-       SELECT l.id, l.quantity, COALESCE(SUM(pol.quantity) FILTER (
-                WHERE po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED') OR ($2 AND po.id = $1)), 0) AS used
-         FROM locked l
-         LEFT JOIN purchase_order_lines pol ON pol.purchase_requisition_line_id = l.id
-         LEFT JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        GROUP BY l.id, l.quantity`,
-      [poId, includeThis],
-    );
-    const over = rows.find((r) => Number(r.used) > Number(r.quantity));
-    if (over) throw new BusinessError('QUANTITY_LIMIT_EXCEEDED', `PO quantity exceeds the source PR line limit`);
+  private async changePoProducts(m: EntityManager, id: number, userId: number, lines: PoLineInput[]) {
+    for (const line of lines.filter(item => item.productChange).sort((a, b) => a.sourceLineId - b.sourceLineId)) {
+      const [before] = await m.query(`SELECT l.id, l.unit_of_measure_id AS "uomId", p.id AS "productId",
+          COALESCE(p.part_number, prl.snapshot_code) AS "partNumber"
+        FROM purchase_order_lines l JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
+        ${PO_LINE_PRODUCT_JOINS} WHERE l.purchase_order_id = $1 AND prl.id = $2`, [id, line.sourceLineId]);
+      await saveProductChange(m, { type: 'PO', id, lineId: before.id, prLineId: line.sourceLineId,
+        uomId: before.uomId, userId, before: { productId: before.productId, partNumber: before.partNumber } }, line.productChange!);
+    }
   }
 
-  poApprovers(user: CurrentUser, id: number) {
+  /** Workflow recheck of Σ allocation ≤ PR line (spec §3), PR lines locked in id order like every PO save. */
+  private async checkPoLimits(m: EntityManager, poId: number) {
+    const ids: number[] = (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [poId]))
+      .map((row: { id: number }) => row.id);
+    await lockPoSources(m, ids);
+    await assertAllocation(m, ids);
+  }
+
+  /** Approver candidates (spec §8): readable (404), PO.CREATE in scope (403), the creator only (403), DRAFT/REJECTED at `version`. */
+  poCandidates(user: CurrentUser, id: number, version: number, page: CandidatePage) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      if (!canReadPo(scope) || !hasPermission(scope, 'PO.CREATE')) throw new ForbiddenException();
-      const [doc] = await m.query(`SELECT created_by FROM purchase_orders WHERE id = $1 AND created_by = $2`, [id, user.id]);
-      if (!doc) throw new NotFoundException();
-      return wf.eligibleApprovers(m, 'PO', doc.created_by);
+      await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
+      const [doc]: poWorkflow.PoHeader[] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
+      wf.assertCreator(doc, user);
+      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+      wf.assertVersion(doc, version);
+      const { items, total } = await poWorkflow.poCandidates(m, doc, page);
+      return { approvers: items, approverTotal: total };
     });
+  }
+
+  newPoCandidates(user: CurrentUser, requestedOwner: number | undefined, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const draft = { creatorId: user.id, orgUnitId: await ownerOrgUnit(m, user.id, requestedOwner) };
+      if (!canAccessDraft(scope, PO_VIEW, PO_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${PO_CREATE}`);
+      const { items, total } = await poWorkflow.projectedPoCandidates(m, draft, page);
+      return { approvers: items, approverTotal: total };
+    });
+  }
+
+  private async submitSavedPo(m: EntityManager, user: CurrentUser, id: number, approverId: number) {
+    const doc = await poWorkflow.lock(m, id);
+    await this.submitLockedPo(m, doc, user, { approverId, version: doc.version, round: doc.approval_round, step: 'CREATE' });
+  }
+
+  private submitLockedPo(m: EntityManager, doc: poWorkflow.PoHeader, user: CurrentUser, dto: ActionContext & { approverId: number }) {
+    return poWorkflow.submit(m, doc, user, dto, async () => {
+      await this.assertPoReady(m, doc.id);
+      await this.checkPoSources(m, doc.id);
+      await assertPoPrices(m, doc.id);
+      await this.checkPoLimits(m, doc.id);
+    });
+  }
+
+  /** Commercial data required to submit (spec §6, §8): delivery date, payment term, delivery location, currency, ≥ 1 priced line. */
+  private async assertPoReady(m: EntityManager, poId: number) {
+    const [po] = await m.query(`SELECT expected_delivery_date, payment_term_id, delivery_location_id, currency_id, exchange_rate,
+        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id) AS lines,
+        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id AND (unit_price IS NULL OR unit_price <= 0 OR tax_rate IS NULL)) AS unpriced
+      FROM purchase_orders d WHERE id = $1`, [poId]);
+    const missing = [
+      ...(po.expected_delivery_date ? [] : ['expectedDeliveryDate']), ...(po.payment_term_id ? [] : ['paymentTermId']),
+      ...(po.delivery_location_id ? [] : ['deliveryLocationId']), ...(po.currency_id && po.exchange_rate ? [] : ['currency']),
+      ...(po.lines ? [] : ['lines']), ...(po.unpriced ? ['unitPrice'] : []),
+    ];
+    if (missing.length) throw new BusinessError('PO_NOT_READY', `Complete before submitting: ${missing.join(', ')}`);
   }
 
   /** PO source re-check (03 §7): every referenced PR must still be DONE (PR headers locked for share). */
@@ -623,33 +756,86 @@ export class ProcurementService {
     });
   }
 
-  submit(type: 'PO', id: number, user: CurrentUser, approverId: number) {
-    return this.ds.transaction(async (m) => {
-      const doc = await wf.lockDocument(m, type, id);
-      wf.assertCreator(doc, user);
-      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id, true); }
-      await wf.submit(m, type, doc, user, approverId!);
+  /** PO action gate (BA-AUTH-02/06): readable in PO.VIEW scope (404), then `action` in its own scope (403); grants gate held. */
+  private async assertCanActOnPo(m: EntityManager, user: CurrentUser, id: number, action: string) {
+    await assertCanAct(m, await loadDataScope(m, user.id, true), PO_VIEW, action, PO_SOURCE, id);
+  }
+
+  /** Scoped PO permissions whose own scope matches PO `id` (detail flags, reassignment path). */
+  private async poScopedOn(m: EntityManager, s: DataScope, id: number) {
+    const hits: string[] = [];
+    for (const p of PO_ACTIONS) if (hasPermission(s, p) && await inScope(m, s, p, PO_SOURCE, id)) hits.push(p);
+    return hits;
+  }
+
+  private async poHasChildren(m: EntityManager, id: number) {
+    return (await m.query(`SELECT 1 FROM goods_receipt_requests WHERE purchase_order_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`, [id])).length > 0;
+  }
+
+  /** Spec §8 submit: commercial data, PR sources still DONE, prices and PR allocation re-checked in the same transaction. */
+  submitPo(id: number, user: CurrentUser, dto: ActionContext & { approverId: number }) {
+    return this.ds.transaction(async m => {
+      await this.assertCanActOnPo(m, user, id, PO_CREATE);
+      const doc = await poWorkflow.lock(m, id);
+      await this.submitLockedPo(m, doc, user, dto);
     });
   }
 
-  approve(type: 'PO', id: number, user: CurrentUser) {
-    return this.ds.transaction(async (m) => {
-      const doc = await wf.lockDocument(m, type, id);
-      wf.assertAssignedApprover(doc, user);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id, false); }
-      await wf.approve(m, type, doc, user);
+  /** approve/reject: PO.APPROVE; confirm/recall/cancel: PO.CREATE (creator actions, spec §9). One transaction each. */
+  actOnPo(id: number, user: CurrentUser, action: poWorkflow.PoAction, context: ActionContext, reason?: string) {
+    return this.ds.transaction(async m => {
+      await this.assertCanActOnPo(m, user, id, action === 'approve' || action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
+      const doc = await poWorkflow.lock(m, id);
+      if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
+      const sourceIds = action === 'cancel' || action === 'confirm'
+        ? (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [id]))
+          .map((line: { id: number }) => line.id) : [];
+      if (sourceIds.length) await lockProductSources(m, sourceIds);
+      await poWorkflow.decide(m, doc, user, action, reason, context, () => this.poHasChildren(m, id));
+      if (action === 'cancel') await releaseUnusedMappings(m, sourceIds);
     });
   }
 
-  /** Reject / recall / cancel; an APPROVED PR (PO) needs no non-canceled PO (GRR) referencing it (03 §6). */
-  decide(type: 'PO', action: 'reject' | 'recall' | 'cancel', id: number, user: CurrentUser, reason?: string) {
-    return this.ds.transaction(async (m) => {
-      const doc = await wf.lockDocument(m, type, id);
-      const childSql = `SELECT 1 FROM goods_receipt_requests WHERE purchase_order_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`;
-      const hasChildren = async () => (await m.query(childSql, [id])).length > 0;
-      await wf.decide(m, type, doc, user, action, reason, hasChildren);
+  reassignPo(id: number, user: CurrentUser, dto: ActionContext & { assigneeId: number; reason: string }) {
+    return this.ds.transaction(async m => {
+      const s = await loadDataScope(m, user.id, true);
+      const doc = await poWorkflow.lock(m, id);
+      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
+      await poWorkflow.reassign(m, doc, user, dto, await this.poScopedOn(m, s, id));
     });
+  }
+
+  poReassignmentCandidates(id: number, user: CurrentUser, context: ActionContext, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      const s = await loadDataScope(m, user.id);
+      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
+      const [doc] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
+      return poWorkflow.reassignmentCandidates(m, doc, user, await this.poScopedOn(m, s, id), context, page);
+    });
+  }
+
+  readPoHistory(user: CurrentUser, id: number, before?: number) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id), PO_VIEW, PO_SOURCE, id);
+      return documentPage(m, 'PO', id, 'history', before);
+    });
+  }
+
+  /** The user's PO notifications, only for POs inside their PO.VIEW scope (as for PR). */
+  listPoNotifications(recipientId: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = scopeFilter(await loadDataScope(m, recipientId), PO_VIEW, PO_SOURCE.cols, 2);
+      if (!scope) return [];
+      return m.query(`SELECT n.id, n.po_id AS "poId", d.document_number AS "documentNumber",
+        n.action, n.round, n.reason, n.created_at AS "createdAt", n.read_at AS "readAt",
+        n.task_step AS "taskStep", n.resolved_at AS "resolvedAt"
+        FROM po_notifications n JOIN purchase_orders d ON d.id = n.po_id
+        WHERE n.recipient_id = $1 AND ${scope.sql} ORDER BY n.id DESC`, [recipientId, ...scope.params]);
+    });
+  }
+
+  async readPoNotification(recipientId: number, id: number) {
+    await this.ds.query('UPDATE po_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, recipientId]);
   }
 
   /**
@@ -772,7 +958,7 @@ export class ProcurementService {
       header.customerName = null;
       header.responsiblePmUserId = null;
     }
-    return { header, scoped, canEdit, canViewContract, canViewPo: canReadPo(s) };
+    return { header, scoped, canEdit, canViewContract, canViewPo: hasPermission(s, PO_VIEW), scope: s };
   }
 
   prDossierTemplate() { return dossierTemplate(this.ds.manager, 'PR'); }
@@ -842,7 +1028,7 @@ export class ProcurementService {
   }
 
   private async readPrDetail(m: EntityManager, user: CurrentUser, id: number) {
-    const { header, scoped, canEdit, canViewContract, canViewPo } = await this.readPr(m, user, id);
+    const { header, scoped, canEdit, canViewContract, canViewPo, scope } = await this.readPr(m, user, id);
     const lines = await m.query(
       `SELECT l.id, l.sales_contract_line_id AS "sourceLineId", l.product_id AS "productId", sl.item_name AS "ref", l.snapshot_code AS "partNumber", l.snapshot_name AS "productName",
               COALESCE(l.uom_code, u.code) AS uom, l.quantity,
@@ -852,8 +1038,7 @@ export class ProcurementService {
               l.brand_id AS "brandId", l.brand_name AS "brandName", l.supplier_id AS "supplierId", l.supplier_name AS "supplierName",
               l.unit_of_measure_id AS "unitOfMeasureId", trim_scale(l.unit_price) AS "unitPrice", l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
               money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
-              COALESCE((SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-                         WHERE pol.purchase_requisition_line_id = l.id AND po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS "usedQuantity"
+              ${allocatedQuantitySql('l.id')} AS "usedQuantity"
          FROM purchase_requisition_lines l
          LEFT JOIN sales_contract_lines sl ON sl.id = l.sales_contract_line_id
          LEFT JOIN units_of_measure u ON u.id = l.unit_of_measure_id
@@ -889,9 +1074,11 @@ export class ProcurementService {
     const canCancel = header.createdBy === user.id && scoped.includes(CREATE)
       && (['DRAFT', 'REJECTED'].includes(header.approvalStatus)
         || (header.approvalStatus === 'DONE' && children.every((po: { approvalStatus: string }) => po.approvalStatus === 'CANCELED')));
+    // Child POs are listed only inside the reader's PO.VIEW scope; `canCancel` above still weighs every child.
+    const readablePos = await readablePoIds(m, scope, children.map((po: { id: number }) => po.id));
     return { ...header, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
-      children: canViewPo ? children : [], history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
+      children: children.filter((po: { id: number }) => readablePos.has(po.id)), history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
       nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
         a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
         FROM pr_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
@@ -911,18 +1098,18 @@ export class ProcurementService {
     });
   }
 
-  listPrEditSuppliers(user: CurrentUser, id: number, brandId: number) {
+  listPrEditSuppliers(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       if (!(await this.readPr(m, user, id)).canEdit) throw new ForbiddenException();
-      return CatalogFacade.activeBrandSuppliers(m, brandId);
+      return CatalogFacade.activeSuppliers(m);
     });
   }
 
-  async listPrSuppliers(user: CurrentUser, contractId: number, brandId: number, requestedRoute?: prWorkflow.PrRoute) {
+  async listPrSuppliers(user: CurrentUser, contractId: number, requestedRoute?: prWorkflow.PrRoute) {
     return readSnapshot(this.ds, async m => {
       await SalesContractFacade.assertReadable(m, await loadDataScope(m, user.id), contractId);
       await prWorkflow.creatorRoute(m, user, contractId, requestedRoute, false);
-      return CatalogFacade.activeBrandSuppliers(m, brandId);
+      return CatalogFacade.activeSuppliers(m);
     });
   }
 
@@ -1008,46 +1195,154 @@ export class ProcurementService {
     await this.ds.query('UPDATE pr_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, recipientId]);
   }
 
-  /** Lines of DONE PRs with quantity not yet covered by WAITING/APPROVED POs, for the PO form. */
-  prLinesAvailableForPo(user: CurrentUser) {
+  /** Lines of DONE PRs (main or temporary item) with quantity not yet allocated to a non-canceled PO, for the PO form. */
+  /**
+   * Danh sách hàng cần mua (spec §2): every DONE PR line with quantity left to order, company-wide for PO.CREATE whatever
+   * the PR Data Scope. Only purchasing data: `prId` (the link) is given only when the user can read that PR.
+   * Item = determined main product (PR line or mapping) else the temporary item; supplier = assigned ?? PR line supplier.
+   */
+  purchaseNeeds(user: CurrentUser, excludePurchaseOrderId?: number) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols);
-      if (!filter) return [];
+      if (excludePurchaseOrderId !== undefined) {
+        await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, excludePurchaseOrderId);
+        const [po] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [excludePurchaseOrderId]);
+        wf.assertCreator(po, user);
+        wf.assertStatus(po, ['DRAFT', 'REJECTED']);
+      }
       const rows = await m.query(
         `SELECT * FROM (
-           SELECT l.id, d.document_number AS "prNumber", s.id AS "contractId", s.document_number AS "salesContractNumber", l.snapshot_code AS "partNumber",
-                  l.snapshot_name AS "productName", u.code AS uom, l.quantity,
-                  l.quantity - COALESCE((SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-                                          WHERE pol.purchase_requisition_line_id = l.id AND po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS remaining
+           SELECT l.id, d.id AS "prId", d.document_number AS "prNumber",
+                  p.id AS "productId", l.unit_of_measure_id AS "uomId",
+                  CASE WHEN COALESCE(l.product_id, map.product_id) IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "itemType",
+                  COALESCE(p.part_number, l.snapshot_code) AS "partNumber", COALESCE(p.name, l.snapshot_name) AS "productName",
+                  l.requirement_description AS "requirementDescription", COALESCE(b.name, l.brand_name) AS "brandName",
+                  l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
+                  l.brand_id AS "brandId", COALESCE(u.code, l.uom_code) AS uom, l.quantity::text AS quantity,
+                  ${allocatedQuantitySql('l.id')}::text AS allocated, (l.quantity - ${allocatedQuantitySql('l.id')})::text AS remaining,
+                  l.unit_price::text AS "unitPrice", d.currency_id AS "currencyId", d.currency_code AS "currencyCode",
+                  d.currency_decimal_places AS "decimalPlaces", d.required_date::text AS "requiredDate",
+                  COALESCE(pns.supplier_id, l.supplier_id) AS "supplierId",
+                  CASE WHEN pns.supplier_id IS NULL THEN l.supplier_name ELSE sup.name END AS "supplierName",
+                  (SELECT max(h.created_at) FROM approval_histories h
+                    WHERE h.document_type = 'PR' AND h.document_id = d.id AND h.action = 'RECEIVE') AS "doneAt"
              FROM purchase_requisition_lines l
-             JOIN (${PR_SOURCE.from}) ON d.id = l.purchase_requisition_id
-             JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-            WHERE d.approval_status = 'DONE' AND l.product_id IS NOT NULL AND ${filter.sql}) x
-          WHERE remaining > 0 ORDER BY id`,
-        filter.params,
+             JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id
+             LEFT JOIN purchase_requisition_line_products map ON map.purchase_requisition_line_id = l.id
+             LEFT JOIN products p ON p.id = COALESCE(l.product_id, map.product_id)
+             LEFT JOIN brands b ON b.id = p.brand_id
+             LEFT JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+             LEFT JOIN purchase_need_suppliers pns ON pns.purchase_requisition_line_id = l.id
+             LEFT JOIN suppliers sup ON sup.id = pns.supplier_id
+            WHERE d.approval_status = 'DONE'
+              AND NOT EXISTS (SELECT 1 FROM purchase_order_lines existing WHERE existing.purchase_order_id = $1
+                AND existing.purchase_requisition_line_id = l.id)) x
+          WHERE remaining::numeric > 0 ORDER BY "doneAt", "prId", id`, [excludePurchaseOrderId ?? null],
       );
-      const contracts = await SalesContractFacade.summaries(m, scope, rows.map((row: { contractId: number }) => row.contractId));
-      return rows.map(({ contractId, salesContractNumber, ...row }: { contractId: number; salesContractNumber: string }) => ({
-        ...row, salesContractNumber: contracts.has(contractId) ? salesContractNumber : null,
-      }));
+      const readable = await ProcurementFacade.readableLines(m, scope, rows.map((row: { id: number }) => row.id));
+      return rows.map((row: { id: number; prId: number | null }) => ({ ...row, prId: readable.has(row.id) ? row.prId : null }));
     });
   }
 
+  /**
+   * Chỉ định NCC (spec §2, PO3 refinement): any active supplier, brand-independent, across supplier groups; shared by Purchasing, never
+   * written to the PR or saved POs. Lines must still be open needs (DONE PR).
+   */
+  assignNeedSupplier(user: CurrentUser, lineIds: number[], supplierId: number) {
+    const ids = [...new Set(lineIds)].sort((a, b) => a - b);
+    return this.ds.transaction(async m => {
+      const lines: { id: number; status: string }[] = await m.query(
+        `SELECT l.id, d.approval_status AS status FROM purchase_requisition_lines l
+           JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id WHERE l.id = ANY($1) ORDER BY l.id FOR SHARE OF l`, [ids]);
+      if (lines.length !== ids.length) throw new NotFoundException();
+      if (lines.some(line => line.status !== 'DONE')) throw new BusinessError('PR_SOURCE_NOT_DONE', 'A selected line is not on a DONE PR');
+      await CatalogFacade.assertActive(m, 'supplier', supplierId);
+      await m.query(`INSERT INTO purchase_need_suppliers (purchase_requisition_line_id, supplier_id, assigned_by)
+          SELECT unnest($1::int[]), $2, $3
+          ON CONFLICT (purchase_requisition_line_id) DO UPDATE SET supplier_id = EXCLUDED.supplier_id,
+            assigned_by = EXCLUDED.assigned_by, assigned_at = now()`, [ids, supplierId, user.id]);
+    });
+  }
+
+  /** PO.VIEW scope only (spec §9); `assignedToMe` narrows to "Chờ tôi duyệt". */
   listPos(user: CurrentUser, assignedToMe: boolean) {
-    return this.ds.query(
-      `SELECT ${wf.DOC_COLUMNS}, sp.name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus"
-         FROM purchase_orders d JOIN suppliers sp ON sp.id = d.supplier_id
-        WHERE NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1)
-        ORDER BY d.id DESC`,
-      [user.id, assignedToMe],
-    );
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols, 3);
+      if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
+      return m.query(
+        `SELECT ${wf.DOC_COLUMNS}, d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus"
+           FROM purchase_orders d
+          WHERE (NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1)) AND ${filter.sql}
+          ORDER BY d.id DESC`,
+        [user.id, assignedToMe, ...filter.params],
+      );
+    });
+  }
+
+  poFilterOptions(user: CurrentUser) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols);
+      if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
+      const suppliers = await m.query(`SELECT DISTINCT s.id, s.name, s.code
+        FROM purchase_orders d JOIN suppliers s ON s.id = d.supplier_id
+        WHERE ${filter.sql} ORDER BY s.name, s.id`, filter.params);
+      const buyers = await m.query(`SELECT DISTINCT u.id, u.full_name AS name, u.username AS code
+        FROM purchase_orders d JOIN users u ON u.id = d.created_by
+        WHERE ${filter.sql} ORDER BY name, u.id`, filter.params);
+      return { suppliers, buyers };
+    });
+  }
+
+  poPage(user: CurrentUser, query: {
+    q?: string; supplierId?: number; buyerId?: number; status?: string; receipt?: string;
+    from?: string; to?: string; page?: number; size?: number;
+  }) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols, 8);
+      if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
+      const source = `FROM purchase_orders d
+        LEFT JOIN suppliers s ON s.id = d.supplier_id
+        WHERE ${filter.sql}
+          AND ($1::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number,
+            d.supplier_contract_number, s.code, s.name, d.supplier_name)), lower($1)) > 0)
+          AND ($2::int IS NULL OR d.supplier_id = $2)
+          AND ($3::int IS NULL OR d.created_by = $3)
+          AND ($4::text IS NULL OR d.approval_status::text = $4)
+          AND ($5::text IS NULL OR (d.approval_status = 'DONE' AND ${RECEIPT_STATUS_SQL} = $5))
+          AND ($6::date IS NULL OR d.order_date >= $6)
+          AND ($7::date IS NULL OR d.order_date <= $7)`;
+      const params = [query.q?.trim() || null, query.supplierId, query.buyerId,
+        query.status, query.receipt, query.from, query.to, ...filter.params];
+      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
+      const size = query.size ?? 25;
+      const items = await m.query(`WITH page AS (
+        SELECT d.id ${source} ORDER BY d.created_at DESC, d.id DESC
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+      )
+      SELECT ${wf.DOC_COLUMNS}, d.supplier_name AS "supplierName",
+        d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate",
+        d.expected_delivery_date::text AS "expectedDeliveryDate", d.currency_code AS "currencyCode",
+        d.currency_decimal_places AS "currencyDecimalPlaces",
+        CASE WHEN d.approval_status = 'DONE' THEN ${RECEIPT_STATUS_SQL} END AS "receiptStatus",
+        CASE WHEN d.approval_status IN ('DRAFT','REJECTED','WAITING_FOR_CONFIRMATION') THEN
+          (SELECT full_name FROM users WHERE id = d.created_by)
+          WHEN d.approval_status = 'WAITING_FOR_APPROVE' THEN
+          (SELECT full_name FROM users WHERE id = d.assigned_approver_id) END AS "handlerName",
+        (SELECT sum(money.net + money.tax) FROM purchase_order_lines l ${PO_AMOUNTS}
+          WHERE l.purchase_order_id = d.id) AS total
+      FROM page JOIN purchase_orders d ON d.id = page.id ORDER BY d.created_at DESC, d.id DESC`,
+      [...params, size, ((query.page ?? 1) - 1) * size]);
+      return { items, total };
+    });
   }
 
   poLines(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      if (!canReadPo(scope)) throw new ForbiddenException();
+      await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const rows: { id: number; purchaseRequisitionLineId: number; quantity: string }[] = await m.query(
         `SELECT id, purchase_requisition_line_id AS "purchaseRequisitionLineId", quantity
            FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [id],
@@ -1059,23 +1354,144 @@ export class ProcurementService {
     });
   }
 
+  poNotes(user: CurrentUser, id: number, before?: number) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id), PO_VIEW, PO_SOURCE, id);
+      return documentPage(m, 'PO', id, 'notes', before);
+    });
+  }
+
+  poDossierTemplate(user: CurrentUser, requestedOwner?: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const draft = { creatorId: user.id, orgUnitId: await ownerOrgUnit(m, user.id, requestedOwner) };
+      if (!canAccessDraft(scope, PO_VIEW, PO_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${PO_CREATE}`);
+      return { ...await dossierTemplate(m, 'PO'), canManage: matchesDraft(scope, PO_DOSSIER, draft) };
+    });
+  }
+
+  poDossier(user: CurrentUser, id: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
+      const [{ status }] = await m.query('SELECT approval_status AS status FROM purchase_orders WHERE id = $1', [id]);
+      const canManage = status !== 'CANCELED' && await this.canManagePoDossier(m, scope, id);
+      return this.readPoDossier(m, id, canManage);
+    });
+  }
+
+  savePoDossier(user: CurrentUser, id: number, body: PoDossierUpdate) {
+    return this.ds.transaction(async m => {
+      await this.assertCanActOnPo(m, user, id, PO_DOSSIER);
+      const doc = await poWorkflow.lock(m, id);
+      this.assertPoDossierStatus(doc.approval_status);
+      await snapshotDocumentDossier(m, 'PO', id, user.id);
+      await this.writePoDossier(m, id, user.id, this.poDossierContext(id, body.sessionKey), body);
+      return this.readPoDossier(m, id, true);
+    });
+  }
+
+  async stagePoDossier(user: CurrentUser, id: number | null, typeId: number | null, session: string,
+    file: IncomingDossierFile, owner?: number) {
+    const dossier = id === null ? await this.poDossierTemplate(user, owner) : await this.poDossier(user, id);
+    if (!dossier.canManage) throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
+    if (typeId !== null && !dossier.rows.some(row => row.dossierTypeId === typeId)) {
+      throw new NotFoundException('Dossier type is not configured for this purchase order');
+    }
+    return this.dossiers.stage(user.id, this.poDossierContext(id ?? 'new', session), typeId, file);
+  }
+
+  downloadPoDossier(user: CurrentUser, id: number | null, fileId: number, session?: string, owner?: number) {
+    return this.ds.transaction('REPEATABLE READ', async m => {
+      const scope = await loadDataScope(m, user.id);
+      let canManage = false;
+      if (id !== null) {
+        await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
+        const [{ status }] = await m.query('SELECT approval_status AS status FROM purchase_orders WHERE id = $1', [id]);
+        canManage = status !== 'CANCELED' && await this.canManagePoDossier(m, scope, id);
+      } else {
+        const draft = { creatorId: user.id, orgUnitId: await ownerOrgUnit(m, user.id, owner) };
+        canManage = canAccessDraft(scope, PO_VIEW, PO_CREATE, draft) && matchesDraft(scope, PO_DOSSIER, draft);
+        if (!canManage) throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
+      }
+      return this.dossiers.download(m, 'PO', id, fileId, session && canManage
+        ? { actor: user.id, context: this.poDossierContext(id ?? 'new', session) } : undefined);
+    });
+  }
+
+  private canManagePoDossier(m: EntityManager, scope: DataScope, id: number) {
+    return hasPermission(scope, PO_DOSSIER) && inScope(m, scope, PO_DOSSIER, PO_SOURCE, id);
+  }
+
+  private assertPoDossierStatus(status: string) {
+    if (status === 'CANCELED') throw new BusinessError('PO_DOSSIER_CANCELED', 'Canceled purchase orders cannot be changed', HttpStatus.CONFLICT);
+  }
+
+  private poDossierContext(id: number | 'new', session?: string) { return `PO:${id}:${session?.toLowerCase() ?? ''}`; }
+
+  private async readPoDossier(m: EntityManager, id: number, canManage: boolean) {
+    return { rows: await this.dossiers.list(m, 'PO', id), supplements: await this.dossiers.supplements(m, 'PO', id), canManage };
+  }
+
+  private async writePoDossier(m: EntityManager, id: number, actor: number, context: string, body: PoDossierUpdate, creating = false) {
+    await this.dossiers.save(m, 'PO', id, actor, context, body.rows, creating);
+    if (body.added?.length || body.removed?.length) {
+      await this.dossiers.saveSupplements(m, 'PO', id, actor, context, body.added ?? [], body.removed ?? []);
+    }
+  }
+
+  addPoNote(user: CurrentUser, id: number, body: string) {
+    return this.ds.transaction(async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id, true), PO_VIEW, PO_SOURCE, id);
+      await poWorkflow.lock(m, id);
+      if (!body.trim()) throw new BusinessError('PR_NOTE_REQUIRED', 'Enter a note');
+      await insertNote(m, 'PO', id, user.id, body.trim());
+    });
+  }
+
   getPo(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      if (!canReadPo(scope)) throw new ForbiddenException();
+      await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const [po] = await m.query(
-        `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", sp.name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus" FROM purchase_orders d JOIN suppliers sp ON sp.id = d.supplier_id WHERE d.id = $1`,
+        `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus",
+                d.approval_round AS "approvalRound", d.owner_org_unit_id AS "ownerOrgUnitId",
+                (SELECT name FROM org_units WHERE id = d.owner_org_unit_id) AS "ownerOrgUnitName",
+                d.order_date::text AS "orderDate", d.expected_delivery_date::text AS "expectedDeliveryDate",
+                d.currency_id AS "currencyId", d.currency_code AS "currencyCode", d.currency_decimal_places AS "currencyDecimalPlaces",
+                trim_scale(d.exchange_rate) AS "exchangeRate", d.exchange_rate_source AS "exchangeRateSource",
+                d.payment_term_id AS "paymentTermId", d.payment_term_name AS "paymentTermName",
+                d.delivery_location_id AS "deliveryLocationId", d.delivery_location_name AS "deliveryLocationName",
+                d.supplier_contract_number AS "supplierContractNumber", d.supplier_contact AS "supplierContact", d.description,
+                totals.net AS "subtotal", totals.tax AS "taxAmount", totals.net + totals.tax AS "total"
+           FROM purchase_orders d
+           LEFT JOIN LATERAL (SELECT sum(money.net) AS net, sum(money.tax) AS tax
+             FROM purchase_order_lines l ${PO_AMOUNTS} WHERE l.purchase_order_id = d.id) totals ON true
+          WHERE d.id = $1`,
         [id],
       );
-      if (!po) throw new NotFoundException();
       const lines = await m.query(
-        `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref", p.part_number AS "partNumber",
-                p.name AS "productName", u.code AS uom, l.quantity, l.received_quantity AS "receivedQuantity"
+        `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref", pr.id AS "prId",
+                CASE WHEN ${PO_PRODUCT_ID} IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
+                ${PO_PRODUCT_ID} AS "productId", ${PO_PRODUCT_REASON} AS "productChangeReason",
+                ${PO_PRODUCT_CODE} AS "partNumber", ${PO_PRODUCT_NAME} AS "productName",
+                ${PO_PRODUCT_BRAND} AS "brandName",
+                ${PO_PRODUCT_UOM} AS uom, l.unit_of_measure_id AS "uomId", l.order_description AS "orderDescription", l.quantity,
+                allocation.remaining AS "remainingToOrder",
+                allocation.remaining + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
+                trim_scale(prl.unit_price) AS "approvedUnitPrice", trim_scale(l.unit_price) AS "unitPrice",
+                l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
+                money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
+                l.received_quantity AS "receivedQuantity", l.quantity - l.received_quantity AS "remainingReceipt"
            FROM purchase_order_lines l
+           JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           JOIN products p ON p.id = prl.product_id
+           CROSS JOIN LATERAL (SELECT prl.quantity - ${allocatedQuantitySql('prl.id')} AS remaining) allocation
+           ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
+           LEFT JOIN brands brand ON brand.id = CASE WHEN p.id IS NULL THEN prl.brand_id ELSE p.brand_id END
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+           ${PO_AMOUNTS}
           WHERE l.purchase_order_id = $1 ORDER BY l.id`,
         [id],
       );
@@ -1084,9 +1500,22 @@ export class ProcurementService {
         if (!readable.has(line.sourceLineId)) {
           line.sourceLineId = null;
           line.ref = null;
+          line.prId = null;
         }
       }
-      return { ...po, lines, children: [], history: await wf.history(m, 'PO', id) };
+      const [doc]: poWorkflow.PoHeader[] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
+      const scoped = await this.poScopedOn(m, scope, id);
+      const history = await documentPage(m, 'PO', id, 'history');
+      const notes = await documentPage(m, 'PO', id, 'notes');
+      const rejection = po.approvalStatus === 'REJECTED' ? await latestRoundActivity(m, 'PO', id, po.approvalRound, 'REJECT') : null;
+      return { ...po, lines, children: [], actionPermissions: scoped, rejection,
+        ...await poWorkflow.detailFlags(m, doc, user, scoped, await this.poHasChildren(m, id)),
+        creatorRole: (await grantRole(m, po.createdBy, PO_CREATE))?.role ?? null,
+        history: history.items, historyCursor: history.nextCursor, notes: notes.items, notesCursor: notes.nextCursor,
+        nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
+          a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
+          FROM po_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
+          WHERE n.po_id = $1 ORDER BY n.round DESC, n.step`, [id]) };
     });
   }
 }

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, Checkbox, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Checkbox, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import Search from '@mui/icons-material/Search';
 import { DuplicateCodeWarning, findDuplicateCodeRows, FormDialog, GridText, ScrollTable } from '../../shared/components';
+import { ExpandableGridTextInput } from '../../shared/components/ExpandableGridTextInput';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { BulkDeleteRows } from '../../shared/components/BulkDeleteRows';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
@@ -41,22 +42,6 @@ export function firstIssue(lines: ScDraftLine[], issues: Map<string, LineIssues>
   return undefined;
 }
 
-/** Name, requirement and note: compact in the row; focused, the field floats above the rows below (up to 8 lines) so long text is readable and editable. */
-function LongText({ id, value, label, max, error, onChange }: {
-  id: string; value: string; label: string; max: number; error: boolean; onChange: (value: string) => void;
-}) {
-  const [focused, setFocused] = useState(false);
-  return <Box sx={{ position: 'relative', height: 40 }}>
-    <TextField id={id} size="small" fullWidth multiline maxRows={focused ? 8 : 1} value={value} error={error}
-      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      slotProps={{ htmlInput: { maxLength: max, 'aria-label': label } }}
-      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: focused ? 6 : 'auto', bgcolor: 'background.paper', borderRadius: 1,
-        boxShadow: focused ? 4 : 'none', // Same 40px as the one-line cells: the theme pads multiline root and textarea separately.
-        '& .MuiInputBase-root.MuiInputBase-multiline': { p: '9px 12px', minHeight: 40, boxSizing: 'border-box' }, '& .MuiInputBase-root.MuiInputBase-multiline textarea.MuiInputBase-input': { padding: 0, lineHeight: '22px' }, '& textarea': focused ? { overflow: 'auto' } : { overflow: 'hidden !important', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } }}
-      onChange={e => onChange(e.target.value)} />
-  </Box>;
-}
-
 /**
  * HĐ items grid (COMMON-EDITABLE-GRID-001/002): one row per line, typed in place; changes only touch editor state. The
  * magnifier fills code, name, requirement and UoM from the catalog (no FK is kept, S05) and keeps quantity and note.
@@ -90,7 +75,7 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
     return issue ? <ValidationTooltip title={t(issue, { defaultValue: issue })}>{input(true)}</ValidationTooltip> : input(false);
   };
   const text = (line: ScDraftLine, index: number, field: 'itemCode' | 'itemName' | 'itemDescription' | 'note', max: number, label: string) =>
-    field !== 'itemCode' ? cell(line, index, field, error => <LongText id={cellId(line.key, field)} value={line[field]} max={max} error={error}
+    field !== 'itemCode' ? cell(line, index, field, error => <ExpandableGridTextInput id={cellId(line.key, field)} value={line[field]} max={max} error={error}
       label={`${label} ${index + 1}`} onChange={value => set(index, { [field]: value })} />) :
     cell(line, index, field, error => <TextField id={cellId(line.key, field)} size="small" fullWidth value={line[field]} error={error}
       slotProps={{ htmlInput: { maxLength: max, 'aria-label': `${label} ${index + 1}` },

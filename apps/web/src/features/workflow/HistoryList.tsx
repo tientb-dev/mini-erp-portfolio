@@ -12,6 +12,9 @@ export function HistoryList({ history }: { history: HistoryEntry[] }) {
       {history.map((h, i) => (
         <Field key={i} label={fmtDate(h.createdAt)}>
           {t(`doc.history.${h.action}`)}: {h.actorName}{h.reason ? `. ${h.reason}` : ''}
+          {h.metadata?.productChange && <Typography variant="caption" sx={{ display: 'block' }}>
+            {h.metadata.productChange.before.partNumber} → {h.metadata.productChange.after.partNumber}
+          </Typography>}
           {h.action === 'REASSIGN' && h.metadata?.step && <Typography variant="caption" sx={{ display: 'block' }}>
             {t(`pr.step.${h.metadata.step}`)} · {h.metadata.from?.fullName} → {h.metadata.to?.fullName}
           </Typography>}

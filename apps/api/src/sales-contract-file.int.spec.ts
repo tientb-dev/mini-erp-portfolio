@@ -146,7 +146,7 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
     }
     const reader = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [unitId]);
     const outsider = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [await unit()]);
-    const noView = await employee([await role(['PO.VIEW'], {})], [unitId]);
+    const noView = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] })], [unitId]);
     const url = `/sales-contracts/${sc}/files/${f.id}`;
     await get(reader.token, url).expect(200);
     await get(outsider.token, url).expect(404);

@@ -62,15 +62,15 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
   });
 
   it('fails closed per grant: a grant without scope adds nothing, a valid grant of another role still counts', async () => {
-    const empty = await role(['PO.VIEW']);
+    const empty = await role(['GRR.VIEW']);
     await grantWithoutScope(empty, 'SALES_CONTRACT.VIEW');
     const only = await load(await employee([empty]));
     expect(only.grants['SALES_CONTRACT.VIEW']).toEqual([]);
     expect(scopeFilter(only, 'SALES_CONTRACT.VIEW', { creator: 'x' })).toBeNull();
     expect(matchesDraft(only, 'SALES_CONTRACT.VIEW', { creatorId: only.userId })).toBe(false);
     // Unscoped permission (supported_scopes '{}'): granted as is, no scope rows needed.
-    expect(only.grants['PO.VIEW']).toBeNull();
-    expect(scopeFilter(only, 'PO.VIEW', {})).toEqual({ sql: 'TRUE', params: [] });
+    expect(only.grants['GRR.VIEW']).toBeNull();
+    expect(scopeFilter(only, 'GRR.VIEW', {})).toEqual({ sql: 'TRUE', params: [] });
     expect(scopeFilter(only, 'PR.VIEW', { creator: 'x' })).toBeNull();
 
     const valid = await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['CREATOR'] });
@@ -83,7 +83,7 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
     const a = await unit();
     const child = await unit(a);
     const b = await unit();
-    const missing = await role(['PO.VIEW']);
+    const missing = await role(['GRR.VIEW']);
     await grantWithoutScope(missing, 'PR.VIEW');
     await grantWithoutScope(missing, 'SALES_CONTRACT.VIEW');
     const creator = await role(['PR.VIEW', 'PR.CREATE'], { 'PR.VIEW': ['CREATOR'], 'PR.CREATE': ['CREATOR'] });
@@ -94,7 +94,7 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
       isActive: false, version: await version('roles', inactive),
     }).expect(204);
     const { body } = await http().get('/admin/users/' + id + '/effective-access').set(bearer()).expect(200);
-    expect(body.grants).toMatchObject({ 'PR.VIEW': ['CREATOR', 'ORG_UNIT_TREE'], 'PO.VIEW': null, 'SALES_CONTRACT.VIEW': [] });
+    expect(body.grants).toMatchObject({ 'PR.VIEW': ['CREATOR', 'ORG_UNIT_TREE'], 'GRR.VIEW': null, 'SALES_CONTRACT.VIEW': [] });
     expect(body.sources['PR.VIEW']).toEqual(expect.arrayContaining([
       expect.objectContaining({ roleId: missing, scopes: [] }),
       expect.objectContaining({ roleId: creator, scopes: ['CREATOR'] }),

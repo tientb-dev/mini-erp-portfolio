@@ -10,7 +10,7 @@ import { grantRole } from './modules/identity/authorization';
 import { hashPassword } from './modules/identity/password';
 import { eligibleGroupOptions } from './modules/workflow/candidate-eligibility';
 
-const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
+const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PO.CONFIGURE', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
 const NEW_KEYS = ['ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
 
 const roleGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT r.code || '>' || p.code AS g FROM role_permissions rp
@@ -90,8 +90,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
     await reject('TRUNCATE role_permissions');
     await reject('TRUNCATE roles CASCADE');
     // A key nobody but ADMIN holds can still be reclassified; the flag change is a catalog migration concern.
-    await ds.query(`UPDATE permissions SET admin_only = true WHERE code = 'PO.APPROVE'`);
-    await ds.query(`UPDATE permissions SET admin_only = false WHERE code = 'PO.APPROVE'`);
+    await ds.query(`UPDATE permissions SET admin_only = true WHERE code = 'UOM.MANAGE'`);
+    await ds.query(`UPDATE permissions SET admin_only = false WHERE code = 'UOM.MANAGE'`);
     expect(await ds.query(`SELECT 1 FROM roles r JOIN role_permissions rp ON rp.role_id = r.id WHERE r.code = 'ADMIN'`))
       .toHaveLength((await ds.query('SELECT 1 FROM permissions')).length);
     await ds.query(`UPDATE roles SET name = 'Quản trị hệ thống', description = 'System' WHERE code = 'ADMIN'`);
@@ -351,7 +351,7 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // OA1.2 keeps every account as it was: hash, status, no forced change.
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
-      const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM'];
+      const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE'];
       expect(diff(before.roles, after.roles)).toEqual({
         added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
       });

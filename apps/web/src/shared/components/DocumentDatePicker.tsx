@@ -4,7 +4,7 @@ import Calendar from '@mui/icons-material/CalendarTodayOutlined';
 import { useTranslation } from 'react-i18next';
 import { datePlaceholder, formatDocumentDate, parseDocumentDate } from '../utils/document-date';
 
-type Props = Pick<TextFieldProps, 'label' | 'sx' | 'error' | 'id' | 'size' | 'disabled' | 'fullWidth'> & {
+type Props = Pick<TextFieldProps, 'label' | 'sx' | 'error' | 'id' | 'size' | 'disabled' | 'fullWidth' | 'required' | 'helperText'> & {
   value: string;
   onChange: (value: string) => void;
   onValidityChange?: (valid: boolean) => void;

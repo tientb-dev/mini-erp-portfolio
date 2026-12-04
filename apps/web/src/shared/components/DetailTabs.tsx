@@ -12,8 +12,8 @@ export interface DetailTab {
  * Tabs for a document detail. Uncontrolled by default; pass `value`/`onChange` (tab keys) to drive it from outside,
  * e.g. a route later. Only the active tab's content is mounted.
  */
-export function DetailTabs({ tabs, value, onChange, below }: {
-  tabs: DetailTab[]; value?: string; onChange?: (key: string) => void; below?: ReactNode;
+export function DetailTabs({ tabs, value, onChange, below, compact }: {
+  tabs: DetailTab[]; value?: string; onChange?: (key: string) => void; below?: ReactNode; compact?: boolean;
 }) {
   const id = useId();
   const visible = tabs.filter((x) => !x.hidden);
@@ -33,7 +33,7 @@ export function DetailTabs({ tabs, value, onChange, below }: {
       <Stack role="tabpanel" id={`${id}-panel-${active.key}`} aria-labelledby={`${id}-tab-${active.key}`} spacing={1.5}
         // On fill pages the panel is the content scroller: header, tabs and footer stay reachable however long the content.
         // A sticky panel header must sit flush with the scroller's top edge: with padding above it, scrolled rows show through.
-        sx={{ p: 2, '&:has([data-sticky-panel-header])': { pt: 0 },
+        sx={{ px: 2, py: compact ? 1.25 : 2, '&:has([data-sticky-panel-header])': { pt: 0 },
           [fillMedia]: { flex: '0 1 auto', minHeight: 0, overflowY: 'auto', '& > :not([data-fill-grow])': { flexShrink: 0 } } }}>
         {active.content}
       </Stack>

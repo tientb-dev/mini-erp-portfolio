@@ -3,17 +3,21 @@ import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestj
 import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
-import { OptionalReasonDto, ReasonDto, SourceLineDto, SubmitDto } from "../../common/dto";
+import { OptionalReasonDto, ProductChangeDto, ReasonDto, SourceLineDto, SubmitDto } from "../../common/dto";
 import { InboundService } from './inbound.service';
+
+class GrrLineDto extends SourceLineDto {
+  @ApiPropertyOptional({ type: ProductChangeDto }) @IsOptional() @ValidateNested() @Type(() => ProductChangeDto) productChange?: ProductChangeDto;
+}
 
 class CreateGrrDto {
   @ApiProperty() @IsInt() purchaseOrderId!: number;
   @ApiProperty() @IsInt() warehouseId!: number;
-  @ApiProperty({ type: [SourceLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => SourceLineDto) lines!: SourceLineDto[];
+  @ApiProperty({ type: [GrrLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GrrLineDto) lines!: GrrLineDto[];
 }
 class UpdateGrrDto {
   @ApiProperty() @IsInt() version!: number;
-  @ApiProperty({ type: [SourceLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => SourceLineDto) lines!: SourceLineDto[];
+  @ApiProperty({ type: [GrrLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GrrLineDto) lines!: GrrLineDto[];
 }
 class CreateGrDto {
   @ApiProperty() @IsInt() goodsReceiptRequestId!: number;

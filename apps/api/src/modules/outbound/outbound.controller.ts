@@ -10,6 +10,7 @@ import { GirService } from './gir.service';
 class GirLineDto {
   @ApiPropertyOptional({ description: 'The PR line; product, HĐ line and category come from it (required unless id retains a line)' })
   @IsOptional() @IsInt() purchaseRequisitionLineId?: number;
+  @ApiPropertyOptional({ description: 'Actual product of the selected PR line' }) @IsOptional() @IsInt() @IsPositive() productId?: number;
   @ApiProperty() @IsPositive() quantity!: number;
 }
 /** GIR from PO-done PR lines of one HĐ (A sales goods / C materials). */

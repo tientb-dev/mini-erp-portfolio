@@ -27,6 +27,9 @@
    - Business Rules thuộc từng phân hệ; không có quy tắc "chỉ người tạo được sửa" cho toàn ERP.
    - ADMIN vẫn tuân thủ Business Rules.
 4. **Data Scope** cấu hình theo cặp Role–Permission với 7 loại cố định. Mỗi permission khai báo scope hỗ trợ. Hợp scope trong cùng permission.
+
+   Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
+
 5. **Organization** gồm cây đơn vị, chức danh, membership có lịch sử. Organization không cấp quyền. HĐ và PR lưu `owner_org_unit_id` lúc tạo. PO và kho áp dụng ở phase nghiệp vụ.
 6. **Tài khoản:**
    - Mật khẩu ≥ 12 ký tự.

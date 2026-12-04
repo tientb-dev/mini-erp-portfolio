@@ -24,15 +24,19 @@ export function DocumentActivityDialog({ entry, onClose, title }: { entry: Histo
       {entry.metadata?.step && <Field label={t('pr.historyStep')}>{t(`pr.step.${entry.metadata.step}`)}</Field>}
       {entry.metadata?.from && <Field label={t('pr.currentAssignee')}>{entry.metadata.from.fullName}</Field>}
       {entry.metadata?.to && <Field label={t('pr.replacement')}>{entry.metadata.to.fullName}</Field>}
+      {entry.metadata?.productChange && <Field label={t('productChange.action')}>
+        {entry.metadata.productChange.before.partNumber} → {entry.metadata.productChange.after.partNumber}
+      </Field>}
       {activity && <>
-        <Field label={t('prDossier.type')}>{activity.name} ({activity.code})</Field>
+        <Field label={t('prDossier.type')}>{activity.supplemental ? t('po.dossierSupplemental') : `${activity.name} (${activity.code})`}</Field>
         {activity.fileAction && <Field label={t('prDossier.file')}>{t(`prDossier.activity.${activity.fileAction}`)}</Field>}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           {(['before', 'after'] as const).map(key => {
             const value = activity[key];
             return value && <Stack key={key} spacing={1} sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
               <Typography sx={{ fontWeight: 700 }}>{t(`prDossier.${key}`)}</Typography>
-              {dossierValues(value).map((text, index) => <Field key={index}
+              {activity.supplemental ? <Field label={t('prDossier.file')}>{value.file?.name ?? '—'}</Field>
+              : dossierValues(value).map((text, index) => <Field key={index}
                 label={t(`prDossier.${['hasPaper', 'date', 'issuer', 'note', 'file'][index]}`)}>{text || '—'}</Field>)}
             </Stack>;
           })}

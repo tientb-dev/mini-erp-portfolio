@@ -4,12 +4,13 @@ import { me, mockApi, wrap } from '../../test/helpers/api';
 import { GoodsIssueRequestsPage } from '.';
 
 describe('GIR A/C form (PR code #5)', () => {
-  it('picks lines of PO-done PRs of the chosen kind and posts PR line ids only', async () => {
+  it('allows two actual products from the same PR line and warns against their shared quota', async () => {
     const posts = mockApi({
       '/auth/me': me(['GIR.VIEW', 'GIR.CREATE']),
       '/sales-contracts/3/gir-pr-lines': [
-        { id: 51, purchaseRequisitionId: 9, prNumber: 'PR-2026-000009', category: 'SALES_GOODS', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '5', receivedQuantity: '2', remainingQuantity: 4 },
-        { id: 52, purchaseRequisitionId: 10, prNumber: 'PR-2026-000010', category: 'MATERIAL', partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', quantity: '8', receivedQuantity: '0', remainingQuantity: 8 },
+        { id: 51, productId: 11, purchaseRequisitionId: 9, prNumber: 'PR-2026-000009', category: 'SALES_GOODS', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '5', receivedQuantity: '2', remainingQuantity: 4 },
+        { id: 51, productId: 12, purchaseRequisitionId: 9, prNumber: 'PR-2026-000009', category: 'SALES_GOODS', partNumber: 'PN-2', productName: 'Router', uom: 'PCS', quantity: '5', receivedQuantity: '1', remainingQuantity: 4 },
+        { id: 52, productId: 13, purchaseRequisitionId: 10, prNumber: 'PR-2026-000010', category: 'MATERIAL', partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', quantity: '8', receivedQuantity: '0', remainingQuantity: 8 },
       ],
       '/sales-contracts': [{ id: 3, documentNumber: 'SC-2026-000003', status: 'ACTIVE', customerName: 'Customer' }],
       '/warehouses': [{ id: 1, code: 'HCM', name: 'Kho HCM' }],
@@ -24,11 +25,18 @@ describe('GIR A/C form (PR code #5)', () => {
     expect(await screen.findByText('PR-2026-000009 · PN-1: Switch')).toBeTruthy();
     expect(screen.getByText(/còn được đề nghị 4, đã nhập kho 2/)).toBeTruthy();
     expect(screen.queryByText('PR-2026-000010 · CB-1: Cable')).toBeNull(); // materials are a separate request
-    fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '3' } });
+    const [a, b] = screen.getAllByLabelText('Số lượng');
+    fireEvent.change(a, { target: { value: '3' } });
+    fireEvent.change(b, { target: { value: '2' } });
+    expect(screen.getAllByText(/Vượt số còn được đề nghị/)).toHaveLength(2);
+    fireEvent.change(b, { target: { value: '1' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Tạo đề nghị xuất' }).at(-1)!);
     await waitFor(() => expect(posts).toEqual([{
       url: '/goods-issue-requests',
-      body: { salesContractId: 3, warehouseId: 1, lines: [{ purchaseRequisitionLineId: 51, quantity: 3 }] },
+      body: { salesContractId: 3, warehouseId: 1, lines: [
+        { purchaseRequisitionLineId: 51, productId: 11, quantity: 3 },
+        { purchaseRequisitionLineId: 51, productId: 12, quantity: 1 },
+      ] },
     }]));
   });
 });

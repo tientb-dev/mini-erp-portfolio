@@ -8,7 +8,10 @@ import { fmtDate } from '../../shared/utils/format';
 
 interface Notification {
   id: number;
-  prId: number;
+  /** PO4: PR and PO notifications share the bell; `type` picks the read endpoint and the document opened. */
+  type: 'pr' | 'po';
+  prId?: number;
+  poId?: number;
   documentNumber: string;
   action: string;
   createdAt: string;
@@ -18,16 +21,20 @@ interface Notification {
   resolvedAt: string | null;
 }
 
-export function PrNotifications({ userId, openPr }: { userId: number; openPr: (id: number) => void }) {
+export function PrNotifications({ userId, openPr, openPo }: { userId: number; openPr: (id: number) => void; openPo?: (id: number) => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = ['pr-notifications', userId];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const query = useQuery({
-    queryKey: key, queryFn: () => api<Notification[]>('/pr-notifications'), refetchInterval: 30_000,
+    queryKey: key, refetchInterval: 30_000, queryFn: async () => {
+      const [prs, pos] = await Promise.all([api<Notification[]>('/pr-notifications'), api<Notification[]>('/po-notifications')]);
+      return [...prs.map(n => ({ ...n, type: 'pr' as const })), ...pos.map(n => ({ ...n, type: 'po' as const }))]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
   });
   const read = useMutation({
-    mutationFn: (id: number) => api(`/pr-notifications/${id}/read`, { method: 'PATCH' }),
+    mutationFn: (n: Notification) => api(`/${n.type}-notifications/${n.id}/read`, { method: 'PATCH' }),
     onSuccess: () => void client.invalidateQueries({ queryKey: key }),
   });
   const notifications = query.data ?? [];
@@ -49,8 +56,8 @@ export function PrNotifications({ userId, openPr }: { userId: number; openPr: (i
         {query.isError && <MenuItem disabled>{query.error.message}</MenuItem>}
         {!notifications.length && !query.isError && <MenuItem disabled>{t('pr.noNotifications')}</MenuItem>}
         {notifications.map(n => (
-          <MenuItem key={n.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-            onClick={() => { setAnchor(null); read.mutate(n.id); openPr(n.prId); }}>
+          <MenuItem key={n.type + n.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+            onClick={() => { setAnchor(null); read.mutate(n); if (n.type === 'po') openPo?.(n.poId!); else openPr(n.prId!); }}>
             <ListItemText primary={`${n.documentNumber} · ${t(`pr.notificationAction.${n.action}`, { defaultValue: n.action })}`}
               secondary={[n.taskStep ? t(n.resolvedAt ? 'pr.taskResolved' : 'pr.taskOpen') : undefined, fmtDate(n.createdAt), n.reason].filter(Boolean).join(' · ')}
               slotProps={{ primary: { sx: { fontWeight: n.readAt || n.resolvedAt ? 'normal' : 600 } } }} />

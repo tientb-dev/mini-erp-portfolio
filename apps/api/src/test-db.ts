@@ -42,7 +42,8 @@ export async function buildTemplate() {
     await ds.query(`INSERT INTO brands (code, name) VALUES ('TEST', 'Test brand');
       INSERT INTO suppliers (id, code, name) VALUES (900001, 'PR-TEST', 'PR fixture supplier');
       INSERT INTO tax_rates (id, code, name, rate) VALUES (900001, 'PR-TEST', 'Zero tax fixture', 0);
-      INSERT INTO brand_suppliers (brand_id, supplier_id) SELECT id, 900001 FROM brands WHERE code = 'TEST'`);
+      INSERT INTO payment_terms (id, code, name) VALUES (900001, 'PO-TEST', 'PO fixture payment term');
+      INSERT INTO delivery_locations (id, code, name) VALUES (900001, 'PO-TEST', 'PO fixture delivery location')`);
   } finally { await ds.destroy(); }
   await onServer(`CREATE DATABASE ${TEMPLATE} TEMPLATE ${TEST_DATABASE}`);
 }

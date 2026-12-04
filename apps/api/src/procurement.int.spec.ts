@@ -1,4 +1,5 @@
 import { scBody, activateContract } from './test-utils';
+import { completePo, poContext, readyPo } from './test-utils';
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
@@ -10,7 +11,7 @@ import { CommonDocumentRecords1732492800000 } from './database/migrations/173249
 import { PurchaseRequisitionDetails1733097600000 } from './database/migrations/1733097600000-PurchaseRequisitionDetails';
 import { appendActivity } from './modules/document-records/document-records';
 import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
-import { prContext, prSubmission } from './test-utils';
+import { prContext, prSubmission, prFixturePrice } from './test-utils';
 
 /** HĐ lifecycle, PR/PO/GRR workflow actions and role permissions, against real PostgreSQL. */
 describe('Sales contracts and procurement documents (integration)', () => {
@@ -64,6 +65,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await post(await login(app, 'purchaser', 'role-users-test'), `/${path}/${id}/receive`, await prContext(ds, id)).expect(204);
       return;
     }
+    if (path === 'purchase-orders') return completePo(app, ds, admin, approver, approverId, id);
     await post(admin, `/${path}/${id}/submit`, { approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }
@@ -175,28 +177,119 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(detail.lines.map((line: { id: number; sourceType: string }) => [line.id, line.sourceType]))
       .toEqual([[lines[0].id, 'MAIN'], [lines[1].id, 'MAIN'], [lines[2].id, 'TEMPORARY']]);
     expect(detail.lines[2]).toMatchObject({ productName: 'Temporary fixture', temporaryProductId, taxRate: '10.0000', taxAmount: '0.35' });
-    const available = (await get(admin, '/purchase-requisition-lines/available-for-po').expect(200)).body.map((line: { id: number }) => line.id);
+    const available = (await get(admin, '/purchase-needs').expect(200)).body.map((line: { id: number }) => line.id);
     expect(available).toContain(lines[0].id);
-    expect(available).not.toContain(lines[2].id);
-    const po = (await post(admin, '/purchase-orders', { supplierId, lines: lines.slice(0, 2).map((line: { id: number }) => ({
+    expect(available).toContain(lines[2].id); // PO2: temporary items may be ordered (spec §5)
+    const po = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: lines.slice(0, 2).map((line: { id: number }) => ({
       sourceLineId: line.id, quantity: 2,
     })) }).expect(201)).body.id;
     await approved('purchase-orders', po);
-    const girSources = (await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body;
-    expect(girSources.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
-    expect((await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] })
-      .expect(422)).body.code).toBe('PR_TEMPORARY_PRODUCT_PO_UNSUPPORTED');
+    // Q2: the temporary line counts for `PO done`; while it is not on a DONE PO the PR is not PO done.
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body).toEqual([]);
+    const tempPo = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] }).expect(201)).body.id;
+    await approved('purchase-orders', tempPo);
+    const tempLine = (await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0];
+    expect(tempLine).toMatchObject({ sourceType: 'TEMPORARY', productName: 'Temporary fixture' });
+    // PO done now; the temporary line itself stays out of GIR sources until PO5.
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
+    const grrInput = { sourceLineId: tempLine.id, quantity: 1 };
+    const grrPath = '/goods-receipt-requests/' + (await post(admin, '/goods-receipt-requests', {
+      purchaseOrderId: tempPo, warehouseId: hcmId, lines: [grrInput],
+    }).expect(201)).body.id;
+    expect((await post(admin, grrPath + '/submit', { approverId }).expect(422)).body.code).toBe('GRR_LINE_NOT_MAPPED');
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
+    const grr = (await get(admin, grrPath).expect(200)).body;
+    const change = { fromProductId: null, productId, reason: 'Receive official item' };
+    await http().patch(grrPath).set(as(admin)).send({ version: grr.version,
+      lines: [{ ...grrInput, id: grr.lines[0].id, productChange: change }] }).expect(204);
+    expect((await get(admin, grrPath).expect(200)).body).toMatchObject({
+      lines: [{ productId, productChangeReason: change.reason }],
+      history: expect.arrayContaining([expect.objectContaining({ action: 'CHANGE_PRODUCT', reason: change.reason })]),
+    });
+    expect((await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0]).toMatchObject({ productId, partNumber: 'PN-P1' });
+    const resolvedGrr = (await get(admin, grrPath).expect(200)).body;
+    expect((await http().patch(grrPath).set(as(admin)).send({ version: resolvedGrr.version,
+      lines: [{ ...grrInput, id: grr.lines[0].id, productChange: { ...change, fromProductId: productId, productId: productId + 100 } }],
+    }).expect(422)).body.code).toBe('PRODUCT_CHANGE_INVALID');
+    await post(admin, grrPath + '/submit', { approverId }).expect(204);
     await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [temporary] }).expect(422);
+  });
+
+  it('PO5 serializes mapping, keeps each PO commercial line, and freezes canceled documents before releasing', async () => {
+    const { sc, lineId } = await activeContract();
+    const [{ id: temporaryProductId }] = await ds.query(
+      "INSERT INTO temporary_products (code, name) VALUES ('PO5-TMP','PO5 temporary') RETURNING id");
+    const alternate = (await post(admin, '/products', { brandId: 1, partNumber: 'PO5-B', name: 'PO5 B',
+      unitOfMeasureId: pcs, isSerialTracked: false }).expect(201)).body.id;
+    const [{ id: otherUom }] = await ds.query("INSERT INTO units_of_measure (code, name) VALUES ('PO5U', 'Other UoM') RETURNING id");
+    const wrongUom = (await post(admin, '/products', { brandId: 1, partNumber: 'PO5-UOM', name: 'PO5 other UoM',
+      unitOfMeasureId: otherUom, isSerialTracked: false }).expect(201)).body.id;
+    const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [
+      { salesContractLineId: lineId, temporaryProductId, brandId: 1, unitOfMeasureId: pcs, quantity: 10 },
+      { salesContractLineId: lineId, productId, quantity: 1 },
+    ] }).expect(201)).body.id;
+    await approved('purchase-requisitions', pr);
+    const [{ usedQuantity: initialUsed, ...initialPr }, otherPrLine] = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines;
+    expect(Number(initialUsed)).toBe(0);
+    const makePo = async (quantity: number) => (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId,
+      lines: [{ sourceLineId: initialPr.id, quantity, orderDescription: 'Commercial description' }],
+    }).expect(201)).body.id as number;
+    const detail = async (id: number) => (await get(admin, `/purchase-orders/${id}`).expect(200)).body;
+    const change = async (id: number, fromProductId: number | null, to: number, quantity?: number) => {
+      const po = await detail(id);
+      return http().patch(`/purchase-orders/${id}`).set(as(admin)).send({ version: po.version, lines: [
+        { id: po.lines[0].id, quantity: quantity ?? Number(po.lines[0].quantity), productChange: { fromProductId, productId: to, reason: 'PO5 reason' } },
+      ] });
+    };
+    const cancel = async (id: number) => post(admin, `/purchase-orders/${id}/cancel`,
+      { ...await poContext(ds, id), reason: 'Release quantity' }).expect(204);
+    const done = await makePo(4);
+    const one = await makePo(3);
+    const two = await makePo(3);
+    await approved('purchase-orders', done);
+    expect((await change(one, null, wrongUom)).body.code).toBe('PRODUCT_UOM_MISMATCH');
+    expect((await change(one, null, productId, 4)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+    expect((await detail(done)).lines[0].productId).toBeNull();
+    const [first, second] = await Promise.all([change(one, null, productId), change(two, null, alternate)]);
+    expect([first.status, second.status].sort()).toEqual([204, 409]);
+    const winner = first.status === 204 ? one : two;
+    const other = winner === one ? two : one;
+    const mapped = winner === one ? productId : alternate;
+    const replacement = mapped === productId ? alternate : productId;
+    const before = (await detail(done)).lines[0];
+    expect(before).toMatchObject({ productId: mapped, orderDescription: 'Commercial description', productChangeReason: 'PO5 reason' });
+    expect(Number(before.quantity)).toBe(4);
+    await ds.query('UPDATE products SET name = $2 WHERE id = $1', [mapped, 'Catalog updated after mapping']);
+    expect((await detail(done)).lines[0].productName).toBe(before.productName);
+    await ds.query('UPDATE products SET name = $2 WHERE id = $1', [mapped, before.productName]);
+    expect((await change(other, mapped, replacement)).status).toBe(204);
+    expect((await detail(other)).lines[0].productId).toBe(replacement);
+    await cancel(winner);
+    expect((await detail(done)).lines[0].productId).toBe(mapped);
+    await cancel(done);
+    expect(await ds.query('SELECT 1 FROM purchase_requisition_line_products WHERE purchase_requisition_line_id = $1', [initialPr.id])).toHaveLength(0);
+    const fresh = await makePo(4);
+    expect((await detail(fresh)).lines[0].partNumber).toBe('PO5-TMP');
+    expect((await change(fresh, null, replacement)).status).toBe(204);
+    expect((await detail(done)).lines[0]).toMatchObject({ productId: mapped, partNumber: before.partNumber, productName: before.productName });
+    const { usedQuantity: finalUsed, ...finalPr } = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0];
+    expect(finalPr).toEqual(initialPr);
+    expect(Number(finalUsed)).toBe(7);
+    await http().patch(`/purchase-orders/${fresh}`).set(as(admin)).send({ version: (await detail(fresh)).version,
+      lines: [{ sourceLineId: otherPrLine.id, quantity: 1 }],
+    }).expect(204);
+    expect(await ds.query('SELECT 1 FROM purchase_requisition_line_products WHERE purchase_requisition_line_id = $1', [initialPr.id])).toHaveLength(0);
   });
 
   it('validates draft and submit at their respective boundaries', async () => {
     const { sc, lineId } = await activeContract();
     const other = await activeContract();
     const path = '/purchase-requisitions';
-    const supplierPicker = `${path}/catalog/suppliers?brandId=1&salesContractId=`;
-    expect((await get(admin, supplierPicker + sc).expect(200)).body).toEqual([
-      { id: 900001, code: 'PR-TEST', name: 'PR fixture supplier' },
-    ]);
+    // PO3 refinement: every active supplier, whatever the brand.
+    const supplierPicker = `${path}/catalog/suppliers?salesContractId=`;
+    expect((await get(admin, supplierPicker + sc).expect(200)).body).toEqual(expect.arrayContaining([
+      { id: 900001, code: 'PR-TEST', name: 'PR fixture supplier' }, expect.objectContaining({ id: supplierId }),
+    ]));
     await get(admin, supplierPicker + 999999).expect(404);
     const main = { salesContractLineId: lineId, productId, quantity: 1 };
     const create = (overrides: object = {}) => post(admin, path, { salesContractId: sc, lines: [main], ...overrides });
@@ -205,7 +298,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await post(admin, `${path}/save-new`, { category, requestKey: randomUUID(), submit: true, lines: [main] }).expect(400);
     }
     expect((await create({ lines: [{ ...main, salesContractLineId: other.lineId }] }).expect(422)).body.code).toBe('SALES_CONTRACT_LINE_MISMATCH');
-    expect((await create({ lines: [{ ...main, supplierId }] }).expect(422)).body.code).toBe('PR_SUPPLIER_NOT_LINKED');
+    const anySupplier = (await create({ lines: [{ ...main, supplierId }] }).expect(201)).body.id; // no brand link required
+    expect((await get(admin, `${path}/${anySupplier}`).expect(200)).body.lines[0]).toMatchObject({ supplierId });
     expect((await create({ exchangeRateSource: 'MANUAL', exchangeRate: '2' }).expect(422)).body.code).toBe('PR_INVALID_EXCHANGE_RATE');
     expect((await create({ exchangeRateSource: 'MANUAL', exchangeRate: '1.000000001' }).expect(422)).body.code).toBe('PR_INVALID_EXCHANGE_RATE');
     expect((await create({ lines: [{ ...main, unitPrice: '-1' }] }).expect(422)).body.code).toBe('PR_INVALID_UNIT_PRICE');
@@ -287,9 +381,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const runner = ds.createQueryRunner();
     await runner.startTransaction();
     try {
-      // Replaying this older migration predates the USER (OA1.2) and SALES_CONTRACT History (OA6.1) rows: hide them inside the rolled-back transaction.
+      // The rollback cannot represent later activity metadata or longer target types. Isolate the legacy data in this test transaction.
       await runner.query(`ALTER TABLE approval_histories DISABLE TRIGGER protect_document_activity_rows;
-        DELETE FROM approval_histories WHERE document_type IN ('USER', 'SALES_CONTRACT');
+        DELETE FROM approval_histories
+          WHERE document_type NOT IN ('PR', 'PO', 'GRR', 'GR', 'GIR', 'GI') OR metadata IS NOT NULL;
         ALTER TABLE approval_histories ENABLE TRIGGER protect_document_activity_rows`);
       const migration = new CommonDocumentRecords1732492800000();
       await migration.down(runner);
@@ -404,7 +499,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { id } = (await post(admin, detailUrl, { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 3 }] }).expect(201)).body;
     const path = `${detailUrl}/${id}`;
     const sourceLineId = (await get(admin, path)).body.lines[0].id;
-    const purchase = () => post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId, quantity: 1 }] });
+    const purchase = () => post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId, quantity: 1 }] });
 
     await post(admin, `${path}/submit`, await prSubmission(ds, id)).expect(204);
     await post(approver, `${path}/approve`, await prContext(ds, id)).expect(403);
@@ -606,20 +701,14 @@ describe('Sales contracts and procurement documents (integration)', () => {
           reason: 'Handover', round: 1, createdAt: expect.any(String),
           metadata: { step: 'APPROVAL', from: { id: headId, fullName: expect.any(String) }, to: { id: replacementId, fullName: expect.any(String) } },
         })]) });
-      // OA3.3b (BA-OA3-04): the reassigned-away approver still reads through PR.VIEW ASSIGNED (history), may add a
-      // note (read scope), but cannot act: the Business Rule requires the current assignment.
-      await get(head, path).expect(200);
-      await post(head, `${path}/notes`, { body: 'Reassigned away, still in scope' }).expect(204);
-      await post(head, `${path}/approve`, await prContext(ds, id)).expect(403);
+      await get(head, path).expect(404);
+      await post(head, `${path}/notes`, { body: 'Reassigned away' }).expect(404);
+      await post(head, `${path}/approve`, await prContext(ds, id)).expect(404);
       const notifications = async (actor: string) => (await get(actor, '/pr-notifications')).body.filter((n: { prId: number }) => n.prId === id);
-      expect(await notifications(head)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ action: 'REQUEST_APPROVAL', resolvedAt: expect.any(String) }),
-        expect.objectContaining({ action: 'REASSIGNED_AWAY', reason: 'Handover', taskStep: null }),
-      ]));
+      expect(await notifications(head)).toEqual([]);
+      expect(await ds.query('SELECT action, resolved_at FROM pr_notifications WHERE pr_id = $1 AND recipient_id = $2 ORDER BY id', [id, headId]))
+        .toEqual([{ action: 'REQUEST_APPROVAL', resolved_at: expect.any(Date) }, { action: 'REASSIGNED_AWAY', resolved_at: null }]);
       expect(await notifications(replacement)).toEqual([expect.objectContaining({ action: 'REQUEST_APPROVAL', resolvedAt: null })]);
-      const oldTask = (await notifications(head)).find((n: { action: string }) => n.action === 'REQUEST_APPROVAL');
-      await http().patch(`/pr-notifications/${oldTask.id}/read`).set(as(head)).expect(204);
-      await get(head, path).expect(200);
 
       // Reading the PR does not grant reassignment. The same actor with PR.REASSIGN can reassign.
       // ADMIN grants are protected (ADR-0018), so the actor temporarily holds a PR.VIEW-only role instead of ADMIN.
@@ -697,7 +786,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
         const [transfer, decision] = await Promise.all([
           post(admin, `${path}/reassign`, request), post(action === 'approve' ? head : receiver, `${path}/${action}`, context),
         ]);
-        expect([transfer.status, decision.status].sort()).toEqual([204, 409]);
+        if (transfer.status === 204) expect(decision.status).toBe(action === 'approve' ? 404 : 403);
+        else expect([transfer.status, decision.status]).toEqual([409, 204]);
         const detail = (await get(admin, path)).body;
         expect(detail).toMatchObject({ version: context.version + 1, approvalRound: context.round,
           approvalStatus: transfer.status === 204
@@ -715,7 +805,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     }
   });
 
-  it('OA3.3c rechecks PR source scope after the PO picker and redacts source references', async () => {
+  it('PO3 needs list ignores PR scope for PO.CREATE; the PR link and source references follow PR VIEW', async () => {
     const { sc, lineId } = await activeContract();
     const { id: pr } = (await post(admin, '/purchase-requisitions', {
       salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 5 }],
@@ -723,13 +813,14 @@ describe('Sales contracts and procurement documents (integration)', () => {
     await approved('purchase-requisitions', pr);
     const sourceLineId = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].id;
     const purchaser = await login(app, 'purchaser', 'role-users-test');
-    const picker = '/purchase-requisition-lines/available-for-po';
-    const input = { supplierId, lines: [{ sourceLineId, quantity: 1 }] };
-    expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, salesContractNumber: null }));
+    const picker = '/purchase-needs';
+    const input = { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId, quantity: 1 }] };
+    expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: pr }));
     const { id: po } = (await post(purchaser, '/purchase-orders', input).expect(201)).body;
     const path = `/purchase-orders/${po}`;
-    await get(purchaser, path + '/approvers').expect(200);
-    await get(admin, path + '/approvers').expect(404);
+    const candidates = `${path}/candidates?version=${(await poContext(ds, po)).version}`;
+    await get(purchaser, candidates).expect(200);
+    await get(admin, candidates).expect(403); // readable (PO.VIEW ALL) but outside PO.CREATE scope
     const head = await login(app, 'sales-head', 'role-users-test');
     const prForHead = (await get(head, `/purchase-requisitions/${pr}`).expect(200)).body;
     expect(prForHead.children).toEqual([]);
@@ -755,8 +846,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
     try {
       await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND permission_id = $2`, [grant.role_id, grant.permission_id]);
       await ds.query(`INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) VALUES ($1, $2, 'CREATOR')`, [grant.role_id, grant.permission_id]);
-      expect((await get(purchaser, picker).expect(200)).body).not.toContainEqual(expect.objectContaining({ id: sourceLineId }));
-      await post(purchaser, '/purchase-orders', input).expect(404);
+      expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: null }));
+      await post(purchaser, '/purchase-orders', input).expect(201);
       await http().patch(path).set(as(purchaser)).send({
         ...input, version: detail.version, lines: [{ ...input.lines[0], id: detail.lines[0].id }],
       }).expect(204);
@@ -765,11 +856,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await ds.query(`DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2`, [grant.role_id, grant.permission_id]);
       const current = (await get(purchaser, path).expect(200)).body;
       await http().patch(path).set(as(purchaser)).send({
-        supplierId, version: current.version, lines: [{ id: detail.lines[0].id, quantity: 2 }],
+        supplierId: prFixturePrice.supplierId, version: current.version, lines: [{ id: detail.lines[0].id, quantity: 2 }],
       }).expect(204);
-      await post(purchaser, path + '/submit', { approverId }).expect(204);
-      expect((await get(purchaser, picker).expect(200)).body).toEqual([]);
-      await post(purchaser, '/purchase-orders', input).expect(404);
+      await readyPo(ds, po);
+      await post(purchaser, path + '/submit', { ...await poContext(ds, po), approverId }).expect(204);
+      expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: null, remaining: '2.000' }));
+      await post(purchaser, '/purchase-orders', input).expect(201);
     } finally {
       await ds.query(`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [grant.role_id, grant.permission_id]);
       await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND permission_id = $2`, [grant.role_id, grant.permission_id]);
@@ -777,7 +869,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     }
   });
 
-  it('OA3.3c serializes PO source use behind a concurrent PR VIEW revocation', async () => {
+  it('PO3 serializes PO creation behind a concurrent PO.CREATE revocation', async () => {
     const { sc, lineId } = await activeContract();
     const { id: pr } = (await post(admin, '/purchase-requisitions', {
       salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 5 }],
@@ -785,10 +877,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
     await approved('purchase-requisitions', pr);
     const sourceLineId = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].id;
     const purchaser = await login(app, 'purchaser', 'role-users-test');
-    const picker = '/purchase-requisition-lines/available-for-po';
+    const picker = '/purchase-needs';
     expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId }));
     const [grant] = await ds.query(`SELECT r.id AS role_id, p.id AS permission_id FROM roles r CROSS JOIN permissions p
-      WHERE r.code = 'PURCHASING' AND p.code = 'PR.VIEW'`);
+      WHERE r.code = 'PURCHASING' AND p.code = 'PO.CREATE'`);
     const writer = ds.createQueryRunner();
     await writer.connect();
     await writer.startTransaction();
@@ -797,17 +889,17 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await lockGrantsExclusive(writer.manager);
       const [{ pid }] = await writer.query('SELECT pg_backend_pid() AS pid');
       await writer.query('DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2', [grant.role_id, grant.permission_id]);
-      pending = post(purchaser, '/purchase-orders', { supplierId, lines: [{ sourceLineId, quantity: 1 }] }).then(response => response);
+      pending = post(purchaser, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId, quantity: 1 }] }).then(response => response);
       await waitForBlockedBackend(ds, pid, 'grant-read');
       await writer.commitTransaction();
-      expect((await pending).status).toBe(404);
+      expect((await pending).status).toBe(403);
       expect(await ds.query('SELECT 1 FROM purchase_order_lines WHERE purchase_requisition_line_id = $1', [sourceLineId])).toEqual([]);
     } finally {
       if (writer.isTransactionActive) await writer.rollbackTransaction();
       await writer.release();
       await pending;
       await ds.query('INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [grant.role_id, grant.permission_id]);
-      await ds.query("INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) VALUES ($1, $2, 'ALL') ON CONFLICT DO NOTHING", [grant.role_id, grant.permission_id]);
+      await ds.query("INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) VALUES ($1, $2, 'CREATOR') ON CONFLICT DO NOTHING", [grant.role_id, grant.permission_id]);
     }
   });
 
@@ -815,24 +907,24 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { sc, lineId } = await activeContract();
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 5 }] }).expect(201)).body.id;
     await approved('purchase-requisitions', pr);
-    const avail = (await get(admin, '/purchase-requisition-lines/available-for-po').expect(200)).body.find((l: { prNumber: string }) => l.prNumber.startsWith('PR-'));
+    const avail = (await get(admin, '/purchase-needs').expect(200)).body.find((l: { prNumber: string }) => l.prNumber.startsWith('PR-'));
     const beforePo = (await get(admin, `/purchase-requisitions/${pr}`)).body;
     expect(beforePo).toMatchObject({ canCancel: true, canEdit: false });
     const prLine = beforePo.lines[0].id;
-    expect(Number((await get(admin, '/purchase-requisition-lines/available-for-po')).body.find((l: { id: number }) => l.id === prLine).remaining)).toBe(5);
+    expect(Number((await get(admin, '/purchase-needs')).body.find((l: { id: number }) => l.id === prLine).remaining)).toBe(5);
     expect(avail).toBeDefined();
 
-    const po = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: prLine, quantity: 5 }] }).expect(201)).body.id;
+    const po = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: prLine, quantity: 5 }] }).expect(201)).body.id;
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.canCancel).toBe(false);
     expect((await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'Đổi nhà cung cấp' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
     await approved('purchase-orders', po);
-    expect((await get(admin, '/purchase-requisition-lines/available-for-po')).body.some((l: { id: number }) => l.id === prLine)).toBe(false);
+    expect((await get(admin, '/purchase-needs')).body.some((l: { id: number }) => l.id === prLine)).toBe(false);
 
     const poLine = (await get(admin, `/purchase-orders/${po}/lines-available-for-grr`).expect(200)).body[0];
     expect(Number(poLine.remaining)).toBe(5);
     const grr = (await post(admin, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines: [{ sourceLineId: poLine.id, quantity: 5 }] }).expect(201)).body.id;
     await approved('goods-receipt-requests', grr);
-    expect((await post(admin, `/purchase-orders/${po}/cancel`, { reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
+    expect((await post(admin, `/purchase-orders/${po}/cancel`, { ...await poContext(ds, po), reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
 
     const gr = (await post(admin, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
     expect((await post(admin, `/goods-receipt-requests/${grr}/recall`, { reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
@@ -842,9 +934,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     await post(admin, `/goods-receipts/${gr}/cancel`).expect(204);
     expect((await post(admin, `/goods-receipt-requests/${grr}/cancel`).expect(422)).body.code).toBe('REASON_REQUIRED'); // APPROVED cancel needs a reason
     await post(admin, `/goods-receipt-requests/${grr}/cancel`, { reason: 'Nhầm kho' }).expect(204);
-    await post(admin, `/purchase-orders/${po}/recall`, { reason: 'Sửa giá' }).expect(204);
-    expect((await get(admin, `/purchase-orders/${po}`)).body.approvalStatus).toBe('DRAFT');
-    await post(admin, `/purchase-orders/${po}/cancel`).expect(204);
+    // A DONE PO is not recalled (spec §8); it is canceled with a reason once no GRR is active.
+    expect((await post(admin, `/purchase-orders/${po}/recall`, { ...await poContext(ds, po), reason: 'Sửa giá' }).expect(409)).body.code).toBe('INVALID_STATUS');
+    await post(admin, `/purchase-orders/${po}/cancel`, { ...await poContext(ds, po), reason: 'Đổi NCC' }).expect(204);
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.canCancel).toBe(true);
     await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'Đổi nhà cung cấp' }).expect(204);
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.history.map((h: { action: string }) => h.action)).toEqual(['CANCEL', 'RECEIVE', 'APPROVE', 'SUBMIT']);
@@ -855,7 +947,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 1 }] }).expect(201)).body.id;
     await approved('purchase-requisitions', pr);
     const prLine = (await get(admin, `/purchase-requisitions/${pr}`)).body.lines[0].id;
-    const po = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: prLine, quantity: 1 }] }).expect(201)).body.id;
+    const po = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: prLine, quantity: 1 }] }).expect(201)).body.id;
     await approved('purchase-orders', po);
     const poLine = (await get(admin, `/purchase-orders/${po}/lines-available-for-grr`)).body[0].id;
     const grr = (await post(admin, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines: [{ sourceLineId: poLine, quantity: 1 }] }).expect(201)).body.id;
@@ -985,5 +1077,161 @@ describe('Sales contracts and procurement documents (integration)', () => {
     } finally {
       await restore();
     }
+  });
+
+  describe('PO2 allocation, price and commercial header (spec §3, §4, §6)', () => {
+    const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+    /** DONE PR (VND unless `currencyId`), one line of `qty` at the fixture price 100 and tax 900001. */
+    async function donePrLine(qty = 10, extra: object = {}) {
+      const { sc, lineId } = await activeContract(qty);
+      const { id } = (await post(admin, '/purchase-requisitions', { salesContractId: sc, ...extra,
+        lines: [{ salesContractLineId: lineId, productId, quantity: qty, requirementDescription: 'Need 24 ports' }] }).expect(201)).body;
+      await approved('purchase-requisitions', id);
+      return { pr: id as number, line: (await get(admin, `/purchase-requisitions/${id}`).expect(200)).body.lines[0].id as number };
+    }
+    const remaining = async (line: number) => ((await get(admin, '/purchase-needs').expect(200)).body
+      .find((row: { id: number }) => row.id === line)?.remaining ?? '0') as string;
+    const createPo = (lines: object[], header: object = {}) => post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines, ...header });
+    const detail = async (id: number) => (await get(admin, `/purchase-orders/${id}`).expect(200)).body;
+
+    it('allocates on save, counts drafts once, refunds on reduce/delete/cancel and never exceeds the PR line', async () => {
+      const { pr, line } = await donePrLine(10);
+      const first = (await createPo([{ sourceLineId: line, quantity: 6 }]).expect(201)).body.id;
+      expect(Number(await remaining(line))).toBe(4);
+      expect((await createPo([{ sourceLineId: line, quantity: 5 }]).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+      expect((await createPo([{ sourceLineId: line, quantity: 1 }, { sourceLineId: line, quantity: 1 }]).expect(422)).body.code).toBe('DUPLICATE_SOURCE_LINE');
+      const second = (await createPo([{ sourceLineId: line, quantity: 4 }]).expect(201)).body.id;
+      expect(await remaining(line)).toBe('0');
+      let po = await detail(first);
+      // Editing re-counts this PO's own allocation once: 6 → 6 is fine, 6 → 7 is not.
+      await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 6 }] }).expect(204);
+      po = await detail(first);
+      expect(po.lines[0]).toMatchObject({ availableQuantity: '6.000', remainingToOrder: '0.000' });
+      expect((await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 7 }] })
+        .expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+      await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2 }] }).expect(204);
+      expect(Number(await remaining(line))).toBe(4);
+      expect((await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].usedQuantity).toBe('6.000');
+      await post(admin, `/purchase-orders/${second}/cancel`, { ...await poContext(ds, second), reason: 'x' }).expect(204);
+      expect(Number(await remaining(line))).toBe(8);
+      // A rejected PO keeps its allocation.
+      await readyPo(ds, first);
+      await post(admin, `/purchase-orders/${first}/submit`, { ...await poContext(ds, first), approverId }).expect(204);
+      await post(approver, `/purchase-orders/${first}/reject`, { ...await poContext(ds, first), reason: 'price' }).expect(204);
+      expect(Number(await remaining(line))).toBe(8);
+    });
+
+    it('defaults price, tax and order description from the PR, caps the price, snapshots tax and is atomic', async () => {
+      const { line } = await donePrLine(5);
+      const other = await donePrLine(5);
+      const before = (await ds.query('SELECT count(*)::int AS n FROM purchase_orders'))[0].n;
+      expect((await createPo([{ sourceLineId: line, quantity: 1 }, { sourceLineId: other.line, quantity: 1, unitPrice: '100.0001' }])
+        .expect(422)).body.code).toBe('PO_UNIT_PRICE_EXCEEDS_PR');
+      expect((await ds.query('SELECT count(*)::int AS n FROM purchase_orders'))[0].n).toBe(before);
+      expect(Number(await remaining(line))).toBe(5);
+      expect((await createPo([{ sourceLineId: line, quantity: 1, unitPrice: '1.23456' }]).expect(422)).body.code).toBe('PO_INVALID_UNIT_PRICE');
+      const id = (await createPo([{ sourceLineId: line, quantity: 2 }]).expect(201)).body.id;
+      let po = await detail(id);
+      expect(po).toMatchObject({ currencyCode: 'VND', exchangeRate: '1', exchangeRateSource: 'CATALOG', supplierName: 'PR fixture supplier', subtotal: '200' });
+      expect(po.lines[0]).toMatchObject({ unitPrice: '100', approvedUnitPrice: '100', taxRateId: 900001, orderDescription: 'Need 24 ports' });
+      const [{ id: tax }] = await ds.query("INSERT INTO tax_rates (code, name, rate) VALUES ('PO2-T', 'PO2 tax', 8) RETURNING id");
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2, unitPrice: '90', taxRateId: tax, orderDescription: ' Own text ' }] }).expect(204);
+      await ds.query('UPDATE tax_rates SET rate = 20 WHERE id = $1', [tax]);
+      po = await detail(id);
+      expect(po.lines[0]).toMatchObject({ unitPrice: '90', taxRateId: tax, taxRate: '8.0000', orderDescription: 'Own text', subtotal: '180', taxAmount: '14' });
+    });
+
+    it('keeps one currency per PO, a PO-own exchange rate, fixed supplier and snapshot header catalogs', async () => {
+      const [{ id: usd }] = await ds.query("INSERT INTO currencies (code, name, exchange_rate, decimal_places) VALUES ('EUR', 'Euro', 25000, 2) RETURNING id");
+      const vndLine = (await donePrLine(3)).line;
+      const usdLine = (await donePrLine(3, { currencyId: usd })).line;
+      const usdLine2 = (await donePrLine(3, { currencyId: usd, exchangeRateSource: 'MANUAL', exchangeRate: '26000' })).line;
+      expect((await createPo([{ sourceLineId: vndLine, quantity: 1 }, { sourceLineId: usdLine, quantity: 1 }]).expect(422)).body.code).toBe('PO_CURRENCY_MISMATCH');
+      expect((await createPo([{ sourceLineId: vndLine, quantity: 1 }], { exchangeRateSource: 'MANUAL', exchangeRate: '2' }).expect(422)).body.code)
+        .toBe('PO_INVALID_EXCHANGE_RATE');
+      const [{ id: term }] = await ds.query("INSERT INTO payment_terms (code, name) VALUES ('NET30', 'Net 30') RETURNING id");
+      const [{ id: place }] = await ds.query("INSERT INTO delivery_locations (code, name) VALUES ('SITE', 'Site A') RETURNING id");
+      // Different PR rates, same currency: allowed; the PO takes its own rate.
+      const id = (await createPo([{ sourceLineId: usdLine, quantity: 1 }, { sourceLineId: usdLine2, quantity: 1 }], {
+        exchangeRateSource: 'MANUAL', exchangeRate: '25500.5', paymentTermId: term, deliveryLocationId: place, orderDate: '2026-12-01',
+        expectedDeliveryDate: '2026-12-20', supplierContractNumber: ' HD-01 ', description: 'Urgent',
+      }).expect(201)).body.id;
+      await ds.query("UPDATE payment_terms SET name = 'Renamed' WHERE id = $1", [term]);
+      let po = await detail(id);
+      expect(po).toMatchObject({ currencyCode: 'EUR', exchangeRate: '25500.5', exchangeRateSource: 'MANUAL', paymentTermName: 'Net 30',
+        deliveryLocationName: 'Site A', orderDate: '2026-12-01', expectedDeliveryDate: '2026-12-20', supplierContractNumber: 'HD-01', description: 'Urgent' });
+      const lines = po.lines.map((l: { id: number }) => ({ id: l.id, quantity: 1 }));
+      const other = (await post(admin, '/suppliers', { code: 'S-PO2', name: 'Other' }).expect(201)).body.id;
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version, supplierId: other, lines }).expect(409)).body.code).toBe('PO_SUPPLIER_READONLY');
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [...lines, { sourceLineId: vndLine, quantity: 1 }] })
+        .expect(422)).body.code).toBe('PO_CURRENCY_MISMATCH');
+      await ds.query('UPDATE payment_terms SET is_active = false WHERE id = $1', [term]);
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines, paymentTermId: term, exchangeRateSource: 'CATALOG', deliveryLocationId: null }).expect(204);
+      po = await detail(id);
+      expect(po).toMatchObject({ paymentTermName: 'Net 30', exchangeRateSource: 'CATALOG', exchangeRate: '25000', deliveryLocationId: null, deliveryLocationName: null });
+      await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: vndLine, quantity: 1 }], ownerOrgUnitId: 999999 }).expect(422);
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [] }).expect(400);
+    });
+
+    it('serializes concurrent allocation of the same PR line', async () => {
+      const { line } = await donePrLine(10);
+      const results = await Promise.all([1, 2, 3].map(() => createPo([{ sourceLineId: line, quantity: 4 }])));
+      expect(results.map(r => r.status).sort()).toEqual([201, 201, 422]);
+      expect(Number(await remaining(line))).toBe(2);
+    });
+
+    it('PO3: a PR without supplier is submitted and lands in the no-supplier needs group', async () => {
+      const { sc, lineId } = await activeContract(4);
+      const { id } = (await post(admin, '/purchase-requisitions', { salesContractId: sc,
+        lines: [{ salesContractLineId: lineId, productId, quantity: 4, supplierId: null }] }).expect(201)).body;
+      await approved('purchase-requisitions', id);
+      const line = (await get(admin, `/purchase-requisitions/${id}`).expect(200)).body.lines[0].id;
+      expect((await get(admin, '/purchase-needs').expect(200)).body.find((row: { id: number }) => row.id === line))
+        .toMatchObject({ prId: id, supplierId: null, itemType: 'MAIN', partNumber: 'PN-P1', remaining: '4.000', currencyCode: 'VND' });
+      expect((await createPo([{ sourceLineId: line, quantity: 1 }]).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
+    });
+
+    it('PO3: assigns any active supplier to needs across groups, shared and without touching the PR or saved POs', async () => {
+      const a = await donePrLine(5);
+      const b = await donePrLine(5);
+      const saved = (await createPo([{ sourceLineId: a.line, quantity: 1 }]).expect(201)).body.id;
+      const assign = (lineIds: number[], supplierId: number) => post(admin, '/purchase-needs/supplier', { lineIds, supplierId });
+      const unlinked = (await post(admin, '/suppliers', { code: 'S-PO3', name: 'Unlinked' }).expect(201)).body.id;
+      await ds.query('UPDATE suppliers SET is_active = false WHERE id = $1', [unlinked]);
+      expect((await assign([a.line], unlinked).expect(422)).body.code).toBe('SUPPLIER_NOT_FOUND');
+      await ds.query('UPDATE suppliers SET is_active = true WHERE id = $1', [unlinked]);
+      await assign([a.line, b.line], unlinked).expect(204);
+      const purchaser = await login(app, 'purchaser', 'role-users-test');
+      const needs = (await get(purchaser, '/purchase-needs').expect(200)).body.filter((row: { id: number }) => [a.line, b.line].includes(row.id));
+      expect(needs).toEqual([expect.objectContaining({ supplierId: unlinked, supplierName: 'Unlinked' }), expect.objectContaining({ supplierId: unlinked })]);
+      expect((await get(admin, `/purchase-requisitions/${a.pr}`).expect(200)).body.lines[0]).toMatchObject({ supplierId: prFixturePrice.supplierId });
+      expect(await detail(saved)).toMatchObject({ supplierId: prFixturePrice.supplierId });
+      expect((await createPo([{ sourceLineId: b.line, quantity: 1 }]).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
+      await post(admin, '/purchase-orders', { supplierId: unlinked, lines: [{ sourceLineId: b.line, quantity: 5 }] }).expect(201);
+      await assign([b.line], prFixturePrice.supplierId).expect(204); // reassignment allowed, even back to the PR supplier
+    });
+
+    it('PO3: a saved PO stays editable after its source line is reassigned; only added lines follow the current group', async () => {
+      const a = await donePrLine(5);
+      const id = (await createPo([{ sourceLineId: a.line, quantity: 2 }]).expect(201)).body.id;
+      const other = (await post(admin, '/suppliers', { code: 'S-PO3-R', name: 'Reassigned' }).expect(201)).body.id;
+      await post(admin, '/purchase-needs/supplier', { lineIds: [a.line], supplierId: other }).expect(204);
+      let po = await detail(id);
+      expect(po).toMatchObject({ supplierId: prFixturePrice.supplierId });
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 3 }] }).expect(204);
+      po = await detail(id);
+      expect(po.lines[0]).toMatchObject({ quantity: '3.000' });
+      const b = await donePrLine(5);
+      await post(admin, '/purchase-needs/supplier', { lineIds: [b.line], supplierId: other }).expect(204);
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version,
+        lines: [{ id: po.lines[0].id, quantity: 3 }, { sourceLineId: b.line, quantity: 1 }] }).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
+    });
+
+    it('PO3: purchase needs and supplier assignment require PO.CREATE', async () => {
+      const sales = await login(app, 'sales', 'role-users-test');
+      await get(sales, '/purchase-needs').expect(403);
+      await post(sales, '/purchase-needs/supplier', { lineIds: [1], supplierId: 1 }).expect(403);
+      await post(admin, '/purchase-needs/supplier', { lineIds: [], supplierId: 1 }).expect(400);
+    });
   });
 });

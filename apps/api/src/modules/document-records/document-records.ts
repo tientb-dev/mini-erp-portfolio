@@ -33,7 +33,7 @@ const activityColumns = `h.action, h.reason, h.approval_round AS round, h.previo
   h.next_status AS "nextStatus", h.created_at AS "createdAt", u.full_name AS "actorName"`;
 
 export function legacyActivityList(m: EntityManager, type: DocumentTarget, id: number) {
-  return m.query(`SELECT ${activityColumns} FROM approval_histories h JOIN users u ON u.id = h.actor_id
+  return m.query(`SELECT ${activityColumns}, h.metadata FROM approval_histories h JOIN users u ON u.id = h.actor_id
     WHERE h.document_type = $1 AND h.document_id = $2 ORDER BY h.id`, [type, id]);
 }
 

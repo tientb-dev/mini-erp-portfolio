@@ -36,7 +36,7 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
 
   it('rehearses OA4.5 rollback and drops legacy memberships without seeding candidate groups', async () => {
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
-    const groupsBefore = await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id');
+    const groupsBefore = await ds.query('SELECT code, version FROM workflow_candidate_groups ORDER BY code');
     const membersBefore = await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id');
     // Reverts OA6.5a (no contracts on this suite's DB), OA6.4 (column back to department) and any later migration.
     await revertTo(ds, 'LotPurchaseRequisitionLine1734566400000');
@@ -55,13 +55,14 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     expect(await ds.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'pr_workflow_nodes' AND column_name = 'assignee_role_label'")).toEqual([{ n: 1 }]);
     expect(await ds.query("SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'SALES_CONTRACT.%_PRODUCT'")).toEqual([{ n: 0 }]);
     expect(await ds.query("SELECT to_regclass('pr_candidate_pool_members') AS pool")).toEqual([{ pool: null }]);
-    expect(await ds.query('SELECT id, code, version FROM workflow_candidate_groups ORDER BY id')).toEqual(groupsBefore);
+    expect(await ds.query('SELECT code, version FROM workflow_candidate_groups ORDER BY code')).toEqual(groupsBefore);
     expect(await ds.query('SELECT * FROM workflow_candidate_members ORDER BY id')).toEqual(membersBefore);
   });
 
   it('bootstraps the fixed registry, empty groups and canonical grants with no ADMIN membership bypass', async () => {
     const { body } = await get(base).expect(200);
-    expect(body).toHaveLength(5);
+    expect(body).toHaveLength(Object.keys(CANDIDATE_GROUPS).length);
+    groups = Object.fromEntries(body.map((group: { code: CandidateGroupCode; id: number }) => [group.code, group.id])) as typeof groups; // ids change after the rollback rehearsal
     for (const [code, group] of Object.entries(CANDIDATE_GROUPS)) {
       expect(body).toContainEqual({ id: groups[code as CandidateGroupCode], version: 1, code, ...group });
       expect((await get(`${base}/${groups[code as CandidateGroupCode]}/candidates`).expect(200)).body).toMatchObject({ items: [], total: 0 });

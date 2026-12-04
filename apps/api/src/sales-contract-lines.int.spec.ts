@@ -50,21 +50,16 @@ describe('Sales contract lines (integration)', () => {
     await app?.close();
   });
 
-  it('PR19: manages catalog entries under permissions and replaces brand suppliers atomically', async () => {
+  it('PR19: manages catalog entries under permissions; brands carry no supplier links (PO3 refinement)', async () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     await post(sales, '/brands', { code: 'B19', name: 'Brand 19' }).expect(403);
     const brand = (await post(admin, '/brands', { code: 'B19', name: 'Brand 19' }).expect(201)).body;
     const secondBrand = (await post(admin, '/brands', { code: 'B20', name: 'Brand 20' }).expect(201)).body;
     await patch(admin, `/brands/${brand.id}`, { code: 'B19', name: 'Brand 19 updated' }).expect(200);
     await post(admin, '/brands', { code: 'B19', name: 'Duplicate' }).expect(409);
-    const supplier = (await post(admin, '/suppliers', { code: 'B19-S', name: 'Supplier' }).expect(201)).body;
-    for (const id of [brand.id, secondBrand.id]) {
-      await http().put(`/brands/${id}/suppliers`).set(as(admin)).send({ supplierIds: [supplier.id] }).expect(204);
-      expect((await get(admin, `/brands/${id}/suppliers`).expect(200)).body).toEqual([expect.objectContaining({ id: supplier.id })]);
-    }
-    await http().put(`/brands/${brand.id}/suppliers`).set(as(admin)).send({ supplierIds: [999999] }).expect(422);
-    expect((await get(admin, `/brands/${brand.id}/suppliers`).expect(200)).body).toHaveLength(1);
-    await get(sales, `/brands/${brand.id}/suppliers`).expect(403);
+    await get(admin, `/brands/${brand.id}/suppliers`).expect(404);
+    await http().put(`/brands/${brand.id}/suppliers`).set(as(admin)).send({ supplierIds: [1] }).expect(404);
+    await post(admin, '/brands', { code: 'B21', name: 'Brand 21', supplierIds: [1] }).expect(400);
     await post(admin, '/products', { partNumber: 'B19-P', name: 'Missing brand', unitOfMeasureId: pcs }).expect(400);
     const product = (await post(admin, '/products', { partNumber: 'B19-P', name: 'Branded', unitOfMeasureId: pcs, brandId: brand.id }).expect(201)).body;
     await patch(admin, `/products/${product.id}`, { brandId: null }).expect(400);
@@ -108,26 +103,6 @@ describe('Sales contract lines (integration)', () => {
     }
   });
 
-  it('creates a brand and multiple supplier links atomically and retains saved inactive suppliers', async () => {
-    const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
-    const first = (await post(admin, '/suppliers', { code: 'LINK-A', name: 'A' }).expect(201)).body.id;
-    const second = (await post(admin, '/suppliers', { code: 'LINK-B', name: 'B' }).expect(201)).body.id;
-    const body = { code: 'F06', name: 'Links fixture', description: 'Initial' };
-    await post(admin, '/brands', { ...body, supplierIds: [first, first] }).expect(400);
-    await post(admin, '/brands', { ...body, supplierIds: [first, 999999] }).expect(422);
-    expect((await get(admin, '/brands').expect(200)).body).not.toContainEqual(expect.objectContaining({ code: body.code }));
-    const { id } = (await post(admin, '/brands', { ...body, supplierIds: [first, second] }).expect(201)).body;
-    const links = async () => (await get(admin, `/brands/${id}/suppliers`).expect(200)).body;
-    expect(await links()).toHaveLength(2);
-    await patch(admin, `/suppliers/${second}/status`, { isActive: false }).expect(204);
-    await patch(admin, `/brands/${id}`, { ...body, supplierIds: [first, second] }).expect(200);
-    expect(await links()).toContainEqual(expect.objectContaining({ id: second, isActive: false }));
-    await post(admin, '/brands', { ...body, code: 'F06-COPY', supplierIds: [second] }).expect(422);
-    await patch(admin, `/brands/${id}`, { ...body, description: 'Rejected', supplierIds: [999999] }).expect(422);
-    expect(await links()).toHaveLength(2);
-    expect((await get(admin, '/brands').expect(200)).body).toContainEqual(expect.objectContaining({ id, description: 'Initial' }));
-  });
-
   it('S05: a line keeps only the contract item (code, name, description, note, quantity, UoM); catalog references are rejected', async () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     const product = (await post(admin, '/products', { partNumber: 'MIXED', name: 'Main product', unitOfMeasureId: pcs, brandId: 1 }).expect(201)).body;
@@ -155,12 +130,8 @@ describe('Sales contract lines (integration)', () => {
     await patch(admin, `/customers/${customer.id}`, { code: 'C11', name: 'Edited' }).expect(204);
     const supplier = (await post(admin, '/suppliers', { code: 'S11', name: 'Supplier 11' }).expect(201)).body;
     await patch(admin, `/suppliers/${supplier.id}`, { code: 'S11', name: 'Supplier edited' }).expect(204);
-    await patch(admin, '/brands/1', { code: 'TEST', name: 'Renamed', supplierIds: [supplier.id] }).expect(200);
-    await patch(admin, '/brands/1', { code: 'TEST', name: 'Rolled back', supplierIds: [999999] }).expect(422);
+    await patch(admin, '/brands/1', { code: 'TEST', name: 'Renamed' }).expect(200);
     expect((await get(admin, '/brands').expect(200)).body).toContainEqual(expect.objectContaining({ id: 1, code: 'TEST', name: 'Renamed', isActive: true }));
-    expect((await get(admin, '/brands/1/suppliers').expect(200)).body).toEqual([expect.objectContaining({ id: supplier.id, code: 'S11', name: 'Supplier edited' })]);
-    await patch(admin, '/brands/1', { code: 'TEST', name: 'Renamed', supplierIds: [] }).expect(200);
-    expect((await get(admin, '/brands/1/suppliers').expect(200)).body).toEqual([]);
     expect((await get(admin, '/suppliers').expect(200)).body).toContainEqual(expect.objectContaining({ id: supplier.id, code: 'S11', name: 'Supplier edited', isActive: true }));
 
     const product = (await post(admin, '/products', {

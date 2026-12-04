@@ -6,7 +6,7 @@
 - "Danh mục hàng hóa" gồm hai bảng tách biệt (cập nhật 2026-11-13):
   - `temporary_products`: mã tạm — mã, tên, mô tả; không UoM. Dùng trên HĐ, PR và PO theo mô hình mục tiêu (ADR-0008).
   - `products`: mã chính (PN) — `part_number` unique, UoM, `is_serial_tracked`, thông tin kế toán dự trù, trạng thái đang dùng/ngừng dùng; tên, mô tả, model, thương hiệu/nhà sản xuất. Không dùng SKU.
-- Mỗi Product thuộc một hãng. `brand_suppliers` quản lý quan hệ nhiều–nhiều; không có quan hệ trực tiếp Product–NCC.
+- Mỗi Product thuộc một hãng. Hãng và NCC là hai danh mục độc lập (PO3 refinement, Q-PO3-1 đã bỏ `brand_suppliers`); không có quan hệ Product–NCC hay Hãng–NCC.
 - `currencies` lưu tỷ giá VND cho một đơn vị ngoại tệ và số chữ số thập phân. `tax_rates` hỗ trợ thuế suất 0%.
 - Danh mục phụ: `product_categories`, `units_of_measure`. Không thêm khi chưa có nhu cầu.
 - SN thuộc Inventory, không thuộc `products`.

@@ -56,7 +56,7 @@ export function DocListPage({ cfg, initialId }: { cfg: DocConfig; initialId?: nu
     <>
       <ListPageLayout
         title={t(`${cfg.key}.title`)} error={list.error}
-        actions={canCreate && <Button variant="contained" startIcon={isPr ? <Add /> : undefined} onClick={() => isPr ? navigate(`/${cfg.path}/new${search}`) : setCreating(true)}>{t(`${cfg.key}.create`)}</Button>}
+        actions={canCreate && <Button variant="contained" startIcon={isPr ? <Add /> : undefined} onClick={() => isPr ? navigate(`/${cfg.path}/new${search}`) : cfg.createPath ? navigate(`/${cfg.createPath}`) : setCreating(true)}>{t(`${cfg.key}.create`)}</Button>}
         toolbar={<FormControlLabel control={<Checkbox checked={assigned} onChange={(e) => {
           const checked = e.target.checked;
           if (!isPr) { setMine(checked); return; }

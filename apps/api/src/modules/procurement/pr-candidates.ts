@@ -1,5 +1,6 @@
 import { EntityManager } from 'typeorm';
 import { DataScope, loadDataScopes, matchesDraft, ScopeDraft } from '../identity/data-scope';
+import { assignedUsers } from '../workflow/assigned-users';
 import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
 import { SalesContractFacade } from '../sales-contracts/sales-contracts.service';
 
@@ -12,18 +13,12 @@ const group = (route: PrRoute, step: PrSlot) => step === 'RECEIPT' ? 'PR_RECEIVE
   : route === 'SALES' ? 'PR_APPROVE_SALES' : 'PR_APPROVE_PM';
 export const actionForStep = (step: PrSlot) => step === 'RECEIPT' ? 'PR.RECEIVE' : 'PR.APPROVE';
 
-/** Shared with PR_SOURCE so real and projected ASSIGNED use exactly the same history. */
-export const assignedUsers = (id: string) => `
-  SELECT n.assignee_id AS user_id FROM pr_workflow_nodes n WHERE n.pr_id = ${id}
-  UNION ALL
-  SELECT (h.metadata->'from'->>'id')::int FROM approval_histories h
-    WHERE h.document_type = 'PR' AND h.document_id = ${id} AND h.action = 'REASSIGN'`;
-
 export async function savedCandidateContext(m: EntityManager, doc: {
   id: number; sales_contract_id: number; creator_route: PrRoute; created_by: number; owner_org_unit_id: number | null;
 }): Promise<PrCandidateContext> {
   const source = await SalesContractFacade.sourceContract(m, doc.sales_contract_id, false);
-  const [{ assignees }] = await m.query(`SELECT ARRAY(${assignedUsers('$1')}) AS assignees`, [doc.id]);
+  const [{ assignees }] = await m.query(`SELECT ARRAY(${assignedUsers('PR', 'd')}) AS assignees
+    FROM purchase_requisitions d WHERE d.id = $1`, [doc.id]);
   return { route: doc.creator_route, creatorId: doc.created_by, orgUnitId: doc.owner_org_unit_id,
     responsibleIds: [source?.responsibleSalesUserId ?? null, source?.responsiblePmUserId ?? null], assigneeIds: assignees };
 }

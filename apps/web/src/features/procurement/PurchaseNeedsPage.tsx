@@ -84,7 +84,7 @@ export function PurchaseNeedsPage() {
           {currencies.map(code => <MenuItem key={code} value={code}>{code}</MenuItem>)}
         </TextField>
       </FilterToolbar>}>
-      <Stack spacing={1.5}>
+      <Stack spacing={2}>
         <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
           <ExpandCollapseAll expandLabel={t('needs.expandAll')} collapseLabel={t('needs.collapseAll')} disabled={!groups.length}
             onExpand={() => setCollapsed(new Set())} onCollapse={() => setCollapsed(new Set(groups.map(g => g.key)))} />
@@ -97,19 +97,23 @@ export function PurchaseNeedsPage() {
           const open = !collapsed.has(g.key);
           const count = g.rows.filter(row => selected.has(row.id)).length;
           return <Box key={g.key} component="section" aria-label={g.name} sx={{ border: 1, borderColor: 'divider', borderRadius: 1 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, bgcolor: 'action.hover' }}>
+            {/* Neutral header, distinct from the grid header; the 54px box lines the checkbox up with the row checkbox column. */}
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', pr: 1, py: 0.75, bgcolor: 'background.paper',
+              borderBottom: open ? 1 : 0, borderColor: 'divider' }}>
+              <Box sx={{ width: 54, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+                <Checkbox size="small" checked={count > 0 && count === g.rows.length} indeterminate={count > 0 && count < g.rows.length}
+                  slotProps={{ input: { 'aria-label': t('needs.selectGroup', { name: g.name }) } }}
+                  onChange={event => change(g.rows, event.target.checked)} />
+              </Box>
+              <Typography sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}>{g.name} <Typography component="span" color="text.secondary">({g.rows.length})</Typography></Typography>
+              {g.key !== NO_SUPPLIER && <ActionButton action="add" size="small" variant="contained" disabled={!count} onClick={() => createPo(g)}>
+                {t('needs.createPo', { count })}
+              </ActionButton>}
               <IconButton size="small" aria-expanded={open} aria-label={g.name} onClick={() => setCollapsed(previous => {
                 const next = new Set(previous);
                 if (open) next.add(g.key); else next.delete(g.key);
                 return next;
               })}><ExpandMore sx={{ transform: open ? undefined : 'rotate(-90deg)', transition: 'transform 150ms' }} /></IconButton>
-              <Checkbox size="small" checked={count > 0 && count === g.rows.length} indeterminate={count > 0 && count < g.rows.length}
-                slotProps={{ input: { 'aria-label': t('needs.selectGroup', { name: g.name }) } }}
-                onChange={event => change(g.rows, event.target.checked)} />
-              <Typography sx={{ fontWeight: 600, flex: 1 }}>{g.name} <Typography component="span" color="text.secondary">({g.rows.length})</Typography></Typography>
-              {g.key !== NO_SUPPLIER && <ActionButton action="add" size="small" variant="contained" disabled={!count} onClick={() => createPo(g)}>
-                {t('needs.createPo', { count })}
-              </ActionButton>}
             </Stack>
             {groupError?.key === g.key && <Alert severity="error" onClose={() => setGroupError(null)} sx={{ m: 1 }}>{groupError.message}</Alert>}
             {open && <DataTable rows={g.rows} hideFooter disableColumnSorting
@@ -124,7 +128,7 @@ export function PurchaseNeedsPage() {
         })}
       </Stack>
       {picking && <SupplierPicker onClose={() => setPicking(false)} onConfirm={entry => { setPicking(false); setTarget(entry); }} />}
-      {target && <ImpactConfirmDialog title={t('needs.assignTitle')} target={`${target.code ?? ''} ${target.name}`.trim()}
+      {target && <ImpactConfirmDialog title={t('needs.assignTitle')} target={t('needs.assignQuestion', { code: target.code ?? '', name: target.name, count: chosen.length })}
         summary={[t('needs.assignSummary', { count: chosen.length })]} note={t('needs.assignNote')}
         submitLabel={t('needs.assignConfirm')} pending={assign.isPending} width={560}
         onConfirm={() => assign.mutate(target)} onClose={() => setTarget(null)} />}

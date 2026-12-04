@@ -26,10 +26,10 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **Liên kết dòng HĐ (DEC-19-02):** PR hàng bán và vật tư chọn hàng từ toàn bộ danh mục. Hàng bán bắt buộc liên kết một dòng HĐ đúng hợp đồng trước Gửi duyệt; Vật tư có thể để trống. Một dòng HĐ có thể liên kết nhiều dòng PR. Thiết kế HĐ mới dùng mapping thủ công theo ID dòng. Baseline kỹ thuật còn gợi ý theo FK legacy. Không có hạn mức Σ PR ≤ dòng HĐ.
 - **Trùng mã (DEC-19-01):** cho phép trùng mã chính hoặc mã tạm, kể cả cùng NCC. Grid cảnh báo mềm và tự bỏ cảnh báo khi hết trùng. Không gộp dòng và không đặt khóa duy nhất theo mã hàng hoặc mã hàng + NCC. Liên kết và hạn mức theo ID dòng.
 - PO có một nhà cung cấp; dòng PO tham chiếu một dòng PR; không gộp các dòng PR (kể cả cùng Product). Trong cùng PO mỗi dòng PR được tham chiếu tối đa một lần; một dòng PR được xuất hiện ở nhiều PO khác nhau (đã chốt 2026-11-13).
-- Khi phát triển nghiệp vụ giá PO, backend phải chặn đơn giá mua vượt hạn mức của dòng PR đã duyệt trên cùng cơ sở tiền tệ, ĐVT và giá trước thuế. PO hiện thiếu các trường thương mại để thực thi. Đây là tiêu chí bắt buộc để nghiệm thu nghiệp vụ PO.
+- Khi gửi duyệt PO, backend kiểm tra đơn giá từng dòng lớn hơn 0 và không vượt đơn giá của dòng PR đã duyệt trên cùng cơ sở tiền tệ, ĐVT và giá trước thuế.
 - Tổng số lượng dòng PO Chờ duyệt + Đã duyệt gắn với dòng PR không vượt số lượng PR Hoàn tất.
-- Một GRR tham chiếu một PO Đã duyệt, một kho; mỗi dòng GRR tham chiếu một dòng PO. Trong cùng GRR, mỗi dòng PO được chọn tối đa một lần và không được tách.
-- Tổng số lượng GRR Chờ duyệt + Đã duyệt theo dòng PO không vượt số lượng PO Đã duyệt.
+- Một GRR tham chiếu một PO Hoàn tất (`DONE`), một kho; mỗi dòng GRR tham chiếu một dòng PO. Trong cùng GRR, mỗi dòng PO được chọn tối đa một lần và không được tách.
+- Tổng số lượng GRR Chờ duyệt + Đã duyệt theo dòng PO không vượt số lượng PO Hoàn tất.
 - GRR có thể chọn một phần dòng/số lượng của PO; không tự tăng vượt hạn mức.
 - **Tình trạng nhập kho của PO** (đã chốt 2026-11-13, CT12), tách khỏi trạng thái phê duyệt; chỉ tính GR `APPROVED` còn hiệu lực (GR đã Thu hồi không tính); được nhập kho từng phần:
   - **Chưa nhập kho:** chưa dòng PO nào có lượng nhập.
@@ -200,7 +200,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Từ chối và Thu hồi cần lý do; Nháp/Bị từ chối có thể Hủy; Chờ duyệt phải Thu hồi trước khi Hủy.
 - PR Hoàn tất chỉ được Hủy khi không có PO chưa Hủy tham chiếu, bắt buộc có lý do. PR kiểm tra PO trực tiếp. Các chứng từ từ PO trở đi kiểm tra chứng từ phụ thuộc theo quy tắc nghiệp vụ của chính chúng. GIR/GI không phải điều kiện chặn trực tiếp khi Hủy PR. Thu hồi PR chỉ được thực hiện khi Chờ duyệt hoặc Chờ tiếp nhận (ADR-0015, quyết định Final Fix Phase 4.1).
 - Một người đủ điều kiện có thể thực hiện cả Phê duyệt và Tiếp nhận; creator không tự xử lý PR của mình. Phân công lại chỉ áp dụng bước đang chờ và giữ nguyên trạng thái/vòng. Action phải chỉ rõ version, vòng, bước và hành động, được xác thực trong transaction (ADR-0015).
-- PO Đã duyệt chỉ Thu hồi/Hủy khi không còn GRR chưa Hủy tham chiếu và đáp ứng quy tắc trạng thái (GIR không tham chiếu PO).
+- PO Hoàn tất chỉ có thể Hủy khi không còn GRR chưa Hủy tham chiếu. Thu hồi PO áp dụng tại Chờ duyệt và Chờ xác nhận, bắt buộc lý do. Xem [BA Specification §8](runbooks/po0-ba-specification.md#8-workflow).
 - GRR Đã duyệt không Thu hồi/Hủy khi còn GR chưa Hủy.
 - GR Đã duyệt không Hủy trực tiếp; được Thu hồi theo điều kiện §2.2. GI Đã duyệt không Thu hồi/Hủy.
 - GIR Đã duyệt: Thu hồi về Nháp chỉ khi chưa có GI, hoặc mọi GI liên quan đã Hủy và không có xuất kho thực tế (§10.4). Hoàn thành xuất: §10.3.

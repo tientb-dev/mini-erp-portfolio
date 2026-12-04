@@ -29,7 +29,9 @@ Phân công duyệt các loại chứng từ khác giữ nguyên theo tài liệ
 
 Hợp scope giữa các Role đang hoạt động theo từng permission. Grant có permission phân scope mà thiếu scope bị từ chối ở grant đó. CREATE kiểm trạng thái dự kiến gồm người tạo, người phụ trách và owner hợp lệ. HĐ và PR giữ owner đã lưu lúc tạo. Người tạo không có membership có thể tạo chứng từ với owner NULL nếu các điều kiện scope khác khớp. ORG_UNIT dùng membership trực tiếp và ORG_UNIT_TREE bao gồm các đơn vị con.
 
-PR cần VIEW riêng cho danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử và thông báo. ASSIGNED có hiệu lực đọc cho lịch sử phân công, kể cả sau reassign hoặc vòng đã thu hồi. Duyệt và Tiếp nhận cần phân công ở bước hiện tại, eligibility và scope hành động. Quyền đọc HĐ được đánh giá độc lập khi lấy dữ liệu khách hàng cho PR.
+PR cần VIEW riêng cho danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử và thông báo. Duyệt và Tiếp nhận cần phân công ở bước hiện tại, eligibility và scope hành động. Quyền đọc HĐ được đánh giá độc lập khi lấy dữ liệu khách hàng cho PR.
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
 Picker và lưu nguồn mới kiểm quyền nguồn. Tham chiếu được che theo D04–D07 ở các đường đọc liên quan. Inventory giữ lô theo `INVENTORY.VIEW` và kho. D04 che ID/mã HĐ và ID/tên Sales nguồn khi HĐ bị ẩn. D07 áp dụng Sales nguồn đủ eligibility cho bước đầu GIR B/D.
 

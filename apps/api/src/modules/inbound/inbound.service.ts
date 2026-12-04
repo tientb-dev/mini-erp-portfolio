@@ -56,7 +56,7 @@ export class InboundService {
       await CatalogFacade.assertActiveWarehouse(m, warehouseId);
       const [po] = await m.query(`SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE`, [purchaseOrderId]);
       if (!po) throw new NotFoundException('PO not found');
-      if (po.approval_status !== 'DONE') throw new BusinessError('SOURCE_NOT_APPROVED', 'GRR requires a DONE PO');
+      if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', 'GRR requires a DONE PO');
       const number = await wf.nextDocumentNumber(m, 'GRR');
       const [grr] = await m.query(
         `INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -475,7 +475,7 @@ export class InboundService {
         WHERE id = (SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1) FOR SHARE`,
       [grrId],
     );
-    if (po.approval_status !== 'DONE') throw new BusinessError('SOURCE_NOT_APPROVED', `PO ${po.document_number} is no longer DONE`);
+    if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', `PO ${po.document_number} is no longer DONE`);
   }
 
   /** Reject / recall / cancel GRR; an APPROVED GRR needs no non-canceled GR (03 §6). */

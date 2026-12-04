@@ -167,12 +167,12 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 |---|---|
 | Trạng thái | `DRAFT → WAITING_FOR_APPROVE → WAITING_FOR_CONFIRMATION → DONE`; `REJECTED`, `CANCELED`. Tên trạng thái chờ xác nhận theo sơ đồ spec §8 |
 | Migration | `PurchaseOrderWorkflow1735084800000`: CHECK trạng thái mới, `purchase_orders.approval_round`, `po_workflow_nodes`, `po_notifications` (task mở duy nhất/PO), nhóm `PO_APPROVE`. Không backfill (Q7): chặn chạy khi còn PO `WAITING_FOR_APPROVE`/`APPROVED`; `down` chặn khi đã có dữ liệu workflow PO hoặc cấu hình `PO_APPROVE`. Dev DB không có PO nên chạy trực tiếp, không reset |
-| Gửi duyệt | Người tạo, `PO.CREATE` đúng scope, Nháp/Bị từ chối, đúng action context. Bắt buộc ngày giao dự kiến, điều khoản thanh toán, địa điểm giao hàng, tiền tệ/tỷ giá, ≥ 1 dòng có giá (`PO_NOT_READY`); PR nguồn còn DONE, đơn giá ≤ PR, hạn mức PR — trong cùng giao dịch. PO mã tạm được gửi duyệt và hoàn tất |
+| Gửi duyệt | Người tạo, `PO.CREATE` đúng scope, Nháp/Bị từ chối, đúng action context. Bắt buộc ngày giao dự kiến, điều khoản thanh toán, địa điểm giao hàng, tiền tệ/tỷ giá, ít nhất một dòng và mọi dòng có đơn giá > 0 (`PO_NOT_READY`); PR nguồn còn DONE, đơn giá ≤ PR, hạn mức PR — trong cùng giao dịch. PO mã tạm được gửi duyệt và hoàn tất |
 | Ứng viên duyệt | `PO_APPROVE` (Role/User, Common Workflow Configuration) + tài khoản/nhân sự hoạt động + `PO.VIEW` và `PO.APPROVE` khớp scope PO (ASSIGNED dự kiến như PR), loại người tạo. `GET /purchase-orders/:id/candidates` thay `/approvers` |
 | Duyệt / Từ chối | Người được giao, còn đủ điều kiện, `PO.APPROVE` đúng scope; từ chối bắt buộc lý do. Duyệt → Chờ xác nhận, *Người đang xử lý* = người tạo, task `CONFIRMATION` cho người tạo |
 | Xác nhận đặt hàng | Chỉ người tạo, `PO.CREATE` đúng scope, đúng trạng thái/context. Không `PO.CONFIRM`, không xác nhận thay, không chuyển giao (kể cả ADMIN). Lịch sử `CONFIRM_ORDER` (tránh trùng nhãn `CONFIRM` của GIR) |
 | Thu hồi | Người tạo, từ Chờ duyệt và Chờ xác nhận về Nháp, bắt buộc lý do (như PR); vô hiệu node vòng hiện tại, đóng task, báo người duyệt; gửi lại mở vòng mới (`RESUBMIT`) |
-| Chuyển giao | Chỉ Chờ duyệt, `PO.REASSIGN` đúng scope, bắt buộc lý do, người mới là ứng viên hợp lệ và khác người hiện tại |
+| Chuyển giao | Chỉ Chờ duyệt. Người tạo có `PO.CREATE` đúng scope hoặc người có `PO.REASSIGN` đúng scope. Bắt buộc lý do, người mới là ứng viên hợp lệ và khác người hiện tại. Bước xác nhận không chuyển giao, kể cả ADMIN |
 | Hủy | Nháp/Bị từ chối/Hoàn tất, người tạo, bắt buộc lý do; chặn khi còn ĐNNK chưa hủy (`HAS_ACTIVE_CHILD_DOCUMENTS`). Hủy PO DONE vô hiệu node vòng cuối và báo người duyệt |
 | Atomic, khóa | Mỗi thao tác một giao dịch: gate grants → scope → khóa PO `FOR UPDATE` → version/round/step (`STALE_WORKFLOW_CONTEXT`) |
 | Tích hợp | GRR chỉ từ PO `DONE` (tạo, kiểm tra lại, nguồn dòng). `PO done` = mọi dòng PR, kể cả mã tạm, đặt đủ trên PO `DONE` (Q1, Q2); nguồn GIR vẫn chỉ dòng mã chính. Công thức phân bổ PO2 giữ nguyên. Chặn mã tạm tại GRR giữ tới PO5 |
@@ -223,3 +223,9 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |
 | **PO7** Tài liệu & nghiệm thu | 02/03/04, ADR mới, full regression, Clean Reset một lần, PR merge | PO1–PO6 | |
+
+## PO4 Refinement
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
+
+Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp vụ dùng scope và eligibility dự kiến. Luồng nhập kho từ PO yêu cầu PO `DONE` và trả `PO_SOURCE_NOT_DONE` khi điều kiện này không đạt.

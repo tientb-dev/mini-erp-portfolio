@@ -59,9 +59,9 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await post(await login(app, 'purchaser', 'role-users-test'), `/purchase-requisitions/${pr}/receive`, await prContext(ds, pr)).expect(204);
     return (await get(admin, `/purchase-requisitions/${pr}`)).body.lines[0].id as number;
   }
-  async function newPo(qty = 2, ready = true) {
+  async function newPo(qty = 2, ready = true, creator = admin) {
     const line = await prLine(qty + 3);
-    const id = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: line, quantity: qty }] })
+    const id = (await post(creator, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: line, quantity: qty }] })
       .expect(201)).body.id as number;
     if (ready) await readyPo(ds, id);
     return { id, line };
@@ -105,7 +105,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await act(approver, id, 'confirm').expect(403); // nobody confirms for the creator, ADMIN included
     const poLine = (await detail(id)).lines[0].id;
     expect((await post(admin, '/goods-receipt-requests', { purchaseOrderId: id, warehouseId: hcm, lines: [{ sourceLineId: poLine, quantity: 1 }] })
-      .expect(422)).body.code).toBe('SOURCE_NOT_APPROVED');
+      .expect(422)).body.code).toBe('PO_SOURCE_NOT_DONE');
     expect((await get(admin, `/purchase-orders/${id}/lines-available-for-grr`).expect(200)).body).toEqual([]);
 
     await act(admin, id, 'confirm').expect(204);
@@ -135,6 +135,76 @@ describe('PO4 workflow (PostgreSQL)', () => {
     expect((await act(admin, id, 'submit', { approverId }).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
     expect((await detail(id)).approvalStatus).toBe('DRAFT');
     expect(Number(await remaining(line))).toBe(0); // the PR line stays fully held (6 > 5)
+  });
+
+  it('requires a positive unit price on every line within the approved PR price at submit', async () => {
+    const { id } = await newPo();
+    for (const [price, code] of [[null, 'PO_NOT_READY'], ['0', 'PO_NOT_READY'], ['999999999', 'PO_UNIT_PRICE_EXCEEDS_PR']]) {
+      await ds.query('UPDATE purchase_order_lines SET unit_price = $2 WHERE purchase_order_id = $1', [id, price]);
+      expect((await act(admin, id, 'submit', { approverId }).expect(422)).body.code).toBe(code);
+      expect(await nodes(id)).toEqual([]);
+    }
+  });
+
+  it('applies ASSIGNED across handover, recall, previous decisions and confirmation', async () => {
+    const assigned = await role(['PO.VIEW', 'PO.APPROVE'], { 'PO.VIEW': ['ASSIGNED'], 'PO.APPROVE': ['ASSIGNED'] });
+    const creatorRole = await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['CREATOR', 'ASSIGNED'], 'PO.CREATE': ['CREATOR'] });
+    const a = await employee([assigned]);
+    const b = await employee([assigned]);
+    const creator = await employee([creatorRole], false);
+    // PO creation checks the source PR separately from PO workflow access.
+    const sourceRole = await role(['PR.VIEW'], { 'PR.VIEW': ['ALL'] });
+    await ds.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [creator.id, sourceRole]);
+    const { id } = await newPo(2, true, creator.token);
+    const path = '/purchase-orders/' + id;
+    const picker = async () => path + '/reassignment-candidates?' + new URLSearchParams(
+      Object.entries(await poContext(ds, id)).map(([key, value]) => [key, String(value)]));
+    const visible = async (token: string, expected: boolean) => {
+      for (const suffix of ['', '/history', '/lines']) await get(token, path + suffix).expect(expected ? 200 : 404);
+      const { body } = await get(token, '/purchase-orders').expect(200);
+      expect(body.some((row: { id: number }) => row.id === id)).toBe(expected);
+    };
+    const handover = (token: string, assigneeId: number) => act(token, id, 'reassign', { assigneeId, reason: 'Handover' });
+
+    await visible(a.token, false);
+    await act(creator.token, id, 'submit', { approverId: a.id }).expect(204);
+    await visible(a.token, true);
+    await visible(b.token, false);
+    expect((await get(creator.token, path).expect(200)).body.canReassign).toBe(true);
+    expect((await get(creator.token, await picker()).expect(200)).body.candidates).toEqual(expect.arrayContaining([expect.objectContaining({ id: b.id })]));
+    await handover(a.token, b.id).expect(403);
+    await ds.query(`UPDATE role_permission_scopes SET scope_type = 'ORG_UNIT'
+      WHERE role_id = $1 AND permission_id = (SELECT id FROM permissions WHERE code = 'PO.CREATE')`, [creatorRole]);
+    await get(creator.token, await picker()).expect(403);
+    await handover(creator.token, b.id).expect(403);
+    const dispatcher = await employee([await role(['PO.VIEW', 'PO.REASSIGN'], { 'PO.VIEW': ['ALL'], 'PO.REASSIGN': ['ALL'] })], false);
+    await handover(dispatcher.token, b.id).expect(204);
+    await visible(a.token, false);
+    await visible(b.token, true);
+    await act(a.token, id, 'approve').expect(404);
+    await ds.query(`UPDATE role_permission_scopes SET scope_type = 'CREATOR'
+      WHERE role_id = $1 AND permission_id = (SELECT id FROM permissions WHERE code = 'PO.CREATE')`, [creatorRole]);
+
+    await act(creator.token, id, 'recall', { reason: 'Fix before approval' }).expect(204);
+    await visible(b.token, false);
+    await act(creator.token, id, 'submit', { approverId: a.id }).expect(204);
+    await act(a.token, id, 'reject', { reason: 'Fix terms' }).expect(204);
+    await visible(a.token, true);
+    await act(creator.token, id, 'submit', { approverId: a.id }).expect(204);
+    await handover(creator.token, b.id).expect(204);
+    await visible(a.token, true);
+    await act(a.token, id, 'approve').expect(403);
+    await act(b.token, id, 'approve').expect(204);
+    await get(admin, await picker()).expect(409);
+    await handover(admin, a.id).expect(409);
+    await act(creator.token, id, 'recall', { reason: 'Fix after approval' }).expect(204);
+    await visible(b.token, true);
+    await act(creator.token, id, 'submit', { approverId: b.id }).expect(204);
+    await act(b.token, id, 'approve').expect(204);
+    await act(creator.token, id, 'confirm').expect(204);
+    await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = $1 AND scope_type = 'CREATOR'
+      AND permission_id = (SELECT id FROM permissions WHERE code = 'PO.VIEW')`, [creatorRole]);
+    await visible(creator.token, true);
   });
 
   it('reject (reason) → edit → resubmit in a new round; recall from both waiting states invalidates the round', async () => {
@@ -188,6 +258,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     expect((await act(admin, id, 'reassign', { assigneeId: outOfScope.id, reason: 'x' }).expect(422)).body.code).toBe('PO_CANDIDATE_NOT_ELIGIBLE');
     expect((await act(admin, id, 'reassign', { assigneeId: adminId, reason: 'x' }).expect(422)).body.code).toBe('PO_CANDIDATE_NOT_ELIGIBLE');
     await act(admin, id, 'reassign', { assigneeId: other.id, reason: 'Nghỉ phép' }).expect(204);
+    await get(approver, '/purchase-orders/' + id).expect(200); // independent ALL scope
     await act(approver, id, 'approve').expect(403);
     expect(await openTasks(id)).toEqual([{ recipient_id: other.id, task_step: 'APPROVAL' }]);
     await act(other.token, id, 'approve').expect(204);

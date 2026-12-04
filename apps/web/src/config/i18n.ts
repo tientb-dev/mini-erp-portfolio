@@ -27,7 +27,7 @@ const vi = {
       ALL: "Mọi dữ liệu thuộc quyền này.",
       CREATOR: "Chứng từ do chính người dùng tạo.",
       RESPONSIBLE: "HĐ có người dùng là Sales hoặc PM phụ trách. Với PR, xét Sales hoặc PM phụ trách HĐ nguồn.",
-      ASSIGNED: "PR có phân công cho người dùng, gồm cả lịch sử phân công theo quy tắc PR.",
+      ASSIGNED: "PR hoặc PO đang giao cho người dùng hoặc đã được người dùng xử lý ở bất kỳ vòng nào.",
       "ORG_UNIT": "Đơn vị chịu trách nhiệm là đơn vị người dùng đang được phân công.",
       "ORG_UNIT_TREE": "Đơn vị chịu trách nhiệm là đơn vị người dùng đang được phân công hoặc đơn vị cấp dưới của đơn vị đó.",
       WAREHOUSE: "Kho thuộc danh sách kho đã cấp cho người dùng."
@@ -578,6 +578,7 @@ const vi = {
     PR_WORKFLOW_NOT_CONFIGURED: 'Chưa cấu hình người phê duyệt và người tiếp nhận cho luồng này.',
     PR_APPROVER_NOT_CONFIGURED: 'Chưa cấu hình người phê duyệt hợp lệ cho luồng này.',
     PR_RECEIVER_NOT_CONFIGURED: 'Chưa cấu hình người tiếp nhận hợp lệ cho luồng này.',
+    PO_SOURCE_NOT_DONE: 'Đơn đặt hàng nguồn phải ở trạng thái Hoàn tất.',
     SOURCE_NOT_APPROVED: 'Chứng từ nguồn không còn ở trạng thái Đã duyệt.',
     QUANTITY_LIMIT_EXCEEDED: 'Vượt số lượng còn lại của dòng nguồn.',
     GRR_LINE_UOM_MISMATCH: 'ĐVT dòng đề nghị nhập khác ĐVT của mã hàng.',
@@ -879,7 +880,7 @@ const en: typeof vi = {
       ALL: "All data covered by this permission.",
       CREATOR: "Documents created by the user.",
       RESPONSIBLE: "Sales contracts where the user is the responsible salesperson or PM. For PRs, use the responsible salesperson or PM of the source contract.",
-      ASSIGNED: "PRs assigned to the user, including assignment history under the PR rules.",
+      ASSIGNED: "PRs or POs currently assigned to the user or already acted on by the user in any round.",
       "ORG_UNIT": "The responsible organization unit is one of the user’s active memberships.",
       "ORG_UNIT_TREE": "The responsible organization unit is one of the user’s active memberships or its descendant.",
       WAREHOUSE: "Warehouses assigned to the user."
@@ -1430,6 +1431,7 @@ const en: typeof vi = {
     PR_WORKFLOW_NOT_CONFIGURED: 'Configure an approver and a receiver for this route.',
     PR_APPROVER_NOT_CONFIGURED: 'Configure an eligible approver for this route.',
     PR_RECEIVER_NOT_CONFIGURED: 'Configure an eligible receiver for this route.',
+    PO_SOURCE_NOT_DONE: 'The source purchase order must be completed.',
     SOURCE_NOT_APPROVED: 'The source document is no longer approved.',
     QUANTITY_LIMIT_EXCEEDED: 'Exceeds the remaining quantity of the source line.',
     GRR_LINE_UOM_MISMATCH: 'The receipt request line UoM differs from the product UoM.',

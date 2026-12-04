@@ -248,7 +248,7 @@ Mọi câu hỏi Q-01…Q-16 và N-01…N-15 đã đóng (§2.11, §2.12). Các 
 | BA-OA3-01 | Giữ supported scopes theo §7, gồm G/O/T/A cho `PR.APPROVE`, `PR.RECEIVE` |
 | BA-OA3-02 | ADMIN nhận ALL nếu permission hỗ trợ ALL; nếu không, nhận toàn bộ supported scopes. Không ngoại lệ trigger, không bypass Business Rule |
 | BA-OA3-03 | Ma trận grant khởi tạo §7.1 (BA-N-13). Không tự cấp O/T cho trưởng bộ phận. Gỡ quyền HĐ khỏi COMMON |
-| BA-OA3-04 | ASSIGNED gồm lịch sử phân công; quyền xử lý vẫn yêu cầu đúng người đang được giao |
+| BA-OA3-04 | Quyết định OA3 gốc về lịch sử phân công. Phạm vi ASSIGNED hiện hành theo PO4 Refinement ở §5.3. |
 | BA-OA3-05 | Permission và Scope độc lập; hợp scope chỉ trong cùng permission; grant thiếu scope không làm mất grant hợp lệ từ Role khác |
 | BA-OA3-06 | Đơn vị chịu trách nhiệm: đã có membership thì phải chọn đơn vị (mặc định đơn vị chính), không sửa sau khi tạo; NULL chỉ khi không có membership (D-05) |
 | BA-OA3-07 | Có VIEW nhưng ngoài scope → 404 như ID không tồn tại; không có VIEW → 403 (D-06) |
@@ -518,10 +518,12 @@ interface AuthorizationService {
 | ALL | `TRUE` |
 | CREATOR | `{creator} = :uid` |
 | RESPONSIBLE | `:uid IN ({responsible…})`. HĐ: Sales/PM phụ trách; PR: Sales/PM phụ trách của HĐ nguồn |
-| ASSIGNED | `EXISTS` node workflow có `assignee_id = :uid` (đang hoặc đã) |
+| ASSIGNED | Người được giao bước hiện tại còn hiệu lực hoặc actor có kết quả xử lý ở bất kỳ workflow round nào |
 | ORG_UNIT | `{owner_org_unit} = ANY(:units)` (mọi membership ACTIVE) |
 | ORG_UNIT_TREE | `{owner_org_unit} = ANY(:unitsAndDescendants)` |
 | WAREHOUSE | `{warehouse} = ANY(:warehouseIds)` |
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
 - Kết quả là OR các scope của chính permission đó (BA-AUTH-05). Không có scope nào thì trả `null`, tức từ chối (BA-AUTH-07).
 - Module không khai báo cột cho một scope thì scope đó không được nằm trong `supported_scopes`. Test kiểm điều này.

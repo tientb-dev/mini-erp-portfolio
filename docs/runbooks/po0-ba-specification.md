@@ -60,7 +60,7 @@
 
 ## 4. Giá, thuế, tiền tệ
 
-- Đơn giá đặt ≤ đơn giá trước thuế đã duyệt của dòng PR nguồn, theo nguyên tệ.
+- Khi gửi duyệt, đơn giá đặt của mọi dòng phải lớn hơn 0 và ≤ đơn giá trước thuế đã duyệt của dòng PR nguồn, theo nguyên tệ.
 - Thuế suất chọn từ Master Data, mặc định theo dòng PR, **không giới hạn theo PR**.
 - Tiền tệ kế thừa PR, readonly; một PO một tiền tệ. Tỷ giá riêng của PO, cùng cơ chế PR (Catalog/Manual). Được gom PR cùng tiền tệ khác tỷ giá.
 - Tái sử dụng công thức thành tiền, tiền thuế, tổng thanh toán, độ chính xác, làm tròn hiện có.
@@ -132,7 +132,7 @@ DRAFT / REJECTED / DONE ──hủy (lý do)──▶ CANCELED
 
 - Mọi PO qua phê duyệt; có số hợp đồng NCC không được miễn. Người tạo không tự duyệt.
 - Ứng viên duyệt: nhóm `PO_APPROVE` (Role/User), tài khoản và nhân sự hoạt động, có `PO.APPROVE`, đúng scope, không phải người tạo.
-- Đổi người duyệt khi Chờ duyệt (`PO.REASSIGN`).
+- Khi Chờ duyệt, người tạo có `PO.CREATE` đúng scope hoặc người có `PO.REASSIGN` đúng scope được chuyển giao cho ứng viên hợp lệ khác người hiện tại. Bắt buộc lý do. Bước xác nhận do người tạo thực hiện và không chuyển giao, kể cả ADMIN.
 - Xác nhận hoàn thành: **chỉ người tạo**, cần `PO.CREATE` đúng scope và đúng trạng thái. Không `PO.CONFIRM`, không xác nhận thay, không đổi người xác nhận, kể cả ADMIN. BA chấp nhận rủi ro PO kẹt khi người tạo mất quyền/nghỉ việc.
 - Từ chối → sửa → gửi lại. Thu hồi tại Chờ duyệt và Chờ xác nhận → `DRAFT`, vô hiệu kết quả duyệt cũ, giữ lịch sử (round mới).
 - Thu hồi/hủy kế thừa nguyên tắc PR (người tạo; hủy bắt buộc lý do). Không hủy khi còn ĐNNK chưa hủy ràng buộc.
@@ -153,6 +153,10 @@ DRAFT / REJECTED / DONE ──hủy (lý do)──▶ CANCELED
 - Không có `PO.CONFIRM`. Không hardcode quyền theo tên Role.
 - Cấu hình seed: PURCHASING `PO.VIEW` CREATOR + ORG_UNIT, `PO.CREATE` CREATOR; WAREHOUSE_MANAGER `PO.VIEW` ALL (role seed đang giữ `GRR.CREATE`). Tham khảo: PURCHASING_HEAD `PO.VIEW` ORG_UNIT_TREE + ASSIGNED.
 - Không có `PO.VIEW_ALL`: role lập ĐNNK được cấu hình `PO.VIEW` ALL; không tự cấp theo `GRR.CREATE`; không hardcode phòng ban/role lập ĐNNK. Mặc định định hướng Purchasing lập ĐNNK, Kho nhập kho; phân công ĐNNK rà soát ở giai đoạn nhập kho.
+
+Luồng nhập kho từ PO yêu cầu PO `DONE`. Khi điều kiện này không đạt, API trả `PO_SOURCE_NOT_DONE`.
+
+Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 - Xem được PO đồng nghiệp ≠ sửa hoặc xử lý thay.
 - Kiểm tra quyền và scope tại list, detail, dòng nguồn, picker, history, notes, dossier, notification. Không có VIEW → 403; ngoài scope → 404; đọc được nhưng thiếu quyền hành động → 403.
 

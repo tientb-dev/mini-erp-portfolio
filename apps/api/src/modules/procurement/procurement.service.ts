@@ -10,7 +10,8 @@ import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, 
 import * as prWorkflow from './pr-workflow';
 import * as poWorkflow from './po-workflow';
 import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
-import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
+import { assignedUsers } from '../workflow/assigned-users';
+import { CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
 import * as wf from '../workflow/workflow';
@@ -27,16 +28,11 @@ const PO_VIEW = 'PO.VIEW';
 const PO_CREATE = 'PO.CREATE';
 /** Scoped PO permissions a detail or a reassignment may use, checked against one PO (`poScopedOn`). */
 const PO_ACTIONS = [PO_CREATE, 'PO.APPROVE', 'PO.REASSIGN'];
-/**
- * PO scope columns (PO1, spec §9): creator, owner unit (own, never inherited from PR) and ASSIGNED = current approver or
- * anyone who decided an approval step. Acting still needs the current assignment (workflow checks).
- */
 export const PO_SOURCE: ScopeSource = {
   from: 'purchase_orders d', id: 'd.id',
   cols: {
     creator: 'd.created_by', orgUnit: 'd.owner_org_unit_id',
-    assigned: `d.assigned_approver_id = :uid OR EXISTS (SELECT 1 FROM approval_histories h WHERE h.document_type = 'PO'
-      AND h.document_id = d.id AND h.actor_id = :uid AND h.action IN ('APPROVE', 'REJECT'))`,
+    assigned: `:uid IN (${assignedUsers('PO', 'd')})`,
   },
 };
 /** PO ids among `ids` inside the user's PO.VIEW scope (nested PO references on other documents). */
@@ -49,16 +45,11 @@ async function readablePoIds(m: EntityManager, s: DataScope, ids: number[]): Pro
 const VIEW = 'PR.VIEW';
 const CREATE = 'PR.CREATE';
 const DOSSIER = 'PR.DOSSIER_MANAGE';
-/**
- * PR scope columns (§5.3): creator, responsible Sales/PM of the source HĐ, owner unit, and ASSIGNED = assignee of any
- * workflow node, current or past (invalidated rounds included), or reassigned away (REASSIGN overwrites the node
- * assignee; the append-only history keeps `from`), BA-OA3-04. Acting still needs the current assignment (Business Rule).
- */
 export const PR_SOURCE: ScopeSource = {
   from: 'purchase_requisitions d JOIN sales_contracts s ON s.id = d.sales_contract_id', id: 'd.id',
   cols: {
     creator: 'd.created_by', responsible: ['s.responsible_sales_user_id', 's.responsible_pm_user_id'], orgUnit: 'd.owner_org_unit_id',
-    assigned: `:uid IN (${assignedUsers('d.id')})`,
+    assigned: `:uid IN (${assignedUsers('PR', 'd')})`,
   },
 };
 /** Scoped PR permissions that a detail or a reassignment may use, checked against one PR (`scopedOn`). */
@@ -602,7 +593,7 @@ export class ProcurementService {
   private async assertPoReady(m: EntityManager, poId: number) {
     const [po] = await m.query(`SELECT expected_delivery_date, payment_term_id, delivery_location_id, currency_id, exchange_rate,
         (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id) AS lines,
-        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id AND (unit_price IS NULL OR tax_rate IS NULL)) AS unpriced
+        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id AND (unit_price IS NULL OR unit_price <= 0 OR tax_rate IS NULL)) AS unpriced
       FROM purchase_orders d WHERE id = $1`, [poId]);
     const missing = [
       ...(po.expected_delivery_date ? [] : ['expectedDeliveryDate']), ...(po.payment_term_id ? [] : ['paymentTermId']),
@@ -706,8 +697,8 @@ export class ProcurementService {
   reassignPo(id: number, user: CurrentUser, dto: ActionContext & { assigneeId: number; reason: string }) {
     return this.ds.transaction(async m => {
       const s = await loadDataScope(m, user.id, true);
-      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
       const doc = await poWorkflow.lock(m, id);
+      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
       await poWorkflow.reassign(m, doc, user, dto, await this.poScopedOn(m, s, id));
     });
   }
@@ -717,7 +708,7 @@ export class ProcurementService {
       const s = await loadDataScope(m, user.id);
       await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
       const [doc] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
-      return poWorkflow.reassignmentCandidates(m, doc, await this.poScopedOn(m, s, id), context, page);
+      return poWorkflow.reassignmentCandidates(m, doc, user, await this.poScopedOn(m, s, id), context, page);
     });
   }
 

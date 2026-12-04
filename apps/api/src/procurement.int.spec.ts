@@ -618,20 +618,14 @@ describe('Sales contracts and procurement documents (integration)', () => {
           reason: 'Handover', round: 1, createdAt: expect.any(String),
           metadata: { step: 'APPROVAL', from: { id: headId, fullName: expect.any(String) }, to: { id: replacementId, fullName: expect.any(String) } },
         })]) });
-      // OA3.3b (BA-OA3-04): the reassigned-away approver still reads through PR.VIEW ASSIGNED (history), may add a
-      // note (read scope), but cannot act: the Business Rule requires the current assignment.
-      await get(head, path).expect(200);
-      await post(head, `${path}/notes`, { body: 'Reassigned away, still in scope' }).expect(204);
-      await post(head, `${path}/approve`, await prContext(ds, id)).expect(403);
+      await get(head, path).expect(404);
+      await post(head, `${path}/notes`, { body: 'Reassigned away' }).expect(404);
+      await post(head, `${path}/approve`, await prContext(ds, id)).expect(404);
       const notifications = async (actor: string) => (await get(actor, '/pr-notifications')).body.filter((n: { prId: number }) => n.prId === id);
-      expect(await notifications(head)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ action: 'REQUEST_APPROVAL', resolvedAt: expect.any(String) }),
-        expect.objectContaining({ action: 'REASSIGNED_AWAY', reason: 'Handover', taskStep: null }),
-      ]));
+      expect(await notifications(head)).toEqual([]);
+      expect(await ds.query('SELECT action, resolved_at FROM pr_notifications WHERE pr_id = $1 AND recipient_id = $2 ORDER BY id', [id, headId]))
+        .toEqual([{ action: 'REQUEST_APPROVAL', resolved_at: expect.any(Date) }, { action: 'REASSIGNED_AWAY', resolved_at: null }]);
       expect(await notifications(replacement)).toEqual([expect.objectContaining({ action: 'REQUEST_APPROVAL', resolvedAt: null })]);
-      const oldTask = (await notifications(head)).find((n: { action: string }) => n.action === 'REQUEST_APPROVAL');
-      await http().patch(`/pr-notifications/${oldTask.id}/read`).set(as(head)).expect(204);
-      await get(head, path).expect(200);
 
       // Reading the PR does not grant reassignment. The same actor with PR.REASSIGN can reassign.
       // ADMIN grants are protected (ADR-0018), so the actor temporarily holds a PR.VIEW-only role instead of ADMIN.
@@ -709,7 +703,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
         const [transfer, decision] = await Promise.all([
           post(admin, `${path}/reassign`, request), post(action === 'approve' ? head : receiver, `${path}/${action}`, context),
         ]);
-        expect([transfer.status, decision.status].sort()).toEqual([204, 409]);
+        if (transfer.status === 204) expect(decision.status).toBe(action === 'approve' ? 404 : 403);
+        else expect([transfer.status, decision.status]).toEqual([409, 204]);
         const detail = (await get(admin, path)).body;
         expect(detail).toMatchObject({ version: context.version + 1, approvalRound: context.round,
           approvalStatus: transfer.status === 204

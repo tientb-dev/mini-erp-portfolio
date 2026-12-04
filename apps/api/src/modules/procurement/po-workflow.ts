@@ -4,6 +4,7 @@ import type { CurrentUser } from '../identity/auth';
 import { DataScope, loadDataScopes, matchesDraft, ScopeDraft } from '../identity/data-scope';
 import { ActionContext, assertActionContext, WorkflowStep } from '../workflow/action-context';
 import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
+import { assignedUsers } from '../workflow/assigned-users';
 import * as wf from '../workflow/workflow';
 import type { CandidatePage } from './pr-candidates';
 
@@ -30,12 +31,10 @@ export function lock(m: EntityManager, id: number) {
 
 // ---- Candidates: group PO_APPROVE + active account/employment + PO.VIEW and PO.APPROVE in scope of this PO, never the creator.
 
-/** ASSIGNED on a PO, as PO_SOURCE reads it: current assignee and whoever decided an approval step. */
 async function candidateContext(m: EntityManager, doc: PoHeader): Promise<ScopeDraft & { creatorId: number }> {
-  const [{ assignees }] = await m.query(`SELECT ARRAY(SELECT h.actor_id FROM approval_histories h WHERE h.document_type = 'PO'
-    AND h.document_id = $1 AND h.action IN ('APPROVE', 'REJECT')) AS assignees`, [doc.id]);
-  return { creatorId: doc.created_by, orgUnitId: doc.owner_org_unit_id,
-    assigneeIds: [...assignees, ...(doc.assigned_approver_id ? [doc.assigned_approver_id] : [])] };
+  const [{ assignees }] = await m.query(`SELECT ARRAY(${assignedUsers('PO', 'd')}) AS assignees
+    FROM purchase_orders d WHERE d.id = $1`, [doc.id]);
+  return { creatorId: doc.created_by, orgUnitId: doc.owner_org_unit_id, assigneeIds: assignees };
 }
 
 function eligibleRole(access: DataScope, draft: ScopeDraft) {
@@ -174,10 +173,14 @@ async function isCurrentApprover(m: EntityManager, doc: PoHeader, user: CurrentU
   return Boolean(node && await poCandidate(m, doc, user.id, false));
 }
 
-// ---- Reassignment: PO.REASSIGN in scope, approval step only (the confirmation step is never reassigned, even by ADMIN).
+// ---- Reassignment: approval step only.
 
-async function openApproval(m: EntityManager, doc: PoHeader, scoped: string[]) {
-  if (!scoped.includes('PO.REASSIGN')) throw new ForbiddenException('Missing permission: PO.REASSIGN');
+function mayReassign(doc: PoHeader, user: CurrentUser, scoped: string[]) {
+  return scoped.includes('PO.REASSIGN') || (doc.created_by === user.id && scoped.includes('PO.CREATE'));
+}
+
+async function openApproval(m: EntityManager, doc: PoHeader, user: CurrentUser, scoped: string[]) {
+  if (!mayReassign(doc, user, scoped)) throw new ForbiddenException('You cannot reassign this PO step');
   wf.assertStatus(doc, ['WAITING_FOR_APPROVE']);
   const [node]: { assignee_id: number; fullName: string }[] = await m.query(
     `SELECT n.assignee_id, u.full_name AS "fullName" FROM po_workflow_nodes n JOIN users u ON u.id = n.assignee_id
@@ -187,8 +190,8 @@ async function openApproval(m: EntityManager, doc: PoHeader, scoped: string[]) {
   return node;
 }
 
-export async function reassignmentCandidates(m: EntityManager, doc: PoHeader, scoped: string[], context: ActionContext, page: CandidatePage) {
-  const node = await openApproval(m, doc, scoped);
+export async function reassignmentCandidates(m: EntityManager, doc: PoHeader, user: CurrentUser, scoped: string[], context: ActionContext, page: CandidatePage) {
+  const node = await openApproval(m, doc, user, scoped);
   assertActionContext(doc, doc.approval_round, 'APPROVAL', context);
   const { items, total } = await poCandidates(m, doc, page, node.assignee_id);
   return { current: { id: node.assignee_id, fullName: node.fullName }, candidates: items, total };
@@ -196,7 +199,7 @@ export async function reassignmentCandidates(m: EntityManager, doc: PoHeader, sc
 
 export async function reassign(m: EntityManager, doc: PoHeader, user: CurrentUser, dto: ActionContext & { assigneeId: number; reason: string },
   scoped: string[]) {
-  const node = await openApproval(m, doc, scoped);
+  const node = await openApproval(m, doc, user, scoped);
   assertActionContext(doc, doc.approval_round, 'APPROVAL', dto);
   const reason = dto.reason.trim();
   if (!reason) throw new wf.BusinessError('REASON_REQUIRED', 'A reason is required');
@@ -231,7 +234,7 @@ export async function detailFlags(m: EntityManager, doc: PoHeader, user: Current
     canConfirm: creator && doc.approval_status === 'WAITING_FOR_CONFIRMATION',
     canCancel: creator && (['DRAFT', 'REJECTED'].includes(doc.approval_status) || (doc.approval_status === 'DONE' && !hasChildren)),
     canDecide,
-    canReassign: doc.approval_status === 'WAITING_FOR_APPROVE' && scoped.includes('PO.REASSIGN'),
+    canReassign: doc.approval_status === 'WAITING_FOR_APPROVE' && mayReassign(doc, user, scoped),
     pendingAssigneeEligible,
   };
 }

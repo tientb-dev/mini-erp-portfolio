@@ -11,3 +11,20 @@
 - Với nút thao tác nghiệp vụ, dùng [COMMON-BUTTON-001](docs/architecture/FRONTEND.md#common-button-001).
 - Trước khi tạo hoặc sửa màn hình và khi nghiệm thu, đối chiếu [COMMON-UI-CHECKLIST-001](docs/architecture/FRONTEND.md#common-ui-checklist-001); sửa ở Common component và FRONTEND.md trước khi thêm style riêng cho một màn hình.
 - Bám phạm vi đợt đang làm. Thực hiện commit, push, PR hoặc merge theo phạm vi đã được người dùng cho phép.
+
+## Graphify — Phân tích source code
+
+Dự án sử dụng Graphify để hỗ trợ tìm kiếm source code, phân tích dependency và giảm context/token cho coding agent.
+
+- Ưu tiên Graphify khi tìm implementation chưa biết vị trí, phân tích kiến trúc, dependency, phạm vi ảnh hưởng hoặc tìm Common Components.
+- Sử dụng `graphify query "..." --budget 1500` với câu hỏi cụ thể. Tăng budget khi thực sự cần thiết.
+- Sử dụng `graphify explain`, `graphify path` và `graphify affected` khi cần phân tích symbol, quan hệ hoặc phạm vi ảnh hưởng.
+- Không bắt buộc truy vấn Graphify nếu đã biết chính xác file hoặc symbol cần đọc.
+- Graphify là công cụ điều hướng, không phải nguồn xác nhận nghiệp vụ. Luôn đối chiếu source thực tế và tài liệu BA/ADR liên quan trước khi thay đổi.
+- Graph hiện tại chỉ index source code bằng AST. Đọc trực tiếp các tài liệu nghiệp vụ cần thiết.
+- Không đọc toàn bộ `graph.json` hoặc `GRAPH_REPORT.md` nếu truy vấn có mục tiêu đã đủ.
+- Nếu graph thiếu, lỗi hoặc không cập nhật, sử dụng công cụ tìm kiếm source thông thường; không để Graphify cản trở triển khai.
+- Chạy `graphify update .` một lần sau khi hoàn thành thay đổi code của mỗi phase, trước khi bàn giao.
+- Không commit `graphify-out/` vào Git.
+- Không tự bật hooks, semantic extraction bằng LLM, cấu hình API key hoặc gửi source code ra dịch vụ bên ngoài.
+- Không mở rộng phạm vi refactoring chỉ vì Graphify phát hiện God Nodes, circular dependencies hoặc các vấn đề kiến trúc ngoài phạm vi phase.

@@ -21,7 +21,7 @@
 
 **Điều hướng:** nút *Tạo PO* tại PO List → màn hình Danh sách hàng cần mua.
 
-**Nguồn:** dòng PR của PR `DONE`, SL còn được đặt > 0. PR được gửi duyệt và hoàn tất khi dòng chưa có NCC.
+**Nguồn:** dòng PR của PR `DONE`, SL còn được đặt > 0. PR được gửi duyệt và hoàn tất khi dòng chưa có NCC; nếu có NCC thì vẫn kiểm tra tương thích NCC–hãng. Chỉ định NCC tại màn hình này cũng kiểm tra tương thích NCC–hãng.
 
 **Quyền:** `PO.CREATE` thấy **toàn bộ** nhu cầu mua, không phụ thuộc Data Scope PR. Không mặc nhiên mở chi tiết PR/HĐ nguồn: mã PR chỉ là liên kết khi người dùng đọc được PR.
 
@@ -88,7 +88,7 @@
 Một dòng PR có thể có nhiều mã thực tế. Ví dụ PR 10 cái mã tạm: PO01 (4, mã tạm) và PO02 (3, xác định A) hiển thị A; PO03 (3, kế thừa A rồi thay B) hiển thị B.
 
 - GRR/GR dùng **mã thực tế dòng PO**.
-- GIR/GI nhận diện mã và lô theo nguồn gốc dòng PR, không giả định một dòng PR chỉ một mã.
+- GIR/GI nhận diện mã và lô theo nguồn gốc dòng PR, không giả định một dòng PR chỉ một mã. Cùng dòng PR được xuất hiện nhiều lần trong một ĐNXK nếu khác mã thực tế; không trùng (dòng PR, mã thực tế); hạn mức xuất tính chung theo dòng PR; tồn kiểm soát theo mã và lô thực tế; không đổi mã tại ĐNXK. Thay CT10 (cập nhật tại PO5).
 - Chỉ thay đổi kho ở mức cần cho chuỗi chứng từ nhất quán; không thiết kế lại nghiệp vụ kho.
 
 ## 6. Thông tin chung
@@ -97,7 +97,7 @@ Một dòng PR có thể có nhiều mã thực tế. Ví dụ PR 10 cái mã t�
 |---|---|
 | Mã PO | Tự sinh `PO-YYYY-NNNNNN`. Không có tên PO |
 | Người đặt hàng | Người tạo, readonly |
-| Đơn vị sở hữu | Riêng của PO (đơn vị chính của người tạo), không kế thừa PR |
+| Đơn vị sở hữu | Riêng của PO: mặc định đơn vị chính của người tạo, được chọn đơn vị khác trong membership đang hoạt động; bất biến sau khi tạo; không kế thừa PR |
 | NCC | Readonly (từ nhóm tạo PO); lưu snapshot tên |
 | Ngày đặt hàng | Mặc định hôm nay |
 | Ngày giao hàng dự kiến | Bắt buộc khi gửi duyệt |
@@ -145,7 +145,8 @@ DRAFT / REJECTED / DONE ──hủy (lý do)──▶ CANCELED
 | `PO.CONFIGURE` | (admin-only, không scope) | Cấu hình nhóm ứng viên `PO_APPROVE` |
 
 - Không có `PO.CONFIRM`. Không hardcode quyền theo tên Role.
-- Cấu hình seed: PURCHASING `PO.VIEW` CREATOR + ORG_UNIT, `PO.CREATE` CREATOR; WAREHOUSE_MANAGER `PO.VIEW` ALL (đọc PO cho ĐNNK). Tham khảo: PURCHASING_HEAD `PO.VIEW` ORG_UNIT_TREE + ASSIGNED.
+- Cấu hình seed: PURCHASING `PO.VIEW` CREATOR + ORG_UNIT, `PO.CREATE` CREATOR; WAREHOUSE_MANAGER `PO.VIEW` ALL (role seed đang giữ `GRR.CREATE`). Tham khảo: PURCHASING_HEAD `PO.VIEW` ORG_UNIT_TREE + ASSIGNED.
+- Không có `PO.VIEW_ALL`: role lập ĐNNK được cấu hình `PO.VIEW` ALL; không tự cấp theo `GRR.CREATE`; không hardcode phòng ban/role lập ĐNNK. Mặc định định hướng Purchasing lập ĐNNK, Kho nhập kho; phân công ĐNNK rà soát ở giai đoạn nhập kho.
 - Xem được PO đồng nghiệp ≠ sửa hoặc xử lý thay.
 - Kiểm tra quyền và scope tại list, detail, dòng nguồn, picker, history, notes, dossier, notification. Không có VIEW → 403; ngoài scope → 404; đọc được nhưng thiếu quyền hành động → 403.
 
@@ -186,3 +187,11 @@ Cột: Mã PO · NCC · Số hợp đồng NCC · Người đặt hàng · Ngày
 | Q9 | Thu hồi/hủy kế thừa nguyên tắc PR |
 | Q10 | Sắp xếp theo thời điểm PR `DONE` gần nhất |
 | Q11 | Không giới hạn thuế suất theo PR; chỉ kiểm soát đơn giá trước thuế |
+
+## 13. Quyết định BA sau PO1
+
+| # | Quyết định |
+|---|---|
+| Q-PO1-1 | Nhiều mã thực tế trên một dòng PR trong ĐNXK: duy nhất theo (dòng PR, mã); hạn mức chung theo dòng PR; tồn theo mã + lô; không đổi mã tại ĐNXK; cập nhật CT10 ở PO5 |
+| Q-PO1-2 | Bỏ bắt buộc NCC khi gửi duyệt PR; giữ kiểm tra NCC–hãng khi có chọn, cả khi chỉ định NCC; làm ở PO3 |
+| Q-PO1-3 | Không `PO.VIEW_ALL`; cấu hình `PO.VIEW` ALL cho role lập ĐNNK; không tự cấp theo `GRR.CREATE`; không hardcode |

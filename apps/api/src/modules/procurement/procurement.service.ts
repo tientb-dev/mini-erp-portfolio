@@ -8,6 +8,7 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
+import { allocatedQuantitySql, assertAllocation, assertPoPrices, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
 import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
@@ -98,7 +99,6 @@ function assertPrLines(lines: PrLineInput[]) {
   }
 }
 const scLineIds = (lines: PrLineInput[]) => lines.flatMap((l) => (l.salesContractLineId ? [l.salesContractLineId] : []));
-export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number }
 
 export const PR_SORT = {
   documentNumber: 'd.document_number', name: 'd.name', category: 'd.category',
@@ -491,103 +491,93 @@ export class ProcurementService {
       approverId: doc.draft_approver_id, receiverId: doc.draft_receiver_id });
   }
 
-  /** PO from lines of DONE PRs, one supplier; each PO line inherits the PR line UoM (T7). */
-  createPurchaseOrder(user: CurrentUser, supplierId: number, lines: SourceLineInput[]) {
+  /**
+   * PO from lines of DONE PRs (spec §3–§6): one supplier and one currency, owner unit chosen among the creator's active
+   * memberships (primary by default, fixed afterwards). Quantity is allocated only by this successful save.
+   */
+  createPurchaseOrder(user: CurrentUser, supplierId: number, lines: PoLineInput[], header: PoHeaderInput & { ownerOrgUnitId?: number | null } = {}) {
     wf.assertUniqueSourceLines(lines.map((l) => l.sourceLineId));
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
-      // Owner unit: creator's primary unit, never inherited from the PR (spec §9); CREATE and VIEW scope on the projected PO.
-      const owner = await ownerOrgUnit(m, user.id, undefined);
+      // Owner unit never inherited from the PR (spec §9); CREATE and VIEW scope on the projected PO.
+      const owner = await ownerOrgUnit(m, user.id, header.ownerOrgUnitId);
       if (!canAccessDraft(scope, PO_VIEW, PO_CREATE, { creatorId: user.id, orgUnitId: owner })) throw new ForbiddenException(`Missing permission: ${PO_CREATE}`);
-      await ProcurementFacade.lockReadableLines(m, scope, lines.map(line => line.sourceLineId));
+      const ids = lines.map(line => line.sourceLineId);
+      await ProcurementFacade.lockReadableLines(m, scope, ids);
       await CatalogFacade.assertActive(m, 'supplier', supplierId);
+      const sources = await lockPoSources(m, ids);
+      const currency = poCurrency([...sources.values()]);
       const number = await wf.nextDocumentNumber(m, 'PO');
-      const [po] = await m.query(`INSERT INTO purchase_orders (document_number, supplier_id, supplier_name, owner_org_unit_id, created_by)
-        SELECT $1, id, name, $3, $4 FROM suppliers WHERE id = $2 RETURNING id`, [number, supplierId, owner, user.id]);
-      for (const l of lines) await this.writePoLine(m, po.id, l);
-      await this.checkPoLimits(m, po.id, true);
+      const [po] = await m.query(`INSERT INTO purchase_orders (document_number, supplier_id, supplier_name, owner_org_unit_id, created_by,
+          currency_id, currency_code, currency_decimal_places, exchange_rate_source, exchange_rate)
+        SELECT $1, s.id, s.name, $3, $4, c.id, $6, $7, 'CATALOG', c.exchange_rate FROM suppliers s, currencies c
+         WHERE s.id = $2 AND c.id = $5 RETURNING id`,
+      [number, supplierId, owner, user.id, currency.currencyId, currency.currencyCode, currency.decimalPlaces]);
+      await savePoHeader(m, po.id, header);
+      for (const l of lines) await writePoLine(m, po.id, l, sources.get(l.sourceLineId)!);
+      await assertPoPrices(m, po.id);
+      await assertAllocation(m, ids);
       return { id: po.id as number, documentNumber: number };
     });
   }
 
-  /** New line: the PR line must be on a DONE PR; UoM inherited. Existing line: only the quantity changes. */
-  private async writePoLine(m: EntityManager, poId: number, l: SourceLineInput) {
-    if (l.id) {
-      wf.assertLineUpdated(await m.query(
-        `UPDATE purchase_order_lines SET quantity = $4 WHERE id = $1 AND purchase_order_id = $2 AND purchase_requisition_line_id = $3`,
-        [l.id, poId, l.sourceLineId, l.quantity],
-      ), l.id);
-      return;
-    }
-    const [prl] = await m.query(
-      `SELECT prl.unit_of_measure_id, prl.product_id FROM purchase_requisition_lines prl
-         JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-        WHERE prl.id = $1 AND pr.approval_status = 'DONE' FOR SHARE OF pr`,
-      [l.sourceLineId],
-    );
-    if (!prl) throw new BusinessError('PR_SOURCE_NOT_DONE', `PR line ${l.sourceLineId} is not on a DONE PR`);
-    if (prl.product_id === null) throw new BusinessError('PR_TEMPORARY_PRODUCT_PO_UNSUPPORTED', 'Temporary PR items cannot source a purchase order');
-    await m.query(`INSERT INTO purchase_order_lines (purchase_order_id, purchase_requisition_line_id, unit_of_measure_id, quantity) VALUES ($1, $2, $3, $4)`, [
-      poId, l.sourceLineId, prl.unit_of_measure_id, l.quantity,
-    ]);
-  }
-
-  /** Edit a DRAFT/REJECTED PO by its creator: supplier and line quantities; Σ PO ≤ PR re-checked under lock (03 §1). */
-  updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number, lines: { id?: number; sourceLineId?: number; quantity: number }[]) {
+  /**
+   * Edit a DRAFT/REJECTED PO by its creator: header, line quantity/price/tax/description, added and removed lines. The
+   * supplier, currency and owner unit are fixed. The PO's own allocation is replaced, never counted twice (spec §3).
+   */
+  updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number | undefined,
+    lines: (Omit<PoLineInput, 'sourceLineId'> & { sourceLineId?: number })[], header: PoHeaderInput = {}) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
       const doc = await wf.lockDocument(m, 'PO', id);
       wf.assertEditable(doc, user, version);
+      const [current] = await m.query('SELECT supplier_id, currency_id FROM purchase_orders WHERE id = $1', [id]);
+      if (supplierId !== undefined && supplierId !== current.supplier_id) {
+        throw new BusinessError('PO_SUPPLIER_READONLY', 'The supplier of a purchase order cannot be changed', HttpStatus.CONFLICT);
+      }
       const existing: { id: number; sourceLineId: number }[] = await m.query(
         'SELECT id, purchase_requisition_line_id AS "sourceLineId" FROM purchase_order_lines WHERE purchase_order_id = $1', [id],
       );
-      const sources = new Map(existing.map(line => [line.id, line.sourceLineId]));
+      const kept = new Map(existing.map(line => [line.id, line.sourceLineId]));
       const resolved = lines.map(line => {
-        const sourceLineId = line.id ? sources.get(line.id) : line.sourceLineId;
+        const sourceLineId = line.id ? kept.get(line.id) : line.sourceLineId;
         if (sourceLineId == null || (line.sourceLineId != null && sourceLineId !== line.sourceLineId)) {
           throw new BusinessError('LINE_NOT_EDITABLE', 'The source of an existing PO line cannot be changed', HttpStatus.CONFLICT);
         }
         return { ...line, sourceLineId };
       });
-      wf.assertUniqueSourceLines(resolved.map(line => line.sourceLineId));
+      const ids = resolved.map(line => line.sourceLineId);
+      wf.assertUniqueSourceLines(ids);
       await ProcurementFacade.lockReadableLines(m, scope, resolved.filter(line => !line.id).map(line => line.sourceLineId));
-      const [current] = await m.query('SELECT supplier_id FROM purchase_orders WHERE id = $1', [id]);
-      if (current.supplier_id !== supplierId) await CatalogFacade.assertActive(m, 'supplier', supplierId);
-      await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
-      for (const l of resolved) await this.writePoLine(m, id, l);
-      await m.query(`UPDATE purchase_orders d SET supplier_id = s.id, supplier_name = s.name FROM suppliers s WHERE d.id = $1 AND s.id = $2`, [id, supplierId]);
+      const sources = await lockPoSources(m, ids);
+      const added = resolved.filter(line => !line.id).map(line => sources.get(line.sourceLineId)!);
+      if (added.length) poCurrency(added, current.currency_id);
+      await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, resolved.flatMap((l) => (l.id ? [l.id] : [])));
+      await savePoHeader(m, id, header);
+      for (const l of resolved) await writePoLine(m, id, l, sources.get(l.sourceLineId)!);
       await this.checkPoSources(m, id);
-      await this.checkPoLimits(m, id, true);
+      await assertPoPrices(m, id);
+      await assertAllocation(m, ids);
       await wf.markEdited(m, 'PO', id, user.id);
     });
   }
 
-  /** Σ PO (WAITING + APPROVED, plus this PO) per PR line ≤ PR line quantity; PR lines locked in id order (03 §1). */
-  private async checkPoLimits(m: EntityManager, poId: number, includeThis: boolean) {
-    const rows: { id: number; quantity: string; used: string }[] = await m.query(
-      `WITH locked AS (
-         SELECT prl.id, prl.quantity FROM purchase_requisition_lines prl
-          WHERE prl.id IN (SELECT purchase_requisition_line_id FROM purchase_order_lines WHERE purchase_order_id = $1)
-          ORDER BY prl.id FOR UPDATE)
-       SELECT l.id, l.quantity, COALESCE(SUM(pol.quantity) FILTER (
-                WHERE po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED') OR ($2 AND po.id = $1)), 0) AS used
-         FROM locked l
-         LEFT JOIN purchase_order_lines pol ON pol.purchase_requisition_line_id = l.id
-         LEFT JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        GROUP BY l.id, l.quantity`,
-      [poId, includeThis],
-    );
-    const over = rows.find((r) => Number(r.used) > Number(r.quantity));
-    if (over) throw new BusinessError('QUANTITY_LIMIT_EXCEEDED', `PO quantity exceeds the source PR line limit`);
+  /** Workflow recheck of Σ allocation ≤ PR line (spec §3), PR lines locked in id order like every PO save. */
+  private async checkPoLimits(m: EntityManager, poId: number) {
+    const ids: number[] = (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [poId]))
+      .map((row: { id: number }) => row.id);
+    await lockPoSources(m, ids);
+    await assertAllocation(m, ids);
   }
 
+  /** Approver choice is a creator action: readable (404 otherwise), PO.CREATE in scope (403), then the creator only (403). */
   poApprovers(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
-      const [doc] = await m.query(`SELECT created_by FROM purchase_orders WHERE id = $1 AND created_by = $2`, [id, user.id]);
-      if (!doc) throw new NotFoundException();
+      const [doc] = await m.query(`SELECT created_by FROM purchase_orders WHERE id = $1`, [id]);
+      wf.assertCreator(doc, user);
       return wf.eligibleApprovers(m, 'PO', doc.created_by);
     });
   }
@@ -654,7 +644,7 @@ export class ProcurementService {
       const doc = await wf.lockDocument(m, type, id);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id, true); }
+      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
       await wf.submit(m, type, doc, user, approverId!);
     });
   }
@@ -664,7 +654,7 @@ export class ProcurementService {
       await this.assertCanActOnPo(m, user, id, 'PO.APPROVE');
       const doc = await wf.lockDocument(m, type, id);
       wf.assertAssignedApprover(doc, user);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id, false); }
+      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
       await wf.approve(m, type, doc, user);
     });
   }
@@ -880,8 +870,7 @@ export class ProcurementService {
               l.brand_id AS "brandId", l.brand_name AS "brandName", l.supplier_id AS "supplierId", l.supplier_name AS "supplierName",
               l.unit_of_measure_id AS "unitOfMeasureId", trim_scale(l.unit_price) AS "unitPrice", l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
               money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
-              COALESCE((SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-                         WHERE pol.purchase_requisition_line_id = l.id AND po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS "usedQuantity"
+              ${allocatedQuantitySql('l.id')} AS "usedQuantity"
          FROM purchase_requisition_lines l
          LEFT JOIN sales_contract_lines sl ON sl.id = l.sales_contract_line_id
          LEFT JOIN units_of_measure u ON u.id = l.unit_of_measure_id
@@ -1038,7 +1027,7 @@ export class ProcurementService {
     await this.ds.query('UPDATE pr_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, recipientId]);
   }
 
-  /** Lines of DONE PRs with quantity not yet covered by WAITING/APPROVED POs, for the PO form. */
+  /** Lines of DONE PRs (main or temporary item) with quantity not yet allocated to a non-canceled PO, for the PO form. */
   prLinesAvailableForPo(user: CurrentUser) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
@@ -1048,12 +1037,11 @@ export class ProcurementService {
         `SELECT * FROM (
            SELECT l.id, d.document_number AS "prNumber", s.id AS "contractId", s.document_number AS "salesContractNumber", l.snapshot_code AS "partNumber",
                   l.snapshot_name AS "productName", u.code AS uom, l.quantity,
-                  l.quantity - COALESCE((SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-                                          WHERE pol.purchase_requisition_line_id = l.id AND po.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')), 0) AS remaining
+                  l.quantity - ${allocatedQuantitySql('l.id')} AS remaining
              FROM purchase_requisition_lines l
              JOIN (${PR_SOURCE.from}) ON d.id = l.purchase_requisition_id
              JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-            WHERE d.approval_status = 'DONE' AND l.product_id IS NOT NULL AND ${filter.sql}) x
+            WHERE d.approval_status = 'DONE' AND ${filter.sql}) x
           WHERE remaining > 0 ORDER BY id`,
         filter.params,
       );
@@ -1100,18 +1088,38 @@ export class ProcurementService {
       const scope = await loadDataScope(m, user.id);
       await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const [po] = await m.query(
-        `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus"
-           FROM purchase_orders d WHERE d.id = $1`,
+        `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus",
+                d.owner_org_unit_id AS "ownerOrgUnitId", d.order_date::text AS "orderDate", d.expected_delivery_date::text AS "expectedDeliveryDate",
+                d.currency_id AS "currencyId", d.currency_code AS "currencyCode", d.currency_decimal_places AS "currencyDecimalPlaces",
+                trim_scale(d.exchange_rate) AS "exchangeRate", d.exchange_rate_source AS "exchangeRateSource",
+                d.payment_term_id AS "paymentTermId", d.payment_term_name AS "paymentTermName",
+                d.delivery_location_id AS "deliveryLocationId", d.delivery_location_name AS "deliveryLocationName",
+                d.supplier_contract_number AS "supplierContractNumber", d.supplier_contact AS "supplierContact", d.description,
+                totals.net AS "subtotal", totals.tax AS "taxAmount", totals.net + totals.tax AS "total"
+           FROM purchase_orders d
+           LEFT JOIN LATERAL (SELECT sum(money.net) AS net, sum(money.tax) AS tax
+             FROM purchase_order_lines l ${PO_AMOUNTS} WHERE l.purchase_order_id = d.id) totals ON true
+          WHERE d.id = $1`,
         [id],
       );
+      // Item shown from the PR line (main or temporary); PO5 adds the shared mapping and the per-line replacement.
       const lines = await m.query(
-        `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref", p.part_number AS "partNumber",
-                p.name AS "productName", u.code AS uom, l.quantity, l.received_quantity AS "receivedQuantity"
+        `SELECT l.id, l.purchase_requisition_line_id AS "sourceLineId", pr.document_number AS "ref",
+                CASE WHEN prl.product_id IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "sourceType",
+                COALESCE(p.part_number, prl.snapshot_code) AS "partNumber", COALESCE(p.name, prl.snapshot_name) AS "productName",
+                u.code AS uom, l.order_description AS "orderDescription", l.quantity,
+                prl.quantity - ${allocatedQuantitySql('prl.id')} + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
+                trim_scale(prl.unit_price) AS "approvedUnitPrice", trim_scale(l.unit_price) AS "unitPrice",
+                l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
+                money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
+                l.received_quantity AS "receivedQuantity"
            FROM purchase_order_lines l
+           JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           JOIN products p ON p.id = prl.product_id
+           LEFT JOIN products p ON p.id = prl.product_id
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+           ${PO_AMOUNTS}
           WHERE l.purchase_order_id = $1 ORDER BY l.id`,
         [id],
       );

@@ -123,9 +123,31 @@ class CreatePrDto extends PrDraftSelection {
   @ApiPropertyOptional({ nullable: true, description: 'Owner unit (BA-OA3-06): omitted → primary unit; fixed after creation' })
   @IsOptional() @IsInt() ownerOrgUnitId?: number | null;
 }
-class CreatePoDto {
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** PO header (spec §6); omitted fields keep their value, `null` clears an optional one. */
+class PoHeaderDto {
+  @ApiPropertyOptional({ format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) orderDate?: string;
+  @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) expectedDeliveryDate?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() paymentTermId?: number | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @IsPositive() deliveryLocationId?: number | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(100) supplierContractNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(300) supplierContact?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() description?: string | null;
+  @ApiPropertyOptional({ enum: ['CATALOG', 'MANUAL'] }) @IsOptional() @IsIn(['CATALOG', 'MANUAL']) exchangeRateSource?: 'CATALOG' | 'MANUAL';
+  @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() refreshCatalogExchangeRate?: boolean;
+}
+/** PO line: price, tax and order description default from the PR line on a new line, unchanged on a retained one when omitted. */
+class PoLineDto extends SourceLineDto {
+  @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() unitPrice?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() taxRateId?: number;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
+}
+class CreatePoDto extends PoHeaderDto {
   @ApiProperty() @IsInt() supplierId!: number;
-  @ApiProperty({ type: [SourceLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => SourceLineDto) lines!: SourceLineDto[];
+  @ApiPropertyOptional({ nullable: true, description: 'Owner unit: omitted → primary unit; fixed after creation' })
+  @IsOptional() @IsInt() ownerOrgUnitId?: number | null;
+  @ApiProperty({ type: [PoLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => PoLineDto) lines!: PoLineDto[];
 }
 class SaveNewPrDto extends CreatePrDto {
   @ApiProperty() @IsUUID('4') requestKey!: string;
@@ -145,9 +167,12 @@ class UpdatePoLineDto {
   @ValidateIf((line: UpdatePoLineDto) => line.id === undefined || line.sourceLineId !== undefined)
   @IsInt() @IsPositive() sourceLineId?: number;
   @ApiProperty() @IsPositive() quantity!: number;
+  @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() unitPrice?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() taxRateId?: number;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
 }
-class UpdatePoDto {
-  @ApiProperty() @IsInt() supplierId!: number;
+class UpdatePoDto extends PoHeaderDto {
+  @ApiPropertyOptional({ description: 'Read-only after creation; a different value is rejected' }) @IsOptional() @IsInt() supplierId?: number;
   @ApiProperty({ type: [UpdatePoLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => UpdatePoLineDto) lines!: UpdatePoLineDto[];
   @ApiProperty() @IsInt() version!: number;
 }
@@ -326,14 +351,16 @@ export class ProcurementController {
   @Post('purchase-orders')
   @RequirePermissions('PO.CREATE')
   createPo(@Req() req: AuthedRequest, @Body() dto: CreatePoDto) {
-    return this.svc.createPurchaseOrder(req.user, dto.supplierId, dto.lines);
+    const { supplierId, lines, ...header } = dto;
+    return this.svc.createPurchaseOrder(req.user, supplierId, lines, header);
   }
 
   @Patch('purchase-orders/:id')
   @HttpCode(204)
   @RequirePermissions('PO.CREATE')
   updatePo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePoDto) {
-    return this.svc.updatePurchaseOrder(req.user, id, dto.version, dto.supplierId, dto.lines);
+    const { supplierId, lines, version, ...header } = dto;
+    return this.svc.updatePurchaseOrder(req.user, id, version, supplierId, lines, header);
   }
 
   @Get('purchase-orders/:id/lines')

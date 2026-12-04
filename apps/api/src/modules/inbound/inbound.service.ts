@@ -84,6 +84,8 @@ export class InboundService {
       [l.sourceLineId, purchaseOrderId],
     );
     if (!pol) throw new BusinessError("SOURCE_LINE_MISMATCH", `PO line ${l.sourceLineId} does not belong to the PO`);
+    // shortcut: a temporary-item PO line cannot enter a GRR until PO5 adds main-product determination on the GRR.
+    if (pol.product_id === null) throw new BusinessError('GRR_MAIN_PRODUCT_REQUIRED', `PO line ${l.sourceLineId} still uses a temporary item`);
     await ProductUsage.markUsed(m, pol.product_id, { stock: true, existingReference: true }); // product now appears on a GRR (03 §1b)
     await m.query(
       `INSERT INTO goods_receipt_request_lines (goods_receipt_request_id, purchase_order_line_id, unit_of_measure_id, quantity) VALUES ($1, $2, $3, $4)`,

@@ -177,15 +177,21 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(detail.lines[2]).toMatchObject({ productName: 'Temporary fixture', temporaryProductId, taxRate: '10.0000', taxAmount: '0.35' });
     const available = (await get(admin, '/purchase-requisition-lines/available-for-po').expect(200)).body.map((line: { id: number }) => line.id);
     expect(available).toContain(lines[0].id);
-    expect(available).not.toContain(lines[2].id);
+    expect(available).toContain(lines[2].id); // PO2: temporary items may be ordered (spec §5)
     const po = (await post(admin, '/purchase-orders', { supplierId, lines: lines.slice(0, 2).map((line: { id: number }) => ({
       sourceLineId: line.id, quantity: 2,
     })) }).expect(201)).body.id;
     await approved('purchase-orders', po);
     const girSources = (await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body;
     expect(girSources.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
-    expect((await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] })
-      .expect(422)).body.code).toBe('PR_TEMPORARY_PRODUCT_PO_UNSUPPORTED');
+    const tempPo = (await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] }).expect(201)).body.id;
+    await approved('purchase-orders', tempPo);
+    const tempLine = (await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0];
+    expect(tempLine).toMatchObject({ sourceType: 'TEMPORARY', productName: 'Temporary fixture' });
+    // Until PO5 determines a main product, a temporary-item PO line cannot reach inbound.
+    expect((await post(admin, '/goods-receipt-requests', { purchaseOrderId: tempPo, warehouseId: hcmId, lines: [{ sourceLineId: tempLine.id, quantity: 1 }] })
+      .expect(422)).body.code).toBe('GRR_MAIN_PRODUCT_REQUIRED');
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
     await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [temporary] }).expect(422);
   });
 
@@ -985,5 +991,106 @@ describe('Sales contracts and procurement documents (integration)', () => {
     } finally {
       await restore();
     }
+  });
+
+  describe('PO2 allocation, price and commercial header (spec §3, §4, §6)', () => {
+    const patch = (t: string, url: string, body: object) => http().patch(url).set(as(t)).send(body);
+    /** DONE PR (VND unless `currencyId`), one line of `qty` at the fixture price 100 and tax 900001. */
+    async function donePrLine(qty = 10, extra: object = {}) {
+      const { sc, lineId } = await activeContract(qty);
+      const { id } = (await post(admin, '/purchase-requisitions', { salesContractId: sc, ...extra,
+        lines: [{ salesContractLineId: lineId, productId, quantity: qty, requirementDescription: 'Need 24 ports' }] }).expect(201)).body;
+      await approved('purchase-requisitions', id);
+      return { pr: id as number, line: (await get(admin, `/purchase-requisitions/${id}`).expect(200)).body.lines[0].id as number };
+    }
+    const remaining = async (line: number) => ((await get(admin, '/purchase-requisition-lines/available-for-po').expect(200)).body
+      .find((row: { id: number }) => row.id === line)?.remaining ?? '0') as string;
+    const createPo = (lines: object[], header: object = {}) => post(admin, '/purchase-orders', { supplierId, lines, ...header });
+    const detail = async (id: number) => (await get(admin, `/purchase-orders/${id}`).expect(200)).body;
+
+    it('allocates on save, counts drafts once, refunds on reduce/delete/cancel and never exceeds the PR line', async () => {
+      const { pr, line } = await donePrLine(10);
+      const first = (await createPo([{ sourceLineId: line, quantity: 6 }]).expect(201)).body.id;
+      expect(Number(await remaining(line))).toBe(4);
+      expect((await createPo([{ sourceLineId: line, quantity: 5 }]).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+      expect((await createPo([{ sourceLineId: line, quantity: 1 }, { sourceLineId: line, quantity: 1 }]).expect(422)).body.code).toBe('DUPLICATE_SOURCE_LINE');
+      const second = (await createPo([{ sourceLineId: line, quantity: 4 }]).expect(201)).body.id;
+      expect(await remaining(line)).toBe('0');
+      let po = await detail(first);
+      // Editing re-counts this PO's own allocation once: 6 → 6 is fine, 6 → 7 is not.
+      await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 6 }] }).expect(204);
+      po = await detail(first);
+      expect(po.lines[0]).toMatchObject({ availableQuantity: '6.000' });
+      expect((await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 7 }] })
+        .expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+      await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2 }] }).expect(204);
+      expect(Number(await remaining(line))).toBe(4);
+      expect((await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].usedQuantity).toBe('6.000');
+      await post(admin, `/purchase-orders/${second}/cancel`, {}).expect(204);
+      expect(Number(await remaining(line))).toBe(8);
+      // A rejected PO keeps its allocation.
+      await post(admin, `/purchase-orders/${first}/submit`, { approverId }).expect(204);
+      await post(approver, `/purchase-orders/${first}/reject`, { reason: 'price' }).expect(204);
+      expect(Number(await remaining(line))).toBe(8);
+    });
+
+    it('defaults price, tax and order description from the PR, caps the price, snapshots tax and is atomic', async () => {
+      const { line } = await donePrLine(5);
+      const other = await donePrLine(5);
+      const before = (await ds.query('SELECT count(*)::int AS n FROM purchase_orders'))[0].n;
+      expect((await createPo([{ sourceLineId: line, quantity: 1 }, { sourceLineId: other.line, quantity: 1, unitPrice: '100.0001' }])
+        .expect(422)).body.code).toBe('PO_UNIT_PRICE_EXCEEDS_PR');
+      expect((await ds.query('SELECT count(*)::int AS n FROM purchase_orders'))[0].n).toBe(before);
+      expect(Number(await remaining(line))).toBe(5);
+      expect((await createPo([{ sourceLineId: line, quantity: 1, unitPrice: '1.23456' }]).expect(422)).body.code).toBe('PO_INVALID_UNIT_PRICE');
+      const id = (await createPo([{ sourceLineId: line, quantity: 2 }]).expect(201)).body.id;
+      let po = await detail(id);
+      expect(po).toMatchObject({ currencyCode: 'VND', exchangeRate: '1', exchangeRateSource: 'CATALOG', supplierName: 'Supplier 1', subtotal: '200' });
+      expect(po.lines[0]).toMatchObject({ unitPrice: '100', approvedUnitPrice: '100', taxRateId: 900001, orderDescription: 'Need 24 ports' });
+      const [{ id: tax }] = await ds.query("INSERT INTO tax_rates (code, name, rate) VALUES ('PO2-T', 'PO2 tax', 8) RETURNING id");
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2, unitPrice: '90', taxRateId: tax, orderDescription: ' Own text ' }] }).expect(204);
+      await ds.query('UPDATE tax_rates SET rate = 20 WHERE id = $1', [tax]);
+      po = await detail(id);
+      expect(po.lines[0]).toMatchObject({ unitPrice: '90', taxRateId: tax, taxRate: '8.0000', orderDescription: 'Own text', subtotal: '180', taxAmount: '14' });
+    });
+
+    it('keeps one currency per PO, a PO-own exchange rate, fixed supplier and snapshot header catalogs', async () => {
+      const [{ id: usd }] = await ds.query("INSERT INTO currencies (code, name, exchange_rate, decimal_places) VALUES ('EUR', 'Euro', 25000, 2) RETURNING id");
+      const vndLine = (await donePrLine(3)).line;
+      const usdLine = (await donePrLine(3, { currencyId: usd })).line;
+      const usdLine2 = (await donePrLine(3, { currencyId: usd, exchangeRateSource: 'MANUAL', exchangeRate: '26000' })).line;
+      expect((await createPo([{ sourceLineId: vndLine, quantity: 1 }, { sourceLineId: usdLine, quantity: 1 }]).expect(422)).body.code).toBe('PO_CURRENCY_MISMATCH');
+      expect((await createPo([{ sourceLineId: vndLine, quantity: 1 }], { exchangeRateSource: 'MANUAL', exchangeRate: '2' }).expect(422)).body.code)
+        .toBe('PO_INVALID_EXCHANGE_RATE');
+      const [{ id: term }] = await ds.query("INSERT INTO payment_terms (code, name) VALUES ('NET30', 'Net 30') RETURNING id");
+      const [{ id: place }] = await ds.query("INSERT INTO delivery_locations (code, name) VALUES ('SITE', 'Site A') RETURNING id");
+      // Different PR rates, same currency: allowed; the PO takes its own rate.
+      const id = (await createPo([{ sourceLineId: usdLine, quantity: 1 }, { sourceLineId: usdLine2, quantity: 1 }], {
+        exchangeRateSource: 'MANUAL', exchangeRate: '25500.5', paymentTermId: term, deliveryLocationId: place, orderDate: '2026-12-01',
+        expectedDeliveryDate: '2026-12-20', supplierContractNumber: ' HD-01 ', description: 'Urgent',
+      }).expect(201)).body.id;
+      await ds.query("UPDATE payment_terms SET name = 'Renamed' WHERE id = $1", [term]);
+      let po = await detail(id);
+      expect(po).toMatchObject({ currencyCode: 'EUR', exchangeRate: '25500.5', exchangeRateSource: 'MANUAL', paymentTermName: 'Net 30',
+        deliveryLocationName: 'Site A', orderDate: '2026-12-01', expectedDeliveryDate: '2026-12-20', supplierContractNumber: 'HD-01', description: 'Urgent' });
+      const lines = po.lines.map((l: { id: number }) => ({ id: l.id, quantity: 1 }));
+      const other = (await post(admin, '/suppliers', { code: 'S-PO2', name: 'Other' }).expect(201)).body.id;
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version, supplierId: other, lines }).expect(409)).body.code).toBe('PO_SUPPLIER_READONLY');
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [...lines, { sourceLineId: vndLine, quantity: 1 }] })
+        .expect(422)).body.code).toBe('PO_CURRENCY_MISMATCH');
+      await ds.query('UPDATE payment_terms SET is_active = false WHERE id = $1', [term]);
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines, paymentTermId: term, exchangeRateSource: 'CATALOG', deliveryLocationId: null }).expect(204);
+      po = await detail(id);
+      expect(po).toMatchObject({ paymentTermName: 'Net 30', exchangeRateSource: 'CATALOG', exchangeRate: '25000', deliveryLocationId: null, deliveryLocationName: null });
+      await post(admin, '/purchase-orders', { supplierId, lines: [{ sourceLineId: vndLine, quantity: 1 }], ownerOrgUnitId: 999999 }).expect(422);
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [] }).expect(400);
+    });
+
+    it('serializes concurrent allocation of the same PR line', async () => {
+      const { line } = await donePrLine(10);
+      const results = await Promise.all([1, 2, 3].map(() => createPo([{ sourceLineId: line, quantity: 4 }])));
+      expect(results.map(r => r.status).sort()).toEqual([201, 201, 422]);
+      expect(Number(await remaining(line))).toBe(2);
+    });
   });
 });

@@ -313,7 +313,7 @@ export class ProcurementService {
    */
   private async writePrLines(m: EntityManager, id: number, lines: PrLineInput[]) {
     const field: Record<string, string> = {
-      PR_SUPPLIER_NOT_LINKED: 'supplierId', SUPPLIER_NOT_FOUND: 'supplierId', BRAND_NOT_FOUND: 'brandId',
+      SUPPLIER_NOT_FOUND: 'supplierId', BRAND_NOT_FOUND: 'brandId',
       UOM_NOT_FOUND: 'unitOfMeasureId', TAX_RATE_NOT_FOUND: 'taxRateId', PR_INVALID_TAX_RATE: 'taxRateId',
     };
     for (const [index, line] of lines.entries()) {
@@ -357,13 +357,13 @@ export class ProcurementService {
 
     const brandId = productId !== null ? item.brand_id : l.brandId === undefined ? item.brand_id ?? null : l.brandId;
     const uomId = productId !== null ? item.unit_of_measure_id : l.unitOfMeasureId === undefined ? item.unit_of_measure_id ?? null : l.unitOfMeasureId;
-    const supplierId = l.supplierId === undefined ? (sameSource && brandId === existing.brand_id ? existing.supplier_id : null) : l.supplierId;
+    const supplierId = l.supplierId === undefined ? (sameSource ? existing.supplier_id : null) : l.supplierId;
     const taxId = l.taxRateId === undefined ? existing?.tax_rate_id ?? null : l.taxRateId;
     const sameBrand = sameSource && brandId === existing.brand_id;
-    const sameSupplier = sameBrand && supplierId === existing.supplier_id;
+    const sameSupplier = sameSource && supplierId === existing.supplier_id;
 
     if (productId === null && brandId !== null && !sameBrand) await CatalogFacade.assertActive(m, 'brand', brandId);
-    if (supplierId !== null && !sameSupplier) await CatalogFacade.assertBrandSupplier(m, brandId, supplierId);
+    if (supplierId !== null && !sameSupplier) await CatalogFacade.assertActive(m, 'supplier', supplierId);
     if (productId === null && uomId !== null && !(sameSource && uomId === existing.unit_of_measure_id)) {
       await CatalogFacade.assertActive(m, 'uom', uomId);
     }
@@ -939,18 +939,18 @@ export class ProcurementService {
     });
   }
 
-  listPrEditSuppliers(user: CurrentUser, id: number, brandId: number) {
+  listPrEditSuppliers(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       if (!(await this.readPr(m, user, id)).canEdit) throw new ForbiddenException();
-      return CatalogFacade.activeBrandSuppliers(m, brandId);
+      return CatalogFacade.activeSuppliers(m);
     });
   }
 
-  async listPrSuppliers(user: CurrentUser, contractId: number, brandId: number, requestedRoute?: prWorkflow.PrRoute) {
+  async listPrSuppliers(user: CurrentUser, contractId: number, requestedRoute?: prWorkflow.PrRoute) {
     return readSnapshot(this.ds, async m => {
       await SalesContractFacade.assertReadable(m, await loadDataScope(m, user.id), contractId);
       await prWorkflow.creatorRoute(m, user, contractId, requestedRoute, false);
-      return CatalogFacade.activeBrandSuppliers(m, brandId);
+      return CatalogFacade.activeSuppliers(m);
     });
   }
 
@@ -1076,18 +1076,18 @@ export class ProcurementService {
   }
 
   /**
-   * Chỉ định NCC (spec §2): active supplier compatible with the brand of every chosen line; shared by Purchasing, never
+   * Chỉ định NCC (spec §2, PO3 refinement): any active supplier, brand-independent, across supplier groups; shared by Purchasing, never
    * written to the PR or saved POs. Lines must still be open needs (DONE PR).
    */
   assignNeedSupplier(user: CurrentUser, lineIds: number[], supplierId: number) {
     const ids = [...new Set(lineIds)].sort((a, b) => a - b);
     return this.ds.transaction(async m => {
-      const lines: { id: number; brandId: number | null; status: string }[] = await m.query(
-        `SELECT l.id, l.brand_id AS "brandId", d.approval_status AS status FROM purchase_requisition_lines l
+      const lines: { id: number; status: string }[] = await m.query(
+        `SELECT l.id, d.approval_status AS status FROM purchase_requisition_lines l
            JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id WHERE l.id = ANY($1) ORDER BY l.id FOR SHARE OF l`, [ids]);
       if (lines.length !== ids.length) throw new NotFoundException();
       if (lines.some(line => line.status !== 'DONE')) throw new BusinessError('PR_SOURCE_NOT_DONE', 'A selected line is not on a DONE PR');
-      for (const brandId of new Set(lines.map(line => line.brandId))) await CatalogFacade.assertBrandSupplier(m, brandId, supplierId);
+      await CatalogFacade.assertActive(m, 'supplier', supplierId);
       await m.query(`INSERT INTO purchase_need_suppliers (purchase_requisition_line_id, supplier_id, assigned_by)
           SELECT unnest($1::int[]), $2, $3
           ON CONFLICT (purchase_requisition_line_id) DO UPDATE SET supplier_id = EXCLUDED.supplier_id,

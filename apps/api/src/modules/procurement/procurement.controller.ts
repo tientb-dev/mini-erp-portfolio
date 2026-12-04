@@ -305,15 +305,14 @@ export class ProcurementController {
   @Get('purchase-requisitions/catalog/suppliers')
   @RequirePermissions('PR.CREATE')
   prSuppliers(@Req() req: AuthedRequest, @Query('salesContractId', ParseIntPipe) contractId: number,
-    @Query('brandId', ParseIntPipe) brandId: number,
     @Query('route', new ParseEnumPipe({ SALES: 'SALES', PM: 'PM' }, { optional: true })) route?: PrRoute) {
-    return this.svc.listPrSuppliers(req.user, contractId, brandId, route);
+    return this.svc.listPrSuppliers(req.user, contractId, route);
   }
 
   @Get('purchase-requisitions/:id/catalog/suppliers')
   @RequirePermissions('PR.CREATE')
-  prEditSuppliers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('brandId', ParseIntPipe) brandId: number) {
-    return this.svc.listPrEditSuppliers(req.user, id, brandId);
+  prEditSuppliers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.svc.listPrEditSuppliers(req.user, id);
   }
 
   @Get('purchase-orders')

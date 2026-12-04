@@ -29,7 +29,7 @@ export function AddPoItemsDialog({ supplierId, currencyId, excluded, onClose, on
     for (const item of items) { if (checked) next.set(item.id, item); else next.delete(item.id); }
     return next;
   });
-  return <FormDialog title={t('needs.addItems')} width={1100} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
+  return <FormDialog title={t('needs.addItems')} width={1100} height="min(760px, calc(100dvh - 16px))" submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
     canSubmit={selected.length > 0 && !needs.isFetching} pending={false} error={needs.error}
     footerAside={t('needs.selected', { count: selected.length })} onClose={onClose} onSubmit={() => onConfirm(selected)}>
     <Stack spacing={1}>
@@ -37,7 +37,7 @@ export function AddPoItemsDialog({ supplierId, currencyId, excluded, onClose, on
         <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search}
           onChange={value => { setSearch(value); setPage(model => ({ ...model, page: 0 })); }} sx={{ flex: '1 1 240px' }} />
       </FilterToolbar>
-      <DataTable rows={rows} loading={needs.isFetching} maxHeight="min(52dvh, 480px)" paginationModel={page} onPaginationModelChange={setPage}
+      <DataTable rows={rows} loading={needs.isFetching} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
         emptyHint={t('po.noLines')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
         columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, needs.isFetching),
           ...needColumns(t, i18n.language)]} />

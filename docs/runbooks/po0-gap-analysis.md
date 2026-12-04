@@ -152,11 +152,13 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 
 | Hạng mục | Kết quả |
 |---|---|
-| PR không NCC | Bỏ bắt buộc NCC khi gửi duyệt (backend `assertPrReady`, form PR). Có NCC thì vẫn kiểm tra tương thích NCC–hãng |
+| PR không NCC | Bỏ bắt buộc NCC khi gửi duyệt (backend `assertPrReady`, form PR). NCC trên PR là đề xuất, chọn được mọi NCC hoạt động (Q-PO3-1) |
+| Bỏ Hãng – NCC (refinement) | Migration `DropBrandSuppliers1734998400000` xóa bảng `brand_suppliers` (down tạo lại bảng rỗng). Bỏ API `GET/PUT /brands/:id/suppliers`, `supplierIds` khi tạo/sửa hãng, `brandId` ở `/purchase-requisitions[/:id]/catalog/suppliers`, mã lỗi `PR_SUPPLIER_NOT_LINKED`, khối *NCC liên kết* trong Master Data Hãng, seed liên kết. Chứng từ giữ `brand_id/brand_name`, `supplier_id/supplier_name` riêng nên không mất dữ liệu |
 | Nguồn | `GET /purchase-needs` (`PO.CREATE`): dòng PR `DONE` có SL còn được đặt > 0 (công thức PO2), mã chính và mã tạm; toàn công ty, không theo Data Scope PR. Chỉ trả dữ liệu mua hàng; `prId` (link) chỉ có khi người dùng đọc được PR; không trả HĐ/khách hàng. Sắp xếp theo thời điểm `RECEIVE` gần nhất, rồi PR, rồi dòng |
-| Chỉ định NCC | Bảng `purchase_need_suppliers` (khóa ID dòng PR). `POST /purchase-needs/supplier`: NCC hoạt động, tương thích hãng của mọi dòng chọn, PR còn `DONE`. Không sửa PR gốc, PO đã lưu. Không thêm permission |
+| Chỉ định NCC | Bảng `purchase_need_suppliers` (khóa ID dòng PR). `POST /purchase-needs/supplier`: NCC hoạt động, mọi dòng chọn xuyên nhóm/hãng/tiền tệ, PR còn `DONE`. Không sửa PR gốc, PO đã lưu. Không thêm permission |
 | Tạo PO | Dòng mới của PO phải thuộc NCC hiệu lực (chỉ định ?? PR) bằng NCC của PO → `PO_SUPPLIER_MISMATCH`. Bỏ yêu cầu đọc được PR khi tạo/sửa PO (`lockSourceLines`); GIR vẫn dùng `lockReadableLines` |
 | UI | `/purchase-needs` (nhóm NCC, *Chưa xác định NCC* đầu, mở/thu gọn, chọn dòng/nhóm/xuyên nhóm, lọc NCC/tiền tệ/tìm kiếm, bỏ chọn dòng bị lọc ẩn, Tạo PO theo nhóm, báo lỗi khác tiền tệ). `/purchase-orders/new`: trang Tạo PO (SL mặc định = SL còn, chặn vượt, Thêm hàng). Popup *Thêm hàng* cùng NCC + tiền tệ, loại dòng đã có. Nút PO List mở trang mới; popup tạo cũ chỉ còn dùng để sửa PO tới PO6 |
+| UI refinement | Common `SupplierPicker` chỉ còn chế độ chọn một (radio). Chỉ định NCC: picker → Confirm (560px) → Action Result, thất bại giữ lựa chọn. Toolbar căn phải (icon mở/thu gọn + *Chỉ định NCC* outlined); *Tạo PO* contained. Bỏ checkbox header grid. Common Back về PO List, menu PO active. Popup *Thêm hàng* cao gần toàn màn hình. Sửa PO đã lưu không kiểm tra lại NCC dòng cũ (đã có từ PO3, thêm test) |
 
 ## 6. Ảnh hưởng chuỗi chứng từ
 
@@ -185,7 +187,8 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | # | Quyết định |
 |---|---|
 | Q-PO1-1 | Dòng PR xuất hiện nhiều lần trong ĐNXK nếu khác mã thực tế; không trùng (dòng PR, mã); hạn mức chung theo dòng PR; tồn theo mã và lô thực tế; không đổi mã tại ĐNXK. Cập nhật CT10, làm ở PO5 |
-| Q-PO1-2 | Bỏ bắt buộc NCC khi gửi duyệt PR; có NCC thì giữ kiểm tra tương thích NCC–hãng; chỉ định NCC tại Danh sách hàng cần mua cũng kiểm tra. Làm ở PO3 |
+| Q-PO1-2 | Bỏ bắt buộc NCC khi gửi duyệt PR. Làm ở PO3. Kiểm tra NCC–hãng đã bỏ theo Q-PO3-1 |
+| Q-PO3-1 | Bỏ quan hệ Hãng – NCC (schema, API, UI, validation, lọc, gợi ý). Purchasing toàn quyền chỉ định NCC, không lý do, không thêm permission |
 | Q-PO1-3 | Không thêm `PO.VIEW_ALL`; role lập ĐNNK được cấu hình `PO.VIEW` ALL; không tự cấp theo `GRR.CREATE`; không hardcode phòng ban/role. Seed giữ WAREHOUSE_MANAGER `PO.VIEW` ALL vì role này đang giữ `GRR.CREATE` (giữ nguyên hành vi trước PO1); phân công ĐNNK rà soát ở giai đoạn nhập kho |
 
 ## 9. Kế hoạch triển khai

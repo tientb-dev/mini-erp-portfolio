@@ -36,7 +36,8 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
   setColumnWidthAccount(me.data?.id); // list column widths are kept per account (AO3.2 F24/F29)
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const active = pageOf(pathname.split('/')[1]);
+  const page = pageOf(pathname.split('/')[1]);
+  const active = page === 'purchaseNeeds' ? 'purchaseOrders' : page; // PO3: Hàng cần mua lives under the PO menu
   const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
     || (k === 'workflowConfiguration' && me.data?.permissions.includes('PR.CONFIGURE')));
   const [mobileOpen, setMobileOpen] = useState(false);

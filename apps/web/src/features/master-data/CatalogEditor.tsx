@@ -1,11 +1,10 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconButton, MenuItem, Paper, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
-import LinkOff from '@mui/icons-material/LinkOff';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { api, ApiError } from '../../services/api-client';
-import { DetailPageLayout, ErrorAlert, FormDialog, GridText, PageBreadcrumbs, ScrollTable } from '../../shared/components';
+import { DetailPageLayout, FormDialog, PageBreadcrumbs } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
@@ -13,7 +12,6 @@ import { trimDecimal } from '../../shared/utils/format';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { StatusChip } from '../../shared/components/StatusChip';
-import { SupplierPicker } from './SupplierPicker';
 import { Catalog, displayDecimal, Entry, entryCode, FieldKey, label, statusLabel } from './catalogs';
 
 type Options = { data?: Entry[]; error: Error | null };
@@ -34,25 +32,17 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   // FE-VALIDATION-001 / AO3.2 F08: a field shows its error after it was left (blur) or after Save, then follows each change.
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
-  const [picker, setPicker] = useState(false);
-  const [changedSuppliers, setChangedSuppliers] = useState<Entry[]>();
   const formId = useId();
   const allowNavigation = useRef(false);
   const path = `/${catalog.path}${entry ? `/${entry.id}` : ''}`;
   const canEdit = permissions.includes(catalog.update);
-  const showSupplierLinks = catalog.key === 'brands';
-  const canViewSuppliers = showSupplierLinks && permissions.includes('SUPPLIER.VIEW');
-  const linked = useQuery({ queryKey: [path + '/suppliers'], queryFn: () => api<Entry[]>(path + '/suppliers'), enabled: canViewSuppliers && Boolean(entry) });
-  const linkedIds = linked.data?.map(item => item.id) ?? [];
-  const shownSuppliers = changedSuppliers ?? linked.data ?? [];
   const initial = (field: FieldKey) => {
     const value = copySource && (field === 'code' || field === 'partNumber') ? undefined : (entry ?? copySource)?.[field];
     if (typeof value === 'string' && (field === 'exchangeRate' || field === 'rate')) return trimDecimal(value);
     return value === undefined || value === null ? defaults[field] ?? '' : String(value);
   };
   const value = (field: FieldKey) => fields[field] ?? initial(field);
-  const dirty = editing && (catalog.fields.some(field => value(field) !== initial(field)) ||
-    (changedSuppliers !== undefined && changedSuppliers.map(item => item.id).sort().join() !== [...linkedIds].sort().join()));
+  const dirty = editing && (catalog.fields.some(field => value(field) !== initial(field)));
   const vnd = catalog.key === 'currencies' && value('code') === 'VND';
   const resultFor = (action: string, success: boolean, error?: unknown): ActionResult => ({
     ...(success ? { success: true as const } : { success: false as const, error }),
@@ -71,13 +61,10 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
         const raw = value(field).trim();
         return [field, field === 'exchangeRate' && vnd ? '1' : booleans.has(field) ? raw === 'true' : integers.has(field) ? Number(raw) : raw];
       }));
-      return api(path, { method: entry ? 'PATCH' : 'POST', body: JSON.stringify({
-        ...body, ...(changedSuppliers && { supplierIds: changedSuppliers.map(item => item.id) }),
-      }) });
+      return api(path, { method: entry ? 'PATCH' : 'POST', body: JSON.stringify(body) });
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: [catalog.key === 'unitsOfMeasure' ? 'uoms' : catalog.path] });
-      if (showSupplierLinks) await qc.invalidateQueries({ queryKey: [path + '/suppliers'] });
       const result = resultFor(saveAction, true);
       if (entry && !initiallyEditing) { resetEditor(); report(result); }
       else { allowNavigation.current = true; close(result); }
@@ -96,8 +83,6 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
     setFields({});
     setTouched({});
     setSubmitted(false);
-    setPicker(false);
-    setChangedSuppliers(undefined);
     setDiscard(false);
     save.reset();
   };
@@ -159,33 +144,6 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
       </DocumentFormCell>
     );
   };
-  const canLink = editing && canViewSuppliers;
-  const supplierTable = showSupplierLinks && (
-    <Stack spacing={1.5}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="h2">{t('master.linkedSuppliers')}</Typography>
-        {canLink && <ActionButton action="add" onClick={() => setPicker(true)}
-          disabled={pending || Boolean(entry && !linked.isSuccess)}>{t('master.addSupplier')}</ActionButton>}
-      </Stack>
-      <ErrorAlert error={linked.error} />
-      <ScrollTable label={t('master.linkedSuppliers')} columnWidths={[60, 140, 235, ...(canLink ? [96] : [])]} maxHeight="330px">
-        <TableHead><TableRow><TableCell>{t('prPhase.row')}</TableCell><TableCell>{t('master.supplierCode')}</TableCell>
-          <TableCell>{t('master.supplierName')}</TableCell>
-          {canLink && <TableCell align="right" data-grid-actions>{t('common.actions')}</TableCell>}
-        </TableRow></TableHead>
-        <TableBody>{shownSuppliers.map((item, index) => <TableRow key={item.id}>
-          <TableCell>{index + 1}</TableCell>
-          <TableCell><GridText value={item.code ?? ''} /></TableCell>
-          <TableCell><GridText value={item.name} /></TableCell>
-          {canLink && <TableCell align="right" data-grid-actions><Tooltip title={t('master.unlinkSupplier')}>
-            <IconButton aria-label={t('master.unlinkSupplier') + ' ' + item.code} color="error" size="small" disabled={pending}
-              onClick={() => setChangedSuppliers(shownSuppliers.filter(supplier => supplier.id !== item.id))}><LinkOff fontSize="small" /></IconButton>
-          </Tooltip></TableCell>}
-        </TableRow>)}</TableBody>
-      </ScrollTable>
-      <Typography variant="body2">{t('master.supplierCount', { count: shownSuppliers.length })}</Typography>
-    </Stack>
-  );
   const fieldsContent = <DocumentFormGrid>
     {catalog.fields.map(field => renderField(field, field === 'description' ? 12 : field === 'name' ? 8 : 4))}
     <DocumentFormCell span={4}>
@@ -230,11 +188,8 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1.5}><Typography variant="h2">{t('master.general')}</Typography>{fieldsContent}</Stack>
         </Paper>
-        {supplierTable && <Paper variant="outlined" sx={{ p: 2 }}>{supplierTable}</Paper>}
       </Stack>
     </DetailPageLayout>
-    {picker && <SupplierPicker excluded={shownSuppliers.map(item => item.id)} onClose={() => setPicker(false)}
-      onConfirm={items => { setChangedSuppliers([...shownSuppliers, ...items]); setPicker(false); }} />}
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={cancel} />}
     {guard}
   </>;

@@ -37,16 +37,8 @@ export class CatalogFacade {
     if (!record.valid) throw new BusinessError('PR_INVALID_TAX_RATE', 'Choose a tax rate with up to two decimal places');
   }
 
-  static activeBrandSuppliers(m: EntityManager, brandId: number) {
-    return m.query(`SELECT s.id, s.code, s.name FROM suppliers s
-      JOIN brand_suppliers bs ON bs.supplier_id = s.id WHERE bs.brand_id = $1 AND s.is_active ORDER BY s.code`, [brandId]);
-  }
-
-  static async assertBrandSupplier(m: EntityManager, brandId: number | null, supplierId: number) {
-    await m.query('SELECT id FROM brands WHERE id = $1 FOR SHARE', [brandId]);
-    await this.assertActive(m, 'supplier', supplierId);
-    const [link] = await m.query('SELECT 1 FROM brand_suppliers WHERE brand_id = $1 AND supplier_id = $2 FOR SHARE', [brandId, supplierId]);
-    if (!link) throw new BusinessError('PR_SUPPLIER_NOT_LINKED', 'Choose a supplier linked to the selected brand');
+  static activeSuppliers(m: EntityManager) {
+    return m.query('SELECT id, code, name FROM suppliers WHERE is_active ORDER BY code');
   }
 
   static async assertActive(m: EntityManager, kind: keyof typeof selectionTables, id: number) {

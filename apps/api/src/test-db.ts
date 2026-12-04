@@ -41,8 +41,7 @@ export async function buildTemplate() {
     await applyTestFixture(ds);
     await ds.query(`INSERT INTO brands (code, name) VALUES ('TEST', 'Test brand');
       INSERT INTO suppliers (id, code, name) VALUES (900001, 'PR-TEST', 'PR fixture supplier');
-      INSERT INTO tax_rates (id, code, name, rate) VALUES (900001, 'PR-TEST', 'Zero tax fixture', 0);
-      INSERT INTO brand_suppliers (brand_id, supplier_id) SELECT id, 900001 FROM brands WHERE code = 'TEST'`);
+      INSERT INTO tax_rates (id, code, name, rate) VALUES (900001, 'PR-TEST', 'Zero tax fixture', 0)`);
   } finally { await ds.destroy(); }
   await onServer(`CREATE DATABASE ${TEMPLATE} TEMPLATE ${TEST_DATABASE}`);
 }

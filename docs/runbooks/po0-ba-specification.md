@@ -21,7 +21,7 @@
 
 **Điều hướng:** nút *Tạo PO* tại PO List → màn hình Danh sách hàng cần mua.
 
-**Nguồn:** dòng PR của PR `DONE`, SL còn được đặt > 0. PR được gửi duyệt và hoàn tất khi dòng chưa có NCC; nếu có NCC thì vẫn kiểm tra tương thích NCC–hãng. Chỉ định NCC tại màn hình này cũng kiểm tra tương thích NCC–hãng.
+**Nguồn:** dòng PR của PR `DONE`, SL còn được đặt > 0. PR được gửi duyệt và hoàn tất khi dòng chưa có NCC. NCC trên PR chỉ là đề xuất. Hãng và NCC là hai danh mục độc lập, không có quan hệ Hãng – NCC (Q-PO3-1): không kiểm tra, lọc hay gợi ý NCC theo hãng ở PR, Chỉ định NCC hoặc PO.
 
 **Quyền:** `PO.CREATE` thấy **toàn bộ** nhu cầu mua, không phụ thuộc Data Scope PR. Không mặc nhiên mở chi tiết PR/HĐ nguồn: mã PR chỉ là liên kết khi người dùng đọc được PR.
 
@@ -33,11 +33,17 @@
 - Thu gọn/mở rộng nhóm. Tìm kiếm, lọc NCC, lọc tiền tệ, làm mới.
 - Không sửa số lượng trên màn hình này.
 
-**Chọn dòng:** chọn nhiều dòng, chọn tất cả trong nhóm, chọn xuyên nhóm. *Chọn tất cả* chỉ lấy dòng thỏa bộ lọc. Đổi bộ lọc → bỏ chọn dòng không còn hiển thị. Nút hiển thị số dòng được chọn.
+**Chọn dòng:** chọn nhiều dòng, chọn tất cả trong nhóm (checkbox duy nhất tại tiêu đề nhóm, không có checkbox header grid), chọn xuyên nhóm. *Chọn tất cả* chỉ lấy dòng thỏa bộ lọc. Đổi bộ lọc → bỏ chọn dòng không còn hiển thị. Nút hiển thị số dòng được chọn.
 
 **Chỉ định NCC** (`PO.CREATE`):
-- Áp dụng cho toàn bộ dòng được chọn. Common Picker → Confirm Dialog → lưu.
-- Được chỉ định lại, kể cả khi PR đã có NCC.
+- Áp dụng cho toàn bộ dòng được chọn, xuyên nhóm, không giới hạn hãng hoặc tiền tệ. Mọi NCC đang hoạt động.
+- Common Supplier Picker chế độ chọn một (radio, không chọn tất cả, không số lượng) → đóng picker → Common Confirm Dialog kích thước thường (NCC đích, số dòng) → gọi API một lần → Common Action Result. Không mở chồng popup.
+- Thành công: cập nhật danh sách, dòng chuyển nhóm, xóa lựa chọn. Thất bại: báo nguyên nhân theo ngôn ngữ hiện tại, giữ lựa chọn.
+- Purchasing toàn quyền chỉ định lại, kể cả khi PR đã có NCC; không yêu cầu lý do, không cần người tạo PR xác nhận, không thêm permission. Không ảnh hưởng PR gốc và PO đã lưu.
+- Toolbar căn phải: Mở rộng tất cả, Thu gọn tất cả (Common Icon Button + tooltip), *Chỉ định NCC* (Secondary outlined). *Tạo PO* tại từng nhóm NCC: Primary contained, căn phải, disable khi nhóm chưa chọn dòng, không có ở nhóm *Chưa xác định NCC*.
+- Màn hình có Common Back về PO List, giữ menu PO active. Popup *Thêm hàng* gần toàn màn hình như Common Product Picker.
+
+**Ràng buộc NCC trên PO:** khi tạo PO hoặc thêm dòng mới, dòng phải thuộc nhóm NCC hiện tại bằng NCC của PO. Dòng đã lưu trên PO không bị kiểm tra lại khi NCC nguồn đổi. Một PO một NCC, một tiền tệ.
 - Dùng chung cho mọi Purchasing. Không cập nhật PR gốc và PO đã lưu.
 
 **Tạo PO:**
@@ -193,5 +199,6 @@ Cột: Mã PO · NCC · Số hợp đồng NCC · Người đặt hàng · Ngày
 | # | Quyết định |
 |---|---|
 | Q-PO1-1 | Nhiều mã thực tế trên một dòng PR trong ĐNXK: duy nhất theo (dòng PR, mã); hạn mức chung theo dòng PR; tồn theo mã + lô; không đổi mã tại ĐNXK; cập nhật CT10 ở PO5 |
-| Q-PO1-2 | Bỏ bắt buộc NCC khi gửi duyệt PR; giữ kiểm tra NCC–hãng khi có chọn, cả khi chỉ định NCC; làm ở PO3 |
+| Q-PO1-2 | Bỏ bắt buộc NCC khi gửi duyệt PR; làm ở PO3. Phần kiểm tra NCC–hãng được thay bởi Q-PO3-1 |
+| Q-PO3-1 | (PO3 refinement) Bỏ hoàn toàn quan hệ Hãng – NCC trong Master Data; Hãng và NCC độc lập; mọi NCC đang hoạt động được chọn ở PR và Chỉ định NCC |
 | Q-PO1-3 | Không `PO.VIEW_ALL`; cấu hình `PO.VIEW` ALL cho role lập ĐNNK; không tự cấp theo `GRR.CREATE`; không hardcode |

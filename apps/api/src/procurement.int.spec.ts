@@ -199,10 +199,11 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { sc, lineId } = await activeContract();
     const other = await activeContract();
     const path = '/purchase-requisitions';
-    const supplierPicker = `${path}/catalog/suppliers?brandId=1&salesContractId=`;
-    expect((await get(admin, supplierPicker + sc).expect(200)).body).toEqual([
-      { id: 900001, code: 'PR-TEST', name: 'PR fixture supplier' },
-    ]);
+    // PO3 refinement: every active supplier, whatever the brand.
+    const supplierPicker = `${path}/catalog/suppliers?salesContractId=`;
+    expect((await get(admin, supplierPicker + sc).expect(200)).body).toEqual(expect.arrayContaining([
+      { id: 900001, code: 'PR-TEST', name: 'PR fixture supplier' }, expect.objectContaining({ id: supplierId }),
+    ]));
     await get(admin, supplierPicker + 999999).expect(404);
     const main = { salesContractLineId: lineId, productId, quantity: 1 };
     const create = (overrides: object = {}) => post(admin, path, { salesContractId: sc, lines: [main], ...overrides });
@@ -211,7 +212,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await post(admin, `${path}/save-new`, { category, requestKey: randomUUID(), submit: true, lines: [main] }).expect(400);
     }
     expect((await create({ lines: [{ ...main, salesContractLineId: other.lineId }] }).expect(422)).body.code).toBe('SALES_CONTRACT_LINE_MISMATCH');
-    expect((await create({ lines: [{ ...main, supplierId }] }).expect(422)).body.code).toBe('PR_SUPPLIER_NOT_LINKED');
+    const anySupplier = (await create({ lines: [{ ...main, supplierId }] }).expect(201)).body.id; // no brand link required
+    expect((await get(admin, `${path}/${anySupplier}`).expect(200)).body.lines[0]).toMatchObject({ supplierId });
     expect((await create({ exchangeRateSource: 'MANUAL', exchangeRate: '2' }).expect(422)).body.code).toBe('PR_INVALID_EXCHANGE_RATE');
     expect((await create({ exchangeRateSource: 'MANUAL', exchangeRate: '1.000000001' }).expect(422)).body.code).toBe('PR_INVALID_EXCHANGE_RATE');
     expect((await create({ lines: [{ ...main, unitPrice: '-1' }] }).expect(422)).body.code).toBe('PR_INVALID_UNIT_PRICE');
@@ -1104,14 +1106,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
       expect((await createPo([{ sourceLineId: line, quantity: 1 }]).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
     });
 
-    it('PO3: assigns an active brand-compatible supplier to needs, shared and without touching the PR or saved POs', async () => {
+    it('PO3: assigns any active supplier to needs across groups, shared and without touching the PR or saved POs', async () => {
       const a = await donePrLine(5);
       const b = await donePrLine(5);
       const saved = (await createPo([{ sourceLineId: a.line, quantity: 1 }]).expect(201)).body.id;
       const assign = (lineIds: number[], supplierId: number) => post(admin, '/purchase-needs/supplier', { lineIds, supplierId });
       const unlinked = (await post(admin, '/suppliers', { code: 'S-PO3', name: 'Unlinked' }).expect(201)).body.id;
-      expect((await assign([a.line, b.line], unlinked).expect(422)).body.code).toBe('PR_SUPPLIER_NOT_LINKED');
-      await ds.query('INSERT INTO brand_suppliers (brand_id, supplier_id) SELECT brand_id, $1 FROM purchase_requisition_lines WHERE id = $2', [unlinked, a.line]);
       await ds.query('UPDATE suppliers SET is_active = false WHERE id = $1', [unlinked]);
       expect((await assign([a.line], unlinked).expect(422)).body.code).toBe('SUPPLIER_NOT_FOUND');
       await ds.query('UPDATE suppliers SET is_active = true WHERE id = $1', [unlinked]);
@@ -1124,6 +1124,22 @@ describe('Sales contracts and procurement documents (integration)', () => {
       expect((await createPo([{ sourceLineId: b.line, quantity: 1 }]).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
       await post(admin, '/purchase-orders', { supplierId: unlinked, lines: [{ sourceLineId: b.line, quantity: 5 }] }).expect(201);
       await assign([b.line], prFixturePrice.supplierId).expect(204); // reassignment allowed, even back to the PR supplier
+    });
+
+    it('PO3: a saved PO stays editable after its source line is reassigned; only added lines follow the current group', async () => {
+      const a = await donePrLine(5);
+      const id = (await createPo([{ sourceLineId: a.line, quantity: 2 }]).expect(201)).body.id;
+      const other = (await post(admin, '/suppliers', { code: 'S-PO3-R', name: 'Reassigned' }).expect(201)).body.id;
+      await post(admin, '/purchase-needs/supplier', { lineIds: [a.line], supplierId: other }).expect(204);
+      let po = await detail(id);
+      expect(po).toMatchObject({ supplierId: prFixturePrice.supplierId });
+      await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 3 }] }).expect(204);
+      po = await detail(id);
+      expect(po.lines[0]).toMatchObject({ quantity: '3.000' });
+      const b = await donePrLine(5);
+      await post(admin, '/purchase-needs/supplier', { lineIds: [b.line], supplierId: other }).expect(204);
+      expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version,
+        lines: [{ id: po.lines[0].id, quantity: 3 }, { sourceLineId: b.line, quantity: 1 }] }).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
     });
 
     it('PO3: purchase needs and supplier assignment require PO.CREATE', async () => {

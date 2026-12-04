@@ -46,7 +46,6 @@ async function main() {
     await ds.query(`INSERT INTO suppliers (code, name) VALUES ('NCC-DEMO', 'Nhà cung cấp Demo') ON CONFLICT (code) DO NOTHING`);
     const customer = (await one(`SELECT id FROM customers WHERE code = 'KH-DEMO'`, [])).id;
     const supplier = (await one(`SELECT id FROM suppliers WHERE code = 'NCC-DEMO'`, [])).id;
-    await ds.query(`INSERT INTO brand_suppliers (brand_id, supplier_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [brand, supplier]);
 
     await ds.query(`INSERT INTO tax_rates (code, name, rate) VALUES ('DEMO-ZERO', 'Demo zero tax', 0) ON CONFLICT (code) DO NOTHING`);
     const taxRateId = (await one("SELECT id FROM tax_rates WHERE code = 'DEMO-ZERO'", [])).id;

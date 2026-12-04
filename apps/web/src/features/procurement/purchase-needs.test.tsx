@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -66,11 +66,33 @@ describe('PO3 purchase needs', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'PR-1 PN-1' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'PR-4 PN-4' }));
     fireEvent.click(screen.getByRole('button', { name: 'Chỉ định NCC (2)' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'S9' }));
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận/ }));
+    const picker = await screen.findByRole('dialog');
+    fireEvent.click(await within(picker).findByRole('radio', { name: 'S9' }));
+    expect(within(picker).queryByRole('checkbox')).toBeNull(); // single selection: no select-all, no count
+    fireEvent.click(within(picker).getByRole('button', { name: 'Xác nhận' }));
     expect(await screen.findByText('2 dòng được chọn')).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1); // the picker closed: popups never stack
     fireEvent.click(screen.getByRole('button', { name: 'Chỉ định' }));
     await waitFor(() => expect(posts).toEqual([{ url: '/purchase-needs/supplier', body: { lineIds: [1, 4], supplierId: 9 } }]));
+    expect(await screen.findByText('Đã chỉ định NCC Supplier 9 cho 2 dòng.')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'PR-1 PN-1', hidden: true }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('a failed assignment shows the cause and keeps the selection', async () => {
+    mockApi({ '/purchase-needs': needs, '/suppliers': [{ id: 9, code: 'S9', name: 'Supplier 9', isActive: true }] });
+    const get = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => init?.method === 'POST'
+      ? Promise.resolve(new Response(JSON.stringify({ code: 'SUPPLIER_NOT_FOUND', message: 'x' }), { status: 422, headers: { 'Content-Type': 'application/json' } }))
+      : get(input, init)) as typeof fetch;
+    wrap(<PurchaseNeedsPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'PR-1 PN-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉ định NCC (1)' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'S9' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chỉ định' }));
+    expect(await screen.findByText('Không thể chỉ định NCC Supplier 9.')).toBeTruthy();
+    expect(screen.getByText('Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động.')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'PR-1 PN-1', hidden: true }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('Create PO defaults to the remaining quantity, caps it, adds same-supplier/currency items and saves once', async () => {

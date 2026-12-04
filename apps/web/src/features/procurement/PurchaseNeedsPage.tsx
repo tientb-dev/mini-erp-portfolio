@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api-client';
-import { DataTable, ExpandCollapseAll, FilterToolbar, ImpactConfirmDialog, ListPageLayout } from '../../shared/components';
+import { ActionResultDialog, DataTable, ExpandCollapseAll, FilterToolbar, ImpactConfirmDialog, ListPageLayout } from '../../shared/components';
+import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
 import { SearchInput } from '../../shared/components/SearchInput';
@@ -28,6 +29,7 @@ export function PurchaseNeedsPage() {
   const [collapsed, setCollapsed] = useState(new Set<number>());
   const [picking, setPicking] = useState(false);
   const [target, setTarget] = useState<Entry | null>(null);
+  const [result, setResult] = useState<ActionResult | null>(null);
   const [groupError, setGroupError] = useState<{ key: number; message: string } | null>(null);
   const all = useMemo(() => needs.data ?? [], [needs.data]);
   const keyword = search.trim().toLocaleLowerCase();
@@ -47,9 +49,16 @@ export function PurchaseNeedsPage() {
     for (const row of rows) { if (checked) next.add(row.id); else next.delete(row.id); }
     return next;
   });
+  // One call for every chosen line, whatever its group; the confirm closes before the result so popups never stack.
   const assign = useMutation({
-    mutationFn: (supplierId: number) => api<void>('/purchase-needs/supplier', { method: 'POST', body: JSON.stringify({ lineIds: chosen.map(row => row.id), supplierId }) }),
-    onSuccess: async () => { setTarget(null); setSelected(new Set()); await qc.invalidateQueries({ queryKey: NEEDS_KEY }); },
+    mutationFn: (supplier: Entry) => api<void>('/purchase-needs/supplier', { method: 'POST', body: JSON.stringify({ lineIds: chosen.map(row => row.id), supplierId: supplier.id }) }),
+    onSuccess: async (_, supplier) => {
+      setTarget(null);
+      setResult({ success: true, title: t('needs.assignSuccess', { name: supplier.name, count: chosen.length }) });
+      setSelected(new Set());
+      await qc.invalidateQueries({ queryKey: NEEDS_KEY });
+    },
+    onError: (error, supplier) => { setTarget(null); setResult({ success: false, error, title: t('needs.assignFailure', { name: supplier.name }) }); },
   });
   const createPo = (g: Group) => {
     const rows = g.rows.filter(row => selected.has(row.id));
@@ -61,16 +70,16 @@ export function PurchaseNeedsPage() {
   };
   const columns = needColumns(t, i18n.language);
   return (
-    <ListPageLayout title={t('needs.title')} error={needs.error}
+    <ListPageLayout title={t('needs.title')} error={needs.error} onBack={() => navigate('/purchase-orders')}
       toolbar={<FilterToolbar refreshing={needs.isFetching} onRefresh={() => {
         setSearch(''); setSupplier(''); setCurrency(''); void needs.refetch();
       }}>
-        <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search} onChange={setSearch} sx={{ flex: '1 1 240px' }} />
-        <TextField select label={t('po.supplier')} value={supplier} onChange={event => setSupplier(event.target.value)} sx={{ width: 220 }}>
+        <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search} onChange={setSearch} sx={{ flex: '0 1 360px', minWidth: 240 }} />
+        <TextField select label={t('po.supplier')} value={supplier} onChange={event => setSupplier(event.target.value)} sx={{ width: 260 }}>
           <MenuItem value="">{t('needs.all')}</MenuItem>
           {supplierOptions.map(g => <MenuItem key={g.key} value={String(g.key)}>{g.name}</MenuItem>)}
         </TextField>
-        <TextField select label={t('needs.currency')} value={currency} onChange={event => setCurrency(event.target.value)} sx={{ width: 140 }}>
+        <TextField select label={t('needs.currency')} value={currency} onChange={event => setCurrency(event.target.value)} sx={{ width: 160 }}>
           <MenuItem value="">{t('needs.all')}</MenuItem>
           {currencies.map(code => <MenuItem key={code} value={code}>{code}</MenuItem>)}
         </TextField>
@@ -79,7 +88,7 @@ export function PurchaseNeedsPage() {
         <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
           <ExpandCollapseAll expandLabel={t('needs.expandAll')} collapseLabel={t('needs.collapseAll')} disabled={!groups.length}
             onExpand={() => setCollapsed(new Set())} onCollapse={() => setCollapsed(new Set(groups.map(g => g.key)))} />
-          <ActionButton action="edit" variant="contained" disabled={!chosen.length} onClick={() => setPicking(true)}>
+          <ActionButton action="edit" variant="outlined" disabled={!chosen.length} onClick={() => setPicking(true)}>
             {t('needs.assignSupplier', { count: chosen.length })}
           </ActionButton>
         </Stack>
@@ -98,7 +107,7 @@ export function PurchaseNeedsPage() {
                 slotProps={{ input: { 'aria-label': t('needs.selectGroup', { name: g.name }) } }}
                 onChange={event => change(g.rows, event.target.checked)} />
               <Typography sx={{ fontWeight: 600, flex: 1 }}>{g.name} <Typography component="span" color="text.secondary">({g.rows.length})</Typography></Typography>
-              {g.key !== NO_SUPPLIER && <ActionButton action="add" size="small" variant="outlined" disabled={!count} onClick={() => createPo(g)}>
+              {g.key !== NO_SUPPLIER && <ActionButton action="add" size="small" variant="contained" disabled={!count} onClick={() => createPo(g)}>
                 {t('needs.createPo', { count })}
               </ActionButton>}
             </Stack>
@@ -106,18 +115,20 @@ export function PurchaseNeedsPage() {
             {open && <DataTable rows={g.rows} hideFooter disableColumnSorting
               getRowClassName={({ id }) => selected.has(Number(id)) ? 'common-grid-selected' : ''}
               columns={[
-                pickerSelectionColumn<PurchaseNeed>(row => selected.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`),
+                // The group header checkbox is the only "select all" (PO3 refinement).
+                { ...pickerSelectionColumn<PurchaseNeed>(row => selected.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`), renderHeader: () => null },
                 { field: 'index', headerName: t('needs.index'), width: 60, sortable: false, valueGetter: (_, row) => g.rows.indexOf(row) + 1 },
                 ...columns,
               ]} />}
           </Box>;
         })}
       </Stack>
-      {picking && <SupplierPicker single excluded={[]} onClose={() => setPicking(false)} onConfirm={([entry]) => { setPicking(false); setTarget(entry); }} />}
+      {picking && <SupplierPicker onClose={() => setPicking(false)} onConfirm={entry => { setPicking(false); setTarget(entry); }} />}
       {target && <ImpactConfirmDialog title={t('needs.assignTitle')} target={`${target.code ?? ''} ${target.name}`.trim()}
         summary={[t('needs.assignSummary', { count: chosen.length })]} note={t('needs.assignNote')}
-        submitLabel={t('needs.assignConfirm')} pending={assign.isPending} error={assign.error}
-        onConfirm={() => assign.mutate(target.id)} onClose={() => { assign.reset(); setTarget(null); }} />}
+        submitLabel={t('needs.assignConfirm')} pending={assign.isPending} width={560}
+        onConfirm={() => assign.mutate(target)} onClose={() => setTarget(null)} />}
+      {result && <ActionResultDialog result={result} onClose={() => setResult(null)} />}
     </ListPageLayout>
   );
 }

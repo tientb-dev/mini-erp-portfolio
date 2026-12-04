@@ -200,6 +200,7 @@ class UpdatePoLineDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
 }
 class UpdatePoDto extends PoHeaderDto {
+  @IsOptional() @ValidateNested() @Type(() => PoDossierUpdate) dossier?: PoDossierUpdate;
   @ApiPropertyOptional({ description: 'Read-only after creation; a different value is rejected' }) @IsOptional() @IsInt() supplierId?: number;
   @ApiProperty({ type: [UpdatePoLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => UpdatePoLineDto) lines!: UpdatePoLineDto[];
   @ApiProperty() @IsInt() version!: number;

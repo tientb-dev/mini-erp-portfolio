@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Button, MenuItem, TextField } from '@mui/material';
+import { Autocomplete, Button, MenuItem, TextField } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import { ActionButton } from '../../shared/components/ActionButton';
 import type { GridColDef } from '@mui/x-data-grid';
@@ -65,27 +65,33 @@ export function PoList() {
     { ...text('documentNumber', 'po.number', 154), renderCell: p =>
       <GridText value={p.value} to={`/purchase-orders/${p.id}${params.size ? '?' + params : ''}`} tabIndex={p.tabIndex} /> },
     text('supplierName', 'po.supplier', 165),
-    { ...text('approvalStatus', 'common.status', 165), renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    text('handlerName', 'prPhase.handler', 148),
-    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
+    text('supplierContractNumber', 'po.supplierContractNumber', 120),
+    text('createdByName', 'po.buyer', 140),
+    date('orderDate', 'po.orderDate'),
+    date('expectedDeliveryDate', 'needs.expectedDate'),
     { ...text('total', 'prPhase.total', 140), align: 'right', headerAlign: 'right', renderCell: p =>
       formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) },
     text('currencyCode', 'needs.currency', 88),
-    date('orderDate', 'po.orderDate'),
-    date('expectedDeliveryDate', 'needs.expectedDate'),
-    text('supplierContractNumber', 'po.supplierContractNumber', 135),
-    text('createdByName', 'po.buyer', 145),
+    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
+    { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
+    text('handlerName', 'prPhase.handler', 148),
   ];
+  const nameFilter = (key: 'supplier' | 'buyer', field: 'supplierName' | 'createdByName', label: string) => {
+    const names = [...new Set((list.data?.items ?? []).map(row => String(row[field] ?? '')).filter(Boolean))];
+    return <Autocomplete freeSolo forcePopupIcon size="small" options={names} inputValue={get(key)}
+      onInputChange={(_event, value, reason) => { if (reason === 'input' || reason === 'clear') filter(key, value); }}
+      onChange={(_event, value) => filter(key, value ?? '')}
+      renderInput={input => <TextField {...input} label={t(label)} />}
+      sx={{ width: 182 }} />;
+  };
   return <ListPageLayout title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error}
     actions={me.data?.permissions.includes('PO.CREATE') && <Button component={Link} to="/purchase-needs"
       variant="contained" startIcon={<Add />}>{t('po.create')}</Button>}
     toolbar={<FilterToolbar>
       <SearchInput label={t('common.search')} placeholder={t('po.search')} maxLength={200}
-        value={search} onChange={value => filter('q', value)} sx={{ width: 350 }} />
-      <TextField size="small" label={t('po.supplier')} value={supplier} onChange={e => filter('supplier', e.target.value)}
-        slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ width: 150 }} />
-      <TextField size="small" label={t('po.buyer')} value={buyer} onChange={e => filter('buyer', e.target.value)}
-        slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ width: 150 }} />
+        value={search} onChange={value => filter('q', value)} sx={{ width: 315 }} />
+      {nameFilter('supplier', 'supplierName', 'po.supplier')}
+      {nameFilter('buyer', 'createdByName', 'po.buyer')}
       <TextField select size="small" label={t('common.status')} value={get('status') || 'all'}
         onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)} sx={{ width: 175 }}>
         <MenuItem value="all">{t('common.all')}</MenuItem>

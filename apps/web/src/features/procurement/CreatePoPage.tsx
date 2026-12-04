@@ -8,7 +8,7 @@ import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
-import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
+import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { PersonPickerField } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { formatDocumentDate } from '../../shared/utils/document-date';
@@ -46,24 +46,25 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
     <ReadOnlyField label={t(label)} value={String(detail[key] ?? '')} />
   </DocumentFormCell>;
   return <DocumentFormGrid compact>
-    {field('po.buyer', 'createdByName')}{field('po.supplier', 'supplierName', 4)}
-    {field('scope.owner', 'ownerOrgUnitName')}{field('needs.currency', 'currencyCode', 2)}
-    {field('po.supplierContractNumber', 'supplierContractNumber')}
-    {(['orderDate', 'expectedDeliveryDate'] as const).map(key => <DocumentFormCell key={key} span={3}>
+    {field('po.supplier', 'supplierName', 5)}
+    {field('scope.owner', 'ownerOrgUnitName', 4)}{field('po.buyer', 'createdByName')}
+    {(['orderDate', 'expectedDeliveryDate'] as const).map(key => <DocumentFormCell key={key} span={2}>
       <ReadOnlyField label={t(key === 'orderDate' ? 'po.orderDate' : 'needs.expectedDate')}
         value={formatDocumentDate(String(detail[key] ?? ''), i18n.language)} />
     </DocumentFormCell>)}
-    <DocumentFormCell span={3}><ReadOnlyField label={t('prPhase.rate')}
+    {field('needs.currency', 'currencyCode', 1)}
+    <DocumentFormCell span={detail.currencyCode === 'VND' ? 2 : 3}><ReadOnlyField label={t('prPhase.rate')}
       value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} /></DocumentFormCell>
+    {field('po.supplierContractNumber', 'supplierContractNumber', detail.currencyCode === 'VND' ? 5 : 4)}
     {field('po.paymentTerm', 'paymentTermName')}{field('po.deliveryLocation', 'deliveryLocationName')}
-    {field('po.supplierContact', 'supplierContact')}{field('needs.description', 'description')}
+    {field('po.supplierContact', 'supplierContact', 2)}{field('needs.description', 'description', 4)}
   </DocumentFormGrid>;
 }
 
 export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, children, dossier, ownerId, setOwner }: {
   initial?: CreatePoState; detail?: DocDetail; onBack: () => void;
   onResult: (result: ActionResult) => void;
-  onSaved: (id: number, number: string, submitted: boolean) => void;
+  onSaved: (id: number, number: string, submitted: boolean) => void | Promise<void>;
   children: (editor: PrEditorModel) => ReactNode;
   dossier?: { dirty: boolean; pending: boolean; invalid: boolean; payload?: unknown };
   ownerId?: number; setOwner: (owner?: number) => void;
@@ -83,6 +84,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const [attempt, setAttempt] = useState<'save' | 'submit'>();
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [discard, setDiscard] = useState(false);
   const editorState = JSON.stringify([header, lines, approver, ownerId]);
   const initialState = useRef(editorState);
   const dirty = editorState !== initialState.current || !dateValidity.orderDate || !dateValidity.expectedDeliveryDate;
@@ -117,7 +119,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         ...(header.rateTouched && { exchangeRateSource: header.manual ? 'MANUAL' : 'CATALOG',
           ...(header.manual ? { exchangeRate: header.exchangeRate } : { refreshCatalogExchangeRate: true }) }),
         ...(submit && { submitApproverId: Number(approver.id) }),
-        ...(!detail && dossier?.dirty && dossier.payload ? { dossier: dossier.payload } : {}),
+        ...(dossier?.dirty && dossier.payload ? { dossier: dossier.payload } : {}),
         lines: lines.map(line => ({
           ...(line.savedId ? { id: line.savedId } : { sourceLineId: line.sourceLineId }), quantity: Number(line.quantity),
           unitPrice: line.unitPrice, orderDescription: line.orderDescription || null,
@@ -129,7 +131,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
       void qc.invalidateQueries({ queryKey: NEEDS_KEY });
       void qc.invalidateQueries({ queryKey: ['/purchase-orders/list'] });
       if (submit) void qc.invalidateQueries({ queryKey: ['pr-notifications'] });
-      onSaved(created?.id ?? detail!.id, created?.documentNumber ?? detail!.documentNumber, submit);
+      return onSaved(created?.id ?? detail!.id, created?.documentNumber ?? detail!.documentNumber, submit);
     },
     onError: error => {
       if (error instanceof ApiError && error.code === 'PR_DOSSIER_TEMPLATE_CHANGED') {
@@ -165,12 +167,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     setAttempt(submit ? 'submit' : 'save');
     const field = generalIssue(submit);
     if (field) { setTab('general'); focus(`po-${field}`); return; }
-    if (!detail && dossier?.invalid) { setTab('dossier'); return; }
-    if (detail && submit && dossier?.dirty) {
-      setTab('dossier');
-      onResult({ success: false, title: t('po.saveFailed'), error: new Error(t('prDossier.dirty')) });
-      return;
-    }
+    if (dossier?.invalid) { setTab('dossier'); return; }
     if (!lines.length) return;
     for (const line of lines) {
       const [first] = Object.keys(poLineIssue(line, submit));
@@ -198,33 +195,33 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   return <>
     {children({
       general: <DocumentFormGrid compact>
-        <DocumentFormCell span={3}><ReadOnlyField label={t('po.buyer')} value={detail?.createdByName ?? me?.fullName ?? ''} /></DocumentFormCell>
-        <DocumentFormCell span={4}><ReadOnlyField label={t('po.supplier')} value={String(detail?.supplierName ?? initial?.supplierName)} /></DocumentFormCell>
-        <DocumentFormCell span={3}>{detail ? <ReadOnlyField label={t('scope.owner')} value={detail.ownerOrgUnitName ?? ''} />
+        <DocumentFormCell span={5}><ReadOnlyField label={t('po.supplier')} value={String(detail?.supplierName ?? initial?.supplierName)} /></DocumentFormCell>
+        <DocumentFormCell span={4}>{detail ? <ReadOnlyField label={t('scope.owner')} value={detail.ownerOrgUnitName ?? ''} />
           : <OwnerOrgUnitField units={units} value={ownerId} onChange={value => { setOwner(value); setApprover({ id: '', name: '' }); }} />}</DocumentFormCell>
-        <DocumentFormCell span={2}><ReadOnlyField label={t('needs.currency')} value={currency} /></DocumentFormCell>
-        <DocumentFormCell span={3}>{text('supplierContractNumber', 'po.supplierContractNumber', 100)}</DocumentFormCell>
-        <DocumentFormCell span={3}><DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')} required
+        <DocumentFormCell span={3}><ReadOnlyField label={t('po.buyer')} value={detail?.createdByName ?? me?.fullName ?? ''} /></DocumentFormCell>
+        <DocumentFormCell span={2}><DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')} required
           error={issue === 'orderDate'} helperText={issue === 'orderDate' ? t(dateValidity.orderDate ? 'scDoc.required' : 'common.invalidDate') : undefined}
           onValidityChange={orderDate => setDateValidity(current => ({ ...current, orderDate }))}
           textValue={dateText.orderDate} onTextChange={orderDate => setDateText(current => ({ ...current, orderDate }))}
           value={header.orderDate} onChange={value => set('orderDate', value)} /></DocumentFormCell>
-        <DocumentFormCell span={3}><DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
+        <DocumentFormCell span={2}><DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
           helperText={issue === 'expectedDeliveryDate' ? t(dateValidity.expectedDeliveryDate ? 'po.requiredToSubmit' : 'common.invalidDate') : undefined}
           error={issue === 'expectedDeliveryDate'} textValue={dateText.expectedDeliveryDate}
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} /></DocumentFormCell>
-        <DocumentFormCell span={3}>{currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
+        <DocumentFormCell span={1}><ReadOnlyField label={t('needs.currency')} value={currency} /></DocumentFormCell>
+        <DocumentFormCell span={currency === 'VND' ? 2 : 3}>{currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
           <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
             error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
           <FormControlLabel label={t('prPhase.manual')} control={<Checkbox checked={header.manual} onChange={e => {
             set('exchangeRate', rate); set('manual', e.target.checked); set('rateTouched', true);
           }} />} />
         </Stack>}</DocumentFormCell>
+        <DocumentFormCell span={currency === 'VND' ? 5 : 4}>{text('supplierContractNumber', 'po.supplierContractNumber', 100)}</DocumentFormCell>
         <DocumentFormCell span={3}>{select('paymentTermId', 'po.paymentTerm', terms.data, detail?.paymentTermName)}</DocumentFormCell>
         <DocumentFormCell span={3}>{select('deliveryLocationId', 'po.deliveryLocation', locations.data, detail?.deliveryLocationName)}</DocumentFormCell>
-        <DocumentFormCell span={3}>{text('supplierContact', 'po.supplierContact', 300)}</DocumentFormCell>
-        <DocumentFormCell span={3}>{text('description', 'needs.description')}</DocumentFormCell>
+        <DocumentFormCell span={2}>{text('supplierContact', 'po.supplierContact', 300)}</DocumentFormCell>
+        <DocumentFormCell span={4}>{text('description', 'needs.description')}</DocumentFormCell>
       </DocumentFormGrid>,
       grid: <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
           validation={lineValidation} onChange={setLines} onAdd={() => setAdding(true)} />,
@@ -235,12 +232,14 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
       approver: { control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}
         pageType="approvers" id={approver.id} name={approver.name} error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined}
         onChange={(id, name) => setApprover({ id, name })} /> },
-      receiver: { control: <ReadOnlyField label={t('po.confirmer')} value={detail?.createdByName ?? me?.fullName ?? ''} /> },
-      tab, setTab, invalidTab: issue ? 'general' : attempt === 'submit' && !approver.id ? 'approvers' : '',
-      assignmentNotice: null, onBack, saving: save.isPending, templateConflict, onTemplateResolved: () => setTemplateConflict(false),
+      receiver: { control: null },
+      tab, setTab, invalidTab: issue ? 'general' : attempt && dossier?.invalid ? 'dossier' : attempt === 'submit' && !approver.id ? 'approvers' : '',
+      assignmentNotice: null, onBack: () => dirty || dossier?.dirty ? setDiscard(true) : onBack(),
+      saving: save.isPending, templateConflict, onTemplateResolved: () => setTemplateConflict(false),
     })}
     {router && <RouteDiscardGuard dirty={dirty || Boolean(dossier?.dirty)} pending={save.isPending || Boolean(dossier?.pending)}
       allowNavigation={() => allowNavigation.current} />}
+    {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; onBack(); }} />}
     {adding && <AddPoItemsDialog supplierId={supplierId} currencyId={currencyId} poId={detail?.id}
       excluded={lines.flatMap(line => line.sourceLineId == null ? [] : [line.sourceLineId])}
       onClose={() => setAdding(false)} onConfirm={rows => { setAdding(false); setLines([...lines, ...rows.map(poLineFromNeed)]); }} />}

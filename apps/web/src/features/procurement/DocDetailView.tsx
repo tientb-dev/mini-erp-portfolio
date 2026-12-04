@@ -125,7 +125,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         const assignment = index === 1 ? editor?.approver : index === 2 ? editor?.receiver : undefined;
         return <>
         <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : isPo ? 'po.confirmer' : 'pr.receiver')}
-          control={assignment?.control}
+          control={assignment?.control} alignControl={isPo && Boolean(editor)}
           value={index === 0 || (isPo && index === 2 && !node) ? d.createdByName : node?.actorName ?? node?.assigneeName} />
         {index === 0 && d.creatorRoute && <WorkflowCardField label={t('pr.route')} value={d.creatorRoute === 'SALES' ? 'Sales' : 'PM'} />}
         <WorkflowCardField label={t('pr.workflowRole')} value={index === 0 ? d.creatorRole : assignment ? assignment.role : node?.assigneeRoleLabel} />
@@ -163,7 +163,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
     { field: 'uom', headerName: t('product.uom'), width: 70 },
   ];
   const cancel = canManage && (flow ? d.canCancel : editable || completed)
-    ? <ActionButton action="void" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>
+    ? <ActionButton action="void" variant="outlined" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>
     : null;
   const actions = (
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, justifyContent: 'flex-end' }}>
@@ -183,16 +183,18 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : isPo ? creating ? 'needs.title' : 'po.title' : 'gr.back')}
         breadcrumbs={isPr ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseRequisitions'), onClick: editor?.onBack ?? onBack },
           { label: creating ? t('common.createNew') : d.documentNumber }]} /> : undefined}
-        naturalFlow={flow}
+        naturalFlow={isPr} compact={isPo}
         status={flow && !creating ? <ApprovalStatusChip status={status} prominent /> : undefined}
-        footer={editor ? <Stack direction="row" spacing={1} sx={{ justifyContent: isPo && cancel ? 'space-between' : 'flex-end' }}>
-          {cancel}{isPo && cancel ? <Stack direction="row" spacing={1}>{editor.footer}</Stack> : editor.footer}
+        footer={editor ? <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {isPo && <ActionButton action="cancel" variant="outlined" disabled={editor.saving || dossier.pending}
+            onClick={editor.onBack}>{t('common.cancel')}</ActionButton>}
+          {cancel}{editor.footer}
         </Stack>
           : (isApprover || cancel || d.canConfirm || (canManage && waiting) || (!flow && canManage && (editable || completed))) ? actions : undefined}
         notice={!flow && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
       >
-        {flow && <DocumentWorkflowStepper steps={steps} caption={latestRound ? t('pr.round', { round: latestRound }) : undefined} />}
-        <DetailTabs value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
+        {flow && <DocumentWorkflowStepper compact={isPo} steps={steps} caption={latestRound ? t('pr.round', { round: latestRound }) : undefined} />}
+        <DetailTabs compact={isPo} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
           below={isPo ? editor?.grid ?? <PoLineGrid lines={d.lines.map(poLineFromSaved)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />
           : isPr ? editor?.grid ?? <PrLineTable lines={d.lines.map(fromSavedPrLine)} currency={String(d.currencyCode ?? '')}
@@ -246,7 +248,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           },
           { key: 'dossier', label: t('pr.dossier'), hidden: !flow, invalid: editor?.invalidTab === 'dossier',
             content: isPo ? <PoDossierPanel model={dossier} saving={Boolean(editor?.saving || dossierSave.isPending)}
-              onSave={creating ? undefined : () => dossierSave.mutate()} onResult={setResult}
+              onSave={editor ? undefined : () => dossierSave.mutate()} onResult={setResult}
               templateConflict={editor?.templateConflict} onTemplateResolved={editor?.onTemplateResolved} />
             : <PrDossierPanel model={dossier} saving={editor?.saving ?? dossierSave.isPending}
               onSave={editor ? undefined : () => dossierSave.mutate()} onResult={setResult}
@@ -283,13 +285,15 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
             }}>{renderPage}</PrPageEditor>
         : poEditorActive ? <PoPageEditor key={editorRevision} initial={initialPo} detail={creating ? undefined : d}
             dossier={{ ...dossier, pending: dossier.pending || dossierSave.isPending }} ownerId={ownerId} setOwner={setOwner}
-            onBack={onBack} onResult={setResult} onSaved={(savedId, number, submit) => {
+            onBack={onBack} onResult={setResult} onSaved={async (savedId, number, submit) => {
               const outcome: ActionResult = { success: true, message: t(submit ? 'po.result.success.submit' : 'po.saved', { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               if (creating) navigate(`/${cfg.path}/${savedId}`, { replace: true, state: { prResult: outcome } });
               else {
                 setResult(outcome);
-                void doc.refetch().then(response => { if (response.isSuccess) setEditorRevision(n => n + 1); });
+                const [response] = await Promise.all([doc.refetch(), qc.invalidateQueries({ queryKey: ['po-dossier', savedId] })]);
+                dossier.revert();
+                if (response.isSuccess) setEditorRevision(n => n + 1);
               }
             }}>{renderPage}</PoPageEditor>
           : renderPage()}

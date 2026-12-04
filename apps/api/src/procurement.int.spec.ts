@@ -1106,7 +1106,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       // Editing re-counts this PO's own allocation once: 6 → 6 is fine, 6 → 7 is not.
       await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 6 }] }).expect(204);
       po = await detail(first);
-      expect(po.lines[0]).toMatchObject({ availableQuantity: '6.000' });
+      expect(po.lines[0]).toMatchObject({ availableQuantity: '6.000', remainingToOrder: '0.000' });
       expect((await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 7 }] })
         .expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
       await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2 }] }).expect(204);

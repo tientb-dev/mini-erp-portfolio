@@ -216,6 +216,30 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await get(admin, `${stagePath}/${fileId}`).expect(404);
   });
 
+  it('commits edited lines and a staged dossier together, including rollback when submission fails', async () => {
+    const { id, line } = await newPo();
+    const url = `/purchase-orders/${id}`;
+    const sessionKey = '9871f301-91dd-4cf9-9971-d5c19cf6d879';
+    const file = (await http().post(`${url}/dossier/files/0?session=${sessionKey}`).set(as(admin))
+      .attach('file', Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'),
+        { filename: 'po-edit.pdf', contentType: 'application/pdf' }).expect(201)).body;
+    const before = await detail(id);
+    const body = { version: before.version, lines: [{ id: before.lines[0].id, quantity: 3 }],
+      dossier: { rows: [], sessionKey, added: [file.id] } };
+    const save = (changes: object = {}) => http().patch(url).set(as(admin)).send({ ...body, ...changes });
+
+    await save({ submitApproverId: adminId }).expect(422);
+    expect(await detail(id)).toMatchObject({ version: before.version, approvalStatus: 'DRAFT', lines: [{ quantity: '2.000' }] });
+    expect(Number(await remaining(line))).toBe(3);
+    expect((await get(admin, `${url}/dossier`).expect(200)).body.supplements).toEqual([]);
+    await get(admin, `${url}/dossier/files/${file.id}?session=${sessionKey}`).expect(200);
+
+    await save().expect(204);
+    expect(await detail(id)).toMatchObject({ lines: [{ quantity: '3.000', remainingToOrder: '2.000', availableQuantity: '5.000' }] });
+    expect((await get(admin, `${url}/dossier`).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
+    await get(admin, `${url}/dossier/files/${file.id}`).expect(200);
+  });
+
   it('applies ASSIGNED across handover, recall, previous decisions and confirmation', async () => {
     const assigned = await role(['PO.VIEW', 'PO.APPROVE'], { 'PO.VIEW': ['ASSIGNED'], 'PO.APPROVE': ['ASSIGNED'] });
     const creatorRole = await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['CREATOR', 'ASSIGNED'], 'PO.CREATE': ['CREATOR'] });

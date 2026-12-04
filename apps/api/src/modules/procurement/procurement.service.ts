@@ -584,12 +584,17 @@ export class ProcurementService {
    */
   updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number | undefined,
     lines: (Omit<PoLineInput, 'sourceLineId'> & { sourceLineId?: number })[],
-    header: PoHeaderInput & { submitApproverId?: number } = {}) {
+    header: PoHeaderInput & { submitApproverId?: number; dossier?: PoDossierUpdate } = {}) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
       const doc = await wf.lockDocument(m, 'PO', id);
       wf.assertEditable(doc, user, version);
+      const dossier = header.dossier;
+      const dossierChanged = dossier && (dossier.rows.length || dossier.added?.length || dossier.removed?.length);
+      if (dossierChanged && !await this.canManagePoDossier(m, scope, id)) {
+        throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
+      }
       const [current] = await m.query('SELECT supplier_id, currency_id FROM purchase_orders WHERE id = $1', [id]);
       if (supplierId !== undefined && supplierId !== current.supplier_id) {
         throw new BusinessError('PO_SUPPLIER_READONLY', 'The supplier of a purchase order cannot be changed', HttpStatus.CONFLICT);
@@ -620,6 +625,10 @@ export class ProcurementService {
       await this.checkPoSources(m, id);
       await assertPoPrices(m, id);
       await assertAllocation(m, ids);
+      if (dossierChanged) {
+        await snapshotDocumentDossier(m, 'PO', id, user.id);
+        await this.writePoDossier(m, id, user.id, this.poDossierContext(id, dossier.sessionKey), dossier);
+      }
       await wf.markEdited(m, 'PO', id, user.id);
       if (header.submitApproverId) await this.submitSavedPo(m, user, id, header.submitApproverId);
     });
@@ -1454,7 +1463,8 @@ export class ProcurementService {
                 ${PO_PRODUCT_CODE} AS "partNumber", ${PO_PRODUCT_NAME} AS "productName",
                 ${PO_PRODUCT_BRAND} AS "brandName",
                 ${PO_PRODUCT_UOM} AS uom, l.unit_of_measure_id AS "uomId", l.order_description AS "orderDescription", l.quantity,
-                prl.quantity - ${allocatedQuantitySql('prl.id')} + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
+                allocation.remaining AS "remainingToOrder",
+                allocation.remaining + CASE WHEN d.approval_status <> 'CANCELED' THEN l.quantity ELSE 0 END AS "availableQuantity",
                 trim_scale(prl.unit_price) AS "approvedUnitPrice", trim_scale(l.unit_price) AS "unitPrice",
                 l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
                 money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
@@ -1463,6 +1473,7 @@ export class ProcurementService {
            JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+           CROSS JOIN LATERAL (SELECT prl.quantity - ${allocatedQuantitySql('prl.id')} AS remaining) allocation
            ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
            LEFT JOIN brands brand ON brand.id = CASE WHEN p.id IS NULL THEN prl.brand_id ELSE p.brand_id END
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id

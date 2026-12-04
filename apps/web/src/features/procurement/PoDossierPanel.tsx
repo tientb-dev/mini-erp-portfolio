@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Divider, Stack, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Stack, Typography } from '@mui/material';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import type { ReactNode } from 'react';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { useTranslation } from 'react-i18next';
 import { ActionButton } from '../../shared/components/ActionButton';
@@ -9,6 +11,15 @@ import { FormDialog } from '../../shared/components/FormDialog';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { PrDossierPanel } from './PrDossierPanel';
 import type { DossierFile, PrDossierModel } from './pr-dossier';
+
+function DossierSection({ title, children }: { title: string; children: ReactNode }) {
+  return <Accordion defaultExpanded disableGutters variant="outlined" sx={{ '&::before': { display: 'none' } }}>
+    <AccordionSummary expandIcon={<ExpandMore />} sx={{ minHeight: 40 }}>
+      <Typography variant="subtitle2">{title}</Typography>
+    </AccordionSummary>
+    <AccordionDetails sx={{ pt: 0 }}>{children}</AccordionDetails>
+  </Accordion>;
+}
 
 export function PoDossierPanel({ model, saving, onSave, onResult, templateConflict, onTemplateResolved }: {
   model: PrDossierModel; saving: boolean; onSave?: () => void; onResult: (result: ActionResult) => void;
@@ -20,16 +31,15 @@ export function PoDossierPanel({ model, saving, onSave, onResult, templateConfli
   const failure = (key: string, error: unknown) => onResult({ success: false, message: t(key), error });
   const editable = model.canManage && !saving && !model.pending;
   return <Stack spacing={1.5}>
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography component="h2" variant="subtitle2">{t('po.dossierConfigured')}</Typography>
-      {onSave && model.canManage && <ActionButton action="save" variant="outlined"
-        onClick={onSave} disabled={!model.dirty || model.pending || model.invalid || saving}>{t('prDossier.save')}</ActionButton>}
-    </Stack>
-    <PrDossierPanel model={model} saving={saving} onResult={onResult}
-      templateConflict={templateConflict} onTemplateResolved={onTemplateResolved} />
-    <Divider />
-    <Stack spacing={1}>
-      <Typography component="h2" variant="subtitle2">{t('po.dossierSupplemental')}</Typography>
+    {onSave && model.canManage && <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+      <ActionButton action="save" variant="outlined"
+        onClick={onSave} disabled={!model.dirty || model.pending || model.invalid || saving}>{t('prDossier.save')}</ActionButton>
+    </Stack>}
+    <DossierSection title={t('po.dossierConfigured')}>
+      <PrDossierPanel model={model} saving={saving} onResult={onResult}
+        templateConflict={templateConflict} onTemplateResolved={onTemplateResolved} />
+    </DossierSection>
+    <DossierSection title={t('po.dossierSupplemental')}><Stack spacing={1}>
       {model.supplements.map(file => <FileAttachmentCell key={file.id} name={file.name} editable={editable} pending={false}
           onChoose={chosen => setReplacement({ previous: file, file: chosen })}
           onDownload={() => void model.download(file).catch(error => failure('prDossier.downloadFailed', error))}
@@ -39,7 +49,7 @@ export function PoDossierPanel({ model, saving, onSave, onResult, templateConfli
       {model.canManage && <FileAttachmentCell editable={editable} pending={model.working.has(0)}
           onDownload={() => {}} onRemove={() => {}}
           onChoose={file => void model.uploadSupplement(file).catch(error => failure('prDossier.uploadFailed', error))} />}
-    </Stack>
+    </Stack></DossierSection>
     {remove && <FormDialog title={t('prDossier.remove')} description={remove.name} submitAction="delete"
       submitLabel={t('prDossier.removeAction')} pending={false} error={null} canSubmit
       onClose={() => setRemove(undefined)} onSubmit={() => { model.removeSupplement(remove); setRemove(undefined); }}>

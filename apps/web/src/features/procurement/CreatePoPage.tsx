@@ -26,6 +26,27 @@ export interface CreatePoState { supplierId: number; supplierName: string; lines
 type Choice = { id: number; name: string; code: string; exchangeRate?: string };
 type Header = ReturnType<typeof poHeader>;
 
+function PoGeneralLayout({ fields }: { fields: Record<
+  'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'rate' | 'contract' |
+  'payment' | 'location' | 'contact' | 'description', ReactNode> }) {
+  const cell = (name: keyof typeof fields, span: number) => <DocumentFormCell span={span}>{fields[name]}</DocumentFormCell>;
+  return <Stack spacing={2}>
+    <DocumentFormGrid compact>
+      {cell('supplier', 5)}{cell('owner', 4)}{cell('buyer', 3)}
+    </DocumentFormGrid>
+    <DocumentFormGrid>
+      {cell('orderDate', 2)}{cell('deliveryDate', 2)}{cell('currency', 2)}{cell('rate', 3)}{cell('contract', 3)}
+      <DocumentFormCell span={7}>
+        <DocumentFormGrid>
+          {cell('payment', 5)}{cell('location', 7)}
+          {cell('contact', 12)}
+        </DocumentFormGrid>
+      </DocumentFormCell>
+      {cell('description', 5)}
+    </DocumentFormGrid>
+  </Stack>;
+}
+
 function today() {
   return new Intl.DateTimeFormat('sv-SE').format(new Date());
 }
@@ -42,23 +63,19 @@ function poHeader(detail?: DocDetail) {
 
 export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
   const { t, i18n } = useTranslation();
-  const field = (label: string, key: string, span = 3) => <DocumentFormCell span={span}>
-    <ReadOnlyField label={t(label)} value={String(detail[key] ?? '')} />
-  </DocumentFormCell>;
-  return <DocumentFormGrid compact>
-    {field('po.supplier', 'supplierName', 5)}
-    {field('scope.owner', 'ownerOrgUnitName', 4)}{field('po.buyer', 'createdByName')}
-    {(['orderDate', 'expectedDeliveryDate'] as const).map(key => <DocumentFormCell key={key} span={2}>
-      <ReadOnlyField label={t(key === 'orderDate' ? 'po.orderDate' : 'needs.expectedDate')}
-        value={formatDocumentDate(String(detail[key] ?? ''), i18n.language)} />
-    </DocumentFormCell>)}
-    {field('needs.currency', 'currencyCode', 1)}
-    <DocumentFormCell span={detail.currencyCode === 'VND' ? 2 : 3}><ReadOnlyField label={t('prPhase.rate')}
-      value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} /></DocumentFormCell>
-    {field('po.supplierContractNumber', 'supplierContractNumber', detail.currencyCode === 'VND' ? 5 : 4)}
-    {field('po.paymentTerm', 'paymentTermName')}{field('po.deliveryLocation', 'deliveryLocationName')}
-    {field('po.supplierContact', 'supplierContact', 2)}{field('needs.description', 'description', 4)}
-  </DocumentFormGrid>;
+  const field = (label: string, key: string) => <ReadOnlyField label={t(label)} value={String(detail[key] ?? '')} />;
+  return <PoGeneralLayout fields={{
+    supplier: field('po.supplier', 'supplierName'), owner: field('scope.owner', 'ownerOrgUnitName'),
+    buyer: field('po.buyer', 'createdByName'),
+    orderDate: <ReadOnlyField label={t('po.orderDate')} value={formatDocumentDate(String(detail.orderDate ?? ''), i18n.language)} />,
+    deliveryDate: <ReadOnlyField label={t('needs.expectedDate')} value={formatDocumentDate(String(detail.expectedDeliveryDate ?? ''), i18n.language)} />,
+    currency: field('needs.currency', 'currencyCode'),
+    rate: <ReadOnlyField label={t('prPhase.rate')} value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} />,
+    contract: field('po.supplierContractNumber', 'supplierContractNumber'),
+    payment: field('po.paymentTerm', 'paymentTermName'), location: field('po.deliveryLocation', 'deliveryLocationName'),
+    contact: field('po.supplierContact', 'supplierContact'),
+    description: <ReadOnlyField label={t('needs.description')} multiline minRows={2} value={String(detail.description ?? '')} />,
+  }} />;
 }
 
 export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, children, dossier, ownerId, setOwner }: {
@@ -69,7 +86,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   dossier?: { dirty: boolean; pending: boolean; invalid: boolean; payload?: unknown };
   ownerId?: number; setOwner: (owner?: number) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useContext(UNSAFE_DataRouterContext);
   const me = useMe().data;
   const qc = useQueryClient();
@@ -156,11 +173,15 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const issue = attempt ? generalIssue(attempt === 'submit') : '';
   const issues = new Map(attempt ? lines.map(line => [line.key, poLineIssue(line, attempt === 'submit')]) : []);
   const invalidCells = [...issues.values()].reduce((count, fields) => count + Object.keys(fields).length, 0);
+  const invalidLine = invalidCells === 1 ? lines.find(line => issues.get(line.key)?.quantity) : undefined;
   const lineValidation = attempt && !lines.length ? t('po.lineRequired')
+    : invalidLine ? t(issues.get(invalidLine.key)!.quantity!, {
+      max: displayDocumentNumber(String(invalidLine.availableQuantity ?? ''), i18n.language, 3, true),
+    })
     : invalidCells ? t('scDoc.lineErrors', { count: invalidCells }) : undefined;
   const focus = (id: string) => requestAnimationFrame(() => {
     const input = document.getElementById(id);
-    input?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    input?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
     input?.focus({ preventScroll: true });
   });
   function validate(submit: boolean) {
@@ -179,6 +200,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   }
   function text(key: 'supplierContractNumber' | 'supplierContact' | 'description', label: string, maxLength?: number) {
     return <TextField fullWidth size="small" label={t(label)} value={header[key]} onChange={e => set(key, e.target.value)}
+      multiline={key === 'description'} minRows={key === 'description' ? 2 : undefined}
       slotProps={{ htmlInput: { maxLength } }} />;
   }
   function select(key: 'paymentTermId' | 'deliveryLocationId', label: string, choices: Choice[] = [], savedName?: unknown) {
@@ -194,35 +216,35 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     : `/purchase-orders/new/candidates${ownerId ? '?ownerOrgUnitId=' + ownerId : ''}`;
   return <>
     {children({
-      general: <DocumentFormGrid compact>
-        <DocumentFormCell span={5}><ReadOnlyField label={t('po.supplier')} value={String(detail?.supplierName ?? initial?.supplierName)} /></DocumentFormCell>
-        <DocumentFormCell span={4}>{detail ? <ReadOnlyField label={t('scope.owner')} value={detail.ownerOrgUnitName ?? ''} />
-          : <OwnerOrgUnitField units={units} value={ownerId} onChange={value => { setOwner(value); setApprover({ id: '', name: '' }); }} />}</DocumentFormCell>
-        <DocumentFormCell span={3}><ReadOnlyField label={t('po.buyer')} value={detail?.createdByName ?? me?.fullName ?? ''} /></DocumentFormCell>
-        <DocumentFormCell span={2}><DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')} required
+      general: <PoGeneralLayout fields={{
+        supplier: <ReadOnlyField label={t('po.supplier')} value={String(detail?.supplierName ?? initial?.supplierName)} />,
+        owner: detail ? <ReadOnlyField label={t('scope.owner')} value={detail.ownerOrgUnitName ?? ''} />
+          : <OwnerOrgUnitField units={units} value={ownerId} onChange={value => { setOwner(value); setApprover({ id: '', name: '' }); }} />,
+        buyer: <ReadOnlyField label={t('po.buyer')} value={detail?.createdByName ?? me?.fullName ?? ''} />,
+        orderDate: <DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')} required
           error={issue === 'orderDate'} helperText={issue === 'orderDate' ? t(dateValidity.orderDate ? 'scDoc.required' : 'common.invalidDate') : undefined}
           onValidityChange={orderDate => setDateValidity(current => ({ ...current, orderDate }))}
           textValue={dateText.orderDate} onTextChange={orderDate => setDateText(current => ({ ...current, orderDate }))}
-          value={header.orderDate} onChange={value => set('orderDate', value)} /></DocumentFormCell>
-        <DocumentFormCell span={2}><DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
+          value={header.orderDate} onChange={value => set('orderDate', value)} />,
+        deliveryDate: <DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
           helperText={issue === 'expectedDeliveryDate' ? t(dateValidity.expectedDeliveryDate ? 'po.requiredToSubmit' : 'common.invalidDate') : undefined}
           error={issue === 'expectedDeliveryDate'} textValue={dateText.expectedDeliveryDate}
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
-          onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} /></DocumentFormCell>
-        <DocumentFormCell span={1}><ReadOnlyField label={t('needs.currency')} value={currency} /></DocumentFormCell>
-        <DocumentFormCell span={currency === 'VND' ? 2 : 3}>{currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
+          onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
+        currency: <ReadOnlyField label={t('needs.currency')} value={currency} />,
+        rate: currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
           <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
             error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
           <FormControlLabel label={t('prPhase.manual')} control={<Checkbox checked={header.manual} onChange={e => {
             set('exchangeRate', rate); set('manual', e.target.checked); set('rateTouched', true);
           }} />} />
-        </Stack>}</DocumentFormCell>
-        <DocumentFormCell span={currency === 'VND' ? 5 : 4}>{text('supplierContractNumber', 'po.supplierContractNumber', 100)}</DocumentFormCell>
-        <DocumentFormCell span={3}>{select('paymentTermId', 'po.paymentTerm', terms.data, detail?.paymentTermName)}</DocumentFormCell>
-        <DocumentFormCell span={3}>{select('deliveryLocationId', 'po.deliveryLocation', locations.data, detail?.deliveryLocationName)}</DocumentFormCell>
-        <DocumentFormCell span={2}>{text('supplierContact', 'po.supplierContact', 300)}</DocumentFormCell>
-        <DocumentFormCell span={4}>{text('description', 'needs.description')}</DocumentFormCell>
-      </DocumentFormGrid>,
+        </Stack>,
+        contract: text('supplierContractNumber', 'po.supplierContractNumber', 100),
+        payment: select('paymentTermId', 'po.paymentTerm', terms.data, detail?.paymentTermName),
+        location: select('deliveryLocationId', 'po.deliveryLocation', locations.data, detail?.deliveryLocationName),
+        contact: text('supplierContact', 'po.supplierContact', 300),
+        description: text('description', 'needs.description'),
+      }} />,
       grid: <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
           validation={lineValidation} onChange={setLines} onAdd={() => setAdding(true)} />,
       footer: <>

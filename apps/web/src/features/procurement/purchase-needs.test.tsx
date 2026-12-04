@@ -6,6 +6,7 @@ import { me, mockApi, wrap } from '../../test/helpers/api';
 import { PurchaseNeedsPage, PurchaseOrdersPage } from '.';
 import type { CreatePoState } from './CreatePoPage';
 import type { PurchaseNeed } from './purchase-needs';
+import { poLineFromNeed, poLineIssue } from './PoLineGrid';
 
 const need = (id: number, supplierId: number | null, currencyCode = 'VND', extra: Partial<PurchaseNeed> = {}): PurchaseNeed => ({
   id, prId: 10 + id, prNumber: `PR-${id}`, itemType: 'MAIN', partNumber: `PN-${id}`, productName: `Item ${id}`, requirementDescription: null,
@@ -29,6 +30,16 @@ const renderAt = (path: string, url: string | { pathname: string; state: unknown
 );
 
 describe('PO3 purchase needs', () => {
+  it('distinguishes invalid quantities, excess decimal places and the editable PO limit', () => {
+    const line = { ...poLineFromNeed(need(2, 7)), remainingToOrder: '1', availableQuantity: '2' };
+    for (const quantity of ['', '-1', '0', 'abc']) {
+      expect(poLineIssue({ ...line, quantity }, false).quantity).toBe('po.invalidQuantity');
+    }
+    expect(poLineIssue({ ...line, quantity: '1.0001' }, false).quantity).toBe('po.quantityPrecision');
+    expect(poLineIssue({ ...line, quantity: '2.001' }, false).quantity).toBe('po.quantityLimit');
+    expect(poLineIssue({ ...line, quantity: '2' }, false).quantity).toBeUndefined();
+  });
+
   it('PO list "Tạo đơn đặt hàng" opens the needs page, not a popup', async () => {
     mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-orders': [] });
     renderAt("/purchase-orders", "/purchase-orders", <PurchaseOrdersPage />);

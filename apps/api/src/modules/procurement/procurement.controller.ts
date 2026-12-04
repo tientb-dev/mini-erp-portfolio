@@ -35,8 +35,8 @@ class PrListQuery {
 }
 class PoListQuery {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
-  @IsOptional() @IsString() @MaxLength(200) supplier?: string;
-  @IsOptional() @IsString() @MaxLength(200) buyer?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) supplierId?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) buyerId?: number;
   @IsOptional() @IsIn(['DRAFT','WAITING_FOR_APPROVE','WAITING_FOR_CONFIRMATION','DONE','REJECTED','CANCELED']) status?: string;
   @IsOptional() @IsIn(['NOT_RECEIVED','PARTIALLY_RECEIVED','RECEIVED']) receipt?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) from?: string;
@@ -350,6 +350,12 @@ export class ProcurementController {
   @RequirePermissions('PO.VIEW')
   poPage(@Req() req: AuthedRequest, @Query() query: PoListQuery) {
     return this.svc.poPage(req.user, query);
+  }
+
+  @Get('purchase-orders/filter-options')
+  @RequirePermissions('PO.VIEW')
+  poFilterOptions(@Req() req: AuthedRequest) {
+    return this.svc.poFilterOptions(req.user);
   }
 
   @Get('purchase-orders/new/candidates')

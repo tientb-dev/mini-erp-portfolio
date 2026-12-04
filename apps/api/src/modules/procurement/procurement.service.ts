@@ -1280,8 +1280,23 @@ export class ProcurementService {
     });
   }
 
+  poFilterOptions(user: CurrentUser) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols);
+      if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
+      const suppliers = await m.query(`SELECT DISTINCT s.id, s.name, s.code
+        FROM purchase_orders d JOIN suppliers s ON s.id = d.supplier_id
+        WHERE ${filter.sql} ORDER BY s.name, s.id`, filter.params);
+      const buyers = await m.query(`SELECT DISTINCT u.id, u.full_name AS name, u.username AS code
+        FROM purchase_orders d JOIN users u ON u.id = d.created_by
+        WHERE ${filter.sql} ORDER BY name, u.id`, filter.params);
+      return { suppliers, buyers };
+    });
+  }
+
   poPage(user: CurrentUser, query: {
-    q?: string; supplier?: string; buyer?: string; status?: string; receipt?: string;
+    q?: string; supplierId?: number; buyerId?: number; status?: string; receipt?: string;
     from?: string; to?: string; page?: number; size?: number;
   }) {
     return readSnapshot(this.ds, async m => {
@@ -1289,18 +1304,17 @@ export class ProcurementService {
       const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols, 8);
       if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
       const source = `FROM purchase_orders d
-        JOIN users buyer ON buyer.id = d.created_by
         LEFT JOIN suppliers s ON s.id = d.supplier_id
         WHERE ${filter.sql}
           AND ($1::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number,
             d.supplier_contract_number, s.code, s.name, d.supplier_name)), lower($1)) > 0)
-          AND ($2::text IS NULL OR strpos(lower(concat_ws(' ', s.code, s.name, d.supplier_name)), lower($2)) > 0)
-          AND ($3::text IS NULL OR strpos(lower(buyer.full_name), lower($3)) > 0)
+          AND ($2::int IS NULL OR d.supplier_id = $2)
+          AND ($3::int IS NULL OR d.created_by = $3)
           AND ($4::text IS NULL OR d.approval_status::text = $4)
           AND ($5::text IS NULL OR (d.approval_status = 'DONE' AND ${RECEIPT_STATUS_SQL} = $5))
           AND ($6::date IS NULL OR d.order_date >= $6)
           AND ($7::date IS NULL OR d.order_date <= $7)`;
-      const params = [query.q?.trim() || null, query.supplier?.trim() || null, query.buyer?.trim() || null,
+      const params = [query.q?.trim() || null, query.supplierId, query.buyerId,
         query.status, query.receipt, query.from, query.to, ...filter.params];
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
       const size = query.size ?? 25;

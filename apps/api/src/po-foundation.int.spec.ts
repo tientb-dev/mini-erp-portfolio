@@ -105,7 +105,7 @@ describe('PO1 foundation (PostgreSQL)', () => {
     expect(await listed(b.token)).toEqual(expect.arrayContaining([inU2]));
     expect(await listed(c.token)).toEqual([noOwner, inU2, inU1]);
     expect(await listed(assigned.token)).toEqual([inU2]);
-    expect((await get(a.token, '/purchase-orders/list?supplier=Supplier&buyer=PO%20employee').expect(200)).body)
+    expect((await get(a.token, `/purchase-orders/list?supplierId=900001&buyerId=${c.id}`).expect(200)).body)
       .toMatchObject({ total: 1, items: [{ id: inU1, handlerName: expect.stringContaining('PO employee') }] });
     await get(none.token, '/purchase-orders/list').expect(403);
     await get(a.token, `/purchase-orders/${inU2}/dossier`).expect(404);
@@ -119,6 +119,33 @@ describe('PO1 foundation (PostgreSQL)', () => {
     expect((await get(c.token, `/purchase-orders/${inU1}`).expect(200)).body).toMatchObject({ supplierName: 'Supplier snapshot' });
     const warehouse = await login(app, 'warehouse', 'role-users-test');
     expect(await listed(warehouse)).toEqual(expect.arrayContaining([inU1, inU2, noOwner]));
+  });
+
+  it('offers PO filters from all readable orders before pagination, with exact supplier and buyer IDs', async () => {
+    const owner = await unit();
+    const viewer = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ORG_UNIT'] })], [owner]);
+    const olderBuyer = await employee([]);
+    const recentBuyer = await employee([]);
+    const hiddenBuyer = await employee([]);
+    const [{ id: olderSupplier }] = await ds.query("INSERT INTO suppliers (code, name) VALUES ('OLD-PO', 'Older supplier') RETURNING id");
+    const [{ id: hiddenSupplier }] = await ds.query("INSERT INTO suppliers (code, name) VALUES ('HIDDEN-PO', 'Hidden supplier') RETURNING id");
+    const older = await po(olderBuyer.id, owner);
+    const hidden = await po(hiddenBuyer.id, null);
+    await ds.query('UPDATE purchase_orders SET supplier_id = $2 WHERE id = $1', [older, olderSupplier]);
+    await ds.query('UPDATE purchase_orders SET supplier_id = $2 WHERE id = $1', [hidden, hiddenSupplier]);
+    for (let n = 0; n < 25; n++) await po(recentBuyer.id, owner);
+
+    const page = '/purchase-orders/list';
+    const path = '/purchase-orders/filter-options';
+    expect((await get(viewer.token, page).expect(200)).body.items.map((row: { id: number }) => row.id)).not.toContain(older);
+    const { suppliers, buyers } = (await get(viewer.token, path).expect(200)).body;
+    expect(suppliers.map((option: { id: number }) => option.id).sort()).toEqual([olderSupplier, 900001].sort());
+    expect(buyers.map((option: { id: number }) => option.id).sort()).toEqual([olderBuyer.id, recentBuyer.id].sort());
+    expect((await get(viewer.token, `${page}?supplierId=${olderSupplier}&buyerId=${olderBuyer.id}`).expect(200)).body)
+      .toMatchObject({ total: 1, items: [{ id: older }] });
+    expect((await get(viewer.token, `${page}?supplierId=${hiddenSupplier}&buyerId=${hiddenBuyer.id}`).expect(200)).body)
+      .toEqual({ total: 0, items: [] });
+    await get(hiddenBuyer.token, path).expect(403);
   });
 
   it('checks the PO action scope after the read scope (403 readable, 404 unreadable)', async () => {

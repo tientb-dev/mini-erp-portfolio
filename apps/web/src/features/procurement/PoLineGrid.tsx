@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Checkbox, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Checkbox, Chip, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import { useTranslation } from 'react-i18next';
-import { fillMedia } from '../../config/theme';
 import { GridText, ScrollTable } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { BulkDeleteRows } from '../../shared/components/BulkDeleteRows';
@@ -44,8 +43,9 @@ export function poLineFromSaved(row: DocLine): PoLine {
 
 export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
   const issues: PoLineIssue = {};
-  if (!/^\d{1,15}(\.\d{1,3})?$/.test(line.quantity) || Number(line.quantity) <= 0
-    || Number(line.quantity) > Number(line.availableQuantity)) issues.quantity = 'po.invalidQuantity';
+  if (!/^\d{1,15}(\.\d+)?$/.test(line.quantity) || Number(line.quantity) <= 0) issues.quantity = 'po.invalidQuantity';
+  else if (/\.\d{4}/.test(line.quantity)) issues.quantity = 'po.quantityPrecision';
+  else if (Number(line.quantity) > Number(line.availableQuantity)) issues.quantity = 'po.quantityLimit';
   if (!/^\d{1,15}(\.\d{1,4})?$/.test(line.unitPrice) || Number(line.unitPrice) > Number(line.approvedUnitPrice)
     || (submit && Number(line.unitPrice) <= 0)) issues.unitPrice = 'po.invalidPrice';
   if (submit && !line.taxRateId) issues.taxRateId = 'po.taxRequired';
@@ -55,7 +55,7 @@ export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
 const header = ['needs.prNumber', 'needs.partNumber', 'needs.productName', 'needs.itemType', 'needs.brand', 'needs.uom',
   'po.orderDescription', 'needs.remaining', 'needs.orderQuantity', 'po.approvedPrice', 'po.orderPrice', 'prPhase.taxRate',
   'prPhase.lineNet', 'prPhase.tax', 'prPhase.total', 'po.received', 'po.remainingReceipt'];
-const widths = [152, 137, 214, 86, 108, 62, 200, 130, 88, 146, 132, 90, 126, 126, 135, 112, 128];
+const widths = [152, 137, 214, 96, 108, 62, 200, 130, 88, 168, 132, 90, 126, 126, 135, 112, 132];
 const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 const selectionWidth = 40;
 const actionsWidth = 88;
@@ -85,8 +85,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
   }) : [];
   const totals: [string?, string?, string?] | undefined = onChange ? [netComplete ? amount(net) : undefined, taxComplete ? amount(tax) : undefined,
     taxComplete ? amount(total) : undefined] : official;
-  return <Stack spacing={1} sx={{ px: 2, pb: 1.5, minWidth: 0,
-    [fillMedia]: { flex: '0 2 auto', minHeight: 0, '& > :not([data-fill-grow])': { flexShrink: 0 } } }}>
+  return <Stack spacing={1} sx={{ px: 2, pb: 1.5, minWidth: 0 }}>
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
       <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>{t('po.items')}</Typography>
       {onChange && <Stack sx={{ flex: 1, minWidth: 0 }}>
@@ -100,7 +99,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
         }} />
       </Stack>}
     </Stack>
-    <ScrollTable label={t('po.items')} maxHeight="clamp(145px, 43dvh, 500px)"
+    <ScrollTable label={t('po.items')} maxHeight="50dvh" visibleScrollbar
       columnWidths={onChange ? [selectionWidth, ...widths, actionsWidth] : widths}
       stickyLeftWidth={widths[0] + (onChange ? selectionWidth : 0)} stickyRightWidth={onChange ? actionsWidth : 0}>
       <TableHead><TableRow>
@@ -113,6 +112,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
       </TableRow></TableHead>
       <TableBody>{lines.map((line, index) => {
         const issue = issues?.get(line.key);
+        const temporary = !line.pendingProduct && line.sourceType === 'TEMPORARY';
         const numeric = (field: 'quantity' | 'unitPrice', label: string, precision: number) => onChange
           ? <ValidationTooltip title={issue?.[field] ? t(issue[field], { max: qty(line.availableQuantity) }) : ''}><span>
             <DocumentNumericInput id={poCellId(line, field)} value={line[field]} inputLabel={t(label)}
@@ -129,7 +129,8 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           </TableCell>
           <TableCell><GridText value={line.pendingProduct?.code ?? line.partNumber} /></TableCell>
           <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} /></TableCell>
-          <TableCell>{t(`needs.type.${line.pendingProduct ? 'MAIN' : line.sourceType}`)}</TableCell>
+          <TableCell><Chip size="small" variant="outlined" color={temporary ? 'secondary' : 'primary'}
+            label={t(temporary ? 'needs.type.TEMPORARY' : 'needs.type.MAIN')} /></TableCell>
           <TableCell><GridText value={(line.pendingProduct ? line.pendingProduct.brandName : line.brandName) ?? '—'} /></TableCell>
           <TableCell>{line.uom}</TableCell>
           <TableCell>{onChange ? <div data-expand-text><ExpandableGridTextInput id={poCellId(line, 'orderDescription')}

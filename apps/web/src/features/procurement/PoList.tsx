@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Autocomplete, Button, MenuItem, TextField } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { Autocomplete, Button, createFilterOptions, MenuItem, TextField } from '@mui/material';
 import Add from '@mui/icons-material/Add';
-import { ActionButton } from '../../shared/components/ActionButton';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
@@ -12,11 +12,17 @@ import { formatDocumentDate } from '../../shared/utils/document-date';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
 import { useMe } from '../identity';
+import { api } from '../../services/api-client';
+import { documentScrollbar } from '../../shared/components/ScrollTable';
 import { ReceiptStatusChip } from './DocListPage';
 import type { DocRow } from './types';
 
 const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'WAITING_FOR_CONFIRMATION', 'DONE', 'REJECTED', 'CANCELED'];
 const receiptStatuses = ['NOT_RECEIVED', 'PARTIALLY_RECEIVED', 'RECEIVED'];
+type FilterOption = { id: number; name: string; code: string };
+const filterPath = '/purchase-orders/filter-options';
+const filterOptionLabel = (option: FilterOption) => `${option.name} · ${option.code}`;
+const searchOptions = createFilterOptions<FilterOption>({ stringify: filterOptionLabel });
 
 export function PoList() {
   const { t, i18n } = useTranslation();
@@ -25,12 +31,12 @@ export function PoList() {
   const [dateReset, setDateReset] = useState(0);
   const get = (key: string) => params.get(key) ?? '';
   const search = get('q');
-  const supplier = get('supplier');
-  const buyer = get('buyer');
   const delayedSearch = useDebouncedText(search);
-  const delayedSupplier = useDebouncedText(supplier);
-  const delayedBuyer = useDebouncedText(buyer);
-  const debouncing = search !== delayedSearch || supplier !== delayedSupplier || buyer !== delayedBuyer;
+  const debouncing = search !== delayedSearch;
+  const options = useQuery({
+    queryKey: [filterPath], enabled: Boolean(me.data),
+    queryFn: ({ signal }) => api<{ suppliers: FilterOption[]; buyers: FilterOption[] }>(filterPath, { signal }),
+  });
   const invalid = Boolean(get('from') && get('to') && get('from') > get('to'));
   const pageNumber = Number(get('page'));
   const page = Number.isInteger(pageNumber) && pageNumber > 0 && pageNumber <= 1000000 ? pageNumber - 1 : 0;
@@ -38,12 +44,10 @@ export function PoList() {
   const pageSize = [25, 50, 100].includes(size) ? size : 25;
   const paginationModel = useMemo(() => ({ page, pageSize }), [page, pageSize]);
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'receipt', 'from', 'to']) {
+  for (const key of ['status', 'receipt', 'from', 'to', 'supplierId', 'buyerId']) {
     if (get(key)) query.set(key, get(key));
   }
   if (delayedSearch) query.set('q', delayedSearch);
-  if (delayedSupplier) query.set('supplier', delayedSupplier);
-  if (delayedBuyer) query.set('buyer', delayedBuyer);
   const list = useServerList<DocRow>('/purchase-orders/list', query, !invalid && !debouncing && Boolean(me.data));
   function filter(key: string, value: string) {
     setParams(previous => {
@@ -76,24 +80,35 @@ export function PoList() {
     { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
     text('handlerName', 'prPhase.handler', 148),
   ];
-  const nameFilter = (key: 'supplier' | 'buyer', field: 'supplierName' | 'createdByName', label: string) => {
-    const names = [...new Set((list.data?.items ?? []).map(row => String(row[field] ?? '')).filter(Boolean))];
-    return <Autocomplete freeSolo forcePopupIcon size="small" options={names} inputValue={get(key)}
-      onInputChange={(_event, value, reason) => { if (reason === 'input' || reason === 'clear') filter(key, value); }}
-      onChange={(_event, value) => filter(key, value ?? '')}
-      renderInput={input => <TextField {...input} label={t(label)} />}
-      sx={{ width: 182 }} />;
+  const nameFilter = (key: 'supplierId' | 'buyerId', names: FilterOption[] = [], label: string) => {
+    const value = names.find(option => String(option.id) === get(key)) ?? null;
+    return <Autocomplete size="small" options={names} loading={options.isFetching}
+      value={value} filterOptions={searchOptions} getOptionKey={option => option.id} getOptionLabel={option => option.name}
+      renderOption={(props, option) => {
+        const { key: optionKey, ...attributes } = props;
+        return <li key={optionKey} {...attributes}>{filterOptionLabel(option)}</li>;
+      }}
+      onChange={(_event, value) => filter(key, value ? String(value.id) : '')}
+      loadingText={t('common.loading')} noOptionsText={t('common.empty')}
+      clearText={t('common.clearSearch')} openText={t(label)} closeText={t('common.close')}
+      renderInput={input => <TextField {...input} label={t(label)} title={value?.name} />}
+      sx={{ width: 210, '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }} />;
   };
-  return <ListPageLayout title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error}
+  return <ListPageLayout title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error ?? options.error}
     actions={me.data?.permissions.includes('PO.CREATE') && <Button component={Link} to="/purchase-needs"
       variant="contained" startIcon={<Add />}>{t('po.create')}</Button>}
-    toolbar={<FilterToolbar>
+    toolbar={<FilterToolbar refreshing={list.isFetching || options.isFetching} onRefresh={() => {
+      setDateReset(previous => previous + 1);
+      void options.refetch();
+      if (!invalid && !debouncing && query.size === 2 && page === 0) void list.refetch();
+      setParams(pageSize === 25 ? {} : { size: String(pageSize) }, { replace: true });
+    }}>
       <SearchInput label={t('common.search')} placeholder={t('po.search')} maxLength={200}
-        value={search} onChange={value => filter('q', value)} sx={{ width: 315 }} />
-      {nameFilter('supplier', 'supplierName', 'po.supplier')}
-      {nameFilter('buyer', 'createdByName', 'po.buyer')}
+        value={search} onChange={value => filter('q', value)} sx={{ width: 270 }} />
+      {nameFilter('supplierId', options.data?.suppliers, 'po.supplier')}
+      {nameFilter('buyerId', options.data?.buyers, 'po.buyer')}
       <TextField select size="small" label={t('common.status')} value={get('status') || 'all'}
-        onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)} sx={{ width: 175 }}>
+        onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)} sx={{ width: 155 }}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
         {statuses.map(value => <MenuItem key={value} value={value}>{t(`status.${value}`)}</MenuItem>)}
       </TextField>
@@ -104,13 +119,9 @@ export function PoList() {
       </TextField>
       {(['from', 'to'] as const).map(key => <DocumentDatePicker key={key + dateReset} label={t(`po.${key}`)}
         value={get(key)} error={invalid} onChange={value => filter(key, value)} sx={{ width: 155 }} />)}
-      <ActionButton action="refresh" onClick={() => {
-        setDateReset(previous => previous + 1);
-        if (!params.size) void list.refetch();
-        setParams({}, { replace: true });
-      }}>{t('prPhase.refresh')}</ActionButton>
     </FilterToolbar>}>
     <DataTable tableId="purchaseOrders" rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns}
+      scrollbarSize={12} sx={{ '& .MuiDataGrid-scrollbar': documentScrollbar }}
       loading={list.isFetching || debouncing} emptyHint={t('po.empty')} disableColumnSorting
       maxHeight="clamp(320px, calc(100dvh - 270px), 760px)" paginationMode="server" paginationModel={paginationModel}
       rowCount={invalid || list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={model => {

@@ -183,7 +183,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : isPo ? creating ? 'needs.title' : 'po.title' : 'gr.back')}
         breadcrumbs={isPr ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseRequisitions'), onClick: editor?.onBack ?? onBack },
           { label: creating ? t('common.createNew') : d.documentNumber }]} /> : undefined}
-        naturalFlow={isPr} compact={isPo}
+        naturalFlow={flow}
         status={flow && !creating ? <ApprovalStatusChip status={status} prominent /> : undefined}
         footer={editor ? <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {isPo && <ActionButton action="cancel" variant="outlined" disabled={editor.saving || dossier.pending}

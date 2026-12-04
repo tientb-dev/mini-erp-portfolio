@@ -2,15 +2,24 @@ import { ReactNode } from 'react';
 import { Table, TableContainer } from '@mui/material';
 import { fillMedia, tokens } from '../../config/theme';
 
+export const documentScrollbar = {
+  '&::-webkit-scrollbar': { width: 12, height: 12 },
+  '&::-webkit-scrollbar-track': { backgroundColor: '#E8EEF5' },
+  '&::-webkit-scrollbar-thumb': { backgroundColor: '#77869A', border: '2px solid #E8EEF5', borderRadius: 6 },
+  '@supports not selector(::-webkit-scrollbar)': { scrollbarColor: '#77869A #E8EEF5' },
+};
+
 /**
  * Data table of a document detail (items, materials, serials): sticky column headers, horizontal scroll inside its own
  * box, natural height for a few rows. On fill screens it is the region that shrinks and scrolls vertically, so the page
  * header, tabs and footer stay put; elsewhere the main area scrolls as a whole.
  */
-export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths, stickyLeftWidth, stickyRightWidth }: { label: string; minWidth?: number; children: ReactNode; maxHeight?: string; columnWidths?: (number | string | undefined)[]; stickyLeftWidth?: number; stickyRightWidth?: number }) {
+export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths, stickyLeftWidth, stickyRightWidth, visibleScrollbar }: { label: string; minWidth?: number; children: ReactNode; maxHeight?: string; columnWidths?: (number | string | undefined)[]; stickyLeftWidth?: number; stickyRightWidth?: number; visibleScrollbar?: boolean }) {
   const width = columnWidths?.reduce<number>((total, column) => total + (typeof column === 'number' ? column : 0), 0);
   return (
-    <TableContainer data-fill-grow sx={{ overflow: 'auto', maxHeight, isolation: stickyLeftWidth ? 'isolate' : undefined,
+    <TableContainer data-fill-grow tabIndex={visibleScrollbar ? 0 : undefined} role={visibleScrollbar ? 'region' : undefined}
+      aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, isolation: stickyLeftWidth ? 'isolate' : undefined,
+      ...(visibleScrollbar && documentScrollbar),
       scrollPaddingLeft: stickyLeftWidth, scrollPaddingRight: stickyRightWidth ?? (stickyLeftWidth ? 96 : undefined), scrollPaddingTop: stickyLeftWidth ? 44 : undefined,
       [fillMedia]: { flex: '0 1 auto', minHeight: 0 } }}>
       <Table stickyHeader size="small" aria-label={label} sx={{

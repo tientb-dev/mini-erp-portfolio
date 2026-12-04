@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7 chờ BA xác nhận kế hoạch. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7 đã chạy hồi quy, chờ BA review và xác nhận đích Clean Reset Q7. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -222,7 +222,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | CLOSED |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | **ACCEPTED / CLOSED** · `4a67498` |
-| **PO7** Tài liệu & nghiệm thu | Đồng bộ 02/03/04 và ADR, full regression, Clean Reset một lần theo Q7, bàn giao PR để review/merge | PO1–PO6 | **Chưa bắt đầu**, chờ BA xác nhận kế hoạch |
+| **PO7** Tài liệu & nghiệm thu | Đồng bộ tài liệu nghiệp vụ/ADR, full regression, kế hoạch Clean Reset Q7 và bàn giao | PO1–PO6 | Đã hoàn thành PO7.1 và PO7.2. PO7.3 chờ BA xác nhận trước khi reset |
 
 ## PO4 Refinement
 
@@ -274,3 +274,57 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 - Chromium kiểm các mép cột ở 1366×768 trên cả ba mode và đối chiếu View ở 1920×1080. Đã lưu diễn giải dài từ Create, mở lại ở Edit, cuộn nội dung trong View và đối chiếu tổng tiền phía trên footer. Đã kiểm thêm nhập tỷ giá thủ công với EUR. [Ảnh Create/Edit/View](../screenshots/po6.2b/general-layout/).
 - BA nghiệm thu ngày 2026-12-05 tại `4a67498`, gồm bố cục Thông tin chung và toàn bộ Final UI/UX Polish. Baseline cuối đạt 23 test web tập trung, typecheck API/web, build và `git diff --check`. Bằng chứng lưu hồ sơ nguyên tử và rollback đã chạy ở vòng triển khai và Final Polish.
 - **Giới hạn đã ghi nhận, không chặn PO6.** Grid còn cuộn ngang theo thứ tự cột BA. Bộ lọc NCC/người đặt hàng tải tập gợi ý đã giới hạn theo quyền để tìm ở client. Picker Thêm hàng lọc và phân trang trên tập nhu cầu do API hiện có trả về. Build còn cảnh báo kích thước bundle Vite. Kiểm chứng Chromium theo tình huống đại diện. Full regression là đầu việc PO7.
+
+## PO7 — Đồng bộ tài liệu, hồi quy và chuẩn bị Q7
+
+**Trạng thái:** PO7 đang mở, chờ BA review. Baseline chức năng `4a67498`, closure `610559f`, branch `feat/po-purchase-order`. BA giữ phân công nghiệp vụ lập ĐNNK ở giai đoạn nhập kho. Giữ authorization theo permission và Data Scope hiện hành.
+
+### PO7.1 — Tài liệu
+
+- [Business Flows](../02-BUSINESS-FLOWS.md), [Business Rules](../03-BUSINESS-RULES.md), [Permissions](../04-PERMISSIONS.md), MVP Scope và Acceptance Tests phản ánh PO1–PO6. SL đã phân bổ gồm mọi PO chưa hủy kể cả Nháp. `PO done` chỉ gồm PO `DONE` và tính cả dòng mã tạm. ĐNNK chỉ lấy nguồn từ PO `DONE`.
+- ADR-0003/0007/0008/0012/0013/0016/0017, Architecture, Open Questions, Organization Authorization, Frontend và Common Dossier phản ánh nguồn nhập, workflow, mapping, CT10 và DOSSIER-007. Hãng và NCC độc lập theo ADR-0005. Giữ lịch sử theo mốc ở các tài liệu closure cũ. PO Hoàn tất được quản lý hồ sơ riêng trong scope, dữ liệu hồ sơ ở Create/Edit lưu atomic cùng chứng từ.
+- Đối chiếu `po-line-product`, `po-workflow`, `procurement.service`, `pr-commercial`, `gir.service`, permission catalog và kiểm thử tích hợp. ASSIGNED áp dụng PO4 Refinement cho cả PR và PO. `PO.CREATE` mở danh sách nhu cầu đủ điều kiện toàn công ty, quyền xem PR/HĐ nguồn độc lập. Xác nhận do người tạo với `PO.CREATE` trong scope. Không có `PO.CONFIRM`.
+
+### PO7.2 — Kết quả hồi quy
+
+| Kiểm chứng | Kết quả |
+|---|---|
+| API PostgreSQL Test, `pnpm --filter api test --runInBand --verbose` | 30/30 suite, 386/386 test đạt, 162,627 giây |
+| Web, `pnpm --filter web test` | 31/31 suite, 239/239 test đạt |
+| Build, `pnpm build` | API và web đạt, gồm `tsc --noEmit` riêng cho API và `tsc --noEmit` trong build web. Vite giữ cảnh báo chunk > 500 kB |
+| Migration và seed | Jest bootstrap từ DB rỗng qua 45 migrations, seed, Test fixture và clone theo suite. Xác minh migration cuối `DocumentDossierSupplement1735257600000`. Chạy `seed:test-fixture` hai lần sau regression: vẫn 8 membership nhóm, 0 HĐ, PO và bản ghi file. Các suite sẵn có kiểm tra down/up và bảo toàn cấu hình khi seed lại |
+| Git và Graphify | `git diff --check` đạt. `graphify update .` đã chạy AST cục bộ. Topology giữ nguyên; extractor không có parser SQL và không trích symbol ở một file test HĐ |
+
+| Nhóm BA | Bằng chứng chạy lại |
+|---|---|
+| HĐ → PR → PO → ĐNNK → PNK → ĐNXK → PXK | `outbound.int.spec.ts`, ca PO5 nhập/xuất 7 A + 3 B từ cùng dòng PR, từ chối lô sai mã, kiểm SN và hạn mức chung. HĐ/PR/PO/ĐNNK/PNK dùng service và workflow thật, ĐNXK/PXK đi qua HTTP |
+| Nhu cầu mua, NCC, nhiều PR, số lượng và tài chính | `procurement.int.spec.ts`, PR thiếu NCC, chỉ định lại NCC, ghép hai PR cùng tiền tệ khác tỷ giá, rollback khi giá vượt, nhiều giao dịch giữ SL đồng thời, Nháp/Bị từ chối giữ SL, hoàn trả SL khi sửa/hủy. `document-money.test.ts` kiểm công thức và làm tròn |
+| Workflow và Data Scope | `po-workflow.int.spec.ts`, `po-foundation.int.spec.ts`, `pr-scope.int.spec.ts`, `procurement.int.spec.ts` kiểm các trạng thái, chuyển giao, round, rollback, phân quyền độc lập, ASSIGNED và truy cập trực tiếp ngoài scope |
+| Mapping, snapshot và hồ sơ | `procurement.int.spec.ts`, `outbound.int.spec.ts`, `po-workflow.int.spec.ts`, `pr-dossier.int.spec.ts` kiểm mapping, đổi mã, snapshot, giải phóng mapping, hồ sơ PR/PO độc lập, lưu và rollback atomic, staging, tải file và cập nhật sau DONE |
+| Web PO, Common UI, PR và HĐ | Các suite procurement, purchase-needs, pr-dossier, sales-contracts, workflow, dossier, permissions và shared components. Bằng chứng Chromium dùng lại từ PO5 và PO6.2b tại `docs/screenshots/po5/` và `docs/screenshots/po6.2b/final/`. PO7 không chạy lại UAT Chromium toàn chuỗi hoặc nghiệm thu lại UI đã chốt |
+
+**Phát hiện và xử lý.** Lượt API đầu 383/386. Ba ca HĐ thất bại ở khâu tạo role fixture với HTTP 422 do dùng `PO.VIEW` thiếu scope từ khi quyền PO chuyển sang scoped. Đã sửa hai file fixture, giữ assertion HĐ và quyền runtime. Một thông báo validation PR mức thấp còn ghi NCC bắt buộc; đã bỏ NCC khỏi thông báo theo Q-PO1-2, giữ nguyên điều kiện Gửi duyệt. Bổ sung vào ca hồ sơ PO DONE hiện có các kiểm tra tải file ngoài scope (404), thiếu PO.VIEW (403), và truy cập file PO bằng URL PR nguồn (404).
+
+**Mức độ đáp ứng.** Các quyết định PO1–PO6 trong BA Specification được đối chiếu qua tài liệu và các ca tự động nêu trên. Phân công lập ĐNNK còn hoãn theo quyết định BA. Q7 chính thức và nghiệm thu cuối chờ BA. Không đề xuất thay đổi nghiệp vụ mới.
+
+### PO7.3 — Kế hoạch Clean Reset Q7 chờ xác nhận
+
+Kiểm kê chỉ đọc trên PostgreSQL 16.16. Cấu hình `.env` dùng `localhost:5442`, Compose publish `127.0.0.1:5442 → 5432`, container `mini-erp-portfolio-postgres-1` và volume `mini-erp-portfolio_pgdata` tại `/var/lib/postgresql/data` trong container. Hai database Dev/Test dùng chung volume. Các đường dẫn storage bên dưới tương đối từ repo root.
+
+| Đích | Hiện trạng | Phạm vi Q7 đề xuất |
+|---|---|---|
+| Dev `mini_erp`, `.local/dossiers` | 45 migrations, 2 HĐ, 4 PR, 0 PO, 0 chứng từ nhập/xuất, 243 dòng audit, 2 file hồ sơ và 3 snapshot | Giữ nguyên |
+| Test `mini_erp_test`, `.local/dossiers-test` | 45 migrations, 2 HĐ, 4 PR, 3 PO, 2 ĐNNK, 1 PNK, 0 ĐNXK/PXK, 2 lô, 3 SN, 42 dòng audit, 3 bản ghi file và 7 snapshot. Trên đĩa có 13 file (612 byte) | Tạo lại database và kho hồ sơ Test sau khi lưu bản sao. Dữ liệu nghiệp vụ, audit, cấu hình và phiên Test cũ thuộc phạm vi thay thế |
+| Template Test `mini_erp_test_template` | 45 migrations, seed và fixture, 0 chứng từ | Dựng lại bằng test harness |
+| DB cũ `mini_erp_e2e` | 3 migrations, một chuỗi chứng từ cũ gồm 1 HĐ, PR, PO, ĐNNK, PNK, ĐNXK và PXK | Nằm ngoài đích Q7. Cần xác minh storage độc lập trước khi dùng lại |
+| Test riêng của PO7 | `mini-erp-po7-postgres`, `127.0.0.1:5547 → 5432`, volume `mini-erp-po7-pgdata`, DB `mini_erp_test` và template, storage lúc chạy `.local/dossiers-po7-test` và thư mục tạm riêng của suite file | Chỉ dùng xác minh regression bằng fixture. Sau test, container được dừng, giữ volume và chuyển file test ra kho tạm ngoài repo. Nằm ngoài đích reset Compose |
+
+**Đề xuất chỉ reset Test.** Q7 quy định reset dữ liệu thử nghiệm. Test độc lập đã dựng được từ schema rỗng, Dev hiện có đủ 45 migrations và có HĐ/PR/hồ sơ cần giữ. Xóa volume Compose sẽ xóa cả Dev và DB lịch sử trên cùng instance.
+
+1. Sau phê duyệt, xác minh lại container, cổng, tên DB, mount, đường dẫn tuyệt đối của Dev/Test storage, số liệu và client đang dùng. Dừng API/UAT/Test đang truy cập đích Test và kiểm tra phiên còn kết nối.
+2. Sao lưu `mini_erp_test` bằng `pg_dump -Fc`, lưu kèm bản sao storage Test ở ngoài thư mục sẽ thay thế. Kiểm tra `pg_restore --list`, checksum và diễn tập restore DB + file lên instance cô lập trước khi thực hiện. Kiểm tra metadata và file cùng thời điểm để phục hồi được liên kết.
+3. Từ DB bảo trì `postgres` trên đúng instance, tạo lại riêng `mini_erp_test` và `mini_erp_test_template` theo bootstrap OA7. Dùng thư mục storage Test rỗng, đổi tên hoặc lưu trữ bản cũ sau khi kiểm đường dẫn. Giữ volume Compose, DB Dev và storage Dev.
+4. Chạy migration từ đầu, seed Test và fixture có guard tên DB. Kiểm đủ 45 migrations, nhóm `PO_APPROVE`, scope seed, DB và storage mới tách biệt, chứng từ/tồn trống trước fixture nghiệp vụ. Chạy smoke HĐ–PR–PO, tải hồ sơ và chuỗi kho, rồi đối chiếu số liệu Dev và storage Dev.
+5. Nếu bước xác minh thất bại, giữ dịch vụ Test dừng trong khi kiểm tra. Khôi phục đồng bộ DB + storage từ bản sao và dựng lại template từ migration/seed. Rủi ro chính là mất audit hoặc file Test, restore lệch snapshot và thao tác nhầm đích do Dev/Test chung instance.
+
+Clean Reset chính thức chưa thực hiện.

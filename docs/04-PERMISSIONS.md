@@ -1,5 +1,5 @@
 # Mini ERP MVP — Phân quyền, duyệt và thông báo
-**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Kho và PO giữ quy tắc quyền hiện hành theo phase.
+**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Quyền PO theo quyết định BA PO1–PO6. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
 
 ## 1. Nguyên tắc
 > Hợp đồng bán (HĐ) và PR dùng Common Authorization Standard và ma trận grant OA3 §7.1. [ADR-0018](architecture/decisions/ADR-0018-organization-authorization.md) · [Đặc tả](architecture/ORGANIZATION-AUTHORIZATION.md)
@@ -36,6 +36,22 @@ Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSI
 Picker và lưu nguồn mới kiểm quyền nguồn. Tham chiếu được che theo D04–D07 ở các đường đọc liên quan. Inventory giữ lô theo `INVENTORY.VIEW` và kho. D04 che ID/mã HĐ và ID/tên Sales nguồn khi HĐ bị ẩn. D07 áp dụng Sales nguồn đủ eligibility cho bước đầu GIR B/D.
 
 Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận §7.1. Seed chỉ tạo Role còn thiếu và giữ cấu hình quản trị đã lưu. Fixture quyền nằm trên Test. [Runbook Clean Reset](runbooks/oa3-migration-deployment.md)
+
+### Quyền PO
+
+| Permission | Scope hỗ trợ | Thao tác |
+|---|---|---|
+| `PO.VIEW` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Danh sách, chi tiết, dòng, hồ sơ, ghi chú và lịch sử theo scope PO |
+| `PO.CREATE` | CREATOR, ORG_UNIT, ORG_UNIT_TREE | Danh sách hàng cần mua, chỉ định NCC, tạo PO, sửa/gửi/thu hồi/hủy/xác nhận PO của mình theo trạng thái và scope |
+| `PO.APPROVE` | ALL, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Duyệt hoặc từ chối khi là người được giao hiện tại |
+| `PO.REASSIGN` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Chuyển giao Chờ duyệt; người tạo có `PO.CREATE` đúng scope cũng được chuyển giao |
+| `PO.DOSSIER_MANAGE` | ALL, CREATOR, ASSIGNED, ORG_UNIT, ORG_UNIT_TREE | Quản lý hồ sơ theo quyền đọc và scope của PO, kể cả sau `DONE` |
+| `PO.CONFIGURE` | Admin-only, không scope | Cấu hình nhóm `PO_APPROVE` |
+
+- `PO.CREATE` mở toàn bộ nhu cầu mua đủ điều kiện, độc lập Data Scope PR. Quyền xem PO hoặc nhu cầu mua không cấp quyền đọc PR/HĐ nguồn. Liên kết PR chỉ trả khi đọc được PR. Danh sách nhu cầu không trả HĐ/khách hàng.
+- Ứng viên duyệt thuộc nhóm `PO_APPROVE`, có tài khoản và nhân sự hoạt động, đủ quyền và scope và khác người tạo. Chỉ người tạo được xác nhận. Không có `PO.CONFIRM` hoặc cơ chế xác nhận thay.
+- Quyền đọc PO ngoài scope trả 404; thiếu VIEW hoặc đọc được nhưng thiếu quyền thao tác trả 403. Truy cập hồ sơ và tải file kiểm tra quyền đọc của PO sở hữu.
+- ĐNNK lấy nguồn PO `DONE` theo quyền hiện hành. Cấu hình `PO.VIEW` ALL cho role nghiệp vụ được giao lập ĐNNK. Không có `PO.VIEW_ALL`, không tự cấp VIEW từ `GRR.CREATE`. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
 
 ## 3. Người duyệt mặc định
 

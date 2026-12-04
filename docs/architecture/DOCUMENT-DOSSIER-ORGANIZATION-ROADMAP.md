@@ -19,7 +19,7 @@ Phase 4.1 cung cấp catalog, cấu hình, hàm snapshot cho transaction của m
 ### PO6 — Hồ sơ Đơn đặt hàng · ACCEPTED / CLOSED
 
 - [BA Specification §7](../runbooks/po0-ba-specification.md#7-hồ-sơ) chốt hồ sơ PO độc lập với PR, gồm hồ sơ theo cấu hình và hồ sơ bổ sung. Create/Edit lưu cùng chứng từ trong một transaction. View lưu độc lập theo quyền, kể cả khi PO hoàn tất.
-- BA nghiệm thu PO6.2b tại `4a67498` ngày 2026-12-05. PO7 còn đồng bộ quyết định này vào DOSSIER-007 trong Business Rules và các ADR liên quan. [Theo dõi tiến độ PO](../runbooks/po0-gap-analysis.md#9-kế-hoạch-triển-khai).
+- BA nghiệm thu PO6.2b tại `4a67498` ngày 2026-12-05. Quy tắc hồ sơ PO hiện hành nằm tại [DOSSIER-007](../03-BUSINESS-RULES.md#hồ-sơ-chứng-từ) và [ADR-0016](decisions/ADR-0016-common-document-records.md#hồ-sơ-po). [Theo dõi tiến độ PO](../runbooks/po0-gap-analysis.md#9-kế-hoạch-triển-khai).
 
 ## Phạm vi PR #19 cho Đề nghị mua hàng
 

@@ -88,11 +88,11 @@ Thứ tự khóa khi một thao tác cần nhiều điểm: dòng HĐ → dòng 
 
 | Thời điểm (Inbound) | Gọi facade Procurement | Tác dụng |
 |---|---|---|
-| Gửi duyệt GRR | khóa dòng PO, kiểm tra và cộng lượng đã cam kết nhập | Kiểm soát Σ GRR Chờ duyệt + Đã duyệt ≤ PO Đã duyệt |
+| Gửi duyệt GRR | khóa dòng PO, kiểm tra và cộng lượng đã cam kết nhập | Kiểm soát Σ GRR Chờ duyệt + Đã duyệt ≤ PO Hoàn tất |
 | Từ chối / Thu hồi / Hủy GRR | trừ lượng đã cam kết | Giải phóng hạn mức |
 | Duyệt GR | cộng lượng thực nhập | Tình trạng nhập kho PO: Chưa nhập kho / Nhập kho một phần / Đã nhập kho |
 | Thu hồi GR Đã duyệt | trừ lượng thực nhập | Tiến độ nhập được tính lại |
-| Tạo / Hủy GRR | cập nhật số GRR chưa Hủy của PO | Điều kiện Thu hồi/Hủy PO Đã duyệt |
+| Tạo / Hủy GRR | cập nhật số GRR chưa Hủy của PO | Điều kiện hủy PO Hoàn tất |
 
 Dòng PO vừa là nơi lưu tổng hợp vừa là dòng bị khóa để kiểm tra hạn mức. Tên cột cụ thể quyết định ở ERD. Phương án bị loại: `forwardRef` (vòng lặp), event bus (thừa), Procurement truy vấn bảng của Inbound (phá ranh giới).
 
@@ -195,7 +195,7 @@ Migration `1733184000000` thêm các bảng `document_dossier_*` và `document_d
 
 Procurement cung cấp `GET /purchase-requisitions/catalog/dossier` để lấy cấu hình PR Active kèm revision. `GET/PUT /purchase-requisitions/:id/dossier` đọc hoặc lưu tập trung trong View. Create/Edit gửi payload hồ sơ trong API lưu PR hiện hành. Upload/tải tạm khi Create đi qua `/purchase-requisitions/dossier-staging/:key/…`; View/Edit dùng `/purchase-requisitions/:id/dossier/files/…`. File tải qua endpoint xác thực. Version dòng hồ sơ và khóa PR bảo vệ cập nhật song song. Lưu View ghi lịch sử append-only, giữ nguyên version, trạng thái và phân công của workflow. Xem [lưu trữ và cleanup](DOCUMENT-DOSSIER-ORGANIZATION-ROADMAP.md#phase-42).
 
-API hồ sơ PR trả HTTP 400 cho ID ngoài miền số nguyên dương 32 bit trước khi truy vấn PostgreSQL. Common Dossier quản lý snapshot, file bất biến, liên kết và lịch sử theo định danh loại chứng từ. Module sở hữu chứng từ kiểm tra quyền, trạng thái, phạm vi và giữ khóa chứng từ trong transaction trước khi lưu. Nhiều liên kết có thể tham chiếu cùng một file, mỗi dòng hồ sơ giữ phiên bản và lịch sử riêng. Việc kế thừa từ PR sang PO cần bổ sung luồng cấp quyền và liên kết tại module sở hữu PO.
+API hồ sơ PR trả HTTP 400 cho ID ngoài miền số nguyên dương 32 bit trước khi truy vấn PostgreSQL. Common Dossier quản lý snapshot, file bất biến, liên kết và lịch sử theo định danh loại chứng từ. Module sở hữu chứng từ kiểm tra quyền, trạng thái, phạm vi và giữ khóa chứng từ trong transaction trước khi lưu. Nhiều liên kết có thể tham chiếu cùng một file, mỗi dòng hồ sơ giữ phiên bản và lịch sử riêng. PO sở hữu hồ sơ riêng theo DOSSIER-007. Create/Edit lưu hồ sơ cùng PO, View lưu theo quyền hồ sơ của PO.
 
 PR phối hợp thao tác lưu chứng từ và Gửi duyệt trong cùng transaction ở module Procurement. Workflow nhận cùng EntityManager với thao tác ghi header, dòng hàng và phân công. Các API kết hợp vẫn kiểm tra ngữ cảnh workflow và ghi Activity History cùng Notification trong transaction đó. Xem [ADR-0015](decisions/ADR-0015-purchase-requisition-workflow.md) và [chuẩn Common Document Page](FRONTEND.md).
 
@@ -203,7 +203,7 @@ PR phối hợp thao tác lưu chứng từ và Gửi duyệt trong cùng transa
 
 - `POST /purchase-requisitions`, `POST /purchase-requisitions/save-new`, `PATCH /purchase-requisitions/:id` và `PATCH /purchase-requisitions/:id/submit-edited` nhận các trường `name`, `requisitionDate`, `requiredDate`, `description`, `currencyId`, `exchangeRateSource` và `exchangeRate` bên cạnh hợp đồng API hiện có. Ngày dùng `YYYY-MM-DD`. Chỉ gửi `exchangeRate` khi nhập thủ công. Backend lấy người đề nghị từ phiên đăng nhập. HĐ ACTIVE bắt buộc ngay từ Nháp cho cả hai phân loại theo DEC-19-08. Backend dùng phạm vi theo HĐ và quyền của PR #18. HĐ và phân loại đã lưu giữ nguyên khi sửa.
 - Dòng nhận đúng một trong `productId` và `temporaryProductId`, cùng số lượng và các trường `salesContractLineId`, `requirementDescription`, `brandId`, `supplierId`, `unitOfMeasureId`, `unitPrice`, `taxRateId`. Gửi `unitPrice` dưới dạng chuỗi thập phân. PATCH gửi toàn bộ danh sách dòng và ID của dòng giữ lại. Danh sách PR và chi tiết trả snapshot tiền tệ, tỷ giá và tổng tiền. Chi tiết trả nguồn từng dòng, snapshot danh mục và tiền từng dòng. Giá trị tiền trong JSON là chuỗi thập phân hoặc `null`.
-- Picker dùng API Products, Temporary Products, Brands, Units of Measure, Currencies và Tax Rates. `GET /purchase-requisitions/catalog/suppliers?salesContractId=…&brandId=…` trả NCC Active liên kết với Hãng sau khi kiểm tra `PR.CREATE` và phạm vi HĐ như khi tạo PR. Có thể thêm `route=SALES` hoặc `route=PM` khi người dùng có cả hai vai trò trên HĐ. Baseline còn trả hai FK catalog để gợi ý legacy. Thiết kế HĐ mới bỏ FK này và PR liên kết bằng ID dòng theo DEC-19-02.
+- Picker dùng API Products, Temporary Products, Brands, Units of Measure, Currencies và Tax Rates. `GET /purchase-requisitions/catalog/suppliers?salesContractId=…` trả NCC Active sau khi kiểm tra `PR.CREATE` và phạm vi HĐ như khi tạo PR. Có thể thêm `route=SALES` hoặc `route=PM` khi người dùng có cả hai vai trò trên HĐ. Hãng và NCC độc lập. PR liên kết bằng ID dòng HĐ theo DEC-19-02.
 
 **HĐ bán · Phase 5.2.3.** Sales Contracts sở hữu kiểm tra quyền/phạm vi, trạng thái, ghi đầu/dòng, liên kết file, audit và lịch sử trong một transaction nghiệp vụ. Hủy DRAFT hoặc ACTIVE theo 03 §9.1 và OA3.3a F01. Procurement và Outbound tiếp tục dùng facade để kiểm trạng thái nguồn, ID dòng. Kiểm kê dependency kiểm tra mã giao của Outbound trước khi loại API/schema legacy. Phương án khóa/version, replay request và staged upload được đề xuất trong [assessment Phase A](../runbooks/pr19-phase-5.2.3a-sales-contract-assessment.md#f-migration-atomic-save-và-file--đề-xuất-kỹ-thuật).
 - Migration `1733097600000` bổ sung snapshot vào `purchase_requisitions` và `purchase_requisition_lines`. CHECK và FK bảo đảm đúng một nguồn. Các cột mới cho phép đọc chứng từ cũ khi dữ liệu lịch sử thiếu căn cứ. Gửi duyệt kiểm tra các trường còn thiếu. Số tiền được tính từ snapshot bằng PostgreSQL `numeric`; xem [ADR-0017](decisions/ADR-0017-pr-business-completion.md).

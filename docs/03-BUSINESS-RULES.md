@@ -9,7 +9,7 @@
 - **DOSSIER-004.** Mỗi loại hồ sơ chỉ có tối đa một file hiện hành trên một chứng từ. Giữ liên kết đã kết thúc để truy vết và giữ nguyên nội dung file vật lý đã tham chiếu.
 - **DOSSIER-005.** Lưu và phê duyệt chứng từ không phụ thuộc hồ sơ.
 - **DOSSIER-006.** Quyền xem và tải theo phạm vi đọc chứng từ. Với PR, quyền `PR.DOSSIER_MANAGE` độc lập với quyền sửa PR, cho phép cập nhật hồ sơ trong phạm vi đọc ở mọi trạng thái trừ Đã hủy. Lưu hồ sơ trong View giữ nguyên header, hàng hóa, phiên bản chứng từ và workflow.
-- **DOSSIER-007.** PO có thể kế thừa hồ sơ PR và quản lý độc lập trong giai đoạn nghiệp vụ PO.
+- **DOSSIER-007.** PO quản lý hồ sơ độc lập với PR, gồm phần theo cấu hình và phần bổ sung nhiều file. Create/Edit lưu hồ sơ cùng chứng từ trong một transaction, kể cả khi gửi duyệt trong cùng lần lưu. View lưu hồ sơ độc lập với `PO.DOSSIER_MANAGE` và scope hiệu lực, kể cả sau `DONE`. Việc lưu hồ sơ giữ trạng thái chứng từ và không yêu cầu duyệt lại.
 - **DOSSIER-008.** Chụp ID, mã, tên và thứ tự các loại hồ sơ Active khi lưu chứng từ thành công lần đầu, gồm Lưu nháp và Gửi duyệt trực tiếp. Ghi nhận cả snapshot rỗng. Khi cấu hình PR đổi trong Create, báo xung đột, giữ dữ liệu đang nhập và cho đối chiếu lại trước khi lưu. PR tồn tại trước Phase 4.2 giữ hồ sơ trống trong suốt vòng đời.
 - **DOSSIER-009.** Create/Edit lưu hồ sơ cùng header, hàng hóa và workflow trong một transaction. View dùng Lưu hồ sơ riêng và kiểm tra phiên bản từng dòng. Upload chuẩn bị file tạm. Lưu thành công mới thay liên kết hiện hành và ghi Activity History với loại hồ sơ, người thực hiện, thời điểm, dữ liệu trước/sau và thao tác file. Khi hồ sơ còn thay đổi chưa lưu, xử lý các thay đổi trước khi chạy thao tác workflow riêng.
 
@@ -17,7 +17,7 @@
 
 Mã chính, Mã tạm, Hãng, Đơn vị tính, Kho, Khách hàng, Nhà cung cấp, Tiền tệ, Thuế suất và Loại hồ sơ chỉ dùng Active/Inactive. Mọi bản ghi được giữ, kể cả bản ghi chưa sử dụng. Mô tả danh mục là tùy chọn và độc lập với mô tả trên chứng từ. Khi tạo bản sao, chỉ kế thừa dữ liệu có thể nhập; mã để trống và trạng thái mặc định Active. Tham chiếu không còn hợp lệ cần được chọn lại trước khi lưu.
 
-Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và tập liên kết trong cùng transaction. Thêm liên kết cần NCC đang hoạt động, đúng quyền và chưa có trong tập. Liên kết đã lưu vẫn hiển thị nếu NCC ngừng hoạt động. Gỡ liên kết giữ bản ghi NCC và snapshot chứng từ.
+Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua chọn NCC đang hoạt động, không lọc hay gợi ý theo Hãng (Q-PO3-1).
 
 ## 1. Số lượng và liên kết mua hàng — đã chốt
 - Mỗi PR thuộc một HĐ `ACTIVE` (cấp chứng từ); mỗi dòng PR giữ snapshot yêu cầu ban đầu; có nhiều dòng và có thể lặp PN/mã tạm.
@@ -27,11 +27,12 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - **Trùng mã (DEC-19-01):** cho phép trùng mã chính hoặc mã tạm, kể cả cùng NCC. Grid cảnh báo mềm và tự bỏ cảnh báo khi hết trùng. Không gộp dòng và không đặt khóa duy nhất theo mã hàng hoặc mã hàng + NCC. Liên kết và hạn mức theo ID dòng.
 - PO có một nhà cung cấp; dòng PO tham chiếu một dòng PR; không gộp các dòng PR (kể cả cùng Product). Trong cùng PO mỗi dòng PR được tham chiếu tối đa một lần; một dòng PR được xuất hiện ở nhiều PO khác nhau (đã chốt 2026-11-13).
 - Khi gửi duyệt PO, backend kiểm tra đơn giá từng dòng lớn hơn 0 và không vượt đơn giá của dòng PR đã duyệt trên cùng cơ sở tiền tệ, ĐVT và giá trước thuế.
-- Tổng số lượng dòng PO Chờ duyệt + Đã duyệt gắn với dòng PR không vượt số lượng PR Hoàn tất.
+- **SL đã phân bổ** = tổng SL dòng PO tham chiếu ID dòng PR trên mọi PO chưa `CANCELED`. **SL còn được đặt** = SL dòng PR − SL đã phân bổ. Lưu Nháp giữ SL vô thời hạn. Giảm SL, bỏ dòng hoặc hủy PO hoàn lại SL khi commit. Backend kiểm tra tổng không vượt SL dòng PR dưới khóa dòng nguồn trong transaction. `PO done` dùng riêng tổng trên PO `DONE` (§3).
+- PO kế thừa tiền tệ PR, dùng tỷ giá riêng theo Catalog/Manual. Có thể gom các PR cùng tiền tệ khác tỷ giá. Thuế mặc định từ dòng PR, được chọn thuế suất danh mục và không bị giới hạn bởi mức thuế PR. Tính tiền theo §1d.
 - Một GRR tham chiếu một PO Hoàn tất (`DONE`), một kho; mỗi dòng GRR tham chiếu một dòng PO. Trong cùng GRR, mỗi dòng PO được chọn tối đa một lần và không được tách.
 - Tổng số lượng GRR Chờ duyệt + Đã duyệt theo dòng PO không vượt số lượng PO Hoàn tất.
 - GRR có thể chọn một phần dòng/số lượng của PO; không tự tăng vượt hạn mức.
-- **Tình trạng nhập kho của PO** (đã chốt 2026-11-13, CT12), tách khỏi trạng thái phê duyệt; chỉ tính GR `APPROVED` còn hiệu lực (GR đã Thu hồi không tính); được nhập kho từng phần:
+- **Tình trạng nhập kho của PO `DONE`** (CT12), tách khỏi trạng thái phê duyệt; chỉ tính GR `APPROVED` còn hiệu lực (GR đã Thu hồi không tính); được nhập kho từng phần:
   - **Chưa nhập kho:** chưa dòng PO nào có lượng nhập.
   - **Nhập kho một phần:** đã có lượng nhập nhưng chưa phải mọi dòng PO nhập đủ.
   - **Đã nhập kho:** mọi dòng PO có Σ GR `APPROVED` = số lượng dòng PO.
@@ -39,9 +40,9 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 
 ## 1a. Danh mục hàng hóa, mã tạm và mapping — đã chốt (2026-11-13)
 - Danh mục hàng hóa gồm `temporary_products` (mã tạm: mã, tên, mô tả; không UoM) và `products` (mã chính: UoM, `is_serial_tracked`, thông tin kế toán dự trù).
-- Dòng PR giữ snapshot mã, tên, mô tả, Hãng, NCC, ĐVT và thuế suất. Mô tả yêu cầu được lưu riêng. Mã tạm chọn Hãng và ĐVT, mã chính lấy Hãng và ĐVT từ `products`. NCC mới phải liên kết với Hãng tại thời điểm chọn. Tham chiếu hợp lệ đã lưu được giữ khi danh mục ngừng sử dụng theo COMMON-MASTER-DATA-STATUS-001.
-- PR có thể chứa cả hai loại mã và hoàn tất theo workflow thông thường. Nháp Hàng bán và Vật tư đều cần HĐ bán ACTIVE trong phạm vi của người tạo, ít nhất một dòng hợp lệ và cho phép đơn giá 0. Gửi duyệt yêu cầu thêm tên PR, tiền tệ và tỷ giá, Hãng, NCC, ĐVT, thuế suất và đơn giá dương trên mỗi dòng. Mapping dòng HĐ của Hàng bán bắt buộc khi Gửi duyệt. Vật tư có thể bỏ mapping. Xem DEC-19-08 trong [ADR-0017](architecture/decisions/ADR-0017-pr-business-completion.md).
-- Mô hình mục tiêu cho phép PO giữ mã tạm. Trong PR #19, chặn tạo PO từ dòng PR mã tạm và nêu lý do; dòng mã chính cùng PR vẫn có thể lập PO. GRR phải xác định mã chính trước Gửi duyệt và không ghi đè mã hàng trên chứng từ nguồn (ADR-0008).
+- Dòng PR giữ snapshot mã, tên, mô tả, Hãng, NCC, ĐVT và thuế suất. Mô tả yêu cầu được lưu riêng. Mã tạm chọn Hãng và ĐVT, mã chính lấy Hãng và ĐVT từ `products`. NCC là đề xuất, độc lập với Hãng và có thể bỏ trống. Tham chiếu hợp lệ đã lưu được giữ khi danh mục ngừng sử dụng theo COMMON-MASTER-DATA-STATUS-001.
+- PR có thể chứa cả hai loại mã và hoàn tất theo workflow thông thường. Nháp Hàng bán và Vật tư đều cần HĐ bán ACTIVE trong phạm vi của người tạo, ít nhất một dòng hợp lệ và cho phép đơn giá 0. Gửi duyệt yêu cầu thêm tên PR, tiền tệ và tỷ giá, Hãng, ĐVT, thuế suất và đơn giá dương trên mỗi dòng. Mapping dòng HĐ của Hàng bán bắt buộc khi Gửi duyệt. Vật tư có thể bỏ mapping. Xem DEC-19-08 trong [ADR-0017](architecture/decisions/ADR-0017-pr-business-completion.md).
+- PO được lập, gửi duyệt và hoàn tất với mã tạm. PO hoặc GRR editable có thể xác định mã chính dùng chung theo ID dòng PR. PO editable có thể chọn mã thay thế riêng theo ID dòng PO. Theo thứ tự, mã thực tế lấy mã thay thế, mã chính gốc, mã chính xác định hoặc mã tạm gốc. GRR kế thừa mã thực tế, chỉ xác định mã chính khi còn mã tạm. Chọn mã chính đang hoạt động cùng ĐVT, bắt buộc lý do và ghi lịch sử khi lưu thành công. Xem [ADR-0008](architecture/decisions/ADR-0008-temporary-product-mapping.md) về snapshot và giải phóng mapping.
 - **Không hỗ trợ quy đổi UoM trong MVP.** Xác định mã thực nhận giữ nguyên UoM và số lượng nguồn.
 - **Kế thừa UoM:** dòng PO kế thừa UoM snapshot của dòng PR khi tạo và lưu UoM riêng; dòng GRR kế thừa UoM của dòng PO.
 - Hạn mức Σ PO ≤ PR và Σ GRR ≤ PO chỉ so sánh số lượng cùng UoM.
@@ -67,7 +68,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 ## 1c. UoM của mã chính — đã chốt (2026-11-13)
 - Khóa thay đổi `products.unit_of_measure_id` khi mã chính đã xuất hiện trên PR, PO, GRR, GR, HĐ bán hàng, GIR hoặc GI, **bất kể trạng thái** (kể cả `DRAFT`, `CANCELED`). Với HĐ, Product được tính khi có tham chiếu catalog legacy hoặc được xác nhận cho phép giao (§9.2). Điền nhanh snapshot và đề xuất chưa `APPROVED` không tính.
 - **Mở rộng (2026-11-13, M2):** sau khi Product đã được sử dụng trong chứng từ, khóa cả **mã hàng** và **tên hàng** (cùng phạm vi trên). Mô tả Product vẫn được sửa; trạng thái hoạt động được đổi; không xóa Product. Tên dịch (`product_translations`) bị khóa cùng tên.
-- HĐ và PR giữ thông tin hàng hóa gốc độc lập với Product. PO/GRR/GR/GIR/GI tham chiếu `product_id`, không snapshot tên/mô tả trong MVP; mô tả hiển thị trên chứng từ cũ có thể là mô tả mới nhất.
+- HĐ và PR giữ thông tin hàng hóa gốc độc lập với Product. PO và GRR giữ snapshot theo ADR-0008. GR/GIR/GI tiếp tục tham chiếu mã chính.
 - Xác định mã chính thực tế ở GRR tính là sử dụng Product tại GRR; danh mục mã tạm và chứng từ nguồn giữ nguyên.
 - Backend bắt buộc kiểm tra; vi phạm trả `PRODUCT_UOM_LOCKED`.
 - Sửa UoM và mapping/thêm mã chính vào chứng từ không được chạy chen nhau làm mất hiệu lực kiểm tra (cơ chế: ADR-0008).
@@ -137,13 +138,13 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
   - **D. Vật tư trực tiếp** (`AVAILABLE_STOCK`): không cần PR/dòng HĐ; vẫn gắn HĐ; **bắt buộc ghi mục đích sử dụng**; không áp hạn mức PR/HĐ.
 - **Hàng bán (A, B) dùng chung hạn mức giao của dòng HĐ** (§10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
 - **Hạn mức dòng PR (A, C):** Σ số lượng dòng GIR tham chiếu một dòng PR không vượt số lượng dòng PR Hoàn tất. Trạng thái chiếm hạn mức, thời điểm kiểm tra và đồng thời theo §10.1 (CT2).
-- **`PO done`** (CT1 và giới hạn PR #19): GIR A/C chỉ lấy dòng mã chính của PR Done. Tất cả dòng mã chính của PR phải có tổng lượng PO `APPROVED` bằng đúng lượng yêu cầu trên từng dòng. Một dòng PR có thể mua qua nhiều PO, cộng dồn theo ID dòng và giới hạn theo §1. Backend áp dụng điều kiện này cho picker và mỗi lần Gửi duyệt GIR A/C. GIR A/C có thể lập và duyệt trước khi nhận hàng.
+- **`PO done` (CT1):** PR `DONE` có từng dòng được đặt đủ trên các PO `DONE`, kể cả mã tạm. Backend kiểm tra khi chọn nguồn và mỗi lần Gửi duyệt GIR A/C. Dòng GIR chỉ dùng mã chính thực tế. GIR A/C có thể lập và duyệt trước khi nhận hàng. GI kiểm tra riêng tồn và lô/SN hợp lệ.
 - **Mất `PO done`** (đã chốt 2026-11-13): `PO done` là **điều kiện để Gửi duyệt** GIR A/C, kiểm tra tại backend ở mỗi lần Gửi duyệt (GIR `DRAFT`, và GIR `REJECTED` sửa rồi Gửi duyệt lại), không chỉ khi hiển thị danh sách PR. PR không còn `PO done` → chặn Gửi duyệt. GIR **đã Gửi duyệt hợp lệ** không bị tự động Hủy, Thu hồi hay đổi trạng thái khi PR mất `PO done` sau đó; tiếp tục theo workflow và hạn mức hiện hữu (không hồi tố). PR đạt lại `PO done` → được Gửi duyệt.
 - **Lượng đã nhập tham khảo (A, C):** cộng số lượng GR `APPROVED` theo chuỗi dòng PR → dòng PO → dòng GRR → dòng GR và mã thực tế của dòng GIR. Chưa nhập hiển thị 0. Hạn mức GIR tính chung theo dòng PR.
 - Dòng hàng bán (A) kế thừa `sales_contract_line_id` từ dòng PR nguồn và áp dụng mã hàng thực tế theo CT10. Không còn điều kiện Sales xác nhận Product (OA6.3a, D01).
 - Không tự suy ra, tự gán hoặc tự gộp dòng HĐ/dòng PR theo Product.
 - **Luồng theo PR (A, C):** phê duyệt một cấp (mặc định 03 §6); không áp dụng duyệt hai bước của `AVAILABLE_STOCK`. `issue_type` của luồng A/C: `PURCHASE_REQUISITION` (CT10); loại `SALES_CONTRACT` cũ ngừng dùng.
-- **CT10 theo PO5:** mỗi dòng ĐNXK tham chiếu một dòng PR và một mã hàng chính thức thực tế. Trong cùng ĐNXK, tổ hợp (dòng PR, mã hàng) là duy nhất. Các dòng cùng nguồn PR chia sẻ hạn mức của dòng PR. PXK kế thừa mã hàng từ ĐNXK và đối chiếu lô/SN theo mã hàng, dòng PR nguồn và kho.
+- **CT10 theo PO5:** mỗi dòng ĐNXK tham chiếu một dòng PR và một mã hàng chính thức thực tế. Trong cùng ĐNXK, tổ hợp (dòng PR, mã hàng) là duy nhất. Các dòng cùng nguồn PR chia sẻ hạn mức của dòng PR. ĐNXK không đổi mã. PXK kế thừa mã hàng từ ĐNXK và đối chiếu lô/SN theo mã hàng, dòng PR nguồn và kho.
 - **`AVAILABLE_STOCK` (B, D):** dùng hàng có sẵn trong kho hợp lệ để phục vụ HĐ.
   - Chỉ chọn kho có `allow_available_stock_issue`. Kho hàng thừa chờ bán: hợp lệ; kho dự án, kho bảo hành/hàng hỏng: mặc định **không** hợp lệ.
   - Chọn tồn theo **Kho → Sales nguồn → HĐ nguồn → Product** (đã chốt 2026-11-14, CT16). Một GIR chỉ **một HĐ nguồn → một HĐ đích** (HĐ của GIR), một Sales nguồn và một kho; được nhiều Product. Mượn từ HĐ nguồn khác → GIR riêng. **HĐ nguồn ≠ HĐ đích** (CT18; cùng HĐ dùng luồng A/C). HĐ nguồn không bắt buộc `ACTIVE` (được dùng hàng dư của HĐ đã giao xong) nhưng **không được `CANCELED`** (CT19). Sales nguồn = Sales ghi trên lô; người đó đồng ý bước 1 (CT17). MVP không hỗ trợ nhiều kho trong một GIR hay nhóm kho.
@@ -201,7 +202,7 @@ Hãng có thể chưa liên kết NCC. Lưu Create/Edit Hãng ghi thông tin và
 - Từ chối và Thu hồi cần lý do; Nháp/Bị từ chối có thể Hủy; Chờ duyệt phải Thu hồi trước khi Hủy.
 - PR Hoàn tất chỉ được Hủy khi không có PO chưa Hủy tham chiếu, bắt buộc có lý do. PR kiểm tra PO trực tiếp. Các chứng từ từ PO trở đi kiểm tra chứng từ phụ thuộc theo quy tắc nghiệp vụ của chính chúng. GIR/GI không phải điều kiện chặn trực tiếp khi Hủy PR. Thu hồi PR chỉ được thực hiện khi Chờ duyệt hoặc Chờ tiếp nhận (ADR-0015, quyết định Final Fix Phase 4.1).
 - Một người đủ điều kiện có thể thực hiện cả Phê duyệt và Tiếp nhận; creator không tự xử lý PR của mình. Phân công lại chỉ áp dụng bước đang chờ và giữ nguyên trạng thái/vòng. Action phải chỉ rõ version, vòng, bước và hành động, được xác thực trong transaction (ADR-0015).
-- PO Hoàn tất chỉ có thể Hủy khi không còn GRR chưa Hủy tham chiếu. Thu hồi PO áp dụng tại Chờ duyệt và Chờ xác nhận, bắt buộc lý do. Xem [BA Specification §8](runbooks/po0-ba-specification.md#8-workflow).
+- **PO:** Nháp → Chờ duyệt → Chờ xác nhận → Hoàn tất. Từ chối cần lý do và cho sửa/gửi lại. Người tạo có thể thu hồi từ hai trạng thái chờ về Nháp, cần lý do và vô hiệu vòng cũ. Chuyển giao chỉ ở Chờ duyệt, cần ứng viên hợp lệ và lý do. Chỉ người tạo xác nhận với `PO.CREATE` đúng scope. Người tạo có thể hủy Nháp, Bị từ chối hoặc Hoàn tất, cần lý do và không còn GRR chưa hủy tham chiếu. [BA Specification §8](runbooks/po0-ba-specification.md#8-workflow).
 - GRR Đã duyệt không Thu hồi/Hủy khi còn GR chưa Hủy.
 - GR Đã duyệt không Hủy trực tiếp; được Thu hồi theo điều kiện §2.2. GI Đã duyệt không Thu hồi/Hủy.
 - GIR Đã duyệt: Thu hồi về Nháp chỉ khi chưa có GI, hoặc mọi GI liên quan đã Hủy và không có xuất kho thực tế (§10.4). Hoàn thành xuất: §10.3.

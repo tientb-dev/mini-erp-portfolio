@@ -1,4 +1,5 @@
 import { scBody, activateContract } from './test-utils';
+import { completePo, poContext, readyPo } from './test-utils';
 import { waitForBlockedBackend } from './oa3-test-locks';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { pricedPr, pmAssignment, prPickerPath, setPrCandidateGroup, attachContractFile } from './test-utils';
@@ -64,6 +65,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await post(await login(app, 'purchaser', 'role-users-test'), `/${path}/${id}/receive`, await prContext(ds, id)).expect(204);
       return;
     }
+    if (path === 'purchase-orders') return completePo(app, ds, admin, approver, approverId, id);
     await post(admin, `/${path}/${id}/submit`, { approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }
@@ -182,12 +184,14 @@ describe('Sales contracts and procurement documents (integration)', () => {
       sourceLineId: line.id, quantity: 2,
     })) }).expect(201)).body.id;
     await approved('purchase-orders', po);
-    const girSources = (await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body;
-    expect(girSources.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
+    // Q2: the temporary line counts for `PO done`; while it is not on a DONE PO the PR is not PO done.
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body).toEqual([]);
     const tempPo = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] }).expect(201)).body.id;
     await approved('purchase-orders', tempPo);
     const tempLine = (await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0];
     expect(tempLine).toMatchObject({ sourceType: 'TEMPORARY', productName: 'Temporary fixture' });
+    // PO done now; the temporary line itself stays out of GIR sources until PO5.
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
     // Until PO5 determines a main product, a temporary-item PO line cannot reach inbound.
     expect((await post(admin, '/goods-receipt-requests', { purchaseOrderId: tempPo, warehouseId: hcmId, lines: [{ sourceLineId: tempLine.id, quantity: 1 }] })
       .expect(422)).body.code).toBe('GRR_MAIN_PRODUCT_REQUIRED');
@@ -736,8 +740,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: pr }));
     const { id: po } = (await post(purchaser, '/purchase-orders', input).expect(201)).body;
     const path = `/purchase-orders/${po}`;
-    await get(purchaser, path + '/approvers').expect(200);
-    await get(admin, path + '/approvers').expect(403); // readable (PO.VIEW ALL) but outside PO.CREATE scope
+    const candidates = `${path}/candidates?version=${(await poContext(ds, po)).version}`;
+    await get(purchaser, candidates).expect(200);
+    await get(admin, candidates).expect(403); // readable (PO.VIEW ALL) but outside PO.CREATE scope
     const head = await login(app, 'sales-head', 'role-users-test');
     const prForHead = (await get(head, `/purchase-requisitions/${pr}`).expect(200)).body;
     expect(prForHead.children).toEqual([]);
@@ -775,7 +780,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await http().patch(path).set(as(purchaser)).send({
         supplierId: prFixturePrice.supplierId, version: current.version, lines: [{ id: detail.lines[0].id, quantity: 2 }],
       }).expect(204);
-      await post(purchaser, path + '/submit', { approverId }).expect(204);
+      await readyPo(ds, po);
+      await post(purchaser, path + '/submit', { ...await poContext(ds, po), approverId }).expect(204);
       expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: null, remaining: '2.000' }));
       await post(purchaser, '/purchase-orders', input).expect(201);
     } finally {
@@ -840,7 +846,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(Number(poLine.remaining)).toBe(5);
     const grr = (await post(admin, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines: [{ sourceLineId: poLine.id, quantity: 5 }] }).expect(201)).body.id;
     await approved('goods-receipt-requests', grr);
-    expect((await post(admin, `/purchase-orders/${po}/cancel`, { reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
+    expect((await post(admin, `/purchase-orders/${po}/cancel`, { ...await poContext(ds, po), reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
 
     const gr = (await post(admin, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
     expect((await post(admin, `/goods-receipt-requests/${grr}/recall`, { reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
@@ -850,9 +856,9 @@ describe('Sales contracts and procurement documents (integration)', () => {
     await post(admin, `/goods-receipts/${gr}/cancel`).expect(204);
     expect((await post(admin, `/goods-receipt-requests/${grr}/cancel`).expect(422)).body.code).toBe('REASON_REQUIRED'); // APPROVED cancel needs a reason
     await post(admin, `/goods-receipt-requests/${grr}/cancel`, { reason: 'Nhầm kho' }).expect(204);
-    await post(admin, `/purchase-orders/${po}/recall`, { reason: 'Sửa giá' }).expect(204);
-    expect((await get(admin, `/purchase-orders/${po}`)).body.approvalStatus).toBe('DRAFT');
-    await post(admin, `/purchase-orders/${po}/cancel`).expect(204);
+    // A DONE PO is not recalled (spec §8); it is canceled with a reason once no GRR is active.
+    expect((await post(admin, `/purchase-orders/${po}/recall`, { ...await poContext(ds, po), reason: 'Sửa giá' }).expect(409)).body.code).toBe('INVALID_STATUS');
+    await post(admin, `/purchase-orders/${po}/cancel`, { ...await poContext(ds, po), reason: 'Đổi NCC' }).expect(204);
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.canCancel).toBe(true);
     await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'Đổi nhà cung cấp' }).expect(204);
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.history.map((h: { action: string }) => h.action)).toEqual(['CANCEL', 'RECEIVE', 'APPROVE', 'SUBMIT']);
@@ -1028,11 +1034,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2 }] }).expect(204);
       expect(Number(await remaining(line))).toBe(4);
       expect((await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].usedQuantity).toBe('6.000');
-      await post(admin, `/purchase-orders/${second}/cancel`, {}).expect(204);
+      await post(admin, `/purchase-orders/${second}/cancel`, { ...await poContext(ds, second), reason: 'x' }).expect(204);
       expect(Number(await remaining(line))).toBe(8);
       // A rejected PO keeps its allocation.
-      await post(admin, `/purchase-orders/${first}/submit`, { approverId }).expect(204);
-      await post(approver, `/purchase-orders/${first}/reject`, { reason: 'price' }).expect(204);
+      await readyPo(ds, first);
+      await post(admin, `/purchase-orders/${first}/submit`, { ...await poContext(ds, first), approverId }).expect(204);
+      await post(approver, `/purchase-orders/${first}/reject`, { ...await poContext(ds, first), reason: 'price' }).expect(204);
       expect(Number(await remaining(line))).toBe(8);
     });
 

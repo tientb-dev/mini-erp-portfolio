@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Pa
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsBoolean, Max, IsDateString, Matches, IsIn, IsInt, IsOptional, IsNotEmpty, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
-import { OptionalReasonDto, ReasonDto, SourceLineDto, SubmitDto } from "../../common/dto";
+import { SourceLineDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { ProcurementService, PR_SORT } from './procurement.service';
 import { PrRoute } from './pr-candidates';
@@ -57,6 +57,9 @@ class PrDecisionDto {
 class PrSubmitDto extends PrDecisionDto {
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) receiverId!: number;
+}
+class PoSubmitDto extends PrDecisionDto {
+  @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
 }
 class PrRejectDto extends PrDecisionDto {
   @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
@@ -411,12 +414,6 @@ export class ProcurementController {
     return this.svc.readPrNotification(req.user.id, id);
   }
 
-  @Get('purchase-orders/:id/approvers')
-  @RequirePermissions('PO.CREATE')
-  poApprovers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.poApprovers(req.user, id);
-  }
-
   @Post('purchase-requisitions/:id/submit')
   @HttpCode(204)
   @RequirePermissions('PR.CREATE')
@@ -457,20 +454,6 @@ export class ProcurementController {
     return this.svc.actOnPr(id, req.user, 'receive', dto);
   }
 
-  @Post('purchase-orders/:id/submit')
-  @HttpCode(204)
-  @RequirePermissions('PO.CREATE')
-  submitPo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitDto) {
-    return this.svc.submit('PO', id, req.user, dto.approverId);
-  }
-
-  @Post('purchase-orders/:id/approve')
-  @HttpCode(204)
-  @RequirePermissions('PO.APPROVE')
-  approvePo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.svc.approve('PO', id, req.user);
-  }
-
   @Post('purchase-requisitions/:id/reject')
   @HttpCode(204)
   @RequirePermissions('PR.VIEW')
@@ -492,24 +475,82 @@ export class ProcurementController {
     return this.svc.actOnPr(id, req.user, 'cancel', dto, dto.reason);
   }
 
+  @Get('purchase-orders/:id/candidates')
+  @RequirePermissions('PO.CREATE')
+  listPoCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Query() query: SavedCandidateQuery) {
+    return this.svc.poCandidates(req.user, id, query.version, query);
+  }
+
+  @Get('purchase-orders/:id/reassignment-candidates')
+  @RequirePermissions('PO.VIEW')
+  poReassignmentCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Query() query: ReassignCandidateQuery) {
+    return this.svc.poReassignmentCandidates(id, req.user, query, query);
+  }
+
+  @Get('purchase-orders/:id/history')
+  @RequirePermissions('PO.VIEW')
+  poHistory(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.svc.readPoHistory(req.user, id, before);
+  }
+
+  @Get('po-notifications')
+  listPoNotifications(@Req() req: AuthedRequest) {
+    return this.svc.listPoNotifications(req.user.id);
+  }
+
+  @Patch('po-notifications/:id/read')
+  @HttpCode(204)
+  readPoNotification(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.svc.readPoNotification(req.user.id, id);
+  }
+
+  @Post('purchase-orders/:id/submit')
+  @HttpCode(204)
+  @RequirePermissions('PO.CREATE')
+  submitPo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PoSubmitDto) {
+    return this.svc.submitPo(id, req.user, dto);
+  }
+
+  @Post('purchase-orders/:id/approve')
+  @HttpCode(204)
+  @RequirePermissions('PO.APPROVE')
+  approvePo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrDecisionDto) {
+    return this.svc.actOnPo(id, req.user, 'approve', dto);
+  }
+
   @Post('purchase-orders/:id/reject')
   @HttpCode(204)
   @RequirePermissions('PO.APPROVE')
-  rejectPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.svc.decide('PO', 'reject', id, req.user, dto.reason);
+  rejectPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.svc.actOnPo(id, req.user, 'reject', dto, dto.reason);
+  }
+
+  @Post('purchase-orders/:id/confirm')
+  @HttpCode(204)
+  @RequirePermissions('PO.CREATE')
+  confirmPo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrDecisionDto) {
+    return this.svc.actOnPo(id, req.user, 'confirm', dto);
   }
 
   @Post('purchase-orders/:id/recall')
   @HttpCode(204)
   @RequirePermissions('PO.CREATE')
-  recallPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.svc.decide('PO', 'recall', id, req.user, dto.reason);
+  recallPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.svc.actOnPo(id, req.user, 'recall', dto, dto.reason);
   }
 
   @Post('purchase-orders/:id/cancel')
   @HttpCode(204)
   @RequirePermissions('PO.CREATE')
-  cancelPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: OptionalReasonDto) {
-    return this.svc.decide('PO', 'cancel', id, req.user, dto.reason);
+  cancelPO(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.svc.actOnPo(id, req.user, 'cancel', dto, dto.reason);
+  }
+
+  @Post('purchase-orders/:id/reassign')
+  @HttpCode(204)
+  @RequirePermissions('PO.VIEW')
+  reassignPo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrReassignDto) {
+    return this.svc.reassignPo(id, req.user, dto);
   }
 }

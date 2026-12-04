@@ -19,6 +19,10 @@ export const CANDIDATE_GROUPS = {
     documentType: 'PR', processPermission: 'PR.RECEIVE',
     configurePermission: 'PR.CONFIGURE', name: 'Tiếp nhận PR',
   },
+  PO_APPROVE: {
+    documentType: 'PO', processPermission: 'PO.APPROVE',
+    configurePermission: 'PO.CONFIGURE', name: 'Duyệt đơn đặt hàng',
+  },
 } as const;
 
 export type CandidateGroupCode = keyof typeof CANDIDATE_GROUPS;

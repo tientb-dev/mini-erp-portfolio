@@ -1,4 +1,5 @@
 import { scBody, activateContract } from './test-utils';
+import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -49,6 +50,7 @@ describe('Inbound chain and GR (integration)', () => {
       await post(await login(app, 'purchaser', 'role-users-test'), `/${path}/${id}/receive`, await prContext(ds, id)).expect(204);
       return;
     }
+    if (path === 'purchase-orders') return completePo(app, ds, creator, approver, approverId, id);
     await post(creator, `/${path}/${id}/submit`, { approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }

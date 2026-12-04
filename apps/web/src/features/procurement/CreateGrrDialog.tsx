@@ -24,7 +24,7 @@ export function CreateGrrDialog({ onClose, onCreated, edit }: CreateProps) {
     mutationFn: () => saveDoc('goods-receipt-requests', edit, edit ? { lines: picked } : { purchaseOrderId: Number(poId), warehouseId: Number(warehouseId), lines: picked }),
     onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['grr'] }); void qc.invalidateQueries({ queryKey: ['po-lines-for-grr'] }); onCreated(r.id); },
   });
-  const approvedPos = (pos.data ?? []).filter((p) => p.approvalStatus === 'APPROVED');
+  const approvedPos = (pos.data ?? []).filter((p) => p.approvalStatus === 'DONE'); // PO4: only DONE POs source a GRR
   return (
     <FormDialog title={edit ? t('doc.editTitle', { number: edit.documentNumber }) : t('grr.create')} submitLabel={t(edit ? 'doc.saveEdit' : 'grr.create')} submitAction={edit ? 'save' : 'add'} error={create.error ?? lines.error} pending={create.isPending}
       canSubmit={Boolean(poId && warehouseId && picked.length && withinRemaining(lines.data, qty))} onSubmit={() => create.mutate()} onClose={onClose}>

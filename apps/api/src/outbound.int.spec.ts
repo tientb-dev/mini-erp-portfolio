@@ -10,7 +10,7 @@ import { ProcurementFacade, ProcurementService } from './modules/procurement/pro
 import { SalesContractsService } from './modules/sales-contracts/sales-contracts.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
 import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
-import { prContext, prSubmission } from './test-utils';
+import { completePoAs, poContext, prContext, prSubmission } from './test-utils';
 
 /** Product lock, HĐ line products, GIR, GI and completion against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
 describe('Outbound: GIR → GI (integration)', () => {
@@ -147,8 +147,7 @@ describe('Outbound: GIR → GI (integration)', () => {
       routerLine: prl.find((l: { product_id: number }) => l.product_id === router)?.id, cableLine: prl.find((l: { product_id: number }) => l.product_id === cable)?.id } });
     const sup = prFixturePrice.supplierId;
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await proc.submit('PO', po.id, pmUser, salesId);
-    await proc.approve('PO', po.id, salesUser);
+    await completePoAs(app, ds, po.id, pmUser, salesUser);
     const pol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1`, [po.id]);
     const grr = await inbound.createGrr(pmUser, po.id, warehouseId, pol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await inbound.submitGrr(grr.id, pmUser, salesId);
@@ -185,8 +184,7 @@ describe('Outbound: GIR → GI (integration)', () => {
       `SELECT id, product_id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
     const sup = prFixturePrice.supplierId;
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await proc.submit('PO', po.id, pmUser, salesId);
-    await proc.approve('PO', po.id, salesUser);
+    await completePoAs(app, ds, po.id, pmUser, salesUser);
     return { id: pr.id, poId: po.id, routerLine: prl.find((l) => l.product_id === router)?.id as number, cableLine: prl.find((l) => l.product_id === cable)?.id as number };
   }
   type PoDonePr = Awaited<ReturnType<typeof poDonePr>>;
@@ -720,8 +718,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const sup = prFixturePrice.supplierId;
     const order = async (qty: number) => {
       const po = await proc.createPurchaseOrder(pmUser, sup, [{ sourceLineId: prLine, quantity: qty }]);
-      await proc.submit('PO', po.id, pmUser, salesId);
-      await proc.approve('PO', po.id, salesUser);
+      await completePoAs(app, ds, po.id, pmUser, salesUser);
       return po.id;
     };
     await order(3); // only 3 of 5 ordered
@@ -732,7 +729,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await status('goods_issue_requests', gir)).toBe('DRAFT');
     const last = await order(2); // now PO done
     await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204); // C61
-    await proc.decide('PO', 'recall', last, pmUser, 'supplier change'); // PR loses PO done after submit
+    await proc.actOnPo(last, pmUser, 'cancel', await poContext(ds, last), 'supplier change'); // PR loses PO done after submit
     await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204); // C60: not retroactive
     expect(await status('goods_issue_requests', gir)).toBe('APPROVED');
   });
@@ -845,8 +842,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     for (const q of split) {
       const sup = prFixturePrice.supplierId;
       const po = await proc.createPurchaseOrder(pmUser, sup, [{ sourceLineId: prLine, quantity: q }]);
-      await proc.submit('PO', po.id, pmUser, salesId);
-      await proc.approve('PO', po.id, salesUser);
+      await completePoAs(app, ds, po.id, pmUser, salesUser);
       const [{ id: poLine }] = await ds.query(`SELECT id FROM purchase_order_lines WHERE purchase_order_id = $1`, [po.id]);
       pos.push({ poId: po.id, poLine });
     }

@@ -11,7 +11,7 @@ export async function assertTestDatabase(ds: Pick<DataSource, 'query'>) {
   if (database !== TEST_DATABASE) throw new Error(`Test fixtures require the dedicated ${TEST_DATABASE} database (got ${database})`);
 }
 
-/** Idempotent: clears the password change flag and fills the five candidate groups (OA6.6 §7 step 5). */
+/** Idempotent: clears the password change flag and fills the six candidate groups (PO_APPROVE: the approver fixture user) (OA6.6 §7 step 5). */
 export async function applyTestFixture(ds: DataSource): Promise<void> {
   await ds.transaction(async m => {
     await assertTestDatabase(m);
@@ -20,6 +20,9 @@ export async function applyTestFixture(ds: DataSource): Promise<void> {
     await m.query(`INSERT INTO workflow_candidate_members (group_id, user_id, created_by)
       SELECT g.id, u.id, $1 FROM (VALUES ('PR_APPROVE_SALES','sales-head'), ('PR_APPROVE_PM','pm-head'), ('PR_RECEIVE','purchaser')) f(code, username)
       JOIN users u ON u.username = f.username JOIN workflow_candidate_groups g ON g.code = f.code ON CONFLICT DO NOTHING`, [adminId]);
+    await m.query(`INSERT INTO workflow_candidate_members (group_id, user_id, created_by)
+      SELECT g.id, u.id, $1 FROM users u JOIN workflow_candidate_groups g ON g.code = 'PO_APPROVE'
+      WHERE u.username = $2 ON CONFLICT DO NOTHING`, [adminId, env('SEED_APPROVER_USERNAME')]);
     await m.query(`INSERT INTO workflow_candidate_members (group_id, role_id, created_by)
       SELECT g.id, r.id, $1 FROM (VALUES ('SC_RESPONSIBLE_SALES','SALES'), ('SC_RESPONSIBLE_SALES','ADMIN'),
         ('SC_RESPONSIBLE_PM','PM'), ('SC_RESPONSIBLE_PM','ADMIN')) f(code, role)

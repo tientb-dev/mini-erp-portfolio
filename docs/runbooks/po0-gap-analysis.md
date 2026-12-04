@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -161,12 +161,32 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | UI refinement | Common `SupplierPicker` chỉ còn chế độ chọn một (radio). Chỉ định NCC: picker → Confirm (560px) → Action Result, thất bại giữ lựa chọn. Toolbar căn phải (icon mở/thu gọn + *Chỉ định NCC* outlined); *Tạo PO* contained. Bỏ checkbox header grid. Common Back về PO List, menu PO active. Popup *Thêm hàng* cao gần toàn màn hình. Sửa PO đã lưu không kiểm tra lại NCC dòng cũ (đã có từ PO3, thêm test) |
 | UI polish (BA duyệt) | Tiêu đề nhóm nền trắng, tên NCC semibold, số dòng regular `text.secondary`; checkbox nhóm thẳng cột checkbox dòng; nút mở/thu gọn nhóm bên phải sau *Tạo PO* (đóng: ChevronDown, mở: ChevronUp, có tooltip); khoảng cách nhóm 16px; cân lại độ rộng cột; câu hỏi xác nhận chỉ định NCC tự nhiên. **PO3 CLOSED**, sẵn sàng PO4 |
 
+## 5c. PO4 — Workflow (chờ BA review)
+
+| Hạng mục | Kết quả |
+|---|---|
+| Trạng thái | `DRAFT → WAITING_FOR_APPROVE → WAITING_FOR_CONFIRMATION → DONE`; `REJECTED`, `CANCELED`. Tên trạng thái chờ xác nhận theo sơ đồ spec §8 |
+| Migration | `PurchaseOrderWorkflow1735084800000`: CHECK trạng thái mới, `purchase_orders.approval_round`, `po_workflow_nodes`, `po_notifications` (task mở duy nhất/PO), nhóm `PO_APPROVE`. Không backfill (Q7): chặn chạy khi còn PO `WAITING_FOR_APPROVE`/`APPROVED`; `down` chặn khi đã có dữ liệu workflow PO hoặc cấu hình `PO_APPROVE`. Dev DB không có PO nên chạy trực tiếp, không reset |
+| Gửi duyệt | Người tạo, `PO.CREATE` đúng scope, Nháp/Bị từ chối, đúng action context. Bắt buộc ngày giao dự kiến, điều khoản thanh toán, địa điểm giao hàng, tiền tệ/tỷ giá, ≥ 1 dòng có giá (`PO_NOT_READY`); PR nguồn còn DONE, đơn giá ≤ PR, hạn mức PR — trong cùng giao dịch. PO mã tạm được gửi duyệt và hoàn tất |
+| Ứng viên duyệt | `PO_APPROVE` (Role/User, Common Workflow Configuration) + tài khoản/nhân sự hoạt động + `PO.VIEW` và `PO.APPROVE` khớp scope PO (ASSIGNED dự kiến như PR), loại người tạo. `GET /purchase-orders/:id/candidates` thay `/approvers` |
+| Duyệt / Từ chối | Người được giao, còn đủ điều kiện, `PO.APPROVE` đúng scope; từ chối bắt buộc lý do. Duyệt → Chờ xác nhận, *Người đang xử lý* = người tạo, task `CONFIRMATION` cho người tạo |
+| Xác nhận đặt hàng | Chỉ người tạo, `PO.CREATE` đúng scope, đúng trạng thái/context. Không `PO.CONFIRM`, không xác nhận thay, không chuyển giao (kể cả ADMIN). Lịch sử `CONFIRM_ORDER` (tránh trùng nhãn `CONFIRM` của GIR) |
+| Thu hồi | Người tạo, từ Chờ duyệt và Chờ xác nhận về Nháp, bắt buộc lý do (như PR); vô hiệu node vòng hiện tại, đóng task, báo người duyệt; gửi lại mở vòng mới (`RESUBMIT`) |
+| Chuyển giao | Chỉ Chờ duyệt, `PO.REASSIGN` đúng scope, bắt buộc lý do, người mới là ứng viên hợp lệ và khác người hiện tại |
+| Hủy | Nháp/Bị từ chối/Hoàn tất, người tạo, bắt buộc lý do; chặn khi còn ĐNNK chưa hủy (`HAS_ACTIVE_CHILD_DOCUMENTS`). Hủy PO DONE vô hiệu node vòng cuối và báo người duyệt |
+| Atomic, khóa | Mỗi thao tác một giao dịch: gate grants → scope → khóa PO `FOR UPDATE` → version/round/step (`STALE_WORKFLOW_CONTEXT`) |
+| Tích hợp | GRR chỉ từ PO `DONE` (tạo, kiểm tra lại, nguồn dòng). `PO done` = mọi dòng PR, kể cả mã tạm, đặt đủ trên PO `DONE` (Q1, Q2); nguồn GIR vẫn chỉ dòng mã chính. Công thức phân bổ PO2 giữ nguyên. Chặn mã tạm tại GRR giữ tới PO5 |
+| Common tái sử dụng | Scope Engine, `loadCandidateAccess`/`eligibleGroupOptions`, Common Workflow Configuration, `ActionContext` (+ bước `CONFIRMATION`), `approval_histories` + `documentPage`, Stepper/Nodes, `DocActionDialog` (chế độ một người duyệt), Person Picker, Action Result, chuông thông báo (gộp PR + PO). Module `po-workflow.ts` theo mẫu `pr-workflow`, không sửa PR |
+| UI | PO Detail hiện dùng stepper Khởi tạo → Phê duyệt → Xác nhận đặt hàng, tab Người phê duyệt, Lịch sử theo vòng, nút Xác nhận đặt hàng/Thu hồi/Hủy/Phân công lại theo cờ backend. Trang Cấu hình quy trình hiện nhóm *Duyệt đơn đặt hàng*. Danh sách hàng cần mua không đổi. PO Detail hoàn chỉnh thuộc PO6 |
+| Seed, fixture | Test template: điều khoản/địa điểm 900001, approver fixture trong `PO_APPROVE`; helper `completePo`/`completePoAs`. Seed-demo tạo điều khoản/địa điểm demo, PO đi đủ vòng tới DONE |
+| Test | `po-workflow.int.spec.ts` (6): luồng chính + chặn tự duyệt + chỉ DONE làm nguồn GRR; điều kiện gửi duyệt + hạn mức; từ chối/sửa/gửi lại/thu hồi 2 trạng thái/context cũ; chuyển giao (quyền, lý do, scope, nhóm); hủy + ĐNNK + hoàn trả SL; atomic (trigger lỗi). Cập nhật suite procurement, PO1, editing, inbound, outbound, candidate groups. Web: test xác nhận đặt hàng |
+
 ## 6. Ảnh hưởng chuỗi chứng từ
 
 | Điểm | Hiện tại | Đích | Phase |
 |---|---|---|---|
 | PR hủy | Chặn khi có PO `<> CANCELED` | Giữ | — |
-| `PO done` | Σ PO `APPROVED`, chỉ dòng mã chính | Σ PO `DONE`, mọi dòng kể cả mã tạm (Q1, Q2) | PO4 |
+| `PO done` | Σ PO `APPROVED`, chỉ dòng mã chính | Σ PO `DONE`, mọi dòng kể cả mã tạm (Q1, Q2) | **PO4 ✔** |
 | GRR | Nguồn PO `APPROVED`; mã từ dòng PR; dòng mã tạm bị chặn | Nguồn PO `DONE`; mã thực tế dòng PO; xác định mã chính có lý do | PO4/PO5 |
 | GR / lô | Lô ghi `product_id` + `purchase_requisition_line_id` | Không đổi; chỉ nguồn mã | PO5 |
 | GIR A/C | Mã từ dòng PR; mỗi dòng PR tối đa một lần/GIR (CT10) | Duy nhất theo (dòng PR, mã thực tế); hạn mức chung theo dòng PR; tồn theo mã + lô; không đổi mã tại GIR | PO5 (cập nhật CT10) |
@@ -178,7 +198,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 |---|---|---|
 | R1 | Lỗi quyền đọc PO | Đã xử lý PO1 |
 | R2 | Công thức SL đã phân bổ lệch nhau | Đã xử lý PO2 (một helper, test đồng thời) |
-| R3 | Đổi `APPROVED` → `DONE` làm vỡ GRR, `PO done`, seed, test | PO4 |
+| R3 | Đổi `APPROVED` → `DONE` làm vỡ GRR, `PO done`, seed, test | Đã xử lý PO4 |
 | R4 | Nhiều mã trên một dòng PR làm lệch hạn mức GIR/tồn | PO5 |
 | R5 | Role do admin tạo giữ `PO.*` không scope → fail-closed | Admin cấu hình trước UAT (Dev: `R_PURCHASING`, `R_PURCHASING_HEAD`) |
 | R6 | UI PO hiện tại (`CreatePoDialog`) chưa nhập giá/header; PO tạo từ UI dùng mặc định PR | Thay ở PO3/PO6; branch không merge trước PO7 |
@@ -199,7 +219,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO1** Schema & Authorization | Migration, Master Data, permission, Scope Engine PO, owner unit | — | **CLOSED** |
 | **PO2** Phân bổ SL & giá | §5 | PO1 | **CLOSED** |
 | **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **CLOSED** (§5b) |
-| **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | |
+| **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **Chờ BA review** (§5c) |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |
 | **PO7** Tài liệu & nghiệm thu | 02/03/04, ADR mới, full regression, Clean Reset một lần, PR merge | PO1–PO6 | |

@@ -8,6 +8,7 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
+import * as poWorkflow from './po-workflow';
 import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
 import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
@@ -24,6 +25,8 @@ import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, ha
 
 const PO_VIEW = 'PO.VIEW';
 const PO_CREATE = 'PO.CREATE';
+/** Scoped PO permissions a detail or a reassignment may use, checked against one PO (`poScopedOn`). */
+const PO_ACTIONS = [PO_CREATE, 'PO.APPROVE', 'PO.REASSIGN'];
 /**
  * PO scope columns (PO1, spec §9): creator, owner unit (own, never inherited from PR) and ASSIGNED = current approver or
  * anyone who decided an approval step. Acting still needs the current assignment (workflow checks).
@@ -121,12 +124,13 @@ const RECEIPT_STATUS_SQL = `CASE
     WHEN NOT EXISTS (SELECT 1 FROM purchase_order_lines x WHERE x.purchase_order_id = d.id AND x.received_quantity < x.quantity) THEN 'RECEIVED'
     ELSE 'PARTIALLY_RECEIVED' END`;
 
+/** `PO done` (Q1, Q2): every PR line, temporary item included, fully ordered on DONE POs. */
 const prPoDone = (alias: string) => `${alias}.approval_status = 'DONE' AND NOT EXISTS (
   SELECT 1 FROM purchase_requisition_lines x
-   WHERE x.purchase_requisition_id = ${alias}.id AND x.product_id IS NOT NULL
+   WHERE x.purchase_requisition_id = ${alias}.id
      AND x.quantity <> COALESCE((
        SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        WHERE pol.purchase_requisition_line_id = x.id AND po.approval_status = 'APPROVED'
+        WHERE pol.purchase_requisition_line_id = x.id AND po.approval_status = 'DONE'
      ), 0))`;
 
 /**
@@ -580,15 +584,32 @@ export class ProcurementService {
     await assertAllocation(m, ids);
   }
 
-  /** Approver choice is a creator action: readable (404 otherwise), PO.CREATE in scope (403), then the creator only (403). */
-  poApprovers(user: CurrentUser, id: number) {
+  /** Approver candidates (spec §8): readable (404), PO.CREATE in scope (403), the creator only (403), DRAFT/REJECTED at `version`. */
+  poCandidates(user: CurrentUser, id: number, version: number, page: CandidatePage) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
-      const [doc] = await m.query(`SELECT created_by FROM purchase_orders WHERE id = $1`, [id]);
+      const [doc]: poWorkflow.PoHeader[] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
       wf.assertCreator(doc, user);
-      return wf.eligibleApprovers(m, 'PO', doc.created_by);
+      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+      wf.assertVersion(doc, version);
+      const { items, total } = await poWorkflow.poCandidates(m, doc, page);
+      return { approvers: items, approverTotal: total };
     });
+  }
+
+  /** Commercial data required to submit (spec §6, §8): delivery date, payment term, delivery location, currency, ≥ 1 priced line. */
+  private async assertPoReady(m: EntityManager, poId: number) {
+    const [po] = await m.query(`SELECT expected_delivery_date, payment_term_id, delivery_location_id, currency_id, exchange_rate,
+        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id) AS lines,
+        (SELECT count(*)::int FROM purchase_order_lines WHERE purchase_order_id = d.id AND (unit_price IS NULL OR tax_rate IS NULL)) AS unpriced
+      FROM purchase_orders d WHERE id = $1`, [poId]);
+    const missing = [
+      ...(po.expected_delivery_date ? [] : ['expectedDeliveryDate']), ...(po.payment_term_id ? [] : ['paymentTermId']),
+      ...(po.delivery_location_id ? [] : ['deliveryLocationId']), ...(po.currency_id && po.exchange_rate ? [] : ['currency']),
+      ...(po.lines ? [] : ['lines']), ...(po.unpriced ? ['unitPrice'] : []),
+    ];
+    if (missing.length) throw new BusinessError('PO_NOT_READY', `Complete before submitting: ${missing.join(', ')}`);
   }
 
   /** PO source re-check (03 §7): every referenced PR must still be DONE (PR headers locked for share). */
@@ -647,36 +668,81 @@ export class ProcurementService {
     await assertCanAct(m, await loadDataScope(m, user.id, true), PO_VIEW, action, PO_SOURCE, id);
   }
 
-  submit(type: 'PO', id: number, user: CurrentUser, approverId: number) {
-    return this.ds.transaction(async (m) => {
+  /** Scoped PO permissions whose own scope matches PO `id` (detail flags, reassignment path). */
+  private async poScopedOn(m: EntityManager, s: DataScope, id: number) {
+    const hits: string[] = [];
+    for (const p of PO_ACTIONS) if (hasPermission(s, p) && await inScope(m, s, p, PO_SOURCE, id)) hits.push(p);
+    return hits;
+  }
+
+  private async poHasChildren(m: EntityManager, id: number) {
+    return (await m.query(`SELECT 1 FROM goods_receipt_requests WHERE purchase_order_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`, [id])).length > 0;
+  }
+
+  /** Spec §8 submit: commercial data, PR sources still DONE, prices and PR allocation re-checked in the same transaction. */
+  submitPo(id: number, user: CurrentUser, dto: ActionContext & { approverId: number }) {
+    return this.ds.transaction(async m => {
       await this.assertCanActOnPo(m, user, id, PO_CREATE);
-      const doc = await wf.lockDocument(m, type, id);
-      wf.assertCreator(doc, user);
-      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
-      await wf.submit(m, type, doc, user, approverId!);
+      const doc = await poWorkflow.lock(m, id);
+      await poWorkflow.submit(m, doc, user, dto, async () => {
+        await this.assertPoReady(m, id);
+        await this.checkPoSources(m, id);
+        await assertPoPrices(m, id);
+        await this.checkPoLimits(m, id);
+      });
     });
   }
 
-  approve(type: 'PO', id: number, user: CurrentUser) {
-    return this.ds.transaction(async (m) => {
-      await this.assertCanActOnPo(m, user, id, 'PO.APPROVE');
-      const doc = await wf.lockDocument(m, type, id);
-      wf.assertAssignedApprover(doc, user);
-      if (type === 'PO') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
-      await wf.approve(m, type, doc, user);
+  /** approve/reject: PO.APPROVE; confirm/recall/cancel: PO.CREATE (creator actions, spec §9). One transaction each. */
+  actOnPo(id: number, user: CurrentUser, action: poWorkflow.PoAction, context: ActionContext, reason?: string) {
+    return this.ds.transaction(async m => {
+      await this.assertCanActOnPo(m, user, id, action === 'approve' || action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
+      const doc = await poWorkflow.lock(m, id);
+      if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
+      await poWorkflow.decide(m, doc, user, action, reason, context, () => this.poHasChildren(m, id));
     });
   }
 
-  /** Reject / recall / cancel; an APPROVED PR (PO) needs no non-canceled PO (GRR) referencing it (03 §6). */
-  decide(type: 'PO', action: 'reject' | 'recall' | 'cancel', id: number, user: CurrentUser, reason?: string) {
-    return this.ds.transaction(async (m) => {
-      await this.assertCanActOnPo(m, user, id, action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
-      const doc = await wf.lockDocument(m, type, id);
-      const childSql = `SELECT 1 FROM goods_receipt_requests WHERE purchase_order_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`;
-      const hasChildren = async () => (await m.query(childSql, [id])).length > 0;
-      await wf.decide(m, type, doc, user, action, reason, hasChildren);
+  reassignPo(id: number, user: CurrentUser, dto: ActionContext & { assigneeId: number; reason: string }) {
+    return this.ds.transaction(async m => {
+      const s = await loadDataScope(m, user.id, true);
+      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
+      const doc = await poWorkflow.lock(m, id);
+      await poWorkflow.reassign(m, doc, user, dto, await this.poScopedOn(m, s, id));
     });
+  }
+
+  poReassignmentCandidates(id: number, user: CurrentUser, context: ActionContext, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      const s = await loadDataScope(m, user.id);
+      await assertCanRead(m, s, PO_VIEW, PO_SOURCE, id);
+      const [doc] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
+      return poWorkflow.reassignmentCandidates(m, doc, await this.poScopedOn(m, s, id), context, page);
+    });
+  }
+
+  readPoHistory(user: CurrentUser, id: number, before?: number) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id), PO_VIEW, PO_SOURCE, id);
+      return documentPage(m, 'PO', id, 'history', before);
+    });
+  }
+
+  /** The user's PO notifications, only for POs inside their PO.VIEW scope (as for PR). */
+  listPoNotifications(recipientId: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = scopeFilter(await loadDataScope(m, recipientId), PO_VIEW, PO_SOURCE.cols, 2);
+      if (!scope) return [];
+      return m.query(`SELECT n.id, n.po_id AS "poId", d.document_number AS "documentNumber",
+        n.action, n.round, n.reason, n.created_at AS "createdAt", n.read_at AS "readAt",
+        n.task_step AS "taskStep", n.resolved_at AS "resolvedAt"
+        FROM po_notifications n JOIN purchase_orders d ON d.id = n.po_id
+        WHERE n.recipient_id = $1 AND ${scope.sql} ORDER BY n.id DESC`, [recipientId, ...scope.params]);
+    });
+  }
+
+  async readPoNotification(recipientId: number, id: number) {
+    await this.ds.query('UPDATE po_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, recipientId]);
   }
 
   /**
@@ -1132,7 +1198,7 @@ export class ProcurementService {
       await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const [po] = await m.query(
         `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus",
-                d.owner_org_unit_id AS "ownerOrgUnitId", d.order_date::text AS "orderDate", d.expected_delivery_date::text AS "expectedDeliveryDate",
+                d.approval_round AS "approvalRound", d.owner_org_unit_id AS "ownerOrgUnitId", d.order_date::text AS "orderDate", d.expected_delivery_date::text AS "expectedDeliveryDate",
                 d.currency_id AS "currencyId", d.currency_code AS "currencyCode", d.currency_decimal_places AS "currencyDecimalPlaces",
                 trim_scale(d.exchange_rate) AS "exchangeRate", d.exchange_rate_source AS "exchangeRateSource",
                 d.payment_term_id AS "paymentTermId", d.payment_term_name AS "paymentTermName",
@@ -1173,7 +1239,18 @@ export class ProcurementService {
           line.ref = null;
         }
       }
-      return { ...po, lines, children: [], history: await wf.history(m, 'PO', id) };
+      const [doc]: poWorkflow.PoHeader[] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
+      const scoped = await this.poScopedOn(m, scope, id);
+      const history = await documentPage(m, 'PO', id, 'history');
+      const rejection = po.approvalStatus === 'REJECTED' ? await latestRoundActivity(m, 'PO', id, po.approvalRound, 'REJECT') : null;
+      return { ...po, lines, children: [], actionPermissions: scoped, rejection,
+        ...await poWorkflow.detailFlags(m, doc, user, scoped, await this.poHasChildren(m, id)),
+        creatorRole: (await grantRole(m, po.createdBy, PO_CREATE))?.role ?? null,
+        history: history.items, historyCursor: history.nextCursor,
+        nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
+          a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
+          FROM po_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
+          WHERE n.po_id = $1 ORDER BY n.round DESC, n.step`, [id]) };
     });
   }
 }

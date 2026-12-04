@@ -120,14 +120,14 @@ describe('PO1 foundation (PostgreSQL)', () => {
     const creator = await employee([await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['CREATOR'], 'PO.CREATE': ['CREATOR'] })]);
     const colleague = await po(creator.id, u);
     const hidden = await po(creator.id, null);
-    await get(reader.token, `/purchase-orders/${colleague}/approvers`).expect(403);
-    await post(reader.token, `/purchase-orders/${colleague}/cancel`, { reason: 'x' }).expect(403);
-    await post(reader.token, `/purchase-orders/${hidden}/cancel`, { reason: 'x' }).expect(404);
+    await get(reader.token, `/purchase-orders/${colleague}/candidates?version=1`).expect(403);
+    await post(reader.token, `/purchase-orders/${colleague}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(403);
+    await post(reader.token, `/purchase-orders/${hidden}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(404);
     // Readable and in PO.CREATE scope, but the approver choice belongs to the creator only (403, not 404).
     const unitBuyer = await employee([await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['ORG_UNIT'], 'PO.CREATE': ['ORG_UNIT'] })], [u]);
-    expect((await get(unitBuyer.token, `/purchase-orders/${colleague}/approvers`).expect(403)).body.code).toBe('NOT_DOCUMENT_CREATOR');
-    await get(creator.token, `/purchase-orders/${colleague}/approvers`).expect(200);
-    await post(creator.token, `/purchase-orders/${colleague}/cancel`, { reason: 'x' }).expect(204);
+    expect((await get(unitBuyer.token, `/purchase-orders/${colleague}/candidates?version=1`).expect(403)).body.code).toBe('NOT_DOCUMENT_CREATOR');
+    await get(creator.token, `/purchase-orders/${colleague}/candidates?version=1`).expect(200);
+    await post(creator.token, `/purchase-orders/${colleague}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(204);
   });
 
   it('manages payment terms and delivery locations as Common Master Data', async () => {

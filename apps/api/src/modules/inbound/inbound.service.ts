@@ -48,7 +48,7 @@ export class InboundService {
 
   // ---------- GRR ----------
 
-  /** GRR from one APPROVED PO and one warehouse; lines inherit PO line UoM (T7). */
+  /** GRR from one DONE PO (spec §8) and one warehouse; lines inherit PO line UoM (T7). */
   createGrr(user: CurrentUser, purchaseOrderId: number, warehouseId: number, lines: { sourceLineId: number; quantity: number }[]) {
     wf.assertWarehouse(user, warehouseId);
     wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
@@ -56,7 +56,7 @@ export class InboundService {
       await CatalogFacade.assertActiveWarehouse(m, warehouseId);
       const [po] = await m.query(`SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE`, [purchaseOrderId]);
       if (!po) throw new NotFoundException('PO not found');
-      if (po.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'GRR requires an APPROVED PO');
+      if (po.approval_status !== 'DONE') throw new BusinessError('SOURCE_NOT_APPROVED', 'GRR requires a DONE PO');
       const number = await wf.nextDocumentNumber(m, 'GRR');
       const [grr] = await m.query(
         `INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -95,7 +95,7 @@ export class InboundService {
 
   /**
    * Edit a DRAFT/REJECTED GRR by its creator: line quantities, add/remove PO lines. PO and warehouse stay the same.
-   * Σ GRR ≤ PO is re-checked under the PO line locks (03 §1); the PO must still be APPROVED (source re-check).
+   * Σ GRR ≤ PO is re-checked under the PO line locks (03 §1); the PO must still be DONE (source re-check).
    */
   updateGrr(user: CurrentUser, id: number, version: number, lines: SourceLineInput[]) {
     return this.ds.transaction(async (m) => {
@@ -468,14 +468,14 @@ export class InboundService {
     return { ...gr, lines, details, history: histories };
   }
 
-  /** GRR source re-check (03 §7): the PO must still be APPROVED; locked for share against a concurrent PO recall/cancel. */
+  /** GRR source re-check (03 §7): the PO must still be DONE; locked for share against a concurrent PO recall/cancel. */
   private async checkGrrSource(m: EntityManager, grrId: number) {
     const [po] = await m.query(
       `SELECT document_number, approval_status FROM purchase_orders
         WHERE id = (SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1) FOR SHARE`,
       [grrId],
     );
-    if (po.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', `PO ${po.document_number} is no longer APPROVED`);
+    if (po.approval_status !== 'DONE') throw new BusinessError('SOURCE_NOT_APPROVED', `PO ${po.document_number} is no longer DONE`);
   }
 
   /** Reject / recall / cancel GRR; an APPROVED GRR needs no non-canceled GR (03 §6). */
@@ -534,7 +534,7 @@ export class InboundService {
     });
   }
 
-  /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (APPROVED POs only). */
+  /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (DONE POs only). */
   poLinesAvailableForGrr(user: CurrentUser, purchaseOrderId: number) {
     return readSnapshot(this.ds, async m => {
       const lines = await m.query(
@@ -548,7 +548,7 @@ export class InboundService {
              JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
              JOIN products p ON p.id = prl.product_id
              JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-            WHERE l.purchase_order_id = $1 AND po.approval_status = 'APPROVED') x
+            WHERE l.purchase_order_id = $1 AND po.approval_status = 'DONE') x
           WHERE remaining > 0 ORDER BY id`,
         [purchaseOrderId],
       );

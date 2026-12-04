@@ -241,7 +241,7 @@ it('AO3.1 F05: Reassign shows with the right and loads candidates on demand; an 
 
 it('distinguishes an open receipt task from a closed approval task and an approval event', async () => {
   const common = { prId: 5, documentNumber: 'PR-005', createdAt: '2026-11-13T00:00:00Z', readAt: null };
-  mockApi({ '/pr-notifications': [
+  mockApi({ '/po-notifications': [], '/pr-notifications': [
     { ...common, id: 3, action: 'REQUEST_RECEIPT', taskStep: 'RECEIPT', resolvedAt: null },
     { ...common, id: 2, action: 'APPROVE', taskStep: null, resolvedAt: null },
     { ...common, id: 1, action: 'REQUEST_APPROVAL', taskStep: 'APPROVAL', resolvedAt: common.createdAt },
@@ -253,10 +253,28 @@ it('distinguishes an open receipt task from a closed approval task and an approv
   expect(screen.getByText(/Công việc đã kết thúc/)).toBeTruthy();
 });
 
+describe('PO4 workflow on the shared detail', () => {
+  it('shows the confirmation step to the creator and confirms with the current round context', async () => {
+    const po = { id: 41, documentNumber: 'PO-2026-000008', approvalStatus: 'WAITING_FOR_CONFIRMATION', version: 5, approvalRound: 2, createdBy: 1,
+      createdByName: 'Buyer', assignedApproverId: 1, assignedApproverName: 'Buyer', createdAt: '2026-12-01T00:00:00Z', supplierName: 'Supplier 1',
+      children: [], history: [], lines: [], actionPermissions: ['PO.CREATE'], canConfirm: true, canRecall: true,
+      nodes: [{ step: 'CONFIRMATION', round: 2, assigneeName: 'Buyer', result: null }, { step: 'APPROVAL', round: 2, assigneeName: 'Approver', actorName: 'Approver', result: 'APPROVED' }] };
+    const posts = mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-orders/41': po, '/purchase-orders': [po] });
+    wrap(<PurchaseOrdersPage />);
+    fireEvent.click(await screen.findByText('PO-2026-000008'));
+    expect((await screen.findAllByText('Xác nhận đặt hàng')).length).toBeGreaterThan(0); // stepper step + action
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt hàng' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận đặt hàng' }));
+    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-orders/41/confirm', body: { version: 5, round: 2, step: 'CONFIRMATION' } }]));
+  });
+});
+
 describe('Document editing (IM18)', () => {
   const rejectedPo = (createdBy: number) => ({
     id: 40, documentNumber: 'PO-2026-000007', approvalStatus: 'REJECTED', version: 3, createdBy, createdByName: 'Buyer', assignedApproverId: 9,
     assignedApproverName: 'Approver', createdAt: '2026-11-13T00:00:00Z', supplierId: 7, currencyId: 1, supplierName: 'Supplier 1', children: [], history: [],
+    actionPermissions: ['PO.CREATE'], canCancel: true,
     lines: [{ id: 31, sourceLineId: 5, ref: 'PR-2026-000001', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '4.000' }],
   });
 

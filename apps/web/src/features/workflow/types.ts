@@ -8,5 +8,5 @@ export interface HistoryEntry {
   metadata?: { step?: string; from?: { fullName: string }; to?: { fullName: string }; code?: string; name?: string;
     before?: DossierActivityValue; after?: DossierActivityValue; fileAction?: 'UPLOAD' | 'REPLACE' | 'REMOVE' | null } | null;
 }
-export type DocAction = 'submit' | 'approve' | 'receive' | 'reject' | 'recall' | 'cancel' | 'complete' | 'reassign';
-export interface WorkflowActionContext { version: number; round: number; step: 'CREATE' | 'APPROVAL' | 'RECEIPT' | 'CLOSED' }
+export type DocAction = 'submit' | 'approve' | 'receive' | 'confirm' | 'reject' | 'recall' | 'cancel' | 'complete' | 'reassign';
+export interface WorkflowActionContext { version: number; round: number; step: 'CREATE' | 'APPROVAL' | 'RECEIPT' | 'CONFIRMATION' | 'CLOSED' }

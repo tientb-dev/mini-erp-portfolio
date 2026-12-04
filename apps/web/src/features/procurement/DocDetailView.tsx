@@ -84,23 +84,28 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
   const status = d.approvalStatus;
   const isCreator = d.createdBy === me.data.id;
   const isPr = cfg.key === 'pr';
+  const isPo = cfg.key === 'po';
+  /** PR and PO (PO4) share the round/node workflow: stepper, action context, reassignment and paged history. */
+  const flow = isPr || isPo;
   const receiving = status === 'WAITING_FOR_RECEIPT';
-  const waiting = status === 'WAITING_FOR_APPROVE' || receiving;
+  const confirming = status === 'WAITING_FOR_CONFIRMATION';
+  const waiting = status === 'WAITING_FOR_APPROVE' || receiving || confirming;
   const actionPermission = receiving ? 'PR.RECEIVE' : cfg.perm + '.APPROVE';
-  const isApprover = isPr ? d.canDecide : waiting && !isCreator && d.assignedApproverId === me.data.id
+  const isApprover = flow ? d.canDecide : waiting && !isCreator && d.assignedApproverId === me.data.id
     && me.data.permissions.includes(actionPermission);
   const createPermission = cfg.perm + '.CREATE';
-  const canManage = isCreator && me.data.permissions.includes(createPermission) && (!isPr || d.actionPermissions?.includes(createPermission));
-  const completed = status === (isPr ? 'DONE' : 'APPROVED');
+  const canManage = isCreator && me.data.permissions.includes(createPermission) && (!flow || d.actionPermissions?.includes(createPermission));
+  const completed = status === (flow ? 'DONE' : 'APPROVED');
   const openAction = (action: DocAction) => {
     if (isPr && (dossier.dirty || dossier.pending || dossierSave.isPending)) { setWorkflowWarning(true); return; }
-    setAction({ action, completed, assignee: d.assignedApproverName, context: isPr ? {
-      version: d.version, round: d.approvalRound ?? 0, step: receiving ? 'RECEIPT' : waiting ? 'APPROVAL' : editable ? 'CREATE' : 'CLOSED',
+    setAction({ action, completed, assignee: d.assignedApproverName, context: flow ? {
+      version: d.version, round: d.approvalRound ?? 0,
+      step: receiving ? 'RECEIPT' : confirming ? 'CONFIRMATION' : waiting ? 'APPROVAL' : editable ? 'CREATE' : 'CLOSED',
     } : undefined });
   };
-  const activeStep = completed ? 3 : receiving ? 2 : waiting ? 1 : 0;
+  const activeStep = completed ? 3 : receiving || confirming ? 2 : waiting ? 1 : 0;
   const latestRound = d.approvalRound ?? d.nodes?.[0]?.round;
-  const steps = ['CREATE', 'APPROVAL', 'RECEIPT'].map((key, index) => {
+  const steps = ['CREATE', 'APPROVAL', isPo ? 'CONFIRMATION' : 'RECEIPT'].map((key, index) => {
     const node = d.nodes?.find(n => n.step === key && n.round === latestRound);
     // AO3.3 F30 (BA table): Tạo mới/Nháp → Khởi tạo "Đang khởi tạo"; Rejected/recall/cancel keep the pre-AO3.3 rule.
     const state: WorkflowStepState = index === 0 ? status === 'DRAFT' ? 'creating' : 'completed'
@@ -113,7 +118,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
       details: (editor?: PrEditorModel) => {
         const assignment = index === 1 ? editor?.approver : index === 2 ? editor?.receiver : undefined;
         return <>
-        <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : 'pr.receiver')}
+        <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : isPo ? 'po.confirmer' : 'pr.receiver')}
           control={assignment?.control}
           value={index === 0 ? d.createdByName : node?.actorName ?? node?.assigneeName} />
         {index === 0 && d.creatorRoute && <WorkflowCardField label={t('pr.route')} value={d.creatorRoute === 'SALES' ? 'Sales' : 'PM'} />}
@@ -132,7 +137,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
               tone={node?.invalidatedAt ? 'muted' : stepTones[state]} />,
       action: state === 'rejected' && d.rejection
         ? <Button variant="outlined" startIcon={<InfoOutlined />} onClick={() => setReason(d.rejection ?? null)}>{t('pr.viewReason')}</Button>
-        : isPr && d.canReassign && state === 'pending' && index > 0
+        : flow && d.canReassign && state === 'pending' && index > 0
           ? <Button variant="outlined" startIcon={<SwapHoriz />} onClick={() => openAction('reassign')}>{t('doc.reassign')}</Button>
           : undefined,
     };
@@ -149,15 +154,16 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
     ...(hasReceived ? [{ field: 'receivedQuantity', headerName: t('po.received'), type: 'number' as const, width: 120, valueGetter: (v: string) => num(v) }] : []),
     { field: 'uom', headerName: t('product.uom'), width: 70 },
   ];
-  const cancel = canManage && (isPr ? d.canCancel : editable || completed)
+  const cancel = canManage && (flow ? d.canCancel : editable || completed)
     ? <ActionButton action="void" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>
     : null;
   const actions = (
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, justifyContent: 'flex-end' }}>
       {cancel}
-      {canManage && (waiting || (!isPr && completed)) && <ActionButton action="refresh" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton>}
+      {canManage && (waiting || (!flow && completed)) && <ActionButton action="refresh" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton>}
       {!isPr && canManage && editable && <ActionButton action="edit" variant="outlined" onClick={() => setEditing(true)}>{t('doc.edit')}</ActionButton>}
       {!isPr && canManage && editable && <ActionButton action="submit" onClick={() => openAction('submit')}>{t('doc.submit')}</ActionButton>}
+      {isPo && d.canConfirm && <ActionButton action="confirm" onClick={() => openAction('confirm')}>{t('po.confirmOrder')}</ActionButton>}
       {isApprover && <ActionButton action="reject" onClick={() => openAction('reject')}>{t('doc.reject')}</ActionButton>}
       {isApprover && <ActionButton action="confirm" onClick={() => openAction(receiving ? 'receive' : 'approve')}>{t(receiving ? 'pr.receive' : 'doc.approve')}</ActionButton>}
     </Stack>
@@ -173,9 +179,9 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
         status={isPr && !creating ? <ApprovalStatusChip status={status} prominent /> : undefined}
         footer={editor ? <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>{cancel}{editor.footer}</Stack>
           : (isApprover || cancel || (canManage && waiting) || (!isPr && canManage && (editable || completed))) ? actions : undefined}
-        notice={!isPr && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
+        notice={!flow && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
       >
-        {isPr && <DocumentWorkflowStepper steps={steps} caption={latestRound ? t('pr.round', { round: latestRound }) : undefined} />}
+        {flow && <DocumentWorkflowStepper steps={steps} caption={latestRound ? t('pr.round', { round: latestRound }) : undefined} />}
         <DetailTabs value={editor?.tab ?? (isPr ? viewTab : undefined)} onChange={editor?.setTab ?? (isPr ? setViewTab : undefined)}
           below={isPr ? editor?.grid ?? <PrLineTable lines={d.lines.map(fromSavedPrLine)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} official={[d.subtotal, d.taxTotal, d.total].map(value => value == null ? null : String(value)) as [string | null, string | null, string | null]} /> : undefined} tabs={[
@@ -202,7 +208,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
                   {cfg.fields(d, t).map(([label, value]) => <Field key={label} label={label}>{value}</Field>)}
                   <Field label={t('gr.createdBy')}>{d.createdByName}, {fmtDate(d.createdAt)}</Field>
                 </>}
-                {!isPr && <Field label={t('gr.approver')}>{d.assignedApproverName ?? '—'}</Field>}
+                {!flow && <Field label={t('gr.approver')}>{d.assignedApproverName ?? '—'}</Field>}
                 {isPr && d.children.length > 0 && <Field label={t('pr.tabChildren')}>
                   <Stack spacing={1}>
                     {d.children.map(child => (
@@ -230,10 +236,10 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
             content: <PrDossierPanel model={dossier} saving={editor?.saving ?? dossierSave.isPending}
               onSave={editor ? undefined : () => dossierSave.mutate()} onResult={setResult}
               templateConflict={editor?.templateConflict} onTemplateResolved={editor?.onTemplateResolved} /> },
-          { key: 'approvers', label: t('pr.approvers'), invalid: editor?.invalidTab === 'approvers', hidden: !isPr,
+          { key: 'approvers', label: t('pr.approvers'), invalid: editor?.invalidTab === 'approvers', hidden: !flow,
             content: <>{editor?.assignmentNotice}<DocumentWorkflowNodes compact steps={steps.map(step => ({ ...step, details: step.details(editor) }))} /></> },
           { key: 'notes', label: t('pr.notes'), hidden: !isPr || creating, content: <PrNotes id={id} notes={d.notes ?? []} nextCursor={d.notesCursor} onSaved={() => void doc.refetch()} /> },
-          { key: 'history', label: t(isPr ? 'pr.history' : 'gr.tabApprovers'), hidden: creating, content: isPr
+          { key: 'history', label: t(flow ? 'pr.history' : 'gr.tabApprovers'), hidden: creating, content: flow
             ? <DocumentRecordList key={`${id}-${d.version}`} path={`/${cfg.path}/${id}/history`} items={d.history}
                 nextCursor={d.historyCursor} render={history => <DocumentHistoryTable history={history} />} />
             : <HistoryList history={d.history} /> },
@@ -272,7 +278,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
       {result && <ActionResultDialog result={result} onClose={closeResult} />}
       {editing && LegacyEditor && <LegacyEditor edit={d} onClose={() => setEditing(false)} onCreated={() => { setEditing(false); void qc.invalidateQueries({ queryKey: [cfg.key] }); }} />}
       {action && (
-        <DocActionDialog basePath={`/${cfg.path}/${id}`} action={action.action} approversPath={isPr ? undefined : `/${cfg.path}/${id}/approvers`} approved={action.completed} context={action.context}
+        <DocActionDialog basePath={`/${cfg.path}/${id}`} action={action.action} approversPath={flow ? undefined : `/${cfg.path}/${id}/approvers`} approved={isPo || action.completed} singleApprover={isPo} context={action.context}
           onReload={action.action === 'reassign' ? async () => {
             const latest = await doc.refetch({ throwOnError: true });
             const fresh = latest.data;
@@ -284,16 +290,17 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
             return true;
           } : undefined}
           currentAssignee={action.assignee} currentAssigneeId={d.assignedApproverId} contextChanged={Boolean(action.context && (action.context.version !== d.version || action.context.round !== (d.approvalRound ?? 0)))}
-          document={isPr ? { type: t('pr.detailTitle'), number: d.documentNumber } : undefined}
-          onResult={isPr ? outcome => {
+          document={flow ? { type: t(`${cfg.key}.detailTitle`), number: d.documentNumber } : undefined}
+          onResult={flow ? outcome => {
             setAction(null);
             const nextStatus: Partial<Record<DocAction, string>> = {
-              approve: 'WAITING_FOR_RECEIPT', receive: 'DONE', recall: 'DRAFT', reject: 'REJECTED', cancel: 'CANCELED',
+              approve: isPo ? 'WAITING_FOR_CONFIRMATION' : 'WAITING_FOR_RECEIPT', receive: 'DONE', confirm: 'DONE',
+              submit: 'WAITING_FOR_APPROVE', recall: 'DRAFT', reject: 'REJECTED', cancel: 'CANCELED',
             };
             setResult(outcome.success ? {
-              ...outcome, message: t(`pr.result.success.${action.action}`, { number: d.documentNumber }),
+              ...outcome, message: t(`${cfg.key}.result.success.${action.action}`, { number: d.documentNumber }),
               status: nextStatus[action.action] ? t('pr.resultStatus', { status: t(`status.${nextStatus[action.action]}`) }) : undefined,
-            } : { ...outcome, message: t(`pr.result.failure.${action.action}`, { number: d.documentNumber }) });
+            } : { ...outcome, message: t(`${cfg.key}.result.failure.${action.action}`, { number: d.documentNumber }) });
           } : undefined}
           draftCandidates={isPr ? { approverId: d.draftApproverId, receiverId: d.draftReceiverId, approverName: d.draftApproverName, receiverName: d.draftReceiverName } : undefined}
           onClose={() => setAction(null)}
@@ -305,6 +312,7 @@ export function DocDetailView({ cfg, id, onBack }: { cfg: DocConfig; id: number;
               void qc.invalidateQueries({ queryKey: ['sc-prs'] });
               void qc.invalidateQueries({ queryKey: ['pr-notifications'] });
             }
+            if (isPo) void qc.invalidateQueries({ queryKey: ['pr-notifications'] });
           }} />
       )}
     </>

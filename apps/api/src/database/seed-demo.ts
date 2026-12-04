@@ -7,14 +7,15 @@ import { AppModule } from '../app.module';
 import { IdentityService } from '../modules/identity/auth';
 import { InboundService } from '../modules/inbound/inbound.service';
 import { ProcurementService } from '../modules/procurement/procurement.service';
+import { currentStep } from '../modules/procurement/po-workflow';
 import { SalesContractsService } from "../modules/sales-contracts/sales-contracts.service";
 import { env } from './env';
 
 /**
  * Demo data via the real services (same rules as the API). Requires `pnpm seed`, the demo Sales user in
- * SC_RESPONSIBLE_SALES, and eligible users in PR_APPROVE_SALES and PR_RECEIVE. Each run creates:
+ * SC_RESPONSIBLE_SALES, eligible users in PR_APPROVE_SALES and PR_RECEIVE, and the approver in PO_APPROVE. Each run creates:
  *  - HĐ (ACTIVE) with a contract file and two lines (products are mapped on the PR),
- *  - PR → PO → GRR (APPROVED) ready for a GR in the UI,
+ *  - PR → PO (DONE: approved, then confirmed by its creator) → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
  */
 async function main() {
@@ -53,6 +54,22 @@ async function main() {
     // OA6.5b F05: demo PRs carry their business dates (requisition today, goods needed in 30 days).
     const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
     const prDates = { requisitionDate: iso(0), requiredDate: iso(30) };
+    // PO4: a PO is submitted only with delivery date, payment term and delivery location (spec §6).
+    await ds.query(`INSERT INTO payment_terms (code, name) VALUES ('DEMO-30', 'Thanh toán 30 ngày') ON CONFLICT (code) DO NOTHING`);
+    await ds.query(`INSERT INTO delivery_locations (code, name) VALUES ('DEMO-HCM', 'Kho HCM') ON CONFLICT (code) DO NOTHING`);
+    const poHeader = { expectedDeliveryDate: iso(14), paymentTermId: (await one("SELECT id FROM payment_terms WHERE code = 'DEMO-30'", [])).id,
+      deliveryLocationId: (await one("SELECT id FROM delivery_locations WHERE code = 'DEMO-HCM'", [])).id };
+    const completePo = async (id: number) => {
+      const context = async () => {
+        const po = await proc.getPo(creator, id);
+        return { version: po.version, round: po.approvalRound, step: currentStep(po.approvalStatus) };
+      };
+      const { approvers } = await proc.poCandidates(creator, id, (await context()).version, { candidateId: approver.id });
+      if (!approvers.length) throw new Error('Configure PO_APPROVE with the approver before running demo seed');
+      await proc.submitPo(id, creator, { ...await context(), approverId: approver.id });
+      await proc.actOnPo(id, approver, 'approve', await context());
+      await proc.actOnPo(id, creator, 'confirm', await context());
+    };
 
     const salesUser = await identity.loadCurrentUser(await userId('sales'));
     if (!salesUser) throw new Error('Seed the active demo Sales user first');
@@ -88,9 +105,8 @@ async function main() {
     ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(pr.id);
     const prLines = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
-    const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await proc.submit('PO', po.id, creator, approver.id);
-    await proc.approve('PO', po.id, approver);
+    const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
+    await completePo(po.id);
     const poLines = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [po.id]);
     const grr = await inbound.createGrr(creator, po.id, hcm, poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await inbound.submitGrr(grr.id, creator, approver.id);
@@ -103,9 +119,8 @@ async function main() {
     ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(stockPr.id);
     const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
-    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await proc.submit("PO", stockPo.id, creator, approver.id);
-    await proc.approve("PO", stockPo.id, approver);
+    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
+    await completePo(stockPo.id);
     const sol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [stockPo.id]);
     const stockGrr = await inbound.createGrr(creator, stockPo.id, hcm, sol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await inbound.submitGrr(stockGrr.id, creator, approver.id);

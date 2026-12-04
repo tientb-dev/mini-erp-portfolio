@@ -60,7 +60,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
           {desktop && <HeaderNav active={active} allowed={allowed} />}
           <Button size="small" onClick={() => void i18n.changeLanguage(i18n.language === 'en' ? 'vi' : 'en')}>{t('app.language')}</Button>
-          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} />}
+          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} openPo={id => openDoc("purchase-orders", id)} />}
           {me.data && <AccountMenu me={me.data} onLogout={onLogout} onPasswordChanged={onPasswordChanged} />}
         </Toolbar>
       </AppBar>

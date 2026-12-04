@@ -5,6 +5,9 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { currentStep } from './modules/procurement/pr-workflow';
+import { currentStep as poStep } from './modules/procurement/po-workflow';
+import { ProcurementService } from './modules/procurement/procurement.service';
+import type { CurrentUser } from './modules/identity/auth';
 import { cloneTestDatabase } from './test-db';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -136,4 +139,39 @@ export async function activateContract(app: INestApplication, ds: DataSource, to
     WHERE id = $1 AND responsible_pm_user_id IS NULL`, [id, pmUserId ?? null]);
   const body = await scSaveBody(app, token, id, { intent: 'ACTIVATE' });
   return request(app.getHttpServer()).put(`/sales-contracts/${id}`).set('Authorization', `Bearer ${token}`).send(body).expect(status);
+}
+
+/** PO4 fixture: commercial header required to submit (payment term and delivery location rows from the Test template). */
+export const poFixtureHeader = { expectedDeliveryDate: '2026-12-31', paymentTermId: 900001, deliveryLocationId: 900001 };
+
+export async function poContext(ds: DataSource, id: number) {
+  const [doc] = await ds.query('SELECT version, approval_round, approval_status FROM purchase_orders WHERE id = $1', [id]);
+  return { version: doc.version as number, round: doc.approval_round as number, step: poStep(doc.approval_status) };
+}
+
+/** Fills the required header by SQL (fixture only), so callers keep creating POs with lines only. */
+export async function readyPo(ds: DataSource, id: number) {
+  await ds.query(`UPDATE purchase_orders SET expected_delivery_date = $2, payment_term_id = $3, payment_term_name = 'PO fixture payment term',
+    delivery_location_id = $4, delivery_location_name = 'PO fixture delivery location' WHERE id = $1 AND expected_delivery_date IS NULL`,
+  [id, poFixtureHeader.expectedDeliveryDate, poFixtureHeader.paymentTermId, poFixtureHeader.deliveryLocationId]);
+}
+
+/** DRAFT PO → DONE over HTTP: creator submits to `approverId` (a PO_APPROVE candidate), approver approves, creator confirms. */
+export async function completePo(app: INestApplication, ds: DataSource, creator: string, approver: string, approverId: number, id: number) {
+  const post = async (token: string, action: string, body: object) =>
+    request(app.getHttpServer()).post(`/purchase-orders/${id}/${action}`).set('Authorization', `Bearer ${token}`)
+      .send({ ...await poContext(ds, id), ...body }).expect(204);
+  await readyPo(ds, id);
+  await post(creator, 'submit', { approverId });
+  await post(approver, 'approve', {});
+  await post(creator, 'confirm', {});
+}
+
+/** Same as `completePo`, through the service (suites that drive Procurement directly). */
+export async function completePoAs(app: INestApplication, ds: DataSource, id: number, creator: CurrentUser, approver: CurrentUser) {
+  const proc = app.get(ProcurementService);
+  await readyPo(ds, id);
+  await proc.submitPo(id, creator, { ...await poContext(ds, id), approverId: approver.id });
+  await proc.actOnPo(id, approver, 'approve', await poContext(ds, id));
+  await proc.actOnPo(id, creator, 'confirm', await poContext(ds, id));
 }

@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 

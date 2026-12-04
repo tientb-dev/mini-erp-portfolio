@@ -8,6 +8,7 @@
 - Kiểm thử phía API và UI theo phạm vi thay đổi, gồm hồi quy các chứng từ liên quan. Chạy build và kiểm tra diff. Báo kết quả thực tế, các phần trì hoãn và giới hạn kiểm chứng.
 - Với mọi thay đổi UI/UX, tự nghiệm thu theo [UI-EVIDENCE-001](docs/architecture/FRONTEND.md#ui-evidence-001). Tham chiếu màn hình đã nghiệm thu trước khi sửa, chạy trình duyệt thật, mở ảnh và sửa các vấn đề phát hiện được trước khi bàn giao BA.
 - Screenshot bàn giao: lưu tại `docs/screenshots/<phase>/` (ví dụ `docs/screenshots/oa2.2/`); tên file có số thứ tự và nội dung màn hình (`01-tree-detail.png`); viewport chuẩn 1366×768; báo cáo bằng đường dẫn tương đối từ repo root. Không bàn giao ảnh qua thư mục Temp hoặc `.playwright-mcp/`.
+- Với mọi việc tạo, sửa, polish hoặc review UI trong `apps/web`, dùng skill [mini-erp-ui-ux](.agents/skills/mini-erp-ui-ux/SKILL.md) (nguồn duy nhất; `.claude/skills/mini-erp-ui-ux` chỉ trỏ tới đây).
 - Với nút thao tác nghiệp vụ, dùng [COMMON-BUTTON-001](docs/architecture/FRONTEND.md#common-button-001).
 - Trước khi tạo hoặc sửa màn hình và khi nghiệm thu, đối chiếu [COMMON-UI-CHECKLIST-001](docs/architecture/FRONTEND.md#common-ui-checklist-001); sửa ở Common component và FRONTEND.md trước khi thêm style riêng cho một màn hình.
 - Bám phạm vi đợt đang làm. Thực hiện commit, push, PR hoặc merge theo phạm vi đã được người dùng cho phép.

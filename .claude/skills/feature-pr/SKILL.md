@@ -22,6 +22,7 @@ Yêu cầu: `$ARGUMENTS`. Trao đổi bằng tiếng Việt. Tuân thủ CLAUDE.
 ## 3. Implement
 - Đọc trước phần liên quan: `docs/01-MVP-SCOPE.md`, `02-BUSINESS-FLOWS.md`, `03-BUSINESS-RULES.md`, `04-PERMISSIONS.md`, `05-ACCEPTANCE-TESTS.md`, ADR trong `docs/architecture/decisions/`, `OPEN-QUESTIONS.md`.
 - Mục "Cần làm rõ"/"Chưa chốt" → hỏi, hoặc ghi giả định vào `OPEN-QUESTIONS.md` §3. Không mở rộng phạm vi MVP.
+- Thay đổi có UI → dùng skill `mini-erp-ui-ux` (`.agents/skills/mini-erp-ui-ux/SKILL.md`) từ thiết kế đến Quality Gate trước bàn giao.
 - Tôn trọng quy tắc kiến trúc trong CLAUDE.md (facade, transaction, khóa, migration, RFC 9457, i18n).
 
 ## 4. Test & build

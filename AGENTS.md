@@ -6,7 +6,7 @@
 - Reset Dev/Test DB và kho dữ liệu nghiệp vụ tương ứng khi BA phê duyệt, sau khi xác minh môi trường, instance, database, storage và quan hệ phụ thuộc. Fixture phá hủy chỉ chạy trên PostgreSQL Test đã xác minh. Dev chỉ seed dữ liệu nền.
 - Giữ thay đổi dữ liệu nghiệp vụ trong transaction. Bảo đảm migration, rollback, audit và tính toàn vẹn theo kiến trúc đích.
 - Kiểm thử phía API và UI theo phạm vi thay đổi, gồm hồi quy các chứng từ liên quan. Chạy build và kiểm tra diff. Báo kết quả thực tế, các phần trì hoãn và giới hạn kiểm chứng.
-- Với PR thay đổi UI/UX, kiểm tra trình duyệt thật và visual evidence trước/sau theo UI-EVIDENCE-001 trong `docs/architecture/FRONTEND.md`.
+- Với mọi thay đổi UI/UX, tự nghiệm thu theo [UI-EVIDENCE-001](docs/architecture/FRONTEND.md#ui-evidence-001). Tham chiếu màn hình đã nghiệm thu trước khi sửa, chạy trình duyệt thật, mở ảnh và sửa các vấn đề phát hiện được trước khi bàn giao BA.
 - Screenshot bàn giao: lưu tại `docs/screenshots/<phase>/` (ví dụ `docs/screenshots/oa2.2/`); tên file có số thứ tự và nội dung màn hình (`01-tree-detail.png`); viewport chuẩn 1366×768; báo cáo bằng đường dẫn tương đối từ repo root. Không bàn giao ảnh qua thư mục Temp hoặc `.playwright-mcp/`.
 - Với nút thao tác nghiệp vụ, dùng [COMMON-BUTTON-001](docs/architecture/FRONTEND.md#common-button-001).
 - Trước khi tạo hoặc sửa màn hình và khi nghiệm thu, đối chiếu [COMMON-UI-CHECKLIST-001](docs/architecture/FRONTEND.md#common-ui-checklist-001); sửa ở Common component và FRONTEND.md trước khi thêm style riêng cho một màn hình.

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Stack, Typography } from '@mui/material';
-import ExpandMore from '@mui/icons-material/ExpandMore';
+import { Divider, Stack, Typography } from '@mui/material';
+import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { useTranslation } from 'react-i18next';
 import { ActionButton } from '../../shared/components/ActionButton';
+import { DocumentEmptyState } from '../../shared/components/DocumentEmptyState';
 import { FileAttachmentCell } from '../../shared/components/FileAttachmentCell';
 import { FormDialog } from '../../shared/components/FormDialog';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
@@ -18,27 +19,27 @@ export function PoDossierPanel({ model, saving, onSave, onResult, templateConfli
   const [replacement, setReplacement] = useState<{ previous: DossierFile; file: File }>();
   const failure = (key: string, error: unknown) => onResult({ success: false, message: t(key), error });
   const editable = model.canManage && !saving && !model.pending;
-  return <Stack spacing={1}>
-    {onSave && model.canManage && <ActionButton action="save" variant="outlined" sx={{ alignSelf: 'flex-end' }}
-      onClick={onSave} disabled={!model.dirty || model.pending || model.invalid || saving}>{t('prDossier.save')}</ActionButton>}
-    <Accordion defaultExpanded disableGutters>
-      <AccordionSummary expandIcon={<ExpandMore />}><Typography>{t('po.dossierConfigured')}</Typography></AccordionSummary>
-      <AccordionDetails><PrDossierPanel model={model} saving={saving} onResult={onResult}
-        templateConflict={templateConflict} onTemplateResolved={onTemplateResolved} /></AccordionDetails>
-    </Accordion>
-    <Accordion defaultExpanded disableGutters>
-      <AccordionSummary expandIcon={<ExpandMore />}><Typography>{t('po.dossierSupplemental')}</Typography></AccordionSummary>
-      <AccordionDetails><Stack spacing={1}>
-        {model.supplements.map(file => <FileAttachmentCell key={file.id} name={file.name} editable={editable} pending={false}
+  return <Stack spacing={1.5}>
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+      <Typography component="h2" variant="subtitle2">{t('po.dossierConfigured')}</Typography>
+      {onSave && model.canManage && <ActionButton action="save" variant="outlined"
+        onClick={onSave} disabled={!model.dirty || model.pending || model.invalid || saving}>{t('prDossier.save')}</ActionButton>}
+    </Stack>
+    <PrDossierPanel model={model} saving={saving} onResult={onResult}
+      templateConflict={templateConflict} onTemplateResolved={onTemplateResolved} />
+    <Divider />
+    <Stack spacing={1}>
+      <Typography component="h2" variant="subtitle2">{t('po.dossierSupplemental')}</Typography>
+      {model.supplements.map(file => <FileAttachmentCell key={file.id} name={file.name} editable={editable} pending={false}
           onChoose={chosen => setReplacement({ previous: file, file: chosen })}
           onDownload={() => void model.download(file).catch(error => failure('prDossier.downloadFailed', error))}
           onRemove={() => setRemove(file)} />)}
-        {!model.supplements.length && !model.canManage && <Typography variant="body2">{t('pr.noDossier')}</Typography>}
-        {model.canManage && <FileAttachmentCell editable={editable} pending={model.working.has(0)}
+      {!model.supplements.length && !model.canManage && !model.loading && !model.error &&
+          <DocumentEmptyState icon={<FolderOutlined fontSize="small" />} label={t('pr.noDossier')} />}
+      {model.canManage && <FileAttachmentCell editable={editable} pending={model.working.has(0)}
           onDownload={() => {}} onRemove={() => {}}
           onChoose={file => void model.uploadSupplement(file).catch(error => failure('prDossier.uploadFailed', error))} />}
-      </Stack></AccordionDetails>
-    </Accordion>
+    </Stack>
     {remove && <FormDialog title={t('prDossier.remove')} description={remove.name} submitAction="delete"
       submitLabel={t('prDossier.removeAction')} pending={false} error={null} canSubmit
       onClose={() => setRemove(undefined)} onSubmit={() => { model.removeSupplement(remove); setRemove(undefined); }}>

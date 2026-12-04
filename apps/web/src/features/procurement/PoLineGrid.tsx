@@ -6,7 +6,8 @@ import { GridText, ScrollTable } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { BulkDeleteRows } from '../../shared/components/BulkDeleteRows';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
-import { ValidationTooltip } from '../../shared/components/DocumentValidation';
+import { DocumentTotals } from '../../shared/components/DocumentTotals';
+import { ValidationMessage, ValidationTooltip } from '../../shared/components/DocumentValidation';
 import { decimalFromMinor, formatDocumentAmount, previewDocumentLine } from '../../shared/utils/document-money';
 import { trimDecimal } from '../../shared/utils/format';
 import { ExpandableGridTextInput } from '../../shared/components/ExpandableGridTextInput';
@@ -50,15 +51,18 @@ export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
   return issues;
 }
 
-const header = ['needs.prNumber', 'needs.itemType', 'needs.partNumber', 'needs.productName', 'po.orderDescription',
-  'needs.brand', 'needs.uom', 'needs.remaining', 'needs.orderQuantity', 'po.approvedPrice', 'po.orderPrice',
-  'prPhase.taxRate', 'prPhase.lineNet', 'prPhase.tax', 'prPhase.total', 'po.received', 'po.remainingReceipt'];
-const widths = [145, 90, 130, 180, 220, 115, 70, 135, 125, 135, 130, 110, 130, 130, 135, 110, 125];
+const header = ['needs.prNumber', 'needs.partNumber', 'needs.productName', 'needs.remaining', 'needs.orderQuantity',
+  'po.orderPrice', 'prPhase.taxRate', 'po.orderDescription', 'po.approvedPrice', 'needs.itemType', 'needs.brand',
+  'needs.uom', 'prPhase.lineNet', 'prPhase.tax', 'prPhase.total', 'po.received', 'po.remainingReceipt'];
+const widths = [160, 116, 165, 130, 88, 132, 90, 220, 145, 90, 115, 70, 130, 130, 135, 110, 125];
+const rightAligned = new Set([3, 4, 5, 6, 8, 12, 13, 14, 15, 16]);
+const selectionWidth = 40;
+const actionsWidth = 88;
 
-export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, official }: {
+export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, official, validation }: {
   lines: PoLine[]; currency: string; scale: number; taxes?: PoTax[]; issues?: Map<string, PoLineIssue>;
   onChange?: (lines: PoLine[]) => void; onAdd?: () => void;
-  official?: (string | undefined)[];
+  official?: [string?, string?, string?]; validation?: string;
 }) {
   const { t, i18n } = useTranslation();
   const [selected, setSelected] = useState<string[]>([]);
@@ -78,11 +82,14 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
     taxComplete &&= result?.tax != null;
     return result;
   }) : [];
-  const totals = onChange ? [netComplete ? amount(net) : undefined, taxComplete ? amount(tax) : undefined,
+  const totals: [string?, string?, string?] | undefined = onChange ? [netComplete ? amount(net) : undefined, taxComplete ? amount(tax) : undefined,
     taxComplete ? amount(total) : undefined] : official;
   return <Stack spacing={1} sx={{ px: 2, pb: 1.5, minWidth: 0 }}>
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography variant="subtitle2">{t('po.items')}</Typography>
+      <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>{t('po.items')}</Typography>
+      {onChange && <Stack sx={{ flex: 1, minWidth: 0 }}>
+        <ValidationMessage warning={Boolean(validation)}>{validation}</ValidationMessage>
+      </Stack>}
       {onChange && <Stack direction="row" spacing={1}>
         <ActionButton action="add" variant="outlined" onClick={onAdd}>{t('needs.addItems')}</ActionButton>
         <BulkDeleteRows label={t('po.deleteSelected')} selected={new Set(live)} onDelete={keys => {
@@ -92,14 +99,15 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
       </Stack>}
     </Stack>
     <ScrollTable label={t('po.items')} maxHeight="clamp(145px, 43dvh, 500px)"
-      columnWidths={onChange ? [45, ...widths, 108] : widths} stickyLeftWidth={onChange ? 190 : 145}>
+      columnWidths={onChange ? [selectionWidth, ...widths, actionsWidth] : widths}
+      stickyLeftWidth={widths[0] + (onChange ? selectionWidth : 0)} stickyRightWidth={onChange ? actionsWidth : 0}>
       <TableHead><TableRow>
-        {onChange && <TableCell data-grid-left sx={{ left: 0 }}><Checkbox size="small" checked={lines.length > 0 && live.length === lines.length}
+        {onChange && <TableCell data-grid-left sx={{ left: 0 }}><Checkbox size="small" sx={{ p: 0 }} disabled={!lines.length} checked={lines.length > 0 && live.length === lines.length}
           indeterminate={live.length > 0 && live.length < lines.length} onChange={e => setSelected(e.target.checked ? lines.map(l => l.key) : [])}
           slotProps={{ input: { 'aria-label': t('po.selectAll') } }} /></TableCell>}
         {header.map((key, index) => <TableCell key={key} data-grid-left={index === 0 ? '' : undefined}
-          sx={index === 0 ? { left: onChange ? 45 : 0 } : undefined} align={index >= 7 ? 'right' : 'left'} title={t(key)}>{t(key)}</TableCell>)}
-        {onChange && <TableCell data-grid-actions />}
+          sx={index === 0 ? { left: onChange ? selectionWidth : 0 } : undefined} scope="col" align={rightAligned.has(index) ? 'right' : 'left'}><GridText value={t(key)} /></TableCell>)}
+        {onChange && <TableCell scope="col" data-grid-actions align="center">{t('common.actions')}</TableCell>}
       </TableRow></TableHead>
       <TableBody>{lines.map((line, index) => {
         const issue = issues?.get(line.key);
@@ -112,22 +120,15 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
         const preview = previews[index];
         const rate = line.taxRate ? `${displayDocumentNumber(line.taxRate, i18n.language, 2, true)}%` : '—';
         return <TableRow key={line.key} selected={live.includes(line.key)} sx={{ '& td:has([data-expand-text])': { overflow: 'visible' } }}>
-          {onChange && <TableCell data-grid-left sx={{ left: 0 }}><Checkbox size="small" checked={live.includes(line.key)}
+          {onChange && <TableCell data-grid-left sx={{ left: 0 }}><Checkbox size="small" sx={{ p: 0 }} checked={live.includes(line.key)}
             slotProps={{ input: { 'aria-label': line.partNumber } }} onChange={e => setSelected(e.target.checked ? [...live, line.key] : live.filter(key => key !== line.key))} /></TableCell>}
-          <TableCell data-grid-left sx={{ left: onChange ? 45 : 0 }}>
+          <TableCell data-grid-left sx={{ left: onChange ? selectionWidth : 0 }}>
             <GridText value={line.ref ?? '—'} to={line.prId ? `/purchase-requisitions/${line.prId}` : undefined} />
           </TableCell>
-          <TableCell>{t(`needs.type.${line.pendingProduct ? 'MAIN' : line.sourceType}`)}</TableCell>
           <TableCell><GridText value={line.pendingProduct?.code ?? line.partNumber} /></TableCell>
           <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} /></TableCell>
-          <TableCell>{onChange ? <div data-expand-text><ExpandableGridTextInput id={poCellId(line, 'orderDescription')}
-            value={line.orderDescription} label={t('po.orderDescription')} max={4000} error={false}
-            onChange={orderDescription => update(line, { orderDescription })} /></div> : <GridText value={line.orderDescription || '—'} />}</TableCell>
-          <TableCell><GridText value={(line.pendingProduct ? line.pendingProduct.brandName : line.brandName) ?? '—'} /></TableCell>
-          <TableCell>{line.uom}</TableCell>
           <TableCell align="right">{qty(line.availableQuantity)}</TableCell>
           <TableCell align="right">{numeric('quantity', 'needs.orderQuantity', 3)}</TableCell>
-          <TableCell align="right">{displayDocumentNumber(trimDecimal(line.approvedUnitPrice ?? ''), i18n.language, 4, true)}</TableCell>
           <TableCell align="right">{numeric('unitPrice', 'po.orderPrice', 4)}</TableCell>
           <TableCell align="right">{onChange ? <ValidationTooltip title={issue?.taxRateId ? t(issue.taxRateId) : ''}><span>
             <TextField select fullWidth size="small" id={poCellId(line, 'taxRateId')} value={line.taxRateId ?? ''}
@@ -139,6 +140,13 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
               {taxes.map(item => <MenuItem key={item.id} value={item.id}>{displayDocumentNumber(trimDecimal(item.rate), i18n.language, 2, true)}%</MenuItem>)}
             </TextField>
           </span></ValidationTooltip> : rate}</TableCell>
+          <TableCell>{onChange ? <div data-expand-text><ExpandableGridTextInput id={poCellId(line, 'orderDescription')}
+            value={line.orderDescription} label={t('po.orderDescription')} max={4000} error={false}
+            onChange={orderDescription => update(line, { orderDescription })} /></div> : <GridText value={line.orderDescription || '—'} />}</TableCell>
+          <TableCell align="right">{displayDocumentNumber(trimDecimal(line.approvedUnitPrice ?? ''), i18n.language, 4, true)}</TableCell>
+          <TableCell>{t(`needs.type.${line.pendingProduct ? 'MAIN' : line.sourceType}`)}</TableCell>
+          <TableCell><GridText value={(line.pendingProduct ? line.pendingProduct.brandName : line.brandName) ?? '—'} /></TableCell>
+          <TableCell>{line.uom}</TableCell>
           <TableCell align="right">{money(onChange ? amount(preview?.net) : line.subtotal)}</TableCell>
           <TableCell align="right">{money(onChange ? amount(preview?.tax) : line.taxAmount)}</TableCell>
           <TableCell align="right">{money(onChange ? amount(preview?.total) : line.total)}</TableCell>
@@ -152,12 +160,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
         </TableRow>;
       })}</TableBody>
     </ScrollTable>
-    <Stack direction="row" spacing={2} sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      <Typography sx={{ mr: 'auto' }}>{t('po.lineCount', { count: lines.length })}</Typography>
-      {['prPhase.net', 'prPhase.taxTotal', 'prPhase.total'].map((label, index) =>
-        <Typography key={label} color={index === 2 ? 'primary' : undefined}>
-          {t(label)}{' '}<strong>{money(totals?.[index])}</strong>{index === 2 ? ` ${currency}` : ''}
-        </Typography>)}
-    </Stack>
+    <DocumentTotals count={lines.length} currency={currency} scale={scale}
+      values={[totals?.[0], totals?.[1], totals?.[2]]} />
   </Stack>;
 }

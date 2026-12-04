@@ -216,9 +216,11 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 ## UI-EVIDENCE-001 — Kiểm chứng bằng trình duyệt
 
-- PR thay đổi UI/UX phải kiểm chứng trên trình duyệt thật kết nối với backend và database test đã xác minh. Unit test và build là các bước kiểm chứng bổ sung.
-- Dùng Playwright MCP nếu có hoặc Playwright Test trực tiếp. Chụp trước và sau ở 1920×1080 và 1366×768, kiểm tra luồng E2E, quyền thao tác, console và lỗi API ngoài dự kiến.
-- Mở lại ảnh để kiểm tra căn chỉnh, tràn nội dung, màu và chữ. Sửa lỗi rồi chụp lại màn bị ảnh hưởng. Lưu ảnh, report và trace trong `artifacts/evidence/`. Báo các kịch bản đã kiểm chứng và đánh dấu BLOCKED nếu trình duyệt không chạy được.
+- Trước khi triển khai, mở màn hình đã nghiệm thu gần nhất có cùng thao tác. Đối chiếu mã nguồn và giao diện ở trạng thái có dữ liệu. Chọn pattern dùng lại và ghi rõ điểm khác do nghiệp vụ.
+- Chạy Chromium có backend và PostgreSQL Test đã xác minh. Kiểm tra trước và sau ở 1366×768. Kiểm thêm 1920×1080 khi layout thay đổi theo chiều rộng hoặc cần đối chiếu màn hình rộng. Kiểm tra dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
+- Agent phải mở ảnh sau triển khai, tự kiểm thứ tự đọc, vùng nhìn ban đầu, mật độ, cuộn, lỗi nhập liệu và khả năng tìm thao tác. Sửa rồi chạy lại các kịch bản liên quan. Test và build đạt hay việc dùng Common chỉ là kiểm chứng bổ sung.
+- Lưu ảnh cuối cần BA xem tại `docs/screenshots/<phase>/`. Giữ ảnh trước và trace phục vụ chẩn đoán trong `artifacts/evidence/` khi cần. Bàn giao các kịch bản đã kiểm thực tế và giới hạn còn lại. Đánh dấu BLOCKED nếu không chạy được trình duyệt.
+
 ## Danh sách và grid chứng từ PR
 
 **COMMON-LIST-001.** Với danh sách phân trang phía server, gửi tìm kiếm sau khoảng 300 ms, lọc và sắp xếp một cột trên toàn bộ tập dữ liệu. API áp dụng phạm vi dữ liệu trước khi tính tổng và dùng danh sách trường sort cho phép. Danh sách PR lưu truy vấn và trang trên URL, mặc định 25 dòng theo ngày tạo mới nhất với ID giảm dần làm tiêu chí phụ. Cột tiền thanh toán tắt sắp xếp vì danh sách có nhiều tiền tệ. Query key riêng theo tham số và tín hiệu hủy giữ phản hồi cũ khỏi lượt tìm mới.
@@ -233,7 +235,7 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
 
-Giữa toolbar, vùng validation và grid header dùng khoảng cách 8px. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
+Đặt thông báo lỗi ở vùng cố định cạnh toolbar khi còn đủ chỗ. Giữa toolbar và grid header dùng khoảng cách 8px. Với bảng rộng, ưu tiên dữ liệu cần xử lý ở vùng nhìn đầu tiên. Khai báo chiều rộng cột sticky để ScrollTable chừa đủ khoảng khi cuộn tới ô cần focus. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
 
 **COMMON-DOC-TOTAL-001.** Một hàng dưới grid, bên trái là số dòng, bên phải là tổng trước thuế, tổng thuế và tổng thanh toán. Mã tiền tệ theo sau tổng thanh toán. Preview dùng số nguyên theo đơn vị tiền nhỏ nhất, làm tròn mỗi dòng theo DEC-19-07. Chứng từ đã lưu dùng số tiền do backend trả.
 
@@ -298,7 +300,7 @@ Checklist bắt buộc trước khi tạo màn hình mới và khi nghiệm thu:
 4. Validation theo FE-VALIDATION-001; Dirty Guard khi rời trang có thay đổi.
 5. Nút theo COMMON-BUTTON-001; xác nhận theo COMMON-CONFIRM-001; kết quả bằng `ActionResultDialog` (UI-15).
 6. Picker theo COMMON-PICKER-001; lịch sử theo COMMON-ACTIVITY-001 hoặc `DocumentHistoryTable` với chứng từ.
-7. Kiểm tra trình duyệt thật ở 1920×1080 và 1366×768 theo UI-EVIDENCE-001, gồm các màn hình dùng chung component vừa sửa.
+7. Tự nghiệm thu theo UI-EVIDENCE-001, gồm các màn hình dùng chung component vừa sửa.
 
 ## COMMON-BUTTON-001
 

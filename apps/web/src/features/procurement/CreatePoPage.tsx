@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
+import { Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
@@ -74,6 +74,8 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const qc = useQueryClient();
   const units = me?.ownerOrgUnits ?? [];
   const [header, setHeader] = useState(() => poHeader(detail));
+  const [dateText, setDateText] = useState<Partial<Record<'orderDate' | 'expectedDeliveryDate', string>>>({});
+  const [dateValidity, setDateValidity] = useState({ orderDate: true, expectedDeliveryDate: true });
   const [version] = useState(detail?.version);
   const [lines, setLines] = useState(() => detail ? detail.lines.map(poLineFromSaved) : initial!.lines.map(poLineFromNeed));
   const [approver, setApprover] = useState({ id: '', name: '' });
@@ -83,7 +85,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const [adding, setAdding] = useState(false);
   const editorState = JSON.stringify([header, lines, approver, ownerId]);
   const initialState = useRef(editorState);
-  const dirty = editorState !== initialState.current;
+  const dirty = editorState !== initialState.current || !dateValidity.orderDate || !dateValidity.expectedDeliveryDate;
   const [templateConflict, setTemplateConflict] = useState(false);
   const allowNavigation = useRef(false);
   const currencyId = Number(detail?.currencyId ?? initial?.lines[0].currencyId);
@@ -143,13 +145,17 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, save.isPending, dossier?.dirty, dossier?.pending]);
-  const generalIssue = (submit: boolean) => !header.orderDate ? 'orderDate'
+  const generalIssue = (submit: boolean) => !dateValidity.orderDate || !header.orderDate ? 'orderDate'
+    : !dateValidity.expectedDeliveryDate ? 'expectedDeliveryDate'
     : header.manual && (!/^\d+(\.\d{1,8})?$/.test(rate) || Number(rate) <= 0) ? 'exchangeRate'
     : submit && !header.expectedDeliveryDate ? 'expectedDeliveryDate'
     : submit && !header.paymentTermId ? 'paymentTermId'
     : submit && !header.deliveryLocationId ? 'deliveryLocationId' : '';
   const issue = attempt ? generalIssue(attempt === 'submit') : '';
   const issues = new Map(attempt ? lines.map(line => [line.key, poLineIssue(line, attempt === 'submit')]) : []);
+  const invalidCells = [...issues.values()].reduce((count, fields) => count + Object.keys(fields).length, 0);
+  const lineValidation = attempt && !lines.length ? t('po.lineRequired')
+    : invalidCells ? t('scDoc.lineErrors', { count: invalidCells }) : undefined;
   const focus = (id: string) => requestAnimationFrame(() => {
     const input = document.getElementById(id);
     input?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -168,7 +174,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     if (!lines.length) return;
     for (const line of lines) {
       const [first] = Object.keys(poLineIssue(line, submit));
-      if (first) { focus(poCellId(line, first)); return; }
+      if (first) { setTab('general'); focus(poCellId(line, first)); return; }
     }
     if (submit && !approver.id) { setTab('approvers'); focus('po-approver'); return; }
     if (submit) setConfirm(true);
@@ -181,7 +187,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   function select(key: 'paymentTermId' | 'deliveryLocationId', label: string, choices: Choice[] = [], savedName?: unknown) {
     const value = header[key];
     return <TextField select fullWidth size="small" id={`po-${key}`} label={t(label)} value={value}
-      error={issue === key} onChange={e => set(key, e.target.value)}>
+      error={issue === key} helperText={issue === key ? t('po.requiredToSubmit') : undefined} onChange={e => set(key, e.target.value)}>
       <MenuItem value="">—</MenuItem>
       {value && !choices.some(choice => String(choice.id) === value) && <MenuItem value={value}>{String(savedName ?? '')}</MenuItem>}
       {choices.map(choice => <MenuItem key={choice.id} value={String(choice.id)}>{choice.name}</MenuItem>)}
@@ -198,10 +204,16 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           : <OwnerOrgUnitField units={units} value={ownerId} onChange={value => { setOwner(value); setApprover({ id: '', name: '' }); }} />}</DocumentFormCell>
         <DocumentFormCell span={2}><ReadOnlyField label={t('needs.currency')} value={currency} /></DocumentFormCell>
         <DocumentFormCell span={3}>{text('supplierContractNumber', 'po.supplierContractNumber', 100)}</DocumentFormCell>
-        <DocumentFormCell span={3}><DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')}
-          error={issue === 'orderDate'} value={header.orderDate} onChange={value => set('orderDate', value)} /></DocumentFormCell>
+        <DocumentFormCell span={3}><DocumentDatePicker fullWidth id="po-orderDate" label={t('po.orderDate')} required
+          error={issue === 'orderDate'} helperText={issue === 'orderDate' ? t(dateValidity.orderDate ? 'scDoc.required' : 'common.invalidDate') : undefined}
+          onValidityChange={orderDate => setDateValidity(current => ({ ...current, orderDate }))}
+          textValue={dateText.orderDate} onTextChange={orderDate => setDateText(current => ({ ...current, orderDate }))}
+          value={header.orderDate} onChange={value => set('orderDate', value)} /></DocumentFormCell>
         <DocumentFormCell span={3}><DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
-          error={issue === 'expectedDeliveryDate'} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} /></DocumentFormCell>
+          helperText={issue === 'expectedDeliveryDate' ? t(dateValidity.expectedDeliveryDate ? 'po.requiredToSubmit' : 'common.invalidDate') : undefined}
+          error={issue === 'expectedDeliveryDate'} textValue={dateText.expectedDeliveryDate}
+          onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
+          onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} /></DocumentFormCell>
         <DocumentFormCell span={3}>{currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack direction="row" spacing={1}>
           <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
             error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
@@ -214,13 +226,9 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         <DocumentFormCell span={3}>{text('supplierContact', 'po.supplierContact', 300)}</DocumentFormCell>
         <DocumentFormCell span={3}>{text('description', 'needs.description')}</DocumentFormCell>
       </DocumentFormGrid>,
-      grid: <>
-        {attempt && !lines.length && <Alert severity="error">{t('po.lineRequired')}</Alert>}
-        <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
-          onChange={setLines} onAdd={() => setAdding(true)} />
-      </>,
+      grid: <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
+          validation={lineValidation} onChange={setLines} onAdd={() => setAdding(true)} />,
       footer: <>
-        <ActionButton action="cancel" variant="outlined" onClick={onBack}>{t('common.cancel')}</ActionButton>
         <ActionButton action="save" variant="outlined" disabled={save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('needs.savePo')}</ActionButton>
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,

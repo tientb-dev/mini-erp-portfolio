@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button, MenuItem, TextField } from '@mui/material';
 import Add from '@mui/icons-material/Add';
-import Refresh from '@mui/icons-material/Refresh';
+import { ActionButton } from '../../shared/components/ActionButton';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
@@ -56,6 +56,7 @@ export function PoList() {
   }
   const text = (field: string, label: string, width: number): GridColDef<DocRow> => ({
     field, headerName: t(label), width, valueFormatter: value => value || '—',
+    renderCell: p => <GridText value={String(p.formattedValue)} tabIndex={p.tabIndex} />,
   });
   const date = (field: string, label: string): GridColDef<DocRow> => ({
     ...text(field, label, 128), valueFormatter: value => value ? formatDocumentDate(String(value), i18n.language) : '—',
@@ -63,24 +64,24 @@ export function PoList() {
   const columns: GridColDef<DocRow>[] = [
     { ...text('documentNumber', 'po.number', 154), renderCell: p =>
       <GridText value={p.value} to={`/purchase-orders/${p.id}${params.size ? '?' + params : ''}`} tabIndex={p.tabIndex} /> },
-    text('supplierName', 'po.supplier', 170),
-    text('supplierContractNumber', 'po.supplierContractNumber', 135),
-    text('createdByName', 'po.buyer', 145),
-    date('orderDate', 'po.orderDate'),
-    date('expectedDeliveryDate', 'needs.expectedDate'),
+    text('supplierName', 'po.supplier', 165),
+    { ...text('approvalStatus', 'common.status', 165), renderCell: p => <ApprovalStatusChip status={p.value} /> },
+    text('handlerName', 'prPhase.handler', 148),
+    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
     { ...text('total', 'prPhase.total', 140), align: 'right', headerAlign: 'right', renderCell: p =>
       formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) },
     text('currencyCode', 'needs.currency', 88),
-    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
-    { ...text('approvalStatus', 'common.status', 180), renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    text('handlerName', 'prPhase.handler', 160),
+    date('orderDate', 'po.orderDate'),
+    date('expectedDeliveryDate', 'needs.expectedDate'),
+    text('supplierContractNumber', 'po.supplierContractNumber', 135),
+    text('createdByName', 'po.buyer', 145),
   ];
   return <ListPageLayout title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error}
     actions={me.data?.permissions.includes('PO.CREATE') && <Button component={Link} to="/purchase-needs"
       variant="contained" startIcon={<Add />}>{t('po.create')}</Button>}
     toolbar={<FilterToolbar>
       <SearchInput label={t('common.search')} placeholder={t('po.search')} maxLength={200}
-        value={search} onChange={value => filter('q', value)} sx={{ width: 310 }} />
+        value={search} onChange={value => filter('q', value)} sx={{ width: 350 }} />
       <TextField size="small" label={t('po.supplier')} value={supplier} onChange={e => filter('supplier', e.target.value)}
         slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ width: 150 }} />
       <TextField size="small" label={t('po.buyer')} value={buyer} onChange={e => filter('buyer', e.target.value)}
@@ -97,11 +98,11 @@ export function PoList() {
       </TextField>
       {(['from', 'to'] as const).map(key => <DocumentDatePicker key={key + dateReset} label={t(`po.${key}`)}
         value={get(key)} error={invalid} onChange={value => filter(key, value)} sx={{ width: 155 }} />)}
-      <Button variant="outlined" startIcon={<Refresh />} onClick={() => {
+      <ActionButton action="refresh" onClick={() => {
         setDateReset(previous => previous + 1);
         if (!params.size) void list.refetch();
         setParams({}, { replace: true });
-      }}>{t('prPhase.refresh')}</Button>
+      }}>{t('prPhase.refresh')}</ActionButton>
     </FilterToolbar>}>
     <DataTable tableId="purchaseOrders" rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns}
       loading={list.isFetching || debouncing} emptyHint={t('po.empty')} disableColumnSorting

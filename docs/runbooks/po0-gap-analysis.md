@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 CLOSED · PO6 chờ BA review. Căn cứ [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 CLOSED · PO6 chờ BA review sau vòng tự nghiệm thu PO6.1. Căn cứ [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -242,6 +242,16 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 - Danh sách có 11 cột, tìm kiếm và lọc trên toàn bộ tập PO người dùng được xem, phân trang ở API và lưu truy vấn trên URL. Mã PO mở trang chi tiết. PO Hoàn tất lấy tình trạng nhập từ số lượng đã nhập thực tế. Luồng tạo PO tiếp tục đi từ Danh sách hàng cần mua.
 - Tạo, Sửa và Xem dùng Common Document. Bốn ô sửa trực tiếp là mô tả đặt hàng, số lượng, đơn giá và thuế suất. Lưu và gửi duyệt có thể thực hiện trong cùng transaction. Người tạo xác nhận đặt hàng theo workflow PO4. Ghi chú và lịch sử tiếp tục qua Common Document Records.
 - Đặc tả BA §7 chốt hồ sơ PO độc lập, thay phần cho phép kế thừa PR của DOSSIER-007 trong tài liệu nền. Tab Hồ sơ có phần theo cấu hình và phần bổ sung nhiều file. PO mới chụp cấu hình khi tạo. PO đã tạo trước PO6 và chưa có snapshot khởi tạo snapshot ở lần lưu hồ sơ đầu tiên. Hồ sơ đã lưu cập nhật độc lập với workflow, gồm PO Hoàn tất trong phạm vi quyền. Migration `1735257600000` bổ sung liên kết file bổ sung vào Common Dossier và giữ audit khi bỏ liên kết.
-- Migration PO5 `1735171200000` đã áp dụng trên Dev cục bộ đã xác minh. Migration PO6 `1735257600000` đã chạy qua bootstrap OA7 trên PostgreSQL Test. Dev giữ nguyên dữ liệu, chưa áp dụng migration PO6.
+- Migration PO5 `1735171200000` đã áp dụng trên Dev cục bộ đã xác minh. Migration PO6 `1735257600000` đã chạy qua bootstrap OA7 trên PostgreSQL Test. PO6.1 đã áp dụng migration PO6 trên Dev Compose cục bộ và giữ nguyên dữ liệu.
 - Chromium với API và PostgreSQL Test đã kiểm tra ở 1366×768 và 1920×1080. Kịch bản gồm mở mã PO qua Ctrl+Click, giữ tìm kiếm khi quay lại, tạo từ nhu cầu mua, kiểm tra hạn mức khi sửa, xem PO Hoàn tất, tải lên và lưu hồ sơ bổ sung, chọn người duyệt và gửi duyệt. Ảnh trước/sau ở [docs/screenshots/po6/](../screenshots/po6/).
 - Kiểm thử mục tiêu đạt 116 test API trên PostgreSQL Test và 46 test web, gồm hồi quy PR, hồ sơ PR, HĐ, nhập và xuất kho. `pnpm build` và `git diff --check` đạt.
+
+
+### PO6.1 — Tự nghiệm thu UI PO6
+
+- **Tuân thủ chuẩn và sử dụng Common.** PO List đẩy trạng thái, người xử lý và tiến độ nhập kho ra ngoài vùng nhìn đầu. Grid ưu tiên thông tin tham chiếu trước số lượng và đơn giá, tự dựng tổng tiền và báo lỗi làm lệch mẫu PR/HĐ. Đưa thông tin tác nghiệp lên trước, dùng lại `GridText`, `DocumentTotals` và `ValidationMessage`. Tách Hủy chứng từ khỏi Lưu/Gửi duyệt, dùng liên kết quay lại đúng danh sách và giữ bộ lọc PO khi trở về.
+- **Giới hạn Common và lỗi nhập liệu.** `ScrollTable` nhận chiều rộng cột thao tác sticky để chừa đúng khoảng khi focus ô lỗi. `DocumentDatePicker` hỗ trợ đánh dấu bắt buộc và hiển thị nguyên nhân ngay dưới trường. Editor giữ ngày đang nhập qua các tab và chặn lưu khi chuỗi ngày sai định dạng. Hồ sơ dùng hai phần trên cùng mặt phẳng, với một nút lưu chung, thay hai accordion lồng trong tab.
+- **Quy trình.** UI-EVIDENCE-001 yêu cầu đối chiếu màn hình đã nghiệm thu trước triển khai, chạy Chromium với dữ liệu thật trên Test, mở ảnh, sửa và kiểm tra lại. AGENTS.md dẫn đến quy trình này. PO6.1 áp dụng đặc tả BA §7 về hồ sơ PO độc lập theo quyết định đã ghi tại PO6. Việc đồng bộ tài liệu nghiệp vụ nền thuộc PO7.
+- **Dev.** Xác minh `localhost:5442/mini_erp` trỏ tới PostgreSQL 16 của Compose cục bộ, đối chiếu lịch sử migration trước khi chạy. Đã xác nhận `1735257600000` và bảng `document_dossier_supplements` sau khi áp dụng. Dev không reset. Browser và test tích hợp dùng `mini_erp_test`.
+- **Kiểm chứng.** Chromium 1366×768 mở PO List, Create từ nhu cầu mua, Edit và View đủ 5 tab. Kiểm tra giữ tìm kiếm khi quay lại, Làm mới, popup Thêm hàng, focus lỗi số lượng, ngày không hợp lệ qua đổi tab, điều kiện gửi duyệt và tải lên/lưu hồ sơ bổ sung khi Hoàn tất. Đối chiếu PR List/Create/Edit/View, Hồ sơ và Workflow PR, cùng grid inline HĐ. Kiểm thêm List và Edit ở 1920×1080. Ảnh cuối tại [docs/screenshots/po6.1/](../screenshots/po6.1/).
+- **Kết quả và giới hạn.** 25 test API và 95 test web theo phạm vi đạt, build API/web gồm typecheck web và `git diff --check` đạt. Graphify đã cập nhật AST. Browser dùng fixture Administrator và tiền VND. Kịch bản chuyển trạng thái và phân quyền được kiểm qua test tích hợp theo phạm vi. Grid vẫn cuộn ngang để xem các cột tham chiếu và nhập kho ở bên phải. PO6 chờ BA nghiệm thu. Full regression thuộc PO7.

@@ -207,6 +207,76 @@ export class PrCatalogController {
     return row;
   }
 
+  @Get('payment-terms')
+  @RequirePermissions('PRODUCT.VIEW')
+  listPaymentTerm(@Query() query: CatalogSelectionDto) {
+    return this.listCodeCatalog('payment_terms', query);
+  }
+
+  @Patch('payment-terms/:id/status')
+  @HttpCode(204)
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  setPaymentTermStatus(@Param('id', ParseIntPipe) id: number, @Body() dto: StatusDto) {
+    return updateCatalogStatus(this.ds.manager, 'payment_terms', id, dto.isActive);
+  }
+
+  @Post('payment-terms')
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  createPaymentTerm(@Body() dto: BrandDto) {
+    return this.saveCodeCatalog('payment_terms', dto);
+  }
+
+  @Patch('payment-terms/:id')
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  updatePaymentTerm(@Param('id', ParseIntPipe) id: number, @Body() dto: BrandDto) {
+    return this.saveCodeCatalog('payment_terms', dto, id);
+  }
+
+  @Get('delivery-locations')
+  @RequirePermissions('PRODUCT.VIEW')
+  listDeliveryLocation(@Query() query: CatalogSelectionDto) {
+    return this.listCodeCatalog('delivery_locations', query);
+  }
+
+  @Patch('delivery-locations/:id/status')
+  @HttpCode(204)
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  setDeliveryLocationStatus(@Param('id', ParseIntPipe) id: number, @Body() dto: StatusDto) {
+    return updateCatalogStatus(this.ds.manager, 'delivery_locations', id, dto.isActive);
+  }
+
+  @Post('delivery-locations')
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  createDeliveryLocation(@Body() dto: BrandDto) {
+    return this.saveCodeCatalog('delivery_locations', dto);
+  }
+
+  @Patch('delivery-locations/:id')
+  @RequirePermissions('PROCUREMENT_CATALOG.MANAGE')
+  updateDeliveryLocation(@Param('id', ParseIntPipe) id: number, @Body() dto: BrandDto) {
+    return this.saveCodeCatalog('delivery_locations', dto, id);
+  }
+
+  /** Code + name + description catalogs of the PO header (PO1); PO keeps a name snapshot, so edits never change saved POs. */
+  private listCodeCatalog(table: 'payment_terms' | 'delivery_locations', query: CatalogSelectionDto) {
+    return this.ds.query(`SELECT id, code, name, description, is_active AS "isActive" FROM ${table}
+      WHERE ${selectionFilter} ORDER BY code`, selectionParams(query));
+  }
+
+  private async saveCodeCatalog(table: 'payment_terms' | 'delivery_locations', dto: BrandDto, id?: number) {
+    const values = [dto.code.trim(), dto.name.trim(), dto.description ?? null];
+    if (id === undefined) {
+      const [row] = await this.ds.query(`INSERT INTO ${table} (code, name, description) VALUES ($1, $2, $3)
+        RETURNING id, code, name, description`, values);
+      return row;
+    }
+    const [[row]] = await this.ds.query(`UPDATE ${table} SET code = $1, name = $2,
+      description = CASE WHEN $5 THEN $3 ELSE description END WHERE id = $4 RETURNING id, code, name, description`,
+    [...values, id, dto.description !== undefined]);
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
   @Get('brands/:id/suppliers')
   @RequirePermissions('SUPPLIER.VIEW')
   listBrandSuppliers(@Param('id', ParseIntPipe) id: number) {

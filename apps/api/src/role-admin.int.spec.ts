@@ -54,7 +54,7 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
 
   it('creates, lists, searches, filters, sorts and pages roles server-side', async () => {
     const u = await makeUser();
-    const res = await create(admin, { code: 'OA13_LIST_A', name: 'Kế toán', description: 'Accounting', permissions: ['PRODUCT.VIEW', 'PO.VIEW'], userIds: [u.id] }).expect(201);
+    const res = await create(admin, { code: 'OA13_LIST_A', name: 'Kế toán', description: 'Accounting', permissions: ['PRODUCT.VIEW', 'GRR.VIEW'], userIds: [u.id] }).expect(201);
     await create(admin, { code: 'OA13_LIST_B', name: 'Kiểm soát', permissions: [], userIds: [] }).expect(201);
     expect((await create(admin, { code: 'oa13_list_a', name: 'dup', permissions: [], userIds: [] }).expect(400)).body.code).toBe('BAD_REQUEST');
     expect((await create(admin, { code: 'OA13_LIST_A', name: 'dup', permissions: [], userIds: [] }).expect(409)).body.code).toBe('DUPLICATE_VALUE');
@@ -68,7 +68,7 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
     expect((await get(admin, '/admin/roles?q=OA13_LIST&status=false').expect(200)).body.items.map((r: { code: string }) => r.code)).toEqual(['OA13_LIST_A']);
     await get(admin, '/admin/roles?sort=password').expect(400);
     const role = await detail(res.body.id);
-    expect(role).toMatchObject({ code: 'OA13_LIST_A', isActive: false, permissions: ['PRODUCT.VIEW', 'PO.VIEW'], users: [{ id: u.id, username: u.username }] });
+    expect(role).toMatchObject({ code: 'OA13_LIST_A', isActive: false, permissions: ['PRODUCT.VIEW', 'GRR.VIEW'], users: [{ id: u.id, username: u.username }] });
     expect(role.history.map((h: { action: string }) => h.action)).toEqual(['ROLE_DEACTIVATED', 'ROLE_CREATED']);
   });
 
@@ -98,22 +98,22 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
   it('applies grant, membership and status changes from the next request, keeping rows on deactivation', async () => {
     const u = await makeUser();
     const t = await tokenOf(u.username);
-    await get(t, '/purchase-orders').expect(403);
-    const { id } = (await create(admin, { code: 'OA13_EFFECT', name: 'Effect', permissions: ['PO.VIEW'], userIds: [u.id] }).expect(201)).body;
-    await get(t, '/purchase-orders').expect(200);
+    await get(t, '/goods-receipt-requests').expect(403);
+    const { id } = (await create(admin, { code: 'OA13_EFFECT', name: 'Effect', permissions: ['GRR.VIEW'], userIds: [u.id] }).expect(201)).body;
+    await get(t, '/goods-receipt-requests').expect(200);
     let role = await detail(id);
     await status(admin, id, false, role.version).expect(204);
-    await get(t, '/purchase-orders').expect(403);
+    await get(t, '/goods-receipt-requests').expect(403);
     role = await detail(id);
-    expect(role).toMatchObject({ permissions: ['PO.VIEW'], users: [{ id: u.id }] });
+    expect(role).toMatchObject({ permissions: ['GRR.VIEW'], users: [{ id: u.id }] });
     await status(admin, id, true, role.version).expect(204);
-    await get(t, '/purchase-orders').expect(200);
+    await get(t, '/goods-receipt-requests').expect(200);
     role = await detail(id);
     await put(admin, id, { ...editable(role), permissions: [] }).expect(204);
-    await get(t, '/purchase-orders').expect(403);
+    await get(t, '/goods-receipt-requests').expect(403);
     role = await detail(id);
-    await put(admin, id, { ...editable(role), permissions: ['PO.VIEW'], userIds: [] }).expect(204);
-    await get(t, '/purchase-orders').expect(403);
+    await put(admin, id, { ...editable(role), permissions: ['GRR.VIEW'], userIds: [] }).expect(204);
+    await get(t, '/goods-receipt-requests').expect(403);
     expect((await actions(id)).map(a => a.action)).toEqual(['ROLE_CREATED', 'ROLE_DEACTIVATED', 'ROLE_ACTIVATED', 'PERMISSIONS_REMOVED',
       'PERMISSIONS_ADDED', 'USERS_REMOVED']);
   });
@@ -279,7 +279,7 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
 
   it('rolls back role, grants, memberships and audit together', async () => {
     const u = await makeUser();
-    const { id } = (await create(admin, { code: 'OA13_ROLLBACK', name: 'before', permissions: ['PO.VIEW'], userIds: [] }).expect(201)).body;
+    const { id } = (await create(admin, { code: 'OA13_ROLLBACK', name: 'before', permissions: ['GRR.VIEW'], userIds: [] }).expect(201)).body;
     const role = await detail(id);
     await ds.query(`CREATE FUNCTION oa13_fail() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN IF NEW.action = 'USERS_ADDED' THEN RAISE EXCEPTION 'oa13 rollback fixture'; END IF; RETURN NEW; END $$;
@@ -290,7 +290,7 @@ describe('Role & Permission management OA1.3 (PostgreSQL, HTTP)', () => {
       await ds.query('DROP TRIGGER oa13_fail ON approval_histories; DROP FUNCTION oa13_fail()');
     }
     const after = await detail(id);
-    expect(after).toMatchObject({ name: 'before', permissions: ['PO.VIEW'], users: [], version: role.version });
+    expect(after).toMatchObject({ name: 'before', permissions: ['GRR.VIEW'], users: [], version: role.version });
     expect((await actions(id)).map(a => a.action)).toEqual(['ROLE_CREATED']);
   });
 });

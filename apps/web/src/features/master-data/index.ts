@@ -16,5 +16,7 @@ export const CustomersPage = page(catalogs.customers);
 export const SuppliersPage = page(catalogs.suppliers);
 export const CurrenciesPage = page(catalogs.currencies);
 export const TaxRatesPage = page(catalogs.taxRates);
+export const PaymentTermsPage = page(catalogs.paymentTerms);
+export const DeliveryLocationsPage = page(catalogs.deliveryLocations);
 
 export const DossierTypesPage = page(catalogs.dossierTypes);

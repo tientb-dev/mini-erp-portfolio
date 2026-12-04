@@ -113,7 +113,8 @@ const vi = {
       brands: 'Nhập mã hoặc tên hãng...', unitsOfMeasure: 'Nhập mã hoặc tên đơn vị tính...',
       warehouses: 'Nhập mã hoặc tên kho...', customers: 'Nhập mã hoặc tên khách hàng...',
       suppliers: 'Nhập mã hoặc tên nhà cung cấp...', currencies: 'Nhập mã hoặc tên tiền tệ...',
-      taxRates: 'Nhập mã hoặc tên thuế suất...', dossierTypes: 'Nhập mã hoặc tên loại hồ sơ...',
+      taxRates: 'Nhập mã hoặc tên thuế suất...', paymentTerms: 'Nhập mã hoặc tên điều khoản thanh toán...',
+      deliveryLocations: 'Nhập mã hoặc tên địa điểm giao hàng...', dossierTypes: 'Nhập mã hoặc tên loại hồ sơ...',
     },
   },
   prPhase: {
@@ -460,7 +461,7 @@ const vi = {
     }
   },
   nav: {
-    temporaryProducts: "Mã tạm", brands: "Hãng", unitsOfMeasure: "Đơn vị tính", currencies: "Tiền tệ", taxRates: "Thuế suất",
+    temporaryProducts: "Mã tạm", brands: "Hãng", unitsOfMeasure: "Đơn vị tính", currencies: "Tiền tệ", taxRates: "Thuế suất", paymentTerms: "Điều khoản thanh toán", deliveryLocations: "Địa điểm giao hàng",
     workflowConfiguration: 'Cấu hình quy trình', dossierTypes: 'Loại hồ sơ', dossierConfigurations: 'Cấu hình hồ sơ chứng từ', system: 'Hệ thống', orgUnits: 'Cơ cấu tổ chức', users: 'Người dùng', jobTitles: 'Chức danh', roles: 'Vai trò & Phân quyền',
     label: 'Điều hướng chính', collapseSidebar: 'Thu gọn menu', expandSidebar: 'Mở rộng menu', headerLabel: 'Danh mục và hệ thống', searchFunction: 'Tìm chức năng', noFunction: 'Không có chức năng phù hợp', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)',
@@ -937,7 +938,8 @@ const en: typeof vi = {
       brands: 'Enter brand code or name...', unitsOfMeasure: 'Enter unit code or name...',
       warehouses: 'Enter warehouse code or name...', customers: 'Enter customer code or name...',
       suppliers: 'Enter supplier code or name...', currencies: 'Enter currency code or name...',
-      taxRates: 'Enter tax rate code or name...', dossierTypes: 'Enter dossier type code or name...',
+      taxRates: 'Enter tax rate code or name...', paymentTerms: 'Enter payment term code or name...',
+      deliveryLocations: 'Enter delivery location code or name...', dossierTypes: 'Enter dossier type code or name...',
     },
   },
   prPhase: {
@@ -1284,7 +1286,7 @@ const en: typeof vi = {
     }
   },
   nav: {
-    temporaryProducts: "Temporary products", brands: "Brands", unitsOfMeasure: "Units of measure", currencies: "Currencies", taxRates: "Tax rates",
+    temporaryProducts: "Temporary products", brands: "Brands", unitsOfMeasure: "Units of measure", currencies: "Currencies", taxRates: "Tax rates", paymentTerms: "Payment terms", deliveryLocations: "Delivery locations",
     workflowConfiguration: 'Workflow configuration', dossierTypes: 'Dossier types', dossierConfigurations: 'Document dossier configuration', system: 'System', orgUnits: 'Organization structure', users: 'Users', jobTitles: 'Job titles', roles: 'Roles & permissions',
     label: 'Main navigation', collapseSidebar: 'Collapse menu', expandSidebar: 'Expand menu', headerLabel: 'Master data and system', searchFunction: 'Find a function', noFunction: 'No matching function', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders',

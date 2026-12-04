@@ -45,6 +45,9 @@ export const catalogs = {
     fields: ['code', 'name', 'exchangeRate', 'decimalPlaces', 'description'], columns: ['exchangeRate', 'decimalPlaces'] },
   taxRates: { key: 'taxRates', path: 'tax-rates', create: manage, update: manage,
     fields: ['code', 'name', 'rate', 'description'], columns: ['rate'] },
+  paymentTerms: { key: 'paymentTerms', path: 'payment-terms', create: manage, update: manage, fields: ['code', 'name', 'description'] },
+  deliveryLocations: { key: 'deliveryLocations', path: 'delivery-locations', create: manage, update: manage,
+    fields: ['code', 'name', 'description'] },
   dossierTypes: { key: 'dossierTypes', path: 'dossier-types', create: 'DOSSIER_TYPE.MANAGE', update: 'DOSSIER_TYPE.MANAGE',
     fields: ['code', 'name', 'description'] },
 } satisfies Record<string, Catalog>;

@@ -17,7 +17,7 @@ export class StatusDto {
   @ApiProperty() @IsBoolean() isActive!: boolean;
 }
 
-type CatalogTable = 'brands' | 'temporary_products' | 'units_of_measure' | 'customers' | 'suppliers' | 'currencies' | 'tax_rates';
+type CatalogTable = 'brands' | 'temporary_products' | 'units_of_measure' | 'customers' | 'suppliers' | 'currencies' | 'tax_rates' | 'payment_terms' | 'delivery_locations';
 export const selectionParams = (query: CatalogSelectionDto) => [query.activeOnly ?? false, query.includeId ?? null];
 export const selectionFilter = 'NOT $1::boolean OR is_active OR id = $2::int';
 

@@ -729,7 +729,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { id: po } = (await post(purchaser, '/purchase-orders', input).expect(201)).body;
     const path = `/purchase-orders/${po}`;
     await get(purchaser, path + '/approvers').expect(200);
-    await get(admin, path + '/approvers').expect(404);
+    await get(admin, path + '/approvers').expect(403); // readable (PO.VIEW ALL) but outside PO.CREATE scope
     const head = await login(app, 'sales-head', 'role-users-test');
     const prForHead = (await get(head, `/purchase-requisitions/${pr}`).expect(200)).body;
     expect(prForHead.children).toEqual([]);

@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 CLOSED · PO4 CLOSED · PO5 CLOSED · PO6 chờ BA nghiệm thu sau PO6.2b Final UI/UX Polish. Căn cứ [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7 chờ BA xác nhận kế hoạch. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -201,7 +201,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | R3 | Đổi `APPROVED` → `DONE` làm vỡ GRR, `PO done`, seed, test | Đã xử lý PO4 |
 | R4 | Nhiều mã trên một dòng PR làm lệch hạn mức GIR/tồn | PO5 |
 | R5 | Role do admin tạo giữ `PO.*` không scope → fail-closed | Admin cấu hình trước UAT (Dev: `R_PURCHASING`, `R_PURCHASING_HEAD`) |
-| R6 | UI PO hiện tại (`CreatePoDialog`) chưa nhập giá/header; PO tạo từ UI dùng mặc định PR | Thay ở PO3/PO6; branch không merge trước PO7 |
+| R6 | UI PO ở baseline ban đầu (`CreatePoDialog`) chưa nhập giá/header; PO tạo từ UI dùng mặc định PR | Đã xử lý ở PO3/PO6 |
 
 ## 8. Quyết định BA sau PO1
 
@@ -221,8 +221,8 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **CLOSED** (§5b) |
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | CLOSED |
-| **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | Chờ BA review |
-| **PO7** Tài liệu & nghiệm thu | 02/03/04, ADR mới, full regression, Clean Reset một lần, PR merge | PO1–PO6 | |
+| **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | **ACCEPTED / CLOSED** · `4a67498` |
+| **PO7** Tài liệu & nghiệm thu | Đồng bộ 02/03/04 và ADR, full regression, Clean Reset một lần theo Q7, bàn giao PR để review/merge | PO1–PO6 | **Chưa bắt đầu**, chờ BA xác nhận kế hoạch |
 
 ## PO4 Refinement
 
@@ -237,7 +237,7 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 - Migration `1735171200000` bổ sung snapshot mapping và ĐNNK, đổi khóa duy nhất ĐNXK theo (chứng từ, dòng PR, mã hàng). Kiến trúc đích dùng snapshot bắt buộc cho dòng ĐNNK. Kiểm chứng qua PostgreSQL Test theo OA7.
 - Kiểm chứng PO5 gồm 108 test API tích hợp, 29 test web, build API/web và `git diff --check`. Đã chạy kịch bản PR 10 → PO 7 A + 3 B → nhập/xuất kho, kiểm tra hạn mức dùng chung và lô/SN theo mã. Chromium kiểm tra thao tác đổi mã PO/ĐNNK ở 1366×768 và 1920×1080. Ảnh trước/sau ở `docs/screenshots/po5/`.
 
-### PO6 — Danh sách, chi tiết và hồ sơ PO
+### PO6 — Danh sách, chi tiết và hồ sơ PO · CLOSED
 
 - Danh sách có 11 cột, tìm kiếm và lọc trên toàn bộ tập PO người dùng được xem, phân trang ở API và lưu truy vấn trên URL. Mã PO mở trang chi tiết. PO Hoàn tất lấy tình trạng nhập từ số lượng đã nhập thực tế. Luồng tạo PO tiếp tục đi từ Danh sách hàng cần mua.
 - Tạo, Sửa và Xem dùng Common Document. Bốn ô sửa trực tiếp là mô tả đặt hàng, số lượng, đơn giá và thuế suất. Lưu và gửi duyệt có thể thực hiện trong cùng transaction. Người tạo xác nhận đặt hàng theo workflow PO4. Ghi chú và lịch sử tiếp tục qua Common Document Records.
@@ -247,24 +247,30 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 - Kiểm thử mục tiêu đạt 116 test API trên PostgreSQL Test và 46 test web, gồm hồi quy PR, hồ sơ PR, HĐ, nhập và xuất kho. `pnpm build` và `git diff --check` đạt.
 
 
-### PO6.1 — Tự nghiệm thu UI PO6
+### PO6.1 — Tự nghiệm thu UI PO6 · CLOSED
 
 - **Tuân thủ chuẩn và sử dụng Common.** PO List đẩy trạng thái, người xử lý và tiến độ nhập kho ra ngoài vùng nhìn đầu. Grid ưu tiên thông tin tham chiếu trước số lượng và đơn giá, tự dựng tổng tiền và báo lỗi làm lệch mẫu PR/HĐ. Đưa thông tin tác nghiệp lên trước, dùng lại `GridText`, `DocumentTotals` và `ValidationMessage`. Tách Hủy chứng từ khỏi Lưu/Gửi duyệt, dùng liên kết quay lại đúng danh sách và giữ bộ lọc PO khi trở về.
 - **Giới hạn Common và lỗi nhập liệu.** `ScrollTable` nhận chiều rộng cột thao tác sticky để chừa đúng khoảng khi focus ô lỗi. `DocumentDatePicker` hỗ trợ đánh dấu bắt buộc và hiển thị nguyên nhân ngay dưới trường. Editor giữ ngày đang nhập qua các tab và chặn lưu khi chuỗi ngày sai định dạng. Hồ sơ dùng hai phần trên cùng mặt phẳng, với một nút lưu chung, thay hai accordion lồng trong tab.
 - **Quy trình.** UI-EVIDENCE-001 yêu cầu đối chiếu màn hình đã nghiệm thu trước triển khai, chạy Chromium với dữ liệu thật trên Test, mở ảnh, sửa và kiểm tra lại. AGENTS.md dẫn đến quy trình này. PO6.1 áp dụng đặc tả BA §7 về hồ sơ PO độc lập theo quyết định đã ghi tại PO6. Việc đồng bộ tài liệu nghiệp vụ nền thuộc PO7.
 - **Dev.** Xác minh `localhost:5442/mini_erp` trỏ tới PostgreSQL 16 của Compose cục bộ, đối chiếu lịch sử migration trước khi chạy. Đã xác nhận `1735257600000` và bảng `document_dossier_supplements` sau khi áp dụng. Dev không reset. Browser và test tích hợp dùng `mini_erp_test`.
 - **Kiểm chứng.** Chromium 1366×768 mở PO List, Create từ nhu cầu mua, Edit và View đủ 5 tab. Kiểm tra giữ tìm kiếm khi quay lại, Làm mới, popup Thêm hàng, focus lỗi số lượng, ngày không hợp lệ qua đổi tab, điều kiện gửi duyệt và tải lên/lưu hồ sơ bổ sung khi Hoàn tất. Đối chiếu PR List/Create/Edit/View, Hồ sơ và Workflow PR, cùng grid inline HĐ. Kiểm thêm List và Edit ở 1920×1080. Ảnh cuối tại [docs/screenshots/po6.1/](../screenshots/po6.1/).
-- **Kết quả và giới hạn.** 25 test API và 95 test web theo phạm vi đạt, build API/web gồm typecheck web và `git diff --check` đạt. Graphify đã cập nhật AST. Browser dùng fixture Administrator và tiền VND. Kịch bản chuyển trạng thái và phân quyền được kiểm qua test tích hợp theo phạm vi. Grid vẫn cuộn ngang để xem các cột tham chiếu và nhập kho ở bên phải. PO6 chờ BA nghiệm thu. Full regression thuộc PO7.
+- **Kết quả và giới hạn tại PO6.1.** 25 test API và 95 test web theo phạm vi đạt, build API/web gồm typecheck web và `git diff --check` đạt. Graphify đã cập nhật AST. Browser dùng fixture Administrator và tiền VND. Kịch bản chuyển trạng thái và phân quyền được kiểm qua test tích hợp theo phạm vi. Full regression thuộc PO7.
 
-### PO6.2b — Final UI/UX Polish
+### PO6.2a — Skill UI/UX và chuẩn footer · CLOSED
+
+- Hoàn thành tại `c44846b`. [Skill dự án](../../.agents/skills/mini-erp-ui-ux/SKILL.md), [COMMON-DOC-FOOTER-001](../architecture/FRONTEND.md#common-doc-footer-001).
+
+### PO6.2b — Final UI/UX Polish · ACCEPTED / CLOSED
 
 - **Layout và vùng cuộn.** Ở baseline `e8134a4`, panel tab và grid cùng co trong vùng fill để chừa chỗ cho tổng và footer. Tab cao làm vùng thân bảng mất chiều cao. PO dùng lại `naturalFlow` của PR. Workspace cuộn qua nội dung tab đến grid và tổng. Grid nhiều dòng cuộn bên trong theo giới hạn tương đối với viewport và giữ header cột. Tổng nằm ngoài vùng cuộn của grid, footer tiếp tục bám đáy workspace.
 - **Thông tin chung và thao tác.** Create/Edit/View chia sẻ bố cục, nhóm thông tin đối tác, lịch giao và điều khoản. Diễn giải hỗ trợ nhiều dòng. PO bật thanh cuộn dễ thấy ở List và Detail, dùng chip Loại mã theo PR và giữ thứ tự cột PO0. Validation phân biệt giá trị sai, quá ba chữ số thập phân và vượt hạn mức. Một lỗi số lượng hiển thị trực tiếp ở toolbar khi Lưu để người dùng thấy lý do kể cả khi tooltip chưa mở.
 - **Bộ lọc.** API `GET /purchase-orders/filter-options` dùng phạm vi `PO.VIEW` hiện hành và lấy lựa chọn từ toàn bộ PO đọc được trước phân trang, theo mẫu bộ lọc Sales phụ trách trên HĐ. Chọn NCC/người đặt hàng theo ID, tìm gợi ý theo tên hoặc mã, giữ điều kiện trong URL. Làm mới xóa điều kiện và giữ cỡ trang. Phạm vi quyền, workflow, mapping hàng và phân bổ số lượng giữ theo các quyết định BA.
 - **Common và giới hạn.** `ScrollTable` thêm tùy chọn hiện thanh cuộn và focus bằng bàn phím, chỉ PO bật. List dùng cùng style cho thanh cuộn của DataGrid. Grid rộng vẫn cần cuộn ngang theo thứ tự cột BA. Bộ lọc tải tập gợi ý trong scope để tìm tại client. [Ảnh nghiệm thu](../screenshots/po6.2b/final/).
-- **Kiểm chứng.** Chromium trên bản build ở 1366×768, đối chiếu View ở 1920×1080. Fixture Test tách riêng gồm PO 12 dòng, diễn giải dài, bảy file hồ sơ và NCC/người đặt hàng ngoài trang đầu. Đã kiểm chuyển tab, mở hồ sơ, cuộn đến dòng/cột cuối, sửa số lượng/giá/thuế, mở đổi mã và thao tác dòng, đọc tổng phía trên footer, chọn/xóa/kết hợp bộ lọc và giữ URL khi quay lại. Kiểm tra trực tiếp workflow PR và tab Hàng hóa HĐ. Đạt 4 test API tập trung, 23 test web, typecheck, build và `git diff --check`. Graphify cập nhật AST. PO6 chờ BA nghiệm thu.
+- **Kiểm chứng tại `3a2937c`.** Chromium trên bản build ở 1366×768, đối chiếu View ở 1920×1080. Fixture Test tách riêng gồm PO 12 dòng, diễn giải dài, bảy file hồ sơ và NCC/người đặt hàng ngoài trang đầu. Đã kiểm chuyển tab, mở hồ sơ, cuộn đến dòng/cột cuối, sửa số lượng/giá/thuế, mở đổi mã và thao tác dòng, đọc tổng phía trên footer, chọn/xóa/kết hợp bộ lọc và giữ URL khi quay lại. Kiểm tra trực tiếp workflow PR và tab Hàng hóa HĐ. Đạt 4 test API tập trung, 23 test web, typecheck, build và `git diff --check`.
 
 #### PO6.2b — Bố cục Thông tin chung theo quyết định BA cuối
 
 - Create/Edit/View dùng ba nhóm 5:4:3. Dòng 1 gồm NCC, đơn vị chịu trách nhiệm và người đặt hàng. Dòng 2 căn hai ngày theo nhóm NCC, tiền tệ và tỷ giá theo nhóm đơn vị, số HĐ NCC theo nhóm người đặt hàng. Dòng 3 căn điều khoản thanh toán, địa điểm giao và liên hệ NCC theo ba nhóm trên. Dòng 4 dành toàn bộ chiều rộng cho Diễn giải. Ô hiển thị hai dòng và cuộn nội bộ khi nội dung dài.
 - Chromium kiểm các mép cột ở 1366×768 trên cả ba mode và đối chiếu View ở 1920×1080. Đã lưu diễn giải dài từ Create, mở lại ở Edit, cuộn nội dung trong View và đối chiếu tổng tiền phía trên footer. Đã kiểm thêm nhập tỷ giá thủ công với EUR. [Ảnh Create/Edit/View](../screenshots/po6.2b/general-layout/).
+- BA nghiệm thu ngày 2026-12-05 tại `4a67498`, gồm bố cục Thông tin chung và toàn bộ Final UI/UX Polish. Baseline cuối đạt 23 test web tập trung, typecheck API/web, build và `git diff --check`. Bằng chứng lưu hồ sơ nguyên tử và rollback đã chạy ở vòng triển khai và Final Polish.
+- **Giới hạn đã ghi nhận, không chặn PO6.** Grid còn cuộn ngang theo thứ tự cột BA. Bộ lọc NCC/người đặt hàng tải tập gợi ý đã giới hạn theo quyền để tìm ở client. Picker Thêm hàng lọc và phân trang trên tập nhu cầu do API hiện có trả về. Build còn cảnh báo kích thước bundle Vite. Kiểm chứng Chromium theo tình huống đại diện. Full regression là đầu việc PO7.

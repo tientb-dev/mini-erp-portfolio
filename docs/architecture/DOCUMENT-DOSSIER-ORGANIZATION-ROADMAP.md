@@ -15,7 +15,11 @@ Phase 4.1 cung cấp catalog, cấu hình, hàm snapshot cho transaction của m
 - File tạm có thời hạn 24 giờ, gắn với người tải lên, phiên tạo/sửa, PR hiện có nếu áp dụng và loại hồ sơ. Procurement giữ khóa dòng PR khi lưu, kiểm tra version từng hồ sơ và khóa metadata file khi nhận file tạm. Activity History lưu giá trị trước/sau và tham chiếu file. Lưu View không tăng version workflow.
 - Docker Compose hiện chạy PostgreSQL với volume `pgdata`. API chạy trên host, mặc định giữ file tại `.local/dossiers` trong workspace. Khi chạy API trong container, đặt `DOSSIER_STORAGE_DIR` tới volume riêng bền vững và bảo đảm các bản sao API dùng chung kho lưu trữ. Sao lưu kho file cùng DB.
 - Khóa file UUID do server sinh. File được ghi độc quyền và đồng bộ xuống đĩa trước khi tạo metadata tạm. Metadata ngày phát hành, người phát hành và ghi chú độc lập với cờ Có bản giấy. API xác thực từng trường tùy chọn và giữ giá trị hiện có khi không gửi trường đó. Job dọn hằng giờ xóa file tạm hết hạn theo lô và đối soát file mồ côi cũ hơn 24 giờ. Liên kết lịch sử giữ file cũ. Khi lỗi giữa DB và filesystem, đối soát dọn file chưa có metadata; lần lưu chính thức kiểm tra file vẫn tồn tại dưới khóa DB trước khi tạo liên kết.
-- Kế thừa PR sang PO là backlog nghiệp vụ PO. Khi nhiều PR nguồn có file cùng loại, người dùng chọn file kế thừa. Metadata đã cho phép nhiều chứng từ tham chiếu cùng file vật lý và lưu provenance.
+
+### PO6 — Hồ sơ Đơn đặt hàng · ACCEPTED / CLOSED
+
+- [BA Specification §7](../runbooks/po0-ba-specification.md#7-hồ-sơ) chốt hồ sơ PO độc lập với PR, gồm hồ sơ theo cấu hình và hồ sơ bổ sung. Create/Edit lưu cùng chứng từ trong một transaction. View lưu độc lập theo quyền, kể cả khi PO hoàn tất.
+- BA nghiệm thu PO6.2b tại `4a67498` ngày 2026-12-05. PO7 còn đồng bộ quyết định này vào DOSSIER-007 trong Business Rules và các ADR liên quan. [Theo dõi tiến độ PO](../runbooks/po0-gap-analysis.md#9-kế-hoạch-triển-khai).
 
 ## Phạm vi PR #19 cho Đề nghị mua hàng
 

@@ -2,6 +2,8 @@
 
 **Trạng thái: ACCEPTED / CLOSED** (BA review 2026-12-04, *Accept with corrections*). Tài liệu này phản ánh quyết định cuối cùng, gồm Q1–Q11 và quyết định mã hàng. Đối chiếu source và kế hoạch: [po0-gap-analysis.md](po0-gap-analysis.md).
 
+**Baseline nghiệm thu UI PO6.** BA chấp nhận PO6.2b ngày 2026-12-05 tại `4a67498` trên `feat/po-purchase-order`, gồm bố cục Thông tin chung trên Create/Edit/View và Final UI/UX Polish. [Bằng chứng và giới hạn](po0-gap-analysis.md#po62b--final-uiux-polish--accepted--closed).
+
 **Thay thế:** các quy tắc PO cũ trong [03 §1](../03-BUSINESS-RULES.md) (Σ PO tính `WAITING_FOR_APPROVE + APPROVED`, chặn PO từ mã tạm, PO `APPROVED` làm nguồn GRR, `PO done` theo PO `APPROVED`), DOSSIER-007 (kế thừa hồ sơ PR) và phần PO/GRR của [ADR-0008](../architecture/decisions/ADR-0008-temporary-product-mapping.md). Tài liệu nghiệp vụ chính (02/03/04, ADR) được cập nhật tại PO7.
 
 ## 1. Thuật ngữ

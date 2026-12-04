@@ -253,41 +253,17 @@ it('distinguishes an open receipt task from a closed approval task and an approv
   expect(screen.getByText(/Công việc đã kết thúc/)).toBeTruthy();
 });
 
-describe('Purchase order form', () => {
-  it('blocks quantities above what the PR line still allows', async () => {
-    const posts = mockApi({
-      '/auth/me': me(['PO.VIEW', 'PO.CREATE']),
-      '/suppliers': [{ id: 7, code: 'S1', name: 'Supplier 1' }],
-      '/purchase-requisition-lines/available-for-po': [{ id: 5, prNumber: 'PR-2026-000001', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '10', remaining: '4' }],
-      '/purchase-orders': [],
-    });
-    wrap(<PurchaseOrdersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Tạo đơn đặt hàng' }));
-    fireEvent.mouseDown(await screen.findByRole('combobox', { name: /Nhà cung cấp/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'S1: Supplier 1' }));
-    const qty = await screen.findByLabelText('Số lượng');
-    fireEvent.change(qty, { target: { value: '5' } });
-    expect(screen.getByText('Tối đa 4')).toBeTruthy();
-    const submit = screen.getAllByRole('button', { name: 'Tạo đơn đặt hàng' }).at(-1)!;
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(qty, { target: { value: '4' } });
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(submit);
-    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-orders', body: { supplierId: 7, lines: [{ sourceLineId: 5, quantity: 4 }] } }]));
-  });
-});
-
 describe('Document editing (IM18)', () => {
   const rejectedPo = (createdBy: number) => ({
     id: 40, documentNumber: 'PO-2026-000007', approvalStatus: 'REJECTED', version: 3, createdBy, createdByName: 'Buyer', assignedApproverId: 9,
-    assignedApproverName: 'Approver', createdAt: '2026-11-13T00:00:00Z', supplierId: 7, supplierName: 'Supplier 1', children: [], history: [],
+    assignedApproverName: 'Approver', createdAt: '2026-11-13T00:00:00Z', supplierId: 7, currencyId: 1, supplierName: 'Supplier 1', children: [], history: [],
     lines: [{ id: 31, sourceLineId: 5, ref: 'PR-2026-000001', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '4.000' }],
   });
 
   it('Creator edits a REJECTED PO: form is prefilled, warns about resubmitting, PATCHes line ids + version', async () => {
     const posts = mockApi({
       '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/suppliers': [{ id: 7, code: 'S1', name: 'Supplier 1' }],
-      '/purchase-requisition-lines/available-for-po': [{ id: 5, prNumber: 'PR-2026-000001', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '10', remaining: '6' }],
+      '/purchase-needs': [{ id: 5, prNumber: 'PR-2026-000001', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS', quantity: '10', remaining: '6', supplierId: 7, currencyId: 1 }],
       '/purchase-orders/40': rejectedPo(1), '/purchase-orders': [rejectedPo(1)],
     });
     wrap(<PurchaseOrdersPage />);
@@ -311,7 +287,7 @@ describe('Document editing (IM18)', () => {
     const hidden = { ...row, lines: [{ ...row.lines[0], sourceLineId: null, ref: null }] };
     const posts = mockApi({
       '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/suppliers': [{ id: 7, code: 'S1', name: 'Supplier 1' }],
-      '/purchase-requisition-lines/available-for-po': [], '/purchase-orders/40': hidden, '/purchase-orders': [hidden],
+      '/purchase-needs': [], '/purchase-orders/40': hidden, '/purchase-orders': [hidden],
     });
     wrap(<PurchaseOrdersPage />);
     fireEvent.click(await screen.findByText('PO-2026-000007'));

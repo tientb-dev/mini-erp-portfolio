@@ -8,7 +8,7 @@ import { ProductUsage } from '../master-data/product-usage';
 import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-contracts.service";
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
-import { allocatedQuantitySql, assertAllocation, assertPoPrices, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
+import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
 import { assignedUsers, CandidatePage, prCandidates, PrCandidateContext, savedCandidateContext } from './pr-candidates';
 import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
@@ -143,9 +143,9 @@ export class ProcurementFacade {
     return new Set(rows.map(row => row.id));
   }
 
-  static async lockReadableLines(m: EntityManager, scope: DataScope, ids: number[]) {
+  /** Locks the HĐ and PR of the given lines FOR SHARE (one order for every source save); 404 if a line does not exist. */
+  static async lockSourceLines(m: EntityManager, ids: number[]) {
     const distinct = [...new Set(ids)];
-    if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
     await m.query(
       `SELECT s.id FROM sales_contracts s WHERE EXISTS (
          SELECT 1 FROM purchase_requisitions d JOIN purchase_requisition_lines l ON l.purchase_requisition_id = d.id
@@ -156,6 +156,14 @@ export class ProcurementFacade {
          SELECT 1 FROM purchase_requisition_lines l WHERE l.purchase_requisition_id = d.id AND l.id = ANY($1))
         ORDER BY d.id FOR SHARE`, [distinct],
     );
+    const [{ n }] = await m.query("SELECT count(*)::int AS n FROM purchase_requisition_lines WHERE id = ANY($1)", [distinct]);
+    if (n !== distinct.length) throw new NotFoundException();
+  }
+
+  static async lockReadableLines(m: EntityManager, scope: DataScope, ids: number[]) {
+    const distinct = [...new Set(ids)];
+    if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
+    await this.lockSourceLines(m, distinct);
     if ((await this.readableLines(m, scope, distinct)).size !== distinct.length) throw new NotFoundException();
   }
 
@@ -503,10 +511,11 @@ export class ProcurementService {
       const owner = await ownerOrgUnit(m, user.id, header.ownerOrgUnitId);
       if (!canAccessDraft(scope, PO_VIEW, PO_CREATE, { creatorId: user.id, orgUnitId: owner })) throw new ForbiddenException(`Missing permission: ${PO_CREATE}`);
       const ids = lines.map(line => line.sourceLineId);
-      await ProcurementFacade.lockReadableLines(m, scope, ids);
+      await ProcurementFacade.lockSourceLines(m, ids);
       await CatalogFacade.assertActive(m, 'supplier', supplierId);
       const sources = await lockPoSources(m, ids);
       const currency = poCurrency([...sources.values()]);
+      assertPoSupplier([...sources.values()], supplierId);
       const number = await wf.nextDocumentNumber(m, 'PO');
       const [po] = await m.query(`INSERT INTO purchase_orders (document_number, supplier_id, supplier_name, owner_org_unit_id, created_by,
           currency_id, currency_code, currency_decimal_places, exchange_rate_source, exchange_rate)
@@ -549,10 +558,10 @@ export class ProcurementService {
       });
       const ids = resolved.map(line => line.sourceLineId);
       wf.assertUniqueSourceLines(ids);
-      await ProcurementFacade.lockReadableLines(m, scope, resolved.filter(line => !line.id).map(line => line.sourceLineId));
+      await ProcurementFacade.lockSourceLines(m, resolved.filter(line => !line.id).map(line => line.sourceLineId));
       const sources = await lockPoSources(m, ids);
       const added = resolved.filter(line => !line.id).map(line => sources.get(line.sourceLineId)!);
-      if (added.length) poCurrency(added, current.currency_id);
+      if (added.length) { poCurrency(added, current.currency_id); assertPoSupplier(added, current.supplier_id); }
       await wf.deleteOmittedLines(m, 'purchase_order_lines', 'purchase_order_id', id, resolved.flatMap((l) => (l.id ? [l.id] : [])));
       await savePoHeader(m, id, header);
       for (const l of resolved) await writePoLine(m, id, l, sources.get(l.sourceLineId)!);
@@ -1028,27 +1037,61 @@ export class ProcurementService {
   }
 
   /** Lines of DONE PRs (main or temporary item) with quantity not yet allocated to a non-canceled PO, for the PO form. */
-  prLinesAvailableForPo(user: CurrentUser) {
+  /**
+   * Danh sách hàng cần mua (spec §2): every DONE PR line with quantity left to order, company-wide for PO.CREATE whatever
+   * the PR Data Scope. Only purchasing data: `prId` (the link) is given only when the user can read that PR.
+   * Item = determined main product (PR line or mapping) else the temporary item; supplier = assigned ?? PR line supplier.
+   */
+  purchaseNeeds(user: CurrentUser) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols);
-      if (!filter) return [];
       const rows = await m.query(
         `SELECT * FROM (
-           SELECT l.id, d.document_number AS "prNumber", s.id AS "contractId", s.document_number AS "salesContractNumber", l.snapshot_code AS "partNumber",
-                  l.snapshot_name AS "productName", u.code AS uom, l.quantity,
-                  l.quantity - ${allocatedQuantitySql('l.id')} AS remaining
+           SELECT l.id, d.id AS "prId", d.document_number AS "prNumber",
+                  CASE WHEN COALESCE(l.product_id, map.product_id) IS NULL THEN 'TEMPORARY' ELSE 'MAIN' END AS "itemType",
+                  COALESCE(p.part_number, l.snapshot_code) AS "partNumber", COALESCE(p.name, l.snapshot_name) AS "productName",
+                  l.requirement_description AS "requirementDescription", COALESCE(b.name, l.brand_name) AS "brandName",
+                  l.brand_id AS "brandId", COALESCE(u.code, l.uom_code) AS uom, l.quantity::text AS quantity,
+                  ${allocatedQuantitySql('l.id')}::text AS allocated, (l.quantity - ${allocatedQuantitySql('l.id')})::text AS remaining,
+                  l.unit_price::text AS "unitPrice", d.currency_id AS "currencyId", d.currency_code AS "currencyCode",
+                  d.currency_decimal_places AS "decimalPlaces", d.required_date::text AS "requiredDate",
+                  COALESCE(pns.supplier_id, l.supplier_id) AS "supplierId",
+                  CASE WHEN pns.supplier_id IS NULL THEN l.supplier_name ELSE sup.name END AS "supplierName",
+                  (SELECT max(h.created_at) FROM approval_histories h
+                    WHERE h.document_type = 'PR' AND h.document_id = d.id AND h.action = 'RECEIVE') AS "doneAt"
              FROM purchase_requisition_lines l
-             JOIN (${PR_SOURCE.from}) ON d.id = l.purchase_requisition_id
-             JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-            WHERE d.approval_status = 'DONE' AND ${filter.sql}) x
-          WHERE remaining > 0 ORDER BY id`,
-        filter.params,
+             JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id
+             LEFT JOIN purchase_requisition_line_products map ON map.purchase_requisition_line_id = l.id
+             LEFT JOIN products p ON p.id = COALESCE(l.product_id, map.product_id)
+             LEFT JOIN brands b ON b.id = p.brand_id
+             LEFT JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+             LEFT JOIN purchase_need_suppliers pns ON pns.purchase_requisition_line_id = l.id
+             LEFT JOIN suppliers sup ON sup.id = pns.supplier_id
+            WHERE d.approval_status = 'DONE') x
+          WHERE remaining::numeric > 0 ORDER BY "doneAt", "prId", id`,
       );
-      const contracts = await SalesContractFacade.summaries(m, scope, rows.map((row: { contractId: number }) => row.contractId));
-      return rows.map(({ contractId, salesContractNumber, ...row }: { contractId: number; salesContractNumber: string }) => ({
-        ...row, salesContractNumber: contracts.has(contractId) ? salesContractNumber : null,
-      }));
+      const readable = await ProcurementFacade.readableLines(m, scope, rows.map((row: { id: number }) => row.id));
+      return rows.map((row: { id: number; prId: number | null }) => ({ ...row, prId: readable.has(row.id) ? row.prId : null }));
+    });
+  }
+
+  /**
+   * Chỉ định NCC (spec §2): active supplier compatible with the brand of every chosen line; shared by Purchasing, never
+   * written to the PR or saved POs. Lines must still be open needs (DONE PR).
+   */
+  assignNeedSupplier(user: CurrentUser, lineIds: number[], supplierId: number) {
+    const ids = [...new Set(lineIds)].sort((a, b) => a - b);
+    return this.ds.transaction(async m => {
+      const lines: { id: number; brandId: number | null; status: string }[] = await m.query(
+        `SELECT l.id, l.brand_id AS "brandId", d.approval_status AS status FROM purchase_requisition_lines l
+           JOIN purchase_requisitions d ON d.id = l.purchase_requisition_id WHERE l.id = ANY($1) ORDER BY l.id FOR SHARE OF l`, [ids]);
+      if (lines.length !== ids.length) throw new NotFoundException();
+      if (lines.some(line => line.status !== 'DONE')) throw new BusinessError('PR_SOURCE_NOT_DONE', 'A selected line is not on a DONE PR');
+      for (const brandId of new Set(lines.map(line => line.brandId))) await CatalogFacade.assertBrandSupplier(m, brandId, supplierId);
+      await m.query(`INSERT INTO purchase_need_suppliers (purchase_requisition_line_id, supplier_id, assigned_by)
+          SELECT unnest($1::int[]), $2, $3
+          ON CONFLICT (purchase_requisition_line_id) DO UPDATE SET supplier_id = EXCLUDED.supplier_id,
+            assigned_by = EXCLUDED.assigned_by, assigned_at = now()`, [ids, supplierId, user.id]);
     });
   }
 

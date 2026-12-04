@@ -145,7 +145,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const prl = await ds.query(`SELECT id, product_id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
     received.push({ contractId: sc.id, routerQty: routerSns, cableQty, pr: { id: pr.id, poId: 0,
       routerLine: prl.find((l: { product_id: number }) => l.product_id === router)?.id, cableLine: prl.find((l: { product_id: number }) => l.product_id === cable)?.id } });
-    const [{ id: sup }] = await ds.query(`INSERT INTO suppliers (code, name) VALUES ($1, 'S') RETURNING id`, [`S${Math.random()}`]);
+    const sup = prFixturePrice.supplierId;
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await proc.submit('PO', po.id, pmUser, salesId);
     await proc.approve('PO', po.id, salesUser);
@@ -183,7 +183,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     }
     const prl: { id: number; product_id: number; quantity: string }[] = await ds.query(
       `SELECT id, product_id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
-    const [{ id: sup }] = await ds.query(`INSERT INTO suppliers (code, name) VALUES ($1, 'S') RETURNING id`, [`S${Math.random()}`]);
+    const sup = prFixturePrice.supplierId;
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await proc.submit('PO', po.id, pmUser, salesId);
     await proc.approve('PO', po.id, salesUser);
@@ -717,7 +717,7 @@ describe('Outbound: GIR → GI (integration)', () => {
         username === 'pm-head' ? 'approve' : 'receive', await prContext(ds, pr.id));
     }
     const [{ id: prLine }] = await ds.query(`SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1`, [pr.id]);
-    const [{ id: sup }] = await ds.query(`INSERT INTO suppliers (code, name) VALUES ($1, 'S') RETURNING id`, [`S${Math.random()}`]);
+    const sup = prFixturePrice.supplierId;
     const order = async (qty: number) => {
       const po = await proc.createPurchaseOrder(pmUser, sup, [{ sourceLineId: prLine, quantity: qty }]);
       await proc.submit('PO', po.id, pmUser, salesId);
@@ -843,7 +843,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const [{ id: prLine }] = await ds.query(`SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1`, [pr.id]);
     const pos: { poId: number; poLine: number }[] = [];
     for (const q of split) {
-      const [{ id: sup }] = await ds.query(`INSERT INTO suppliers (code, name) VALUES ($1, 'S') RETURNING id`, [`S${Math.random()}`]);
+      const sup = prFixturePrice.supplierId;
       const po = await proc.createPurchaseOrder(pmUser, sup, [{ sourceLineId: prLine, quantity: q }]);
       await proc.submit('PO', po.id, pmUser, salesId);
       await proc.approve('PO', po.id, salesUser);

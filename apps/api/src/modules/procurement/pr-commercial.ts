@@ -94,7 +94,7 @@ export async function assertPrReady(m: EntityManager, id: number) {
         { index, field: 'salesContractLineId' });
     }
     const missing = [
-      ['brandId', !line.brand_id], ['supplierId', !line.supplier_id], ['unitOfMeasureId', !line.unit_of_measure_id],
+      ['brandId', !line.brand_id], ['unitOfMeasureId', !line.unit_of_measure_id],
       ['unitPrice', !line.positive_price], ['taxRateId', line.tax_rate === null],
     ].find(([, invalid]) => invalid);
     if (missing) {

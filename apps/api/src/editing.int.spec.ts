@@ -19,7 +19,6 @@ describe('Document editing (integration)', () => {
   let customerId: number;
   let customer2: number;
   let supplierId: number;
-  let supplier2: number;
 
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -43,8 +42,7 @@ describe('Document editing (integration)', () => {
     p2 = (await post(admin, '/products', { brandId: 1, partNumber: 'PN-E2', name: 'Cable', unitOfMeasureId: box, isSerialTracked: false }).expect(201)).body.id;
     customerId = (await post(admin, '/customers', { code: 'EC1', name: 'Customer 1' }).expect(201)).body.id;
     customer2 = (await post(admin, '/customers', { code: 'EC2', name: 'Customer 2' }).expect(201)).body.id;
-    supplierId = (await post(admin, '/suppliers', { code: 'ES1', name: 'Supplier 1' }).expect(201)).body.id;
-    supplier2 = (await post(admin, '/suppliers', { code: 'ES2', name: 'Supplier 2' }).expect(201)).body.id;
+    supplierId = prFixturePrice.supplierId;
   });
 
   afterAll(async () => {
@@ -257,11 +255,11 @@ describe('Document editing (integration)', () => {
       .toBe('LINE_NOT_EDITABLE'); // the source of an existing line cannot be swapped
 
     const results = await Promise.all([3, 2].map((q) =>
-      patch(admin, `/purchase-orders/${po2}`, { version: d.version, supplierId: supplier2, lines: [{ id: line.id, sourceLineId: prLine, quantity: q }] })));
+      patch(admin, `/purchase-orders/${po2}`, { version: d.version, supplierId, lines: [{ id: line.id, sourceLineId: prLine, quantity: q }] })));
     expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
     expect(results.find((r) => r.status === 409)!.body.code).toBe('STALE_VERSION');
     d = (await get(admin, `/purchase-orders/${po2}`)).body;
-    expect(d).toMatchObject({ supplierName: 'Supplier 2', version: d.version });
+    expect(d).toMatchObject({ supplierName: 'PR fixture supplier', version: d.version });
     expect(d.lines).toHaveLength(1);
     expect(d.lines[0].id).toBe(line.id);
     await approved('purchase-orders', po2);

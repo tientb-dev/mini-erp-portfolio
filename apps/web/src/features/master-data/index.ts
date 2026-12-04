@@ -20,3 +20,5 @@ export const PaymentTermsPage = page(catalogs.paymentTerms);
 export const DeliveryLocationsPage = page(catalogs.deliveryLocations);
 
 export const DossierTypesPage = page(catalogs.dossierTypes);
+export { SupplierPicker } from './SupplierPicker';
+export type { Entry as CatalogEntry } from './catalogs';

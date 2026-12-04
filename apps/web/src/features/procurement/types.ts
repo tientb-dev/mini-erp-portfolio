@@ -23,4 +23,6 @@ export interface DocConfig {
   columns: (t: TFunction) => GridColDef<DocRow>[];
   fields: (d: DocDetail, t: TFunction) => [string, ReactNode][];
   Create?: ComponentType<CreateProps>;
+  /** PO3: the list's create button opens this page instead of the Create popup (which then only edits). */
+  createPath?: string;
 }

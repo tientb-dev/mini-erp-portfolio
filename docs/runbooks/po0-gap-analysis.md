@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1 CLOSED · PO2 CLOSED · PO3 chờ BA review. Căn cứ: [po0-ba-specification.md](po0-ba-specification.md), source `main` @ `233b682`. Triển khai trên branch `feat/po-purchase-order`, mỗi phase một commit, dừng BA review sau từng phase.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -119,7 +119,7 @@ PO là chứng từ thế hệ đầu, chưa được nâng cấp cùng PR (ADR-
 - **Mã hàng trên dòng PO — quyết định schema:** không snapshot mã/tên trên dòng PO. Mã thực tế = `replacement_product_id` ?? mã chính dòng PR ?? mapping `purchase_requisition_line_products` ?? mã tạm dòng PR. Nhờ vậy khi xác định mã chính, mọi PO mã tạm cùng dòng PR tự hiển thị mã mới mà không cập nhật vật lý (spec §5.1); mã thay thế chỉ thuộc dòng PO (§5.2). Thông tin gốc của PR vẫn là snapshot trên dòng PR. Tên/hãng/ĐVT mã chính đọc từ Master Data như GRR/GR/GIR/GI (03 §1b).
 - **Endpoint ứng viên duyệt** `GET /purchase-orders/:id/approvers`: không có `PO.VIEW` → 403; ngoài scope đọc → 404; đọc được nhưng thiếu `PO.CREATE` trong scope → 403; có quyền nhưng không phải người tạo → 403 `NOT_DOCUMENT_CREATOR` (trước đây trả 404).
 
-## 5. PO2 — Phân bổ số lượng và giá (Done, chờ BA review)
+## 5. PO2 — Phân bổ số lượng và giá (CLOSED)
 
 | Yêu cầu | Kết quả |
 |---|---|
@@ -140,6 +140,23 @@ PO là chứng từ thế hệ đầu, chưa được nâng cấp cùng PR (ADR-
 | Mã tạm | PO nhận dòng mã tạm; **ĐNNK chặn dòng mã tạm** (`GRR_MAIN_PRODUCT_REQUIRED`) cho tới PO5 |
 
 Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `assertDecimal`, `CatalogFacade.assertDocumentTaxRate`, `ownerOrgUnit`, Scope Engine, `lockReadableLines`. Quy tắc tỷ giá theo PR nhưng viết cho bảng PO (`po-commercial.ts`) để không sửa PR đã nghiệm thu.
+
+### PO2 — ghi nhận khi đóng (BA)
+
+- ACCEPTED. Gộp phần hoàn thiện PO1 vào commit PO2 được chấp nhận.
+- `PO.VIEW` ALL của Warehouse Manager giữ nguyên; không tự cấp từ `GRR.CREATE`.
+- `po-commercial.ts` tách riêng được chấp nhận; thành tiền, thuế, làm tròn dùng Common `documentLineMoneySql` / `DOCUMENT_MONEY_PRECISION`.
+- **Ghi chú cho PO5:** tách *hiển thị mã chính động* (theo mapping dòng PR) khỏi *snapshot hàng lịch sử*. Thay đổi Master Data (tên, mã, hãng) không được làm sai lệch PO đã hoàn tất; PO5 quyết định snapshot tại thời điểm hoàn tất.
+
+## 5b. PO3 — Danh sách hàng cần mua (Done, chờ BA review)
+
+| Hạng mục | Kết quả |
+|---|---|
+| PR không NCC | Bỏ bắt buộc NCC khi gửi duyệt (backend `assertPrReady`, form PR). Có NCC thì vẫn kiểm tra tương thích NCC–hãng |
+| Nguồn | `GET /purchase-needs` (`PO.CREATE`): dòng PR `DONE` có SL còn được đặt > 0 (công thức PO2), mã chính và mã tạm; toàn công ty, không theo Data Scope PR. Chỉ trả dữ liệu mua hàng; `prId` (link) chỉ có khi người dùng đọc được PR; không trả HĐ/khách hàng. Sắp xếp theo thời điểm `RECEIVE` gần nhất, rồi PR, rồi dòng |
+| Chỉ định NCC | Bảng `purchase_need_suppliers` (khóa ID dòng PR). `POST /purchase-needs/supplier`: NCC hoạt động, tương thích hãng của mọi dòng chọn, PR còn `DONE`. Không sửa PR gốc, PO đã lưu. Không thêm permission |
+| Tạo PO | Dòng mới của PO phải thuộc NCC hiệu lực (chỉ định ?? PR) bằng NCC của PO → `PO_SUPPLIER_MISMATCH`. Bỏ yêu cầu đọc được PR khi tạo/sửa PO (`lockSourceLines`); GIR vẫn dùng `lockReadableLines` |
+| UI | `/purchase-needs` (nhóm NCC, *Chưa xác định NCC* đầu, mở/thu gọn, chọn dòng/nhóm/xuyên nhóm, lọc NCC/tiền tệ/tìm kiếm, bỏ chọn dòng bị lọc ẩn, Tạo PO theo nhóm, báo lỗi khác tiền tệ). `/purchase-orders/new`: trang Tạo PO (SL mặc định = SL còn, chặn vượt, Thêm hàng). Popup *Thêm hàng* cùng NCC + tiền tệ, loại dòng đã có. Nút PO List mở trang mới; popup tạo cũ chỉ còn dùng để sửa PO tới PO6 |
 
 ## 6. Ảnh hưởng chuỗi chứng từ
 
@@ -176,8 +193,8 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | Phase | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
 | **PO1** Schema & Authorization | Migration, Master Data, permission, Scope Engine PO, owner unit | — | **CLOSED** |
-| **PO2** Phân bổ SL & giá | §5 | PO1 | **Done, chờ BA review** |
-| **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | |
+| **PO2** Phân bổ SL & giá | §5 | PO1 | **CLOSED** |
+| **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **Done, chờ BA review** (§5b) |
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |

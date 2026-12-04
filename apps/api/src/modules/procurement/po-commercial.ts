@@ -43,16 +43,17 @@ export interface PoLineInput {
 
 export interface PoSource {
   id: number; status: string; currencyId: number | null; currencyCode: string; decimalPlaces: number;
-  uomId: number; unitPrice: string; taxRateId: number | null; taxRate: string | null; requirementDescription: string | null;
+  supplierId: number | null; uomId: number; unitPrice: string; taxRateId: number | null; taxRate: string | null; requirementDescription: string | null;
 }
 
 /** Locks the PR lines in id order (the single lock order of every PO save and recheck) and returns their PO defaults. */
 export async function lockPoSources(m: EntityManager, ids: number[]): Promise<Map<number, PoSource>> {
   const rows: PoSource[] = await m.query(`SELECT prl.id, pr.approval_status AS status, pr.currency_id AS "currencyId",
-      pr.currency_code AS "currencyCode", pr.currency_decimal_places AS "decimalPlaces", prl.unit_of_measure_id AS "uomId",
+      pr.currency_code AS "currencyCode", pr.currency_decimal_places AS "decimalPlaces", prl.unit_of_measure_id AS "uomId", COALESCE(pns.supplier_id, prl.supplier_id) AS "supplierId",
       prl.unit_price::text AS "unitPrice", prl.tax_rate_id AS "taxRateId", prl.tax_rate::text AS "taxRate",
       prl.requirement_description AS "requirementDescription"
     FROM purchase_requisition_lines prl JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+    LEFT JOIN purchase_need_suppliers pns ON pns.purchase_requisition_line_id = prl.id
     WHERE prl.id = ANY($1) ORDER BY prl.id FOR UPDATE OF prl`, [[...new Set(ids)]]);
   return new Map(rows.map(row => [row.id, row]));
 }
@@ -65,6 +66,13 @@ export function poCurrency(sources: PoSource[], current?: number | null): PoSour
     throw new BusinessError('PO_CURRENCY_MISMATCH', 'All lines of a purchase order must come from PRs with the same currency');
   }
   return first;
+}
+
+/** PO3: a new PO line comes from the purchase needs group of the PO supplier (assigned supplier ?? PR line supplier). */
+export function assertPoSupplier(sources: PoSource[], supplierId: number) {
+  if (sources.some(source => source.supplierId !== supplierId)) {
+    throw new BusinessError('PO_SUPPLIER_MISMATCH', 'Every line must belong to the supplier of the purchase order');
+  }
 }
 
 /** Σ allocation ≤ PR line quantity, read after this save's writes (spec §3). */

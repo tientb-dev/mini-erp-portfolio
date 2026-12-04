@@ -8,8 +8,8 @@ import { DataTable, FilterToolbar, FormDialog } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
 import type { Entry } from './catalogs';
 
-export function SupplierPicker({ excluded, onClose, onConfirm }: {
-  excluded: number[]; onClose: () => void; onConfirm: (entries: Entry[]) => void;
+export function SupplierPicker({ excluded, onClose, onConfirm, single }: {
+  excluded: number[]; /** Exactly one supplier (e.g. PO3 Chỉ định NCC). */ single?: boolean; onClose: () => void; onConfirm: (entries: Entry[]) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
@@ -23,14 +23,14 @@ export function SupplierPicker({ excluded, onClose, onConfirm }: {
   const keyword = search.trim().toLocaleLowerCase();
   const rows = available.filter(row => [row.code ?? '', row.name].some(value => value.toLocaleLowerCase().includes(keyword)));
   const changeSelection = (items: Entry[], checked: boolean) => setPicked(previous => {
-    const next = new Map(previous);
-    for (const item of items) {
+    const next = new Map(single ? [] : previous);
+    for (const item of single ? items.slice(-1) : items) {
       if (checked) next.set(item.id, item); else next.delete(item.id);
     }
     return next;
   });
   return <FormDialog title={t('master.chooseSupplier')} submitAction="confirm" submitLabel={t('dossier.confirm', { count: selected.length })}
-    canSubmit={selected.length > 0 && !query.isFetching && !query.error} pending={false} error={query.error} pageGuardsNavigation
+    canSubmit={(single ? selected.length === 1 : selected.length > 0) && !query.isFetching && !query.error} pending={false} error={query.error} pageGuardsNavigation
     footerAside={t('master.selectedSuppliers', { count: selected.length })} onClose={onClose} onSubmit={() => onConfirm(selected)}>
     <Stack spacing={1}>
       <FilterToolbar refreshing={query.isFetching} onRefresh={() => {

@@ -3,6 +3,7 @@ import { PrList } from './PrList';
 import { DocConfig } from './types';
 import { DocListPage, ReceiptStatusChip } from './DocListPage';
 import { CreatePoDialog } from './CreatePoDialog';
+import { CreatePoPage } from './CreatePoPage';
 import { CreateGrrDialog } from './CreateGrrDialog';
 
 const PR: DocConfig = {
@@ -14,7 +15,7 @@ const PR: DocConfig = {
   fields: (d, t) => [[t('gir.salesContract'), [d.salesContractNumber, d.customerName].filter(Boolean).join(" · ")], [t('pr.category'), t(`category.${String(d.category)}`)]],
 };
 const PO: DocConfig = {
-  key: 'po', perm: 'PO', path: 'purchase-orders', Create: CreatePoDialog,
+  key: 'po', perm: 'PO', path: 'purchase-orders', Create: CreatePoDialog, createPath: 'purchase-needs',
   columns: (t) => [
     { field: 'supplierName', headerName: t('po.supplier'), flex: 1, minWidth: 180 },
     { field: 'receiptStatus', headerName: t('po.receiptStatus'), width: 170, renderCell: (p) => <ReceiptStatusChip status={String(p.value)} /> },
@@ -31,5 +32,5 @@ const GRR: DocConfig = {
 };
 
 export const PurchaseRequisitionsPage = ({ initialId }: { initialId?: number }) => initialId === undefined ? <PrList /> : <DocListPage cfg={PR} initialId={initialId} />;
-export const PurchaseOrdersPage = ({ initialId }: { initialId?: number }) => <DocListPage cfg={PO} initialId={initialId} />;
+export const PurchaseOrdersPage = ({ initialId }: { initialId?: number }) => initialId === 0 ? <CreatePoPage /> : <DocListPage cfg={PO} initialId={initialId} />;
 export const GoodsReceiptRequestsPage = ({ initialId }: { initialId?: number }) => <DocListPage cfg={GRR} initialId={initialId} />;

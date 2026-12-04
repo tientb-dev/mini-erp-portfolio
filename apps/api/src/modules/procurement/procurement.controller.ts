@@ -143,6 +143,11 @@ class PoLineDto extends SourceLineDto {
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() taxRateId?: number;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
 }
+class AssignNeedSupplierDto {
+  @ApiProperty({ type: [Number] }) @ArrayNotEmpty() @IsInt({ each: true }) @IsPositive({ each: true }) lineIds!: number[];
+  @ApiProperty() @IsInt() @IsPositive() supplierId!: number;
+}
+
 class CreatePoDto extends PoHeaderDto {
   @ApiProperty() @IsInt() supplierId!: number;
   @ApiPropertyOptional({ nullable: true, description: 'Owner unit: omitted → primary unit; fixed after creation' })
@@ -271,10 +276,17 @@ export class ProcurementController {
       disposition: "attachment; filename*=UTF-8''" + name });
   }
 
-  @Get('purchase-requisition-lines/available-for-po')
+  @Get('purchase-needs')
   @RequirePermissions('PO.CREATE')
-  prLinesForPo(@Req() req: AuthedRequest) {
-    return this.svc.prLinesAvailableForPo(req.user);
+  purchaseNeeds(@Req() req: AuthedRequest) {
+    return this.svc.purchaseNeeds(req.user);
+  }
+
+  @Post('purchase-needs/supplier')
+  @RequirePermissions('PO.CREATE')
+  @HttpCode(204)
+  assignNeedSupplier(@Req() req: AuthedRequest, @Body() dto: AssignNeedSupplierDto) {
+    return this.svc.assignNeedSupplier(req.user, dto.lineIds, dto.supplierId);
   }
 
   @Get('purchase-requisitions/catalog/contracts')

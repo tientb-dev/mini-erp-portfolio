@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { me, mockApi, wrap } from '../../test/helpers/api';
+import { PurchaseNeedsPage, PurchaseOrdersPage } from '.';
+import { CreatePoPage, type CreatePoState } from './CreatePoPage';
+import type { PurchaseNeed } from './purchase-needs';
+
+const need = (id: number, supplierId: number | null, currencyCode = 'VND', extra: Partial<PurchaseNeed> = {}): PurchaseNeed => ({
+  id, prId: 10 + id, prNumber: `PR-${id}`, itemType: 'MAIN', partNumber: `PN-${id}`, productName: `Item ${id}`, requirementDescription: null,
+  brandId: 1, brandName: 'Brand', uom: 'PCS', quantity: '10.000', allocated: '4.000', remaining: '6.000', unitPrice: '100',
+  currencyId: currencyCode === 'VND' ? 1 : 2, currencyCode, decimalPlaces: currencyCode === 'VND' ? 0 : 2, requiredDate: '2026-12-31',
+  supplierId, supplierName: supplierId ? `Supplier ${supplierId}` : null, ...extra,
+});
+const needs = [need(1, null), need(2, 7), need(3, 7, 'EUR'), need(4, 8)];
+
+function Where() {
+  const location = useLocation();
+  const state = location.state as CreatePoState | null;
+  return <div data-testid="where">{location.pathname} {state ? `${state.supplierId}:${state.lines.map(line => line.id).join(',')}` : ''}</div>;
+}
+const renderAt = (path: string, url: string | { pathname: string; state: unknown }, element: React.ReactNode) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter initialEntries={[url]}>
+      <Routes><Route path={path} element={element} /><Route path="*" element={<Where />} /></Routes>
+    </MemoryRouter>
+  </QueryClientProvider>,
+);
+
+describe('PO3 purchase needs', () => {
+  it('PO list "Tạo đơn đặt hàng" opens the needs page, not a popup', async () => {
+    mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-orders': [] });
+    renderAt("/purchase-orders", "/purchase-orders", <PurchaseOrdersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo đơn đặt hàng' }));
+    expect((await screen.findByTestId('where')).textContent).toContain('/purchase-needs');
+  });
+
+  it('groups by supplier with the no-supplier group first and no Tạo PO there; PR link only when readable', async () => {
+    mockApi({ '/purchase-needs': [...needs, need(5, 8, 'VND', { prId: null })] });
+    wrap(<PurchaseNeedsPage />);
+    const groups = await screen.findAllByRole('region');
+    expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Chưa xác định NCC', 'Supplier 7', 'Supplier 8']);
+    expect(within(groups[0]).queryByRole('button', { name: /Tạo PO/ })).toBeNull();
+    expect(within(groups[1]).getByRole('button', { name: 'Tạo PO (0)' })).toBeTruthy();
+    expect(within(groups[2]).getByRole('link', { name: 'PR-4' })).toBeTruthy();
+    expect(within(groups[2]).queryByRole('link', { name: 'PR-5' })).toBeNull();
+    expect(within(groups[2]).getByText('PR-5')).toBeTruthy();
+  });
+
+  it('refuses a mixed-currency PO, drops hidden selections on filter, then opens Create PO with the visible picks', async () => {
+    mockApi({ '/purchase-needs': needs });
+    renderAt("/purchase-needs", "/purchase-needs", <PurchaseNeedsPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Chọn tất cả dòng của Supplier 7' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo PO (2)' }));
+    expect(await screen.findByText(/khác tiền tệ/)).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Tiền tệ' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'VND' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo PO (1)' }));
+    expect((await screen.findByTestId('where')).textContent).toBe('/purchase-orders/new 7:2');
+  });
+
+  it('assigns one supplier to rows selected across groups through the Common picker and confirm dialog', async () => {
+    const posts = mockApi({ '/purchase-needs': needs, '/suppliers': [{ id: 9, code: 'S9', name: 'Supplier 9', isActive: true }] });
+    wrap(<PurchaseNeedsPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'PR-1 PN-1' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'PR-4 PN-4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉ định NCC (2)' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'S9' }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận/ }));
+    expect(await screen.findByText('2 dòng được chọn')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉ định' }));
+    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-needs/supplier', body: { lineIds: [1, 4], supplierId: 9 } }]));
+  });
+
+  it('Create PO defaults to the remaining quantity, caps it, adds same-supplier/currency items and saves once', async () => {
+    const posts = mockApi({ '/auth/me': me(['PO.CREATE']), '/purchase-needs': [...needs, need(6, 7), need(7, 7, 'EUR')] });
+    renderAt("/purchase-orders/new", { pathname: '/purchase-orders/new', state: { supplierId: 7, supplierName: 'Supplier 7', lines: [need(2, 7)] } }, <CreatePoPage />);
+    const qty = await screen.findByRole('textbox', { name: 'SL đặt' });
+    expect((qty as HTMLInputElement).value).toBe('6');
+    const save = screen.getByRole('button', { name: 'Lưu PO' }) as HTMLButtonElement;
+    fireEvent.change(qty, { target: { value: '7' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(qty, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm hàng' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('PN-6')).toBeTruthy();
+    expect(within(dialog).queryByText('PN-2')).toBeNull(); // already on the PO
+    expect(within(dialog).queryByText('PN-7')).toBeNull(); // other currency
+    expect(within(dialog).queryByText('PN-4')).toBeNull(); // other supplier
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'PR-6 PN-6' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm (1)' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(save);
+    await waitFor(() => expect(posts).toEqual([{ url: '/purchase-orders', body: {
+      supplierId: 7, lines: [{ sourceLineId: 2, quantity: 5 }, { sourceLineId: 6, quantity: 6 }],
+    } }]));
+  });
+});

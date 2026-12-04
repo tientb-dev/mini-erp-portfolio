@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Checkbox, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Checkbox, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -105,15 +106,17 @@ export function PurchaseNeedsPage() {
                   slotProps={{ input: { 'aria-label': t('needs.selectGroup', { name: g.name }) } }}
                   onChange={event => change(g.rows, event.target.checked)} />
               </Box>
-              <Typography sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}>{g.name} <Typography component="span" color="text.secondary">({g.rows.length})</Typography></Typography>
+              <Typography sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}>{g.name} <Typography component="span" color="text.secondary" sx={{ fontWeight: 400 }}>({g.rows.length})</Typography></Typography>
               {g.key !== NO_SUPPLIER && <ActionButton action="add" size="small" variant="contained" disabled={!count} onClick={() => createPo(g)}>
                 {t('needs.createPo', { count })}
               </ActionButton>}
-              <IconButton size="small" aria-expanded={open} aria-label={g.name} onClick={() => setCollapsed(previous => {
-                const next = new Set(previous);
-                if (open) next.add(g.key); else next.delete(g.key);
-                return next;
-              })}><ExpandMore sx={{ transform: open ? undefined : 'rotate(-90deg)', transition: 'transform 150ms' }} /></IconButton>
+              <Tooltip title={t(open ? 'needs.collapseGroup' : 'needs.expandGroup')}>
+                <IconButton size="small" aria-expanded={open} aria-label={g.name} onClick={() => setCollapsed(previous => {
+                  const next = new Set(previous);
+                  if (open) next.add(g.key); else next.delete(g.key);
+                  return next;
+                })}>{open ? <ExpandLess /> : <ExpandMore />}</IconButton>
+              </Tooltip>
             </Stack>
             {groupError?.key === g.key && <Alert severity="error" onClose={() => setGroupError(null)} sx={{ m: 1 }}>{groupError.message}</Alert>}
             {open && <DataTable rows={g.rows} hideFooter disableColumnSorting

@@ -148,7 +148,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 - `po-commercial.ts` tách riêng được chấp nhận; thành tiền, thuế, làm tròn dùng Common `documentLineMoneySql` / `DOCUMENT_MONEY_PRECISION`.
 - **Ghi chú cho PO5:** tách *hiển thị mã chính động* (theo mapping dòng PR) khỏi *snapshot hàng lịch sử*. Thay đổi Master Data (tên, mã, hãng) không được làm sai lệch PO đã hoàn tất; PO5 quyết định snapshot tại thời điểm hoàn tất.
 
-## 5b. PO3 — Danh sách hàng cần mua (Done, chờ BA review)
+## 5b. PO3 — Danh sách hàng cần mua (CLOSED)
 
 | Hạng mục | Kết quả |
 |---|---|
@@ -159,6 +159,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | Tạo PO | Dòng mới của PO phải thuộc NCC hiệu lực (chỉ định ?? PR) bằng NCC của PO → `PO_SUPPLIER_MISMATCH`. Bỏ yêu cầu đọc được PR khi tạo/sửa PO (`lockSourceLines`); GIR vẫn dùng `lockReadableLines` |
 | UI | `/purchase-needs` (nhóm NCC, *Chưa xác định NCC* đầu, mở/thu gọn, chọn dòng/nhóm/xuyên nhóm, lọc NCC/tiền tệ/tìm kiếm, bỏ chọn dòng bị lọc ẩn, Tạo PO theo nhóm, báo lỗi khác tiền tệ). `/purchase-orders/new`: trang Tạo PO (SL mặc định = SL còn, chặn vượt, Thêm hàng). Popup *Thêm hàng* cùng NCC + tiền tệ, loại dòng đã có. Nút PO List mở trang mới; popup tạo cũ chỉ còn dùng để sửa PO tới PO6 |
 | UI refinement | Common `SupplierPicker` chỉ còn chế độ chọn một (radio). Chỉ định NCC: picker → Confirm (560px) → Action Result, thất bại giữ lựa chọn. Toolbar căn phải (icon mở/thu gọn + *Chỉ định NCC* outlined); *Tạo PO* contained. Bỏ checkbox header grid. Common Back về PO List, menu PO active. Popup *Thêm hàng* cao gần toàn màn hình. Sửa PO đã lưu không kiểm tra lại NCC dòng cũ (đã có từ PO3, thêm test) |
+| UI polish (BA duyệt) | Tiêu đề nhóm nền trắng, tên NCC semibold, số dòng regular `text.secondary`; checkbox nhóm thẳng cột checkbox dòng; nút mở/thu gọn nhóm bên phải sau *Tạo PO* (đóng: ChevronDown, mở: ChevronUp, có tooltip); khoảng cách nhóm 16px; cân lại độ rộng cột; câu hỏi xác nhận chỉ định NCC tự nhiên. **PO3 CLOSED**, sẵn sàng PO4 |
 
 ## 6. Ảnh hưởng chuỗi chứng từ
 
@@ -197,7 +198,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 |---|---|---|---|
 | **PO1** Schema & Authorization | Migration, Master Data, permission, Scope Engine PO, owner unit | — | **CLOSED** |
 | **PO2** Phân bổ SL & giá | §5 | PO1 | **CLOSED** |
-| **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **Done, chờ BA review** (§5b) |
+| **PO3** Danh sách hàng cần mua | PR không NCC (Q-PO1-2), chỉ định NCC, màn hình nhóm, Tạo PO theo nhóm | PO2 | **CLOSED** (§5b) |
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | |

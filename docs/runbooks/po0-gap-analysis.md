@@ -1,6 +1,6 @@
 # PO0 — Gap Analysis: Purchase Order
 
-**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7 đã chạy hồi quy, chờ BA review và xác nhận đích Clean Reset Q7. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
+**Trạng thái:** PO0 ACCEPTED/CLOSED · PO1–PO6 CLOSED · PO7.1–PO7.2 BA ACCEPTED. PO7.3 đã thực hiện Clean Reset và Final UAT, chờ BA Final Acceptance. BA nghiệm thu baseline PO6 `4a67498` trên `feat/po-purchase-order` ngày 2026-12-05. Căn cứ [BA Specification](po0-ba-specification.md), source đối chiếu ban đầu `main` @ `233b682`.
 
 Phân loại: **KEEP** giữ · **MODIFY** sửa · **NEW** thêm · **REMOVE** bỏ · **DEFER** ngoài phạm vi. Cột *Phase* chỉ nơi xử lý; **PO1 ✔** là đã làm; PO2 xem §5.
 
@@ -222,7 +222,7 @@ Common tái sử dụng: `documentLineMoneySql`, `DOCUMENT_MONEY_PRECISION`, `as
 | **PO4** Workflow | 4 trạng thái, round, `PO_APPROVE`, reassign, xác nhận, thu hồi/hủy, notification; GRR và `PO done` theo DONE; bắt buộc trường khi gửi duyệt | PO2 | **CLOSED** (§5c) |
 | **PO5** Mã hàng | Common Change Product, mapping/thay thế, khóa ràng buộc, GRR/GR/GIR/GI theo mã thực tế, CT10 (Q-PO1-1) | PO2, PO4 | CLOSED |
 | **PO6** UI & Hồ sơ | PO List, PO Detail Inline Editing, Common Dossier PO | PO3–PO5 | **ACCEPTED / CLOSED** · `4a67498` |
-| **PO7** Tài liệu & nghiệm thu | Đồng bộ tài liệu nghiệp vụ/ADR, full regression, kế hoạch Clean Reset Q7 và bàn giao | PO1–PO6 | Đã hoàn thành PO7.1 và PO7.2. PO7.3 chờ BA xác nhận trước khi reset |
+| **PO7** Tài liệu & nghiệm thu | Đồng bộ tài liệu nghiệp vụ/ADR, full regression, Clean Reset Q7 và Final UAT | PO1–PO6 | PO7.1–PO7.2 BA ACCEPTED. PO7.3 đã thực hiện, chờ BA Final Acceptance |
 
 ## PO4 Refinement
 
@@ -301,7 +301,7 @@ Scope Engine dùng chung tập người xử lý cho list, detail, các nghiệp
 | Nhu cầu mua, NCC, nhiều PR, số lượng và tài chính | `procurement.int.spec.ts`, PR thiếu NCC, chỉ định lại NCC, ghép hai PR cùng tiền tệ khác tỷ giá, rollback khi giá vượt, nhiều giao dịch giữ SL đồng thời, Nháp/Bị từ chối giữ SL, hoàn trả SL khi sửa/hủy. `document-money.test.ts` kiểm công thức và làm tròn |
 | Workflow và Data Scope | `po-workflow.int.spec.ts`, `po-foundation.int.spec.ts`, `pr-scope.int.spec.ts`, `procurement.int.spec.ts` kiểm các trạng thái, chuyển giao, round, rollback, phân quyền độc lập, ASSIGNED và truy cập trực tiếp ngoài scope |
 | Mapping, snapshot và hồ sơ | `procurement.int.spec.ts`, `outbound.int.spec.ts`, `po-workflow.int.spec.ts`, `pr-dossier.int.spec.ts` kiểm mapping, đổi mã, snapshot, giải phóng mapping, hồ sơ PR/PO độc lập, lưu và rollback atomic, staging, tải file và cập nhật sau DONE |
-| Web PO, Common UI, PR và HĐ | Các suite procurement, purchase-needs, pr-dossier, sales-contracts, workflow, dossier, permissions và shared components. Bằng chứng Chromium dùng lại từ PO5 và PO6.2b tại `docs/screenshots/po5/` và `docs/screenshots/po6.2b/final/`. PO7 không chạy lại UAT Chromium toàn chuỗi hoặc nghiệm thu lại UI đã chốt |
+| Web PO, Common UI, PR và HĐ | Các suite procurement, purchase-needs, pr-dossier, sales-contracts, workflow, dossier, permissions và shared components. Bằng chứng Chromium dùng lại từ PO5 và PO6.2b tại `docs/screenshots/po5/` và `docs/screenshots/po6.2b/final/`. Trong PO7.2 dùng lại bằng chứng Chromium. UAT xuyên chuỗi được thực hiện ở PO7.3 |
 
 **Phát hiện và xử lý.** Lượt API đầu 383/386. Ba ca HĐ thất bại ở khâu tạo role fixture với HTTP 422 do dùng `PO.VIEW` thiếu scope từ khi quyền PO chuyển sang scoped. Đã sửa hai file fixture, giữ assertion HĐ và quyền runtime. Một thông báo validation PR mức thấp còn ghi NCC bắt buộc; đã bỏ NCC khỏi thông báo theo Q-PO1-2, giữ nguyên điều kiện Gửi duyệt. Bổ sung vào ca hồ sơ PO DONE hiện có các kiểm tra tải file ngoài scope (404), thiếu PO.VIEW (403), và truy cập file PO bằng URL PR nguồn (404).
 
@@ -327,4 +327,38 @@ Kiểm kê chỉ đọc trên PostgreSQL 16.16. Cấu hình `.env` dùng `localh
 4. Chạy migration từ đầu, seed Test và fixture có guard tên DB. Kiểm đủ 45 migrations, nhóm `PO_APPROVE`, scope seed, DB và storage mới tách biệt, chứng từ/tồn trống trước fixture nghiệp vụ. Chạy smoke HĐ–PR–PO, tải hồ sơ và chuỗi kho, rồi đối chiếu số liệu Dev và storage Dev.
 5. Nếu bước xác minh thất bại, giữ dịch vụ Test dừng trong khi kiểm tra. Khôi phục đồng bộ DB + storage từ bản sao và dựng lại template từ migration/seed. Rủi ro chính là mất audit hoặc file Test, restore lệch snapshot và thao tác nhầm đích do Dev/Test chung instance.
 
-Clean Reset chính thức chưa thực hiện.
+Tại thời điểm báo cáo PO7.2, Clean Reset chính thức chưa thực hiện.
+
+### PO7.3 — Clean Reset Q7 và Final UAT · chờ BA Final Acceptance
+
+**Phê duyệt.** BA chấp nhận PO7.1–PO7.2 và cho phép reset riêng Test. Clean Reset chính thức thực hiện đúng một lần lúc 00:55 ngày 05/12/2026 (UTC+7). PO7 vẫn mở. Phân công nghiệp vụ lập ĐNNK tiếp tục thuộc giai đoạn nhập kho.
+
+#### Reset và kiểm chứng môi trường
+
+- PostgreSQL 16.16 tại `127.0.0.1:5442 → 5432`, container `mini-erp-portfolio-postgres-1`, volume chung `mini-erp-portfolio_pgdata`. Đích trực tiếp là `mini_erp_test`, template `mini_erp_test_template` của Jest và `.local/dossiers-test` dưới repo root. Xác minh `.env`, biến môi trường, đường dẫn thực và thư mục con, không có junction/symlink hay phiên Test đang kết nối trước khi reset.
+- Kiểm kê khớp PO7.2. Test có 2 HĐ, 4 PR, 3 PO, 2 ĐNNK, 1 PNK, 2 lô và 13 file vật lý. Sao lưu cả hai database bằng `pg_dump -Fc` cùng kho hồ sơ Test. Bản sao ở `%LOCALAPPDATA%/MiniERP-Q7-backup-20261205-005424/` kèm checksum, TOC và vị trí lưu kho cũ/ảnh trung gian. Diễn tập `pg_restore --exit-on-error` thành công lên hai DB khôi phục trên instance tách biệt ở cổng 5547. Kiểm được 45 migrations, số liệu đối chiếu, 3 file tham chiếu trong DB có đủ và đúng kích thước, và checksum của cả 13 file sao lưu khớp kho gốc.
+- Tạo lại DB Test, chuyển kho cũ sang thư mục lưu trữ và dựng kho rỗng. Chạy `pnpm migrate`, `pnpm --filter api seed --fixture-users`, `pnpm seed:test-fixture`, rồi clone template từ Test trước khi nạp fixture UAT. Đạt 45 migrations, 55 permission, 7 role, 46 dòng scope, 6 nhóm workflow, 8 membership nhóm và 8 user seed. Template có 0 HĐ. Dữ liệu UAT danh mục được nạp riêng sau seed chuẩn, chỉ vào Test. Không có migration hoặc sửa schema mới ở PO7.3.
+- Dev `mini_erp`: dump logic trước và sau trùng byte, cùng SHA-256 `01e9f03de30f0176ff15c8b4c70038b343e4a6accebb1eae03f9ae4ccdbbd364`. Checksum hai file trong `.local/dossiers` giống nhau. Volume Compose và DB `mini_erp_e2e` giữ nguyên.
+- Smoke trên API Test cổng 3117 và Web cổng 5187 đạt. Web trả 200, tài khoản Purchasing gọi `GET /auth/me` và PO Detail đều 200, PO `DONE` có SL đặt/nhập 5/5. Test hiện giữ dữ liệu UAT phục vụ review. Template vẫn chỉ chứa seed Test. Regression API đầy đủ có cơ chế tạo lại DB Test, vì vậy không chạy lại trên môi trường vừa UAT.
+
+#### Final UAT Chromium
+
+Viewport 1366×768. Tất cả thao tác tạo, gửi, duyệt, tiếp nhận và xác nhận các chứng từ trong chuỗi được thực hiện qua UI. Tài khoản dùng theo seed Test, không chỉnh grant. Tài khoản xử lý `approver` của fixture có quyền quản trị và được dùng cho các bước duyệt PO/ĐNNK/PNK/PXK và lưu hồ sơ, không dùng thay cho người tạo PO, Sales, Purchasing, PM hay Kho.
+
+| Bước | Kết quả quan sát |
+|---|---|
+| `SC-2026-000001` → `PR-2026-000001` | Sales tạo và chốt HĐ có file, gán PM và tạo PR từ HĐ. Trưởng Sales duyệt, Purchasing tiếp nhận PR. PR `DONE`, NCC gốc trống, SL 5. [Nhu cầu mua](../screenshots/po7/01-pr-done-without-supplier.png) |
+| `PO-2026-000001` | Purchasing chỉ định `NCC-Q7`, lập PO từ dòng PR, gửi duyệt và tự xác nhận sau khi `approver` duyệt. PO `DONE`, SL đặt 5, còn được đặt 0. [PO Hoàn tất](../screenshots/po7/02-po-done.png) |
+| `GRR-2026-000001` → `GR-2026-000001` | Kho chọn PO Hoàn tất, mã chính `Q7-NET`, kho HCM, SL 5. Duyệt ĐNNK và PNK. PO báo nhập đủ; dòng PO đã nhập 5, còn nhập 0. [Nguồn ĐNNK](../screenshots/po7/03-grr-source-po-done.png) · [Tiến độ PO](../screenshots/po7/04-po-received.png) |
+| `GIR-2026-000001` → `GI-2026-000001` | PM chọn đúng HĐ, PR, mã thực tế và lượng nhập tham khảo 5. Kho duyệt ĐNXK, lập PXK xuất 3 từ lô `GR-2026-000001`. Sau duyệt PXK, tồn HCM là 2 và giữ chỗ 0. Truy vấn đối chiếu nối đúng cùng ID dòng PR qua PO, PNK, lô và ĐNXK, với phân bổ xuất 3. [Nguồn ĐNXK](../screenshots/po7/05-gir-pr-source.png) · [PXK và lô](../screenshots/po7/06-gi-approved-lot.png) · [Tồn sau xuất](../screenshots/po7/08-inventory-after-issue.png) |
+| Hồ sơ PO | `approver` tải lên và lưu file bổ sung sau `DONE` qua UI. Purchasing tải được file PDF từ PO. PR nguồn không hiển thị file này. Sales không có `PO.VIEW` mở URL trực tiếp bị chặn tại UI và tải file qua API trả 403. [Hồ sơ với quyền đọc](../screenshots/po7/07-po-dossier-reader.png) |
+
+**Regression và giới hạn.** Giữ kết quả PO7.2 đã ACCEPTED: API 386/386, web 239/239, build và typecheck đạt. Chromium bổ sung một chuỗi hàng bán một mã chính, không SN. Các ca nhiều mã thực tế, mã tạm, SN, đồng thời và rollback dùng bằng chứng PO5/PO7.2. Phát hiện mức thấp: câu hướng dẫn khi danh sách ĐNNK trống còn ghi “PO đã duyệt”; form tạo, điều kiện nguồn và kết quả thực tế đều theo PO Hoàn tất. Một số nhãn danh mục UAT bị thay dấu bằng dấu hỏi khi nạp fixture qua terminal; dữ liệu số, mã và các bước nghiệp vụ vẫn kiểm chứng được. Không có thay đổi UI/runtime ở PO7.3. Cảnh báo bundle web và giới hạn parser SQL của Graphify đã ghi ở PO7.2.
+
+#### Bằng chứng và phạm vi Pull Request đề xuất
+
+- Bộ nghiệm thu PO6 chính thức ở [`final/`](../screenshots/po6.2b/final/) và [`general-layout/`](../screenshots/po6.2b/general-layout/), tất cả đã có trong Git. So ảnh và checksum bảy ảnh rời: không có bản trùng byte. Sáu ảnh là bản trung gian có nội dung đã được bao phủ, đã chuyển nguyên file sang thư mục lưu trữ ngoài repo. [Ảnh SL còn được đặt](../screenshots/po6.2b/09-purchase-needs-remaining.png) có nội dung bổ sung và được đưa vào Git cùng tám ảnh UAT PO7. Backup, kho hồ sơ, dữ liệu Test và output Graphify nằm ngoài commit.
+- Đã rà diff từ `main` qua các nhóm foundation, allocation và thương mại, Danh sách hàng cần mua, workflow/scope, mã và tích hợp kho, hồ sơ/UI, tài liệu và test. Sáu migration PO áp dụng trong lần dựng Test rỗng. `git diff --check main...HEAD` đạt sau khi chuẩn hóa kết thúc dòng của `.graphifyignore`. `graphify update .` chạy AST cục bộ, topology không đổi.
+- **Tiêu đề PR đề xuất:** Hoàn thiện Đơn đặt hàng (PO), workflow và tích hợp nhập/xuất kho.
+- **Nội dung PR đề xuất:** PO1–PO6 triển khai nguồn PR, quản lý phân bổ, NCC, thương mại, workflow và Data Scope, mã thực tế, hồ sơ độc lập và tích hợp kho theo đặc tả BA. PO7 đồng bộ tài liệu, sửa lỗi hồi quy fixture/thông báo PR, chạy 386 test API và 239 test web, reset riêng Test và nghiệm thu Chromium xuyên chuỗi. Dev giữ nguyên. Phân công lập ĐNNK ngoài phạm vi.
+- **Trạng thái:** sẵn sàng để BA quyết định đóng PO7 và nghiệm thu module PO. Chưa push, mở PR hoặc merge.

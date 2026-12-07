@@ -139,7 +139,7 @@ export function PersonPickerField({ label, path, pageType, id, fieldId, name, on
       </li>}
       slotProps={{ listbox: { 'aria-label': label } }}
       renderInput={params => <TextField {...params} label={label} required={required} error={Boolean(error)}
-        helperText={error ?? helperText ?? (open && more ? t('assignmentUi.moreHint', { n: options.length }) : undefined)}
+        helperText={error ?? (open && more ? t('assignmentUi.moreHint', { n: options.length }) : helperText)}
         placeholder={placeholder ?? t('assignmentUi.search')} />} />}
     {warning && <Alert severity="warning" sx={{ py: 0 }}>{warning}</Alert>}
   </Stack>;

@@ -30,11 +30,11 @@ export function displayDocumentNumber(value: string, locale: string, precision: 
   return integer + (fraction === undefined ? '' : decimal + fraction);
 }
 
-type Props = Pick<TextFieldProps, 'id' | 'label' | 'sx' | 'error'> & {
+type Props = Pick<TextFieldProps, 'id' | 'label' | 'sx' | 'error' | 'onBlur'> & {
   value: string; precision: number; onChange: (value: string) => void; readOnly?: boolean; inputLabel?: string; alignRight?: boolean;
 };
 
-export function DocumentNumericInput({ value, precision, onChange, readOnly, inputLabel, alignRight, ...props }: Props) {
+export function DocumentNumericInput({ value, precision, onChange, readOnly, inputLabel, alignRight, onBlur, ...props }: Props) {
   const { i18n } = useTranslation();
   const locale = i18n.language;
   const [draft, setDraft] = useState<{ text: string; value: string }>();
@@ -53,7 +53,7 @@ export function DocumentNumericInput({ value, precision, onChange, readOnly, inp
         if (document.activeElement === input.current) input.current?.setSelectionRange(start, end);
       });
     }}
-    onBlur={() => setDraft(undefined)} onChange={event => {
+    onBlur={event => { setDraft(undefined); onBlur?.(event); }} onChange={event => {
       const text = event.target.value;
       const canonical = parseDocumentNumber(text, locale);
       setDraft({ text, value: canonical });

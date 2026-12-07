@@ -73,6 +73,40 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   }]));
 });
 
+it.each([
+  ['DRAFT', false], ['DRAFT', true], ['REJECTED', false], ['REJECTED', true],
+] as const)('only requires PR workflow candidates on submit (%s, approver selected: %s)', async (approvalStatus, hasApprover) => {
+  const candidate = { id: 2, username: 'candidate', fullName: 'Candidate', role: 'Configured workflow role' };
+  const pr = {
+    id: 5, documentNumber: 'PR-2026-000005', approvalStatus, canEdit: true, actionPermissions: ['PR.CREATE'],
+    version: 2, approvalRound: 1, createdBy: 1, salesContractId: 9, salesContractNumber: 'SC-5',
+    category: 'MATERIAL', name: 'PR fixture', children: [], history: [],
+    ...(hasApprover ? { draftApproverId: candidate.id } : {}),
+    lines: [{ id: 8, productId: 4, partNumber: 'PN-5', productName: 'Switch', uom: 'PCS', quantity: '2',
+      brandId: 1, supplierId: 2, unitOfMeasureId: 1, taxRateId: 1, unitPrice: '8' }],
+  };
+  const posts = mockApi({ '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
+    '/purchase-requisitions/5/candidates': { approvers: hasApprover ? [candidate] : [], receivers: [] } });
+  wrap(<PurchaseRequisitionsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  expect(screen.getAllByText('Bắt buộc khi gửi duyệt.')).toHaveLength(2);
+  expect(screen.getByRole('combobox', { name: 'Người duyệt' }).getAttribute('aria-invalid')).toBe('false');
+  if (hasApprover) await waitFor(() => expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Người duyệt' }).value).toBe(candidate.fullName));
+  fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+  expect(await screen.findByText('Chọn người tiếp nhận.')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /Người phê duyệt/, selected: true })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Người duyệt' }).getAttribute('aria-invalid')).toBe(String(!hasApprover));
+  expect(Boolean(screen.queryByText('Chọn người phê duyệt.'))).toBe(!hasApprover);
+  await waitFor(() => expect(document.activeElement?.id).toBe(hasApprover ? 'pr-receiver' : 'pr-approver'));
+  expect(posts).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(posts[0]?.url).toBe('/purchase-requisitions/5'));
+  expect(posts).toHaveLength(1);
+  expect(posts[0].body).not.toHaveProperty('approverId');
+  expect(posts[0].body).not.toHaveProperty('receiverId');
+});
+
 it('keeps deletion local, allows cancellation, and blocks save and submit after deleting the last row', async () => {
   const pr = {
     id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'DRAFT', canEdit: true, actionPermissions: ['PR.CREATE'], version: 2, approvalRound: 0,
@@ -300,6 +334,45 @@ describe('Document editing (IM18)', () => {
       url: '/purchase-orders/40', body: expect.objectContaining({ version: 3,
         lines: [{ id: 31, quantity: 6, unitPrice: '100', orderDescription: null }] }),
     }]));
+  });
+
+  it('flags an over-limit quantity as typed, an empty one only on leaving the cell, and explains a limit that includes held quantity', async () => {
+    const row = rejectedPo(1);
+    const held = { ...row, lines: [{ ...row.lines[0], quantity: '2.000', remainingToOrder: '1', availableQuantity: '3' }] };
+    const posts = mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-needs': [], '/purchase-orders/40': held, '/purchase-orders': [held] });
+    wrap(<PurchaseOrdersPage initialId={40} />);
+    const qty = await screen.findByLabelText('SL đặt');
+    await waitFor(() => expect((qty as HTMLInputElement).value).toBe('2'));
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    qty.focus();
+    for (const value of ['abc', '1234567890123456', '1,0001']) {
+      fireEvent.change(qty, { target: { value } });
+      expect(qty.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(qty);
+    }
+    fireEvent.change(qty, { target: { value: '1,' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.blur(qty);
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(qty, { target: { value: '1,5' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    // Neutral limit hint (B3.1) and submit-only requirement (B4) are shown before any action, without errors.
+    fireEvent.mouseOver(qty);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Tối đa có thể đặt: 3 (còn được đặt 1 + số lượng PO này đang giữ).');
+    expect(screen.getAllByText('Bắt buộc khi gửi duyệt.').length).toBeGreaterThan(0);
+    fireEvent.change(qty, { target: { value: '4' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('status').textContent).toContain('không được vượt quá 3 (còn được đặt 1');
+    fireEvent.change(qty, { target: { value: '3' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.change(qty, { target: { value: '' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.blur(qty);
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    // Typing again ("0" on the way to "0,5") is unfinished input: no error until the cell is left again.
+    fireEvent.change(qty, { target: { value: '0' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    expect(posts).toHaveLength(0);
   });
 
   it('edits a retained PO line by its own ID when the source PR is hidden', async () => {

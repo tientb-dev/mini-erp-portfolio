@@ -22,8 +22,10 @@ export const tokens = {
   gridHeaderInk: '#334155',
   gridHeaderBorder: '#CBD5E1',
   gridEven: '#F5F7FA',
-  gridHover: '#EDF2F7',
-  gridSelected: '#EFF5FF',
+  /** Hover is tinted blue so it reads apart from the neutral header and the zebra rows; selected is stronger still. */
+  gridHover: '#E6EFFC',
+  gridSelected: '#D6E4FA',
+  gridSelectedHover: '#CADCF7',
   gridSeparator: '#E2E8F0',
   ink: '#18222F',
   inkMuted: '#5A6878',
@@ -71,6 +73,8 @@ function build(locale: 'vi' | 'en'): Theme {
         text: { primary: tokens.ink, secondary: tokens.inkMuted },
         divider: tokens.border,
         action: { hover: alpha(tokens.primary, 0.05), selected: alpha(tokens.primary, 0.1) },
+        // MUI X v8+ paints the header and its fillers from this (the old --DataGrid-containerBackground is gone).
+        DataGrid: { headerBg: tokens.gridHeader },
       },
       shape: { borderRadius: 6 },
       typography: {
@@ -170,7 +174,10 @@ function build(locale: 'vi' | 'en'): Theme {
         MuiDataGrid: {
           defaultProps: { rowHeight: tokens.touch, columnHeaderHeight: 40 },
           styleOverrides: {
-            root: { border: 0, fontSize: '0.875rem', '--DataGrid-containerBackground': tokens.gridHeader, '--DataGrid-rowBorderColor': tokens.gridSeparator },
+            root: { border: 0, fontSize: '0.875rem', '--DataGrid-rowBorderColor': tokens.gridSeparator,
+              // Header fillers (right of the last column, above the scrollbar) continue the header band and its rule.
+              '& .MuiDataGrid-columnHeaders .MuiDataGrid-filler, & .MuiDataGrid-columnHeaders .MuiDataGrid-scrollbarFiller': {
+                borderBottom: `1px solid ${tokens.gridHeaderBorder}` } },
             columnHeader: { backgroundColor: tokens.gridHeader, color: tokens.gridHeaderInk,
               borderBottom: `1px solid ${tokens.gridHeaderBorder}`, '& .MuiDataGrid-sortIcon': { color: tokens.gridHeaderInk },
               '& .MuiDataGrid-columnSeparator': { color: tokens.gridSeparator } },

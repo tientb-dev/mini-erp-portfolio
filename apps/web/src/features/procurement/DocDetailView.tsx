@@ -258,7 +258,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           { key: 'notes', label: t('pr.notes'), hidden: !flow || creating, content: <PrNotes basePath={`/${cfg.path}`} id={id} notes={d.notes ?? []} nextCursor={d.notesCursor} onSaved={() => void doc.refetch()} /> },
           { key: 'history', label: t(flow ? 'pr.history' : 'gr.tabApprovers'), hidden: creating, content: flow
             ? <DocumentRecordList key={`${id}-${d.version}`} path={`/${cfg.path}/${id}/history`} items={d.history}
-                nextCursor={d.historyCursor} render={history => <DocumentHistoryTable history={history} />} />
+                nextCursor={d.historyCursor} render={history => <Stack sx={{ pb: history.length ? 1 : 0 }}><DocumentHistoryTable history={history} /></Stack>} />
             : <HistoryList history={d.history} /> },
         ]} />
       </DetailPageLayout>

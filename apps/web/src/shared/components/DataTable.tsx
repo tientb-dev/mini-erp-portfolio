@@ -30,7 +30,9 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   const customized = Object.keys(widths).length > 0;
   const displayColumns = useMemo(() => columns.map((given): GridColDef<R> => {
     // A user width replaces the default width and any flex (flex would stretch it back).
-    const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined } : given;
+    // A flex column (long text) keeps its declared width as the floor: wide screens share the spare room, narrow ones scroll.
+    const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined }
+      : given.flex ? { ...given, minWidth: given.minWidth ?? given.width } : given;
     if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions' };
     if (column.renderCell || (column.type && !['string', 'number'].includes(column.type))) return column;
     return {
@@ -53,8 +55,10 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   // While loading, pagination keeps describing the rows on screen; it moves to the new page together with its data.
   const shownModel = useRef(props.paginationModel);
   if (!loading) shownModel.current = props.paginationModel;
+  // An auto-sized grid can shrink before MUI updates the measured overlay height after the last row disappears.
+  const messageHeight = height ? '100%' : 'min(100%, var(--DataGrid-overlayHeight, calc(var(--height) * 2)))';
   const message = (
-    <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 2, textAlign: 'center' }}>
+    <Stack sx={{ height: messageHeight, alignItems: 'center', justifyContent: 'center', px: 2, py: 1, textAlign: 'center' }}>
       <Typography variant="body2" color={failed ? 'error' : 'text.secondary'}>{failed ? t('common.loadFailed') : emptyHint ?? t('common.empty')}</Typography>
     </Stack>
   );
@@ -85,8 +89,9 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
               bgcolor: 'var(--grid-row-bg)',
               '&.common-grid-even': { '--grid-row-bg': tokens.gridEven },
               '&:hover': { '--grid-row-bg': tokens.gridHover, bgcolor: 'var(--grid-row-bg)' },
-              '&.Mui-selected, &.Mui-selected:hover, &.common-grid-selected, &.common-grid-selected:hover': {
+              '&.Mui-selected, &.common-grid-selected': {
                 '--grid-row-bg': tokens.gridSelected, bgcolor: 'var(--grid-row-bg)',
+                '&:hover': { '--grid-row-bg': tokens.gridSelectedHover },
               },
             },
             '& .common-picker-check': { display: 'flex', alignItems: 'center', justifyContent: 'center', p: 0, textOverflow: 'clip' },

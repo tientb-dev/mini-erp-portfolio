@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { wrap } from '../../test/helpers/api';
@@ -73,4 +73,24 @@ it('preserves the numeric edit on focus, paste, blur and clear', () => {
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: '' } });
   expect(changes.at(-1)).toBe('');
+});
+
+it('UAT R12: picks from the app-language calendar, with keyboard, and sends the ISO date', async () => {
+  const dates: string[] = [];
+  function Field() {
+    const [value, setValue] = useState('2026-11-26');
+    return <DocumentDatePicker label="Date" value={value} onChange={date => { setValue(date); dates.push(date); }} />;
+  }
+  wrap(<Field />);
+  fireEvent.click(screen.getByRole('button', { name: 'Mở lịch' }));
+  const calendar = await screen.findByRole('group', { name: /tháng 11.*2026/i });
+  const selected = within(calendar).getByRole('button', { pressed: true });
+  expect(selected.textContent).toBe('26');
+  expect(document.activeElement).toBe(selected);
+  fireEvent.keyDown(calendar, { key: 'ArrowRight' });
+  fireEvent.keyDown(calendar, { key: 'PageDown' });
+  expect(await screen.findByRole('group', { name: /tháng 12.*2026/i })).toBeTruthy();
+  fireEvent.click(document.activeElement!);
+  expect(dates).toEqual(['2026-12-27']);
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Date' }).value).toBe('27/12/2026');
 });

@@ -19,9 +19,11 @@ import { documentPage, insertNote, latestRoundActivity } from '../document-recor
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 import { DossierDocuments } from '../document-dossier/dossier-documents';
-import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
+import { dossierTemplate, hasDossierSnapshot, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
 import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
-import { DossierUpdate, NewDossierUpdate, NewPoDossierUpdate, PoDossierUpdate } from '../document-dossier/dossier-update.dto';
+import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+
+const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (d.rows.length || d.added?.length || d.removed?.length));
 import { grantRole } from '../identity/authorization';
 import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, matchesDraft,
   ownerOrgUnit, scopeFilter } from '../identity/data-scope';
@@ -315,7 +317,7 @@ export class ProcurementService {
     // F-OA0-03: CREATE and VIEW scope on the projected PR (creator, responsible of the HĐ, owner; no assignee yet).
     const draft = { creatorId: user.id, responsibleIds: [contract?.responsibleSalesUserId ?? null, contract?.responsiblePmUserId ?? null], orgUnitId: owner };
     if (!canAccessDraft(s, VIEW, CREATE, draft)) throw new ForbiddenException(`Missing permission: ${CREATE}`);
-    if (dossier?.rows.length && !matchesDraft(s, DOSSIER, draft)) throw new ForbiddenException(`Missing permission: ${DOSSIER}`);
+    if (dossierChanged(dossier) && !matchesDraft(s, DOSSIER, draft)) throw new ForbiddenException(`Missing permission: ${DOSSIER}`);
     const creatorRoute = await prWorkflow.creatorRoute(m, user, salesContractId, route);
     assertPrLines(lines);
     await SalesContractFacade.lockActiveLines(m, salesContractId, scLineIds(lines));
@@ -333,9 +335,8 @@ export class ProcurementService {
       throw new BusinessError('PR_DOSSIER_TEMPLATE_CHANGED', 'Cấu hình hồ sơ đã thay đổi. Dữ liệu đang nhập được giữ lại.', HttpStatus.CONFLICT);
     }
     await snapshotDocumentDossier(m, 'PR', pr.id, user.id, template.rows);
-    if (dossier?.rows.length) {
-      await this.dossiers.save(m, 'PR', pr.id, user.id,
-        this.newDossierContext(dossier.sessionKey ?? dossier.requestKey), dossier.rows, true);
+    if (dossierChanged(dossier)) {
+      await this.writeDossier(m, 'PR', pr.id, user.id, this.newDossierContext(dossier.sessionKey ?? dossier.requestKey), dossier, true);
     }
     return { id: pr.id as number, documentNumber: number };
   }
@@ -456,7 +457,10 @@ export class ProcurementService {
     await SalesContractFacade.lockActiveLines(m, head.sales_contract_id, scLineIds(lines));
     const doc = await prWorkflow.lock(m, id);
     await assertCanAct(m, s, VIEW, CREATE, PR_SOURCE, id);
-    if (selection.dossier?.rows.length) await this.assertScoped(m, s, DOSSIER, id);
+    if (dossierChanged(selection.dossier)) {
+      await this.assertScoped(m, s, DOSSIER, id);
+      await this.assertPrDossierSnapshot(m, id);
+    }
     if (context) assertActionContext(doc, doc.approval_round, prWorkflow.currentStep(doc.approval_status), context);
     wf.assertEditable(doc, user, version);
     await prWorkflow.creatorRoute(m, user, doc.sales_contract_id, doc.creator_route);
@@ -471,8 +475,8 @@ export class ProcurementService {
     await wf.deleteOmittedLines(m, 'purchase_requisition_lines', 'purchase_requisition_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
     await savePrCommercialHeader(m, id, selection);
     await this.writePrLines(m, id, lines);
-    if (selection.dossier?.rows.length) {
-      await this.dossiers.save(m, 'PR', id, user.id, this.existingDossierContext(id, selection.dossier.sessionKey), selection.dossier.rows);
+    if (dossierChanged(selection.dossier)) {
+      await this.writeDossier(m, 'PR', id, user.id, this.existingDossierContext(id, selection.dossier.sessionKey), selection.dossier);
     }
     await wf.setStatus(m, 'PR', doc, doc.approval_status,
       ', draft_approver_id = CASE WHEN $3 THEN $4 ELSE draft_approver_id END, draft_receiver_id = CASE WHEN $5 THEN $6 ELSE draft_receiver_id END, purpose = CASE WHEN $7 THEN $8 ELSE purpose END',
@@ -498,7 +502,9 @@ export class ProcurementService {
       ...(hasCommercialFields ? [[commercialHeader, commercialLines]] : []),
       ...(dto.ownerOrgUnitId !== undefined ? [['owner', dto.ownerOrgUnitId]] : []),
       ...(dto.dossier ? [[dto.dossier.revision, dto.dossier.sessionKey, dto.dossier.rows.map(row => [row.dossierTypeId, row.version, row.hasPaper,
-        row.issuedOn ?? null, row.issuer ?? null, row.note ?? null, row.fileId ?? null])]] : []),
+        row.issuedOn ?? null, row.issuer ?? null, row.note ?? null, row.fileId ?? null]),
+        // F04: supplements only when sent, so a pre-R04 payload keeps its fingerprint across the deployment.
+        ...(dto.dossier.added?.length ? [dto.dossier.added] : [])]] : []),
     ])).digest('hex');
     return this.ds.transaction(async m => {
       await m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [user.id, 'PR:create:' + requestKey]);
@@ -537,7 +543,7 @@ export class ProcurementService {
    * memberships (primary by default, fixed afterwards). Quantity is allocated only by this successful save.
    */
   createPurchaseOrder(user: CurrentUser, supplierId: number, lines: PoLineInput[],
-    header: PoHeaderInput & { ownerOrgUnitId?: number | null; submitApproverId?: number; dossier?: NewPoDossierUpdate } = {}) {
+    header: PoHeaderInput & { ownerOrgUnitId?: number | null; submitApproverId?: number; dossier?: NewDossierUpdate } = {}) {
     wf.assertUniqueSourceLines(lines.map((l) => l.sourceLineId));
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
@@ -563,7 +569,7 @@ export class ProcurementService {
       await assertAllocation(m, ids);
       const dossier = header.dossier;
       const template = await dossierTemplate(m, 'PO');
-      const changes = dossier && (dossier.rows.length || dossier.added?.length || dossier.removed?.length);
+      const changes = dossierChanged(dossier);
       if (changes) {
         if (!matchesDraft(scope, PO_DOSSIER, { creatorId: user.id, orgUnitId: owner })) {
           throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
@@ -572,7 +578,7 @@ export class ProcurementService {
           'Dossier configuration has changed', HttpStatus.CONFLICT);
       }
       await snapshotDocumentDossier(m, 'PO', po.id, user.id, template.rows);
-      if (changes) await this.writePoDossier(m, po.id, user.id, this.poDossierContext('new', dossier.sessionKey), dossier, true);
+      if (changes) await this.writeDossier(m, 'PO', po.id, user.id, this.poDossierContext('new', dossier.sessionKey), dossier, true);
       if (header.submitApproverId) await this.submitSavedPo(m, user, po.id, header.submitApproverId);
       return { id: po.id as number, documentNumber: number };
     });
@@ -584,15 +590,15 @@ export class ProcurementService {
    */
   updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number | undefined,
     lines: (Omit<PoLineInput, 'sourceLineId'> & { sourceLineId?: number })[],
-    header: PoHeaderInput & { submitApproverId?: number; dossier?: PoDossierUpdate } = {}) {
+    header: PoHeaderInput & { submitApproverId?: number; dossier?: DossierUpdate } = {}) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
       const doc = await wf.lockDocument(m, 'PO', id);
       wf.assertEditable(doc, user, version);
       const dossier = header.dossier;
-      const dossierChanged = dossier && (dossier.rows.length || dossier.added?.length || dossier.removed?.length);
-      if (dossierChanged && !await this.canManagePoDossier(m, scope, id)) {
+      const changed = dossierChanged(dossier);
+      if (changed && !await this.canManagePoDossier(m, scope, id)) {
         throw new ForbiddenException(`Missing permission: ${PO_DOSSIER}`);
       }
       const [current] = await m.query('SELECT supplier_id, currency_id FROM purchase_orders WHERE id = $1', [id]);
@@ -625,9 +631,9 @@ export class ProcurementService {
       await this.checkPoSources(m, id);
       await assertPoPrices(m, id);
       await assertAllocation(m, ids);
-      if (dossierChanged) {
+      if (changed) {
         await snapshotDocumentDossier(m, 'PO', id, user.id);
-        await this.writePoDossier(m, id, user.id, this.poDossierContext(id, dossier.sessionKey), dossier);
+        await this.writeDossier(m, 'PO', id, user.id, this.poDossierContext(id, dossier.sessionKey), dossier);
       }
       await wf.markEdited(m, 'PO', id, user.id);
       if (header.submitApproverId) await this.submitSavedPo(m, user, id, header.submitApproverId);
@@ -861,11 +867,13 @@ export class ProcurementService {
       const scope = scopeFilter(s, VIEW, PR_SOURCE.cols, values.length + 1);
       if (!scope) return filters.page === undefined ? [] : { items: [], total: 0 };
       values.push(...scope.params);
+      const filterValues = [...values]; // the count query does not use the HĐ visibility parameters below
       const sourceFilter = SalesContractFacade.readFilter(s, values.length + 1);
       if (sourceFilter) values.push(...sourceFilter.params);
       const visible = sourceFilter?.sql ?? 'FALSE';
-      const contractNumber = `CASE WHEN ${visible} THEN s.document_number END`;
-      const customerName = `CASE WHEN ${visible} THEN c.name END`;
+      // Contract number/customer are reference text for every PR reader; only the id (navigation) needs HĐ VIEW (UAT R01).
+      const contractNumber = 's.document_number';
+      const customerName = 'c.name';
       const source = `FROM purchase_requisitions d
         JOIN sales_contracts s ON s.id = d.sales_contract_id JOIN customers c ON c.id = s.customer_id
         JOIN users requester ON requester.id = d.created_by`;
@@ -882,7 +890,7 @@ export class ProcurementService {
         ${contractNumber} AS "salesContractNumber", ${customerName} AS "customerName"
         ${source} ${PR_TOTALS} ${where} ORDER BY ${sort} ${filters.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, d.id DESC`;
       if (filters.page === undefined) return m.query(sql, values);
-      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, values);
+      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, filterValues);
       const n = values.length;
       const items = await m.query(`${sql} LIMIT $${n + 1} OFFSET $${n + 2}`, [...values, size, (filters.page - 1) * size]);
       return { items, total };
@@ -954,8 +962,6 @@ export class ProcurementService {
     const canViewContract = await SalesContractFacade.canRead(m, s, header.salesContractId);
     if (!canViewContract) {
       header.salesContractId = null;
-      header.salesContractNumber = null;
-      header.customerName = null;
       header.responsiblePmUserId = null;
     }
     return { header, scoped, canEdit, canViewContract, canViewPo: hasPermission(s, PO_VIEW), scope: s };
@@ -971,10 +977,18 @@ export class ProcurementService {
     if (status === 'CANCELED') throw new BusinessError('PR_DOSSIER_CANCELED', 'Không thể cập nhật hồ sơ của PR đã hủy.', HttpStatus.CONFLICT);
   }
 
+  /** DOSSIER-008 (F03): a PR without a dossier snapshot keeps an empty dossier, so nothing can be staged or saved for it. */
+  private async assertPrDossierSnapshot(m: EntityManager, id: number) {
+    if (!(await hasDossierSnapshot(m, 'PR', id))) {
+      throw new BusinessError('PR_DOSSIER_LEGACY', 'PR tạo trước khi có hồ sơ chứng từ giữ hồ sơ trống.', HttpStatus.CONFLICT);
+    }
+  }
+
   prDossier(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const { header, scoped } = await this.readPr(m, user, id);
-      return { rows: await this.dossiers.list(m, 'PR', id), canManage: scoped.includes(DOSSIER) && header.approvalStatus !== 'CANCELED' };
+      return this.readDossier(m, 'PR', id, scoped.includes(DOSSIER) && header.approvalStatus !== 'CANCELED'
+        && await hasDossierSnapshot(m, 'PR', id));
     });
   }
 
@@ -982,26 +996,29 @@ export class ProcurementService {
     return this.ds.transaction(async m => {
       const { doc } = await this.lockPr(m, user, id, DOSSIER);
       this.assertDossierManage(user, doc.approval_status);
-      await this.dossiers.save(m, 'PR', id, user.id, this.existingDossierContext(id, body.sessionKey), body.rows);
-      return { rows: await this.dossiers.list(m, 'PR', id), canManage: true };
+      await this.assertPrDossierSnapshot(m, id);
+      await this.writeDossier(m, 'PR', id, user.id, this.existingDossierContext(id, body.sessionKey), body);
+      return this.readDossier(m, 'PR', id, true);
     });
   }
 
   /** Staging writes a file outside any transaction: scope is checked here (snapshot) and again when rows are saved. */
-  async stagePrDossier(user: CurrentUser, key: string | number, typeId: number, file: IncomingDossierFile, session?: string) {
+  /** `typeId` null stages a supplemental file (UAT R04), outside the configured types. */
+  async stagePrDossier(user: CurrentUser, key: string | number, typeId: number | null, file: IncomingDossierFile, session?: string) {
     this.assertDossierManage(user);
     if (typeof key === 'string') {
       const template = await this.prDossierTemplate();
-      if (!template.rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException('Dossier type not in current configuration');
+      if (typeId !== null && !template.rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException('Dossier type not in current configuration');
       return this.dossiers.stage(user.id, this.newDossierContext(key), typeId, file);
     }
     const rows = await readSnapshot(this.ds, async m => {
       const { header, scoped } = await this.readPr(m, user, key);
       if (!scoped.includes(DOSSIER)) throw new ForbiddenException(`Missing permission: ${DOSSIER}`);
       this.assertDossierManage(user, header.approvalStatus);
+      await this.assertPrDossierSnapshot(m, key);
       return this.dossiers.list(m, 'PR', key);
     });
-    if (!rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException('Dossier type not in snapshot');
+    if (typeId !== null && !rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException('Dossier type not in snapshot');
     return this.dossiers.stage(user.id, this.existingDossierContext(key, session), typeId, file);
   }
 
@@ -1376,18 +1393,18 @@ export class ProcurementService {
       await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const [{ status }] = await m.query('SELECT approval_status AS status FROM purchase_orders WHERE id = $1', [id]);
       const canManage = status !== 'CANCELED' && await this.canManagePoDossier(m, scope, id);
-      return this.readPoDossier(m, id, canManage);
+      return this.readDossier(m, 'PO', id, canManage);
     });
   }
 
-  savePoDossier(user: CurrentUser, id: number, body: PoDossierUpdate) {
+  savePoDossier(user: CurrentUser, id: number, body: DossierUpdate) {
     return this.ds.transaction(async m => {
       await this.assertCanActOnPo(m, user, id, PO_DOSSIER);
       const doc = await poWorkflow.lock(m, id);
       this.assertPoDossierStatus(doc.approval_status);
       await snapshotDocumentDossier(m, 'PO', id, user.id);
-      await this.writePoDossier(m, id, user.id, this.poDossierContext(id, body.sessionKey), body);
-      return this.readPoDossier(m, id, true);
+      await this.writeDossier(m, 'PO', id, user.id, this.poDossierContext(id, body.sessionKey), body);
+      return this.readDossier(m, 'PO', id, true);
     });
   }
 
@@ -1429,14 +1446,15 @@ export class ProcurementService {
 
   private poDossierContext(id: number | 'new', session?: string) { return `PO:${id}:${session?.toLowerCase() ?? ''}`; }
 
-  private async readPoDossier(m: EntityManager, id: number, canManage: boolean) {
-    return { rows: await this.dossiers.list(m, 'PO', id), supplements: await this.dossiers.supplements(m, 'PO', id), canManage };
+  /** Configured rows plus supplemental files: one dossier structure for PR and PO (UAT R04). */
+  private async readDossier(m: EntityManager, type: 'PR' | 'PO', id: number, canManage: boolean) {
+    return { rows: await this.dossiers.list(m, type, id), supplements: await this.dossiers.supplements(m, type, id), canManage };
   }
 
-  private async writePoDossier(m: EntityManager, id: number, actor: number, context: string, body: PoDossierUpdate, creating = false) {
-    await this.dossiers.save(m, 'PO', id, actor, context, body.rows, creating);
+  private async writeDossier(m: EntityManager, type: 'PR' | 'PO', id: number, actor: number, context: string, body: DossierUpdate, creating = false) {
+    await this.dossiers.save(m, type, id, actor, context, body.rows, creating);
     if (body.added?.length || body.removed?.length) {
-      await this.dossiers.saveSupplements(m, 'PO', id, actor, context, body.added ?? [], body.removed ?? []);
+      await this.dossiers.saveSupplements(m, type, id, actor, context, body.added ?? [], body.removed ?? []);
     }
   }
 
@@ -1498,8 +1516,7 @@ export class ProcurementService {
       const readable = await ProcurementFacade.readableLines(m, scope, lines.map((line: { sourceLineId: number }) => line.sourceLineId));
       for (const line of lines) {
         if (!readable.has(line.sourceLineId)) {
-          line.sourceLineId = null;
-          line.ref = null;
+          line.sourceLineId = null; // `ref` (PR number) stays as reference text; no link without PR VIEW (UAT R02)
           line.prId = null;
         }
       }
@@ -1512,7 +1529,11 @@ export class ProcurementService {
         ...await poWorkflow.detailFlags(m, doc, user, scoped, await this.poHasChildren(m, id)),
         creatorRole: (await grantRole(m, po.createdBy, PO_CREATE))?.role ?? null,
         history: history.items, historyCursor: history.nextCursor, notes: notes.items, notesCursor: notes.nextCursor,
-        nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
+        // F02: the confirmer's Role is the snapshot taken at submit (round's SUBMIT/RESUBMIT activity); none → null ("—").
+        nodes: await m.query(`SELECT n.step, n.round, CASE WHEN n.step = 'CONFIRMATION' THEN (SELECT h.metadata->>'confirmerRole'
+            FROM approval_histories h WHERE h.document_type = 'PO' AND h.document_id = n.po_id AND h.approval_round = n.round
+              AND h.action IN ('SUBMIT', 'RESUBMIT') ORDER BY h.id DESC LIMIT 1) ELSE n.assignee_role_label END AS "assigneeRoleLabel",
+          n.result, n.assignee_id AS "assigneeId",
           a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
           FROM po_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
           WHERE n.po_id = $1 ORDER BY n.round DESC, n.step`, [id]) };

@@ -13,7 +13,7 @@ export { DetailPageLayout } from './DetailPageLayout';
 export { DetailTabs, StickyPanelHeader } from './DetailTabs';
 export type { DetailTab } from './DetailTabs';
 export { PageBreadcrumbs } from './PageBreadcrumbs';
-export { ScrollTable } from './ScrollTable';
+export { ScrollTable, ScrollTableEmpty } from './ScrollTable';
 
 export { DuplicateCodeWarning, findDuplicateCodeRows } from './DuplicateCodeWarning';
 

@@ -35,7 +35,7 @@ export const catalogs = {
     columns: ['brandId', 'unitOfMeasureId', 'isSerialTracked'] },
   temporaryProducts: { key: 'temporaryProducts', path: 'temporary-products', create: manage, update: manage,
     fields: ['code', 'name', 'description'] },
-  brands: { key: 'brands', path: 'brands', create: manage, update: manage, fullPage: true, fields: ['code', 'name', 'description'] },
+  brands: { key: 'brands', path: 'brands', create: manage, update: manage, fields: ['code', 'name', 'description'] },
   unitsOfMeasure: { key: 'unitsOfMeasure', path: 'units-of-measure', create: 'UOM.MANAGE', update: 'UOM.MANAGE', fields: ['code', 'name', 'description'] },
   warehouses: { key: 'warehouses', path: 'warehouses', create: 'WAREHOUSE.CREATE', update: 'WAREHOUSE.UPDATE',
     fields: ['code', 'name', 'description'] },

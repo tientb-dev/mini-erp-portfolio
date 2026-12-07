@@ -26,13 +26,12 @@ import { formatDocumentDate } from '../../shared/utils/document-date';
 import { displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { PrLineTable } from './PrLineTable';
 import { fromSavedPrLine } from './pr-lines';
-import { PrDossierPanel } from './PrDossierPanel';
 import { usePrDossier } from './pr-dossier';
 import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { PoPageEditor, PoReadonlyGeneral, type CreatePoState } from './CreatePoPage';
 import { PoLineGrid, poLineFromSaved } from './PoLineGrid';
-import { PoDossierPanel } from './PoDossierPanel';
+import { DocumentDossierPanel } from './DocumentDossierPanel';
 
 const stepTones = { future: 'neutral', creating: 'info', pending: 'pending', completed: 'success', rejected: 'danger' } as const;
 
@@ -193,7 +192,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           : (isApprover || cancel || d.canConfirm || (canManage && waiting) || (!flow && canManage && (editable || completed))) ? actions : undefined}
         notice={!flow && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
       >
-        {flow && <DocumentWorkflowStepper compact={isPo} steps={steps} caption={latestRound ? t('pr.round', { round: latestRound }) : undefined} />}
+        {flow && <DocumentWorkflowStepper compact={isPo} steps={steps} />}
         <DetailTabs compact={isPo} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
           below={isPo ? editor?.grid ?? <PoLineGrid lines={d.lines.map(poLineFromSaved)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />
@@ -247,10 +246,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
               : <Typography variant="body2" color="text.secondary">{t(`${cfg.key}.noChildren`)}</Typography>,
           },
           { key: 'dossier', label: t('pr.dossier'), hidden: !flow, invalid: editor?.invalidTab === 'dossier',
-            content: isPo ? <PoDossierPanel model={dossier} saving={Boolean(editor?.saving || dossierSave.isPending)}
-              onSave={editor ? undefined : () => dossierSave.mutate()} onResult={setResult}
-              templateConflict={editor?.templateConflict} onTemplateResolved={editor?.onTemplateResolved} />
-            : <PrDossierPanel model={dossier} saving={editor?.saving ?? dossierSave.isPending}
+            content: <DocumentDossierPanel model={dossier} saving={Boolean(editor?.saving || dossierSave.isPending)}
               onSave={editor ? undefined : () => dossierSave.mutate()} onResult={setResult}
               templateConflict={editor?.templateConflict} onTemplateResolved={editor?.onTemplateResolved} /> },
           { key: 'approvers', label: t('pr.approvers'), invalid: editor?.invalidTab === 'approvers', hidden: !flow,

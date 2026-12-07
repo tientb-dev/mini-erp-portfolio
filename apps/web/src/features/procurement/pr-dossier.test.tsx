@@ -60,7 +60,7 @@ it('preserves local paper and file changes across tabs, blocks workflow, and sen
   expect(save).toHaveBeenCalledTimes(2);
   expect(save).toHaveBeenLastCalledWith({ sessionKey: expect.any(String), rows: [
     { dossierTypeId: 32, version: 2, hasPaper: false, issuedOn: '2026-11-25', issuer: 'NCC mới', note: null, fileId: null },
-  ] });
+  ], added: [], removed: [] });
 });
 
 it('shows current and replacement file separately before staging a replacement', async () => {
@@ -108,5 +108,7 @@ it('shows the configuration in Create and retains an invalid date during a tab c
   const nextPanel = within(await dossierTab());
   await waitFor(() => expect((nextPanel.getByRole('textbox', { name: 'Ngày phát hành · Báo giá' }) as HTMLInputElement).value).toBe('31/02/2026'));
   expect(nextPanel.queryByRole('button', { name: 'Lưu hồ sơ' })).toBeNull();
-  expect(nextPanel.getByRole('button', { name: 'Tải lên' }).querySelector('svg')).toBeTruthy();
+  // UAT R04: configured row upload plus the supplemental-file upload, as on the PO.
+  expect(nextPanel.getAllByRole('button', { name: 'Tải lên' })).toHaveLength(2);
+  expect(nextPanel.getByText('Hồ sơ bổ sung')).toBeTruthy();
 });

@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, apiResponse } from '../../services/api-client';
 import { formatDocumentDate, parseDocumentDate } from '../../shared/utils/document-date';
+import { downloadFile, openFile } from '../../shared/utils/file-open';
 
 export type DossierFile = { id: number; name: string };
 type DossierType = { dossierTypeId: number; code: string; name: string; position: number };
@@ -48,7 +49,7 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     return [{ dossierTypeId: row.dossierTypeId, version: row.version, hasPaper: v.hasPaper,
       issuedOn: parseDocumentDate(v.date, 'vi') || null, issuer: v.issuer || null, note: v.note || null, fileId: v.file?.id ?? null }];
   });
-  const supplementPatch = type === 'po' ? { added: added.map(file => file.id), removed } : {};
+  const supplementPatch = { added: added.map(file => file.id), removed };
   const payload = id ? (dirty ? { rows: patches, sessionKey: sessionKey(), ...supplementPatch } : undefined)
     : (current ? { revision: current.revision, rows: patches, ...(dirty && { sessionKey: sessionKey() }), ...supplementPatch } : undefined);
   function update(row: PrDossierRow, change: Partial<Editable>) {
@@ -98,16 +99,13 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     if (added.some(item => item.id === file.id)) setAdded(previous => previous.filter(item => item.id !== file.id));
     else setRemoved(previous => [...previous, file.id]);
   }
-  async function download(file: DossierFile) {
+  async function load(file: DossierFile) {
     const sessionQuery = session.current ? `?session=${session.current}` : '';
     const target = id ? `${path}/files/${file.id}${sessionQuery}` : `${basePath}/dossier-staging/${sessionKey()}/${file.id}${ownerQuery}`;
-    const url = URL.createObjectURL(await (await apiResponse(target)).blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return (await apiResponse(target)).blob();
   }
+  const download = (file: DossierFile) => downloadFile(file.name, () => load(file));
+  const open = (file: DossierFile) => openFile(file.name, () => load(file));
   async function save() {
     if (!id || !payload || pending || invalid) throw new ApiError(400, 'PR_DOSSIER_INVALID', 'Check dossier fields before saving.');
     const latest = await api<SavedDossier>(path, { method: 'PUT', body: JSON.stringify(payload) });
@@ -115,7 +113,7 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
     revert();
     return latest;
   }
-  return { rows, values, update, upload, download, pending, working, dirty, invalid, payload, save, revert, refreshTemplate,
+  return { rows, values, update, upload, download, open, pending, working, dirty, invalid, payload, save, revert, refreshTemplate,
     supplements: [...(saved?.supplements ?? []).filter(file => !removed.includes(file.id)), ...added],
     uploadSupplement, removeSupplement,
     canManage: id ? saved?.canManage ?? false : type === 'po' ? server?.canManage ?? false : canCreateManage,

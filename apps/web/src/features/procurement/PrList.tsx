@@ -55,18 +55,18 @@ export function PrList() {
   const columns: GridColDef<DocRow>[] = [
     { field: 'documentNumber', headerName: t('prPhase.number'), width: 158, renderCell: p =>
       <GridText value={p.value} to={`/purchase-requisitions/${p.id}?${params}`} tabIndex={p.tabIndex} /> },
-    { field: 'name', headerName: t('prPhase.name'), width: 195, flex: 2 },
-    { field: 'category', headerName: t('pr.category'), width: 112, valueFormatter: v => t(`category.${v}`, { defaultValue: String(v ?? '') }) },
+    { field: 'name', headerName: t('prPhase.name'), width: 170, flex: 2 },
+    { field: 'category', headerName: t('pr.category'), width: 100, valueFormatter: v => t(`category.${v}`, { defaultValue: String(v ?? '') }) },
     { field: 'salesContractNumber', headerName: t('gir.salesContract'), width: 155 },
-    { field: 'customerName', headerName: t('sc.customer'), width: 170, flex: 1.5 },
-    { field: 'requesterName', headerName: t('pr.requester'), width: 155, flex: 1 },
-    { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 138, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
-    { field: 'requiredDate', headerName: t('prPhase.requiredDate'), width: 140, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
-    { field: 'total', headerName: t('prPhase.total'), width: 150, align: 'right', headerAlign: 'right', sortable: false,
+    { field: 'customerName', headerName: t('sc.customer'), width: 150, flex: 1.5 },
+    { field: 'requesterName', headerName: t('pr.requester'), width: 140, flex: 1 },
+    { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
+    { field: 'requiredDate', headerName: t('prPhase.requiredDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
+    { field: 'total', headerName: t('prPhase.total'), width: 130, align: 'right', headerAlign: 'right', sortable: false,
       renderCell: p => formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) },
-    { field: 'currencyCode', headerName: t('prPhase.currency'), width: 110 },
+    { field: 'currencyCode', headerName: t('prPhase.currency'), width: 80 },
     { field: 'approvalStatus', headerName: t('common.status'), width: 155, renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    { field: 'assignedApproverName', headerName: t('prPhase.handler'), width: 170, flex: 1 },
+    { field: 'assignedApproverName', headerName: t('prPhase.handler'), width: 150, flex: 1 },
   ];
   function date(key: 'from' | 'to') {
     return <DocumentDatePicker key={key + dateReset} label={t(`prPhase.${key}`)} value={params.get(key) ?? ''} error={invalid}

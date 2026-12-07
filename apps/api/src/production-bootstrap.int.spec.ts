@@ -49,6 +49,29 @@ describe('Production bootstrap (integration)', () => {
     expect(await count('workflow_candidate_members')).toBe(0);
   });
 
+  // PROD3-DEF-001: the seeded password itself signs in over HTTP, must be changed, and the new one signs in again.
+  it('signs the seeded admin in over HTTP, forces a password change, then signs in with the new password', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, { SEED_ADMIN_EMPLOYEE_CODE: 'PRODADMIN', SEED_ADMIN_USERNAME: 'prod.admin', SEED_ADMIN_PASSWORD: 'Seeded pass #2026!' });
+    try {
+      await seed(ds, false, true);
+    } finally {
+      process.env = saved;
+    }
+    const http = () => request(app.getHttpServer());
+    const login = (password: string) => http().post('/auth/login').send({ username: 'Prod.Admin', password });
+
+    const first = await login('Seeded pass #2026!').expect(200);
+    expect(first.body.mustChangePassword).toBe(true);
+    const bearer = { Authorization: `Bearer ${first.body.accessToken}` };
+    expect((await http().get('/products').set(bearer).expect(403)).body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    await http().post('/auth/change-password').set(bearer)
+      .send({ currentPassword: 'Seeded pass #2026!', newPassword: 'Changed pass #2026!' }).expect(204);
+
+    await login('Seeded pass #2026!').expect(401);
+    expect((await login('Changed pass #2026!').expect(200)).body.mustChangePassword).toBe(false);
+  });
+
   it('refuses fixture users in production mode', async () => {
     await expect(seed(ds, true, true)).rejects.toThrow('Fixture users are not allowed in production');
   });

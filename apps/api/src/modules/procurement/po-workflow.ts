@@ -1,6 +1,7 @@
 import { ForbiddenException, HttpStatus } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
+import { grantRole } from '../identity/authorization';
 import { DataScope, loadDataScopes, matchesDraft, ScopeDraft } from '../identity/data-scope';
 import { ActionContext, assertActionContext, WorkflowStep } from '../workflow/action-context';
 import { eligibleGroupOptions, loadCandidateAccess } from '../workflow/candidate-eligibility';
@@ -89,8 +90,9 @@ function resolveTasks(m: EntityManager, id: number, round: number) {
     WHERE po_id = $1 AND round = $2 AND task_step IS NOT NULL AND resolved_at IS NULL`, [id, round]);
 }
 
-function history(m: EntityManager, doc: PoHeader, action: string, userId: number, next: string, round: number, reason?: string) {
-  return wf.record(m, 'PO', doc.id, action, userId, reason, { previousStatus: doc.approval_status, nextStatus: next, round });
+function history(m: EntityManager, doc: PoHeader, action: string, userId: number, next: string, round: number, reason?: string,
+  metadata?: Record<string, unknown>) {
+  return wf.record(m, 'PO', doc.id, action, userId, reason, { previousStatus: doc.approval_status, nextStatus: next, round, metadata });
 }
 
 // ---- Actions. The caller has taken the grants gate, checked PO.VIEW + the action permission in scope and locked the PO.
@@ -104,13 +106,15 @@ export async function submit(m: EntityManager, doc: PoHeader, user: CurrentUser,
   await ready();
   const approver = await poCandidate(m, doc, dto.approverId);
   if (!approver) throw new wf.BusinessError('PO_CANDIDATE_NOT_ELIGIBLE', 'Choose an eligible approver or contact Admin');
-  const [creator] = await m.query('SELECT full_name FROM users WHERE id = $1', [doc.created_by]);
+  // The creator confirms: snapshot the Role granting PO.CREATE (UAT R03). The submit activity carries it too: it is the
+  // trusted source for display, since CONFIRMATION nodes written before this change hold a person's name (F02).
+  const creatorRole = (await grantRole(m, doc.created_by, 'PO.CREATE'))?.role ?? null;
   const round = doc.approval_round + 1;
   await m.query(`INSERT INTO po_workflow_nodes (po_id, round, step, assignee_role_label, assignee_id)
     VALUES ($1, $2, 'APPROVAL', $3, $4), ($1, $2, 'CONFIRMATION', $5, $6)`,
-  [doc.id, round, approver.role, dto.approverId, creator.full_name, doc.created_by]);
+  [doc.id, round, approver.role, dto.approverId, creatorRole ?? '', doc.created_by]);
   await wf.setStatus(m, 'PO', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, approval_round = $4', [dto.approverId, round]);
-  await history(m, doc, round === 1 ? 'SUBMIT' : 'RESUBMIT', user.id, 'WAITING_FOR_APPROVE', round);
+  await history(m, doc, round === 1 ? 'SUBMIT' : 'RESUBMIT', user.id, 'WAITING_FOR_APPROVE', round, undefined, { confirmerRole: creatorRole });
   await assignTask(m, doc.id, dto.approverId, round, 'APPROVAL');
 }
 

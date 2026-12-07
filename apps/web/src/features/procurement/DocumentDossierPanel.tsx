@@ -21,7 +21,8 @@ function DossierSection({ title, children }: { title: string; children: ReactNod
   </Accordion>;
 }
 
-export function PoDossierPanel({ model, saving, onSave, onResult, templateConflict, onTemplateResolved }: {
+/** PR and PO dossier: configured rows plus supplemental files (UAT R04). */
+export function DocumentDossierPanel({ model, saving, onSave, onResult, templateConflict, onTemplateResolved }: {
   model: PrDossierModel; saving: boolean; onSave?: () => void; onResult: (result: ActionResult) => void;
   templateConflict?: boolean; onTemplateResolved?: () => void;
 }) {
@@ -42,12 +43,13 @@ export function PoDossierPanel({ model, saving, onSave, onResult, templateConfli
     <DossierSection title={t('po.dossierSupplemental')}><Stack spacing={1}>
       {model.supplements.map(file => <FileAttachmentCell key={file.id} name={file.name} editable={editable} pending={false}
           onChoose={chosen => setReplacement({ previous: file, file: chosen })}
+          onOpen={() => void model.open(file).catch(error => failure('prDossier.downloadFailed', error))}
           onDownload={() => void model.download(file).catch(error => failure('prDossier.downloadFailed', error))}
           onRemove={() => setRemove(file)} />)}
       {!model.supplements.length && !model.canManage && !model.loading && !model.error &&
           <DocumentEmptyState icon={<FolderOutlined fontSize="small" />} label={t('pr.noDossier')} />}
       {model.canManage && <FileAttachmentCell editable={editable} pending={model.working.has(0)}
-          onDownload={() => {}} onRemove={() => {}}
+          onOpen={() => {}} onDownload={() => {}} onRemove={() => {}}
           onChoose={file => void model.uploadSupplement(file).catch(error => failure('prDossier.uploadFailed', error))} />}
     </Stack></DossierSection>
     {remove && <FormDialog title={t('prDossier.remove')} description={remove.name} submitAction="delete"

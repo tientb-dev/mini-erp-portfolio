@@ -824,16 +824,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const head = await login(app, 'sales-head', 'role-users-test');
     const prForHead = (await get(head, `/purchase-requisitions/${pr}`).expect(200)).body;
     expect(prForHead.children).toEqual([]);
-    expect(prForHead).toMatchObject({ salesContractId: null, salesContractNumber: null, customerName: null });
-    expect(prForHead.lines[0]).toMatchObject({ salesContractLineId: null, sourceLineId: null, ref: null, productId });
-    const prNumber = encodeURIComponent(prForHead.documentNumber);
     const { documentNumber: scNumber } = (await get(admin, `/sales-contracts/${sc}`).expect(200)).body;
-    for (const q of [scNumber, 'Customer 1']) {
-      expect((await get(head, `/purchase-requisitions?page=1&q=${encodeURIComponent(q)}&sort=customerName`).expect(200)).body)
-        .toEqual({ items: [], total: 0 });
-    }
-    expect((await get(head, `/purchase-requisitions?page=1&q=${prNumber}&sort=salesContractNumber`).expect(200)).body)
-      .toMatchObject({ total: 1, items: [{ id: pr, salesContractId: null, salesContractNumber: null, customerName: null }] });
+    // UAT R01: the contract number and customer stay visible as reference text; the id (navigation) is withheld.
+    expect(prForHead).toMatchObject({ salesContractId: null, salesContractNumber: scNumber, customerName: 'Customer 1' });
+    expect(prForHead.lines[0]).toMatchObject({ salesContractLineId: null, sourceLineId: null, ref: null, productId });
+    expect((await get(head, `/purchase-requisitions?page=1&q=${encodeURIComponent(scNumber)}&sort=customerName`).expect(200)).body)
+      .toMatchObject({ total: 1, items: [{ id: pr, salesContractId: null, salesContractNumber: scNumber, customerName: 'Customer 1' }] });
     expect((await get(head, `/purchase-requisitions?page=1&salesContractId=${sc}`).expect(200)).body).toEqual({ items: [], total: 0 });
     await appendActivity(ds.manager, 'PR', pr, 'EDIT', approverId, undefined, { metadata: { sourceContractId: sc, customerName: 'Customer 1' } });
     expect((await get(head, `/purchase-requisitions/${pr}/history`).expect(200)).body.items[0].metadata).toBeNull();
@@ -851,7 +847,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await http().patch(path).set(as(purchaser)).send({
         ...input, version: detail.version, lines: [{ ...input.lines[0], id: detail.lines[0].id }],
       }).expect(204);
-      expect((await get(purchaser, path).expect(200)).body.lines[0]).toMatchObject({ sourceLineId: null, ref: null });
+      expect((await get(purchaser, path).expect(200)).body.lines[0]).toMatchObject({ sourceLineId: null, prId: null, ref: prForHead.documentNumber });
       expect((await get(purchaser, path + '/lines').expect(200)).body[0].purchaseRequisitionLineId).toBeNull();
       await ds.query(`DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2`, [grant.role_id, grant.permission_id]);
       const current = (await get(purchaser, path).expect(200)).body;

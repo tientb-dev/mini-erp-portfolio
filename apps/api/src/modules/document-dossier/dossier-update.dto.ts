@@ -19,19 +19,15 @@ export class DossierUpdate {
   @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID('4') sessionKey?: string;
   @ApiProperty({ type: [DossierRowUpdate] }) @IsArray() @IsObject({ each: true }) @ArrayUnique((row: DossierRowUpdate) => row?.dossierTypeId)
   @ValidateNested({ each: true }) @Type(() => DossierRowUpdate) rows!: DossierRowUpdate[];
-}
-
-export class NewDossierUpdate extends DossierUpdate {
-  @ApiProperty() @Matches(/^[0-9a-f]{64}$/) revision!: string;
-}
-
-export class PoDossierUpdate extends DossierUpdate {
+  /** Supplemental files (staged file ids) attached or ended with this save; PR and PO alike (UAT R04). */
+  @ApiPropertyOptional({ type: [Number] })
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true })
   @Max(MAX_DOSSIER_ID, { each: true }) added?: number[];
+  @ApiPropertyOptional({ type: [Number] })
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsInt({ each: true }) @IsPositive({ each: true })
   @Max(MAX_DOSSIER_ID, { each: true }) removed?: number[];
 }
 
-export class NewPoDossierUpdate extends PoDossierUpdate {
-  @Matches(/^[0-9a-f]{64}$/) revision!: string;
+export class NewDossierUpdate extends DossierUpdate {
+  @ApiProperty() @Matches(/^[0-9a-f]{64}$/) revision!: string;
 }

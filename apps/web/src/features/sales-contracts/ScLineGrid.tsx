@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Checkbox, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import Search from '@mui/icons-material/Search';
-import { DuplicateCodeWarning, findDuplicateCodeRows, FormDialog, GridText, ScrollTable } from '../../shared/components';
+import { DuplicateCodeWarning, findDuplicateCodeRows, FormDialog, GridText, ScrollTable, ScrollTableEmpty } from '../../shared/components';
 import { ExpandableGridTextInput } from '../../shared/components/ExpandableGridTextInput';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { BulkDeleteRows } from '../../shared/components/BulkDeleteRows';
@@ -110,9 +110,7 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
         {editable && <TableCell align="center" data-grid-actions>{t('scDoc.actions')}</TableCell>}
       </TableRow></TableHead>
       <TableBody>
-        {!lines.length && <TableRow><TableCell colSpan={widths.length}>
-          <Typography variant="body2" color="text.secondary">{t(editable ? 'scDoc.noLinesEdit' : 'scDoc.noLines')}</Typography>
-        </TableCell></TableRow>}
+        {!lines.length && <ScrollTableEmpty colSpan={widths.length}>{t(editable ? 'scDoc.noLinesEdit' : 'scDoc.noLines')}</ScrollTableEmpty>}
         {lines.map((line, index) => editable ? (
           <TableRow key={line.key} selected={live.has(line.key)} sx={{ '& td': { py: '4px' }, '& td:not([data-grid-actions])': { overflow: 'visible' } }}>
             <TableCell padding="checkbox"><Checkbox size="small" checked={live.has(line.key)}

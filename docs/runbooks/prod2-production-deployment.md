@@ -57,14 +57,33 @@ Secrets live only in `.env.prod` on the server. Never put them in the repository
 erp pull
 erp up -d db
 erp run --rm --no-deps api node dist/database/migrate.js     # permissions, ADMIN role, workflow tables
-read -r -p 'Admin username: ' SEED_ADMIN_USERNAME
-read -r -s -p 'Initial admin password (min 12 chars): ' SEED_ADMIN_PASSWORD; echo
-export SEED_ADMIN_USERNAME SEED_ADMIN_PASSWORD
-erp run --rm --no-deps -e SEED_ADMIN_USERNAME -e SEED_ADMIN_PASSWORD api node dist/database/seed.js --production
+IFS= read -r -p 'Admin username: ' SEED_ADMIN_USERNAME
+IFS= read -r -s -p 'Initial admin password (min 12 chars): ' SEED_ADMIN_PASSWORD; echo
+# PROD3-DEF-001: seed only a valid UTF-8 password; otherwise stop here and seed nothing.
+if printf '%s' "$SEED_ADMIN_PASSWORD" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then
+  echo "Password: ${#SEED_ADMIN_PASSWORD} characters (count assumes a UTF-8 locale), valid UTF-8"
+  export SEED_ADMIN_USERNAME SEED_ADMIN_PASSWORD
+  erp run --rm --no-deps -e SEED_ADMIN_USERNAME -e SEED_ADMIN_PASSWORD api node dist/database/seed.js --production
+  erp up -d
+  curl -fsS https://erp.destinylabs.io.vn/api/health
+  # Prove the seeded password signs in over HTTP (prints only the status; expect 200). JSON is built by node, not the shell.
+  erp exec -T -e SEED_ADMIN_USERNAME -e SEED_ADMIN_PASSWORD api node -e "fetch('http://127.0.0.1:3100/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:process.env.SEED_ADMIN_USERNAME,password:process.env.SEED_ADMIN_PASSWORD})}).then(r=>{console.log('admin login',r.status);process.exit(r.status===200?0:1)})"
+else
+  echo 'STOP: the password is not valid UTF-8. Nothing was seeded. Re-enter it (see the note below).' >&2
+fi
 unset SEED_ADMIN_USERNAME SEED_ADMIN_PASSWORD
-erp up -d
-curl -fsS https://erp.destinylabs.io.vn/api/health
 ```
+
+Type the password exactly as it will be typed in the browser, and check that the printed character count is the one
+you intended. Any characters are allowed (not only ASCII), but they must be valid UTF-8. In PROD3-DEF-001 the terminal
+added an invalid UTF-8 byte to a 13-character ASCII password (14 received). The stored hash then matched only that
+terminal string, and the browser got 401. Where that byte came from in the terminal session is not yet known. If the
+check fails again, look at the SSH client, the terminal encoding and the input method before seeding.
+The character count is only a visual aid: `${#var}` counts characters in a UTF-8 locale (check `locale`, e.g.
+`LANG=C.UTF-8`), but bytes in a `C`/`POSIX` locale, so a non-ASCII password then shows a larger number. The UTF-8
+check itself does not depend on the locale.
+`IFS=` keeps leading/trailing spaces, which a plain `read -r` strips. Do not hand-write the password into a
+`curl -d '{...}'` JSON body: `\`, `"` and `$` are changed by JSON or the shell and give a false 401.
 
 `seed --production` is idempotent. It creates the ADMIN account (forced password change at first sign-in), the standard
 business roles and the workflow candidate groups (empty). It does **not** create a unit of measure, a warehouse, users or documents.

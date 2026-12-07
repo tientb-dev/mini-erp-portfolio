@@ -285,15 +285,13 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
     </Stack></DocumentFormCell>
     <DocumentFormCell span={4}><OwnerOrgUnitField invalid={save.error instanceof ApiError && save.error.code === 'OWNER_ORG_UNIT_INVALID'} name={detail?.ownerOrgUnitName} units={detail ? [] : units} value={ownerOrgUnitId}
       onChange={detail ? undefined : value => change(() => setOwner(value))} /></DocumentFormCell>
-    <DocumentFormCell span={6}><TextField label={t('prPhase.purpose')} multiline minRows={2} value={purpose} onChange={e => change(() => setPurpose(e.target.value))} /></DocumentFormCell>
-    <DocumentFormCell span={6}><TextField label={t('prPhase.description')} multiline minRows={2} value={description} onChange={e => change(() => setDescription(e.target.value))} /></DocumentFormCell>
-    {!dual && (detail?.creatorRoute || selected) && <DocumentFormCell span={3}><PrReadonlyField label={t('pr.route')}
-      value={(detail?.creatorRoute ? detail.creatorRoute === 'SALES' : selected?.responsibleSalesUserId === user.id) ? 'Sales' : 'PM'}
-      /></DocumentFormCell>}
+    {/* UAT R14: the route is only asked when the user is both Sales and PM of the HĐ; the workflow card shows it otherwise. */}
     {dual && <DocumentFormCell span={3}><TextField id="pr-route" select required label={t('pr.route')} value={route} error={invalid === 'general' && !route}
       onChange={e => change(() => { setRoute(e.target.value); })}>
       <MenuItem value="">{t('pr.noSelection')}</MenuItem><MenuItem value="SALES">Sales</MenuItem><MenuItem value="PM">PM</MenuItem>
     </TextField></DocumentFormCell>}
+    <DocumentFormCell span={6}><TextField label={t('prPhase.purpose')} multiline minRows={2} value={purpose} onChange={e => change(() => setPurpose(e.target.value))} /></DocumentFormCell>
+    <DocumentFormCell span={6}><TextField label={t('prPhase.description')} multiline minRows={2} value={description} onChange={e => change(() => setDescription(e.target.value))} /></DocumentFormCell>
   </DocumentFormGrid>;
   const rejectedSlots = save.error instanceof ApiError ? save.error.candidateSlots : undefined;
   const assignmentNotice = (

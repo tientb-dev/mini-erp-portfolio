@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Box, Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
+import { Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
@@ -45,12 +45,7 @@ function PoGeneralLayout({ fields }: { fields: Record<
     <DocumentFormGrid>
       {pair('orderDate', 'deliveryDate', 5)}{pair('currency', 'rate', 4)}{cell('contract', 3)}
       {cell('payment', 5)}{cell('location', 4)}{cell('contact', 3)}
-      <DocumentFormCell>
-        {/* The general grid's textarea minimum also affects the mirror MUI uses to measure a single row. */}
-        <Box sx={{ '&& .MuiOutlinedInput-root.MuiInputBase-multiline textarea': { minHeight: 0 } }}>
-          {fields.description}
-        </Box>
-      </DocumentFormCell>
+      <DocumentFormCell>{fields.description}</DocumentFormCell>
     </DocumentFormGrid>
   </Stack>;
 }

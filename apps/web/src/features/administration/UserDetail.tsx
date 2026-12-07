@@ -61,7 +61,13 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
     ? { employeeCode: '', fullName: '', email: '', phone: '', withAccount: false, username: '', password: '', memberships: [], roles: [], warehouses: [] }
     : loaded && { employeeCode: loaded.employeeCode, fullName: loaded.fullName, email: loaded.email ?? '', phone: loaded.phone ?? '', withAccount: false,
       username: '', password: '', memberships: loaded.memberships, roles: loaded.roles, warehouses: loaded.warehouses }, [creating, loaded]);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraftState] = useState<Draft>();
+  // F01: the version the draft was started from; a save with it fails (409) if another admin changed the user meanwhile.
+  const [draftVersion, setDraftVersion] = useState<number>();
+  const setDraft = (next: Draft | undefined | ((previous: Draft | undefined) => Draft)) => {
+    if (next === undefined) setDraftVersion(undefined); else setDraftVersion(previous => previous ?? loaded?.version);
+    setDraftState(next);
+  };
   const [editRequested, setEditing] = useState(creating || startEditing);
   const editing = editRequested && canManage;
   const [tab, setTab] = useState('general');
@@ -111,7 +117,10 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
       };
       if (creating) return api<{ id: number }>(USERS, { method: 'POST', body: JSON.stringify({ profile: { ...profile, employeeCode: v.employeeCode.trim() },
         ...(v.withAccount && { account: { username: v.username.trim(), initialPassword: v.password } }), ...relations }) });
-      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify({ profile, ...relations, version: loaded!.version }) });
+      const version = draftVersion ?? loaded!.version;
+      // Roles managed from View change the roles only, never the profile (UAT R15, F01).
+      const body = editing ? { profile, ...relations, version } : { roleIds: v.roles.map(r => r.id), version };
+      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify(body) });
       return { id };
     },
     onSuccess: async ({ id: saved }) => {
@@ -126,7 +135,7 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
       setSubmitted(false);
       setTouched({});
       const done: ActionResult = { success: true, title: t(creating ? 'users.created' : 'users.saved'), message: `${value!.employeeCode.trim()} · ${value!.fullName.trim()}` };
-      if (creating) setCreated({ id: saved, result: done }); else if (startEditing) setReturning(done); else setResult(done);
+      if (creating) setCreated({ id: saved, result: done }); else if (startEditing && editing) setReturning(done); else setResult(done);
     },
     onError: error => {
       setConfirmSave(false);
@@ -170,6 +179,9 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
         <ActionButton action="edit" onClick={() => setEditing(true)}>{t('users.edit')}</ActionButton>
       </Stack>;
   const relationsLocked = !editing || self;
+  // UAT R15: roles are managed in place from View (same permission, confirmation and request as Edit, roles only).
+  const quickRoles = !editing && canManage && !self && Boolean(loaded?.username);
+  const quickRolesDirty = quickRoles && Boolean(changed?.roles);
   const touch = (field: Field) => setTouched(previous => ({ ...previous, [field]: true }));
   const added = (key: 'roles' | 'warehouses') => value[key].filter(x => !initial![key].some(y => y.id === x.id));
   const removed = (key: 'roles' | 'warehouses') => initial![key].filter(x => !value[key].some(y => y.id === x.id));
@@ -223,9 +235,15 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
             <OrgTab employee={loaded ?? { id: 0, employeeCode: value.employeeCode, fullName: value.fullName }} memberships={value.memberships}
               readOnly={!editing} self={self} onChange={memberships => update({ memberships })} /> },
           { key: 'roles', label: t('users.tabRoles'), content:
-            <RefListTab kind="roles" items={value.roles} readOnly={relationsLocked} self={self} onChange={roles => update({ roles })}
-              blockedReason={(creating ? !value.withAccount : !loaded?.username) ? t('users.rolesNeedAccount') : undefined}
-              blockedAction={{ label: t('users.goToAccount'), onClick: () => setTab('account') }} /> },
+            <Stack spacing={1.5}>
+              <RefListTab kind="roles" items={value.roles} readOnly={relationsLocked && !quickRoles} self={self} onChange={roles => update({ roles })}
+                blockedReason={(creating ? !value.withAccount : !loaded?.username) ? t('users.rolesNeedAccount') : undefined}
+                blockedAction={{ label: t('users.goToAccount'), onClick: () => setTab('account') }} />
+              {quickRolesDirty && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                <ActionButton action="cancel" onClick={() => setDraft(undefined)} disabled={save.isPending}>{t('common.cancel')}</ActionButton>
+                <ActionButton action="save" onClick={requestSave} disabled={save.isPending}>{t('users.saveRoles')}</ActionButton>
+              </Stack>}
+            </Stack> },
           { key: 'warehouses', label: t('users.tabWarehouses'), content:
             <RefListTab kind="warehouses" items={value.warehouses} readOnly={!editing} self={self} onChange={warehouses => update({ warehouses })} /> },
           { key: 'access', label: t('users.tabAccess'), content:
@@ -242,7 +260,7 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
             : history.error ? <ErrorAlert error={history.error} /> : <LinearProgress aria-label={t('common.loading')} /> },
         ]} />
       </DetailPageLayout>
-      {editing && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
+      {(editing || quickRolesDirty) && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
       {confirmSave && <ImpactConfirmDialog title={t('users.confirmSaveTitle')} target={`${value.employeeCode} · ${value.fullName}`}
         summary={[...(['roles', 'warehouses'] as const).flatMap(key => (['added', 'removed'] as const).map(kind => {
           const list = kind === 'added' ? added(key) : removed(key);

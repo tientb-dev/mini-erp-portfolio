@@ -8,7 +8,9 @@ import type { ReactNode } from 'react';
  */
 export function ValidationTooltip({ title, hint, children }: Pick<TooltipProps, 'title' | 'children'> & { hint?: string }) {
   const error = Boolean(title);
-  return <Tooltip title={error ? title : hint ?? ''} arrow describeChild slotProps={error ? {
+  // A hint must not cover the cell being typed in (UAT R07): hover only, delayed, never catching the pointer. Errors keep focus.
+  return <Tooltip title={error ? title : hint ?? ''} arrow describeChild disableInteractive
+    disableFocusListener={!error} enterDelay={error ? undefined : 600} enterNextDelay={error ? undefined : 600} slotProps={error ? {
     tooltip: { sx: { bgcolor: 'background.paper', color: 'error.main', border: 1, borderColor: 'error.main' } },
     arrow: { sx: { color: 'background.paper', '&::before': { border: 1, borderColor: 'error.main' } } },
   } : undefined}>{children}</Tooltip>;

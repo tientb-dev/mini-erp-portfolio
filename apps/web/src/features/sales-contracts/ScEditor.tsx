@@ -16,12 +16,13 @@ import { PersonPickerField, useSelectedPerson } from '../../shared/components/Pe
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { formatDocumentDate } from '../../shared/utils/document-date';
 import { defaultOwnerOrgUnit, OwnerOrgUnitField, useMe } from '../identity';
-import { downloadContractFile, fileSize, stageContractFile, type ContractFile } from './contract-file';
+import { downloadContractFile, fileSize, openContractFile, stageContractFile, type ContractFile } from './contract-file';
 import { cellId, firstIssue, lineIssues, ScLineGrid, type LineField, type LineIssues, type ScDraftLine, type Uom } from './ScLineGrid';
 import { ScNotes, ScHistory } from './ScRecords';
 import { ScPrsTab } from './ScPrsTab';
 import { ScStatusChip } from './ScStatusChip';
 import { listUrl, type ScDetail } from './types';
+import { openFile, saveBlob } from '../../shared/utils/file-open';
 
 const CREATE = 'SALES_CONTRACT.CREATE';
 const ASSIGN_PM = 'SALES_CONTRACT.ASSIGN_PM';
@@ -311,14 +312,13 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     <Box sx={{ border: 1, borderColor: headerErrors.file ? 'error.main' : 'divider', borderRadius: 1, px: 1, minHeight: 36, display: 'flex', alignItems: 'center',
       bgcolor: editable ? 'background.paper' : 'action.hover' }}>
       <FileAttachmentCell name={form.file?.name} editable={editable} pending={upload.isPending} onChoose={file => upload.mutate(file)} onRemove={() => change({ file: null })}
+        onOpen={() => {
+          if (form.file && !fileChanged && d) void openContractFile(d.id, form.file);
+          else if (localFile.current) { const local = localFile.current; void openFile(local.name, async () => local); }
+        }}
         onDownload={() => {
           if (form.file && !fileChanged && d) void downloadContractFile(d.id, form.file);
-          else if (localFile.current) {
-            const url = URL.createObjectURL(localFile.current);
-            const link = document.createElement('a');
-            link.href = url; link.download = localFile.current.name; link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }
+          else if (localFile.current) saveBlob(localFile.current, localFile.current.name);
         }} />
     </Box>
     <Typography variant="caption" color={headerErrors.file ? 'error' : 'text.secondary'}>

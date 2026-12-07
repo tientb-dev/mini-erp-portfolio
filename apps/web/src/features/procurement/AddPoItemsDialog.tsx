@@ -29,6 +29,8 @@ export function AddPoItemsDialog({ supplierId, supplierName, currencyId, currenc
     && !excluded.includes(row.id));
   const rows = eligible.filter(row => matchesNeed(row, keyword));
   const selected = eligible.filter(row => picked.has(row.id));
+  const loading = needs.isPending || needs.isFetching;
+  const hiddenSelection = selected.length - rows.filter(row => picked.has(row.id)).length;
   const allColumns = needColumns(t, i18n.language);
   const columns = ['prNumber', 'partNumber', 'productName', 'remaining', 'unitPrice', 'requiredDate', 'uom',
     'itemType', 'brandName', 'quantity', 'allocated', 'requirementDescription']
@@ -42,16 +44,19 @@ export function AddPoItemsDialog({ supplierId, supplierName, currencyId, currenc
   const context = <Trans i18nKey="po.addItemsScope" values={{ supplier: supplierName, currency: currencyCode }}
     components={{ b: <Box component="strong" sx={{ color: 'text.primary', fontWeight: 600 }} /> }} />;
   return <FormDialog title={t('needs.addItems')} description={context} width={1600} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
-    canSubmit={selected.length > 0 && !needs.isFetching} pending={false} error={needs.error}
-    footerAside={t('needs.selected', { count: selected.length })} onClose={onClose} onSubmit={() => onConfirm(selected)}>
+    canSubmit={needs.isSuccess && selected.length > 0 && !loading} pending={false} error={needs.error}
+    footerAside={needs.isError ? undefined : hiddenSelection > 0
+      ? t('po.addItemsSelectedOutsideSearch', { count: selected.length, hidden: hiddenSelection })
+      : t('needs.selected', { count: selected.length })}
+    onClose={onClose} onSubmit={() => onConfirm(selected)}>
     <Stack spacing={1}>
-      <FilterToolbar refreshing={needs.isFetching} onRefresh={() => { setSearch(''); setPage(model => ({ ...model, page: 0 })); void needs.refetch(); }}>
+      <FilterToolbar refreshing={loading} onRefresh={() => { setSearch(''); setPage(model => ({ ...model, page: 0 })); void needs.refetch(); }}>
         <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search}
           onChange={value => { setSearch(value); setPage(model => ({ ...model, page: 0 })); }} sx={{ flex: '1 1 240px' }} />
       </FilterToolbar>
-      <DataTable rows={rows} loading={needs.isFetching} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
+      <DataTable rows={rows} loading={loading} error={needs.error} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
         emptyHint={t(keyword && eligible.length ? 'po.addItemsNoMatch' : 'po.addItemsNone')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
-        columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, needs.isFetching),
+        columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, loading),
           ...columns]} />
     </Stack>
   </FormDialog>;

@@ -32,9 +32,13 @@ const renderAt = (path: string, url: string | { pathname: string; state: unknown
 describe('PO3 purchase needs', () => {
   it('distinguishes invalid quantities, excess decimal places and the editable PO limit', () => {
     const line = { ...poLineFromNeed(need(2, 7)), remainingToOrder: '1', availableQuantity: '2' };
-    for (const quantity of ['', '-1', '0', 'abc']) {
+    for (const quantity of ['', '0', '.', '1.']) {
       expect(poLineIssue({ ...line, quantity }, false).quantity).toBe('po.invalidQuantity');
     }
+    for (const quantity of ['-1', 'abc', '1..2']) {
+      expect(poLineIssue({ ...line, quantity }, false).quantity).toBe('po.quantityFormat');
+    }
+    expect(poLineIssue({ ...line, quantity: '1234567890123456' }, false).quantity).toBe('po.quantityIntegerLimit');
     expect(poLineIssue({ ...line, quantity: '1.0001' }, false).quantity).toBe('po.quantityPrecision');
     // The limit includes what the PO already holds (left 1 + held 1): the message says so.
     expect(poLineIssue({ ...line, quantity: '2.001' }, false).quantity).toBe('po.quantityLimitHeld');
@@ -128,10 +132,12 @@ describe('PO3 purchase needs', () => {
     // B7: the supplier and currency scoping the list are shown read-only; an empty search names that scope.
     expect(within(dialog).getByText('Supplier 7').tagName).toBe('STRONG');
     expect(within(dialog).getByText('VND').tagName).toBe('STRONG');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'PR-6 PN-6' }));
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'zzz' } });
     expect(await within(dialog).findByText('Không có hàng hóa khớp từ khóa trong phạm vi NCC và tiền tệ của PO.')).toBeTruthy();
+    expect(within(dialog).getByText('Đã chọn 1 dòng (1 dòng ngoài kết quả tìm kiếm)')).toBeTruthy();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '' } });
-    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'PR-6 PN-6' }));
+    expect((await within(dialog).findByRole<HTMLInputElement>('checkbox', { name: 'PR-6 PN-6' })).checked).toBe(true);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm (1)' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(save);
@@ -141,5 +147,25 @@ describe('PO3 purchase needs', () => {
         { sourceLineId: 6, quantity: 6, unitPrice: '100', orderDescription: null },
       ],
     }) }]));
+  });
+
+  it('keeps picker failure separate from empty results, then retries with missing supplier name', async () => {
+    mockApi({ '/auth/me': me(['PO.CREATE']) });
+    const fetchMock = vi.mocked(fetch);
+    const respond = fetchMock.getMockImplementation()!;
+    let calls = 0;
+    fetchMock.mockImplementation((input, init) => String(input).endsWith('/purchase-needs')
+      ? Promise.resolve(++calls === 1 ? new Response('{}', { status: 503 }) : Response.json([]))
+      : respond(input, init));
+    renderAt('/purchase-orders/new', { pathname: '/purchase-orders/new', state: { supplierId: 7, supplierName: ' ', lines: [need(2, 7)] } }, <PurchaseOrdersPage initialId={0} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm hàng' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('(chưa có tên)')).toBeTruthy();
+    expect(await dialog.findByText('Không tải được dữ liệu. Thử lại sau.')).toBeTruthy();
+    expect(dialog.queryByText('Không có dòng hàng nào có thể thêm vào PO này.')).toBeNull();
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Thêm (0)' }).disabled).toBe(true);
+    fireEvent.click(dialog.getByRole('button', { name: 'Làm mới' }));
+    expect(await dialog.findByText('Không có dòng hàng nào có thể thêm vào PO này.')).toBeTruthy();
+    expect(dialog.queryByText('Không tải được dữ liệu. Thử lại sau.')).toBeNull();
   });
 });

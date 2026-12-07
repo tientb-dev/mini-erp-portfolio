@@ -236,6 +236,8 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
 
+**Phân bổ cột dòng PO.** Tên hàng và mô tả đặt hàng chia chiều rộng còn dư của ScrollTable sau các cột cố định. Độ rộng tối thiểu của bảng dành chỗ cho cả hai cột văn bản và giữ nguyên độ rộng cột số lượng, đơn giá, thành tiền. Từ breakpoint `sm`, nhóm checkbox, mã PR và mã hàng giữ vị trí bên trái. Ở viewport hẹp hơn, các cột này cuộn cùng bảng để giữ vùng đọc giữa hai mép.
+
 Đặt thông báo lỗi ở vùng cố định cạnh toolbar khi còn đủ chỗ. Giữa toolbar và grid header dùng khoảng cách 8px. Với bảng rộng, ưu tiên dữ liệu cần xử lý ở vùng nhìn đầu tiên. Khai báo chiều rộng cột sticky để ScrollTable chừa đủ khoảng khi cuộn tới ô cần focus. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
 
 **COMMON-DOC-TOTAL-001.** Một hàng dưới grid, bên trái là số dòng, bên phải là tổng trước thuế, tổng thuế và tổng thanh toán. Mã tiền tệ theo sau tổng thanh toán. Preview dùng số nguyên theo đơn vị tiền nhỏ nhất, làm tròn mỗi dòng theo DEC-19-07. Chứng từ đã lưu dùng số tiền do backend trả.

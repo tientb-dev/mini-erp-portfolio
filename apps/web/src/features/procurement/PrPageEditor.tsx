@@ -307,11 +307,13 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
       templateConflict, onTemplateResolved: () => { setTemplateConflict(false); setInvalid(''); },
       approver: { role: approverCheck.data?.role, control: <PersonPickerField fieldId="pr-approver" label={t('gr.approver')}
         path={candidatePath} pageType="approvers" id={approver} name={approverName ?? approverCheck.data?.fullName} disabled={!canPick}
-        warning={rejectedSlots?.includes('APPROVAL') || (approverCheck.isSuccess && !approverCheck.isFetching && approverCheck.data === null) || (invalid === 'approvers' && !approver) ? t('pr.staleCandidate') : undefined}
+        helperText={t('common.requiredToSubmit')} error={invalid === 'approvers' && !approver ? t('pr.approverRequired') : undefined}
+        warning={rejectedSlots?.includes('APPROVAL') || (approverCheck.isSuccess && !approverCheck.isFetching && approverCheck.data === null) ? t('pr.staleCandidate') : undefined}
         onChange={(id, name) => change(() => { setApprover(id); setApproverName(name); if (rejectedSlots) save.reset(); })} /> },
       receiver: { role: receiverCheck.data?.role, control: <PersonPickerField fieldId="pr-receiver" label={t('pr.receiver')}
         path={candidatePath} pageType="receivers" id={receiver} name={receiverName ?? receiverCheck.data?.fullName} disabled={!canPick}
-        warning={rejectedSlots?.includes('RECEIPT') || (receiverCheck.isSuccess && !receiverCheck.isFetching && receiverCheck.data === null) || (invalid === 'approvers' && !receiver) ? t('pr.staleCandidate') : undefined}
+        helperText={t('common.requiredToSubmit')} error={invalid === 'approvers' && !receiver ? t('pr.receiverRequired') : undefined}
+        warning={rejectedSlots?.includes('RECEIPT') || (receiverCheck.isSuccess && !receiverCheck.isFetching && receiverCheck.data === null) ? t('pr.staleCandidate') : undefined}
         onChange={(id, name) => change(() => { setReceiver(id); setReceiverName(name); if (rejectedSlots) save.reset(); })} /> },
       onBack: () => { if (busy) return; dirty ? setDiscard(true) : onBack(); },
       grid: <><PrLineTable lines={lines} scale={scale} currency={currencyCode}

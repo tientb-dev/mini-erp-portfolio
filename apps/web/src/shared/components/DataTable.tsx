@@ -55,8 +55,10 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   // While loading, pagination keeps describing the rows on screen; it moves to the new page together with its data.
   const shownModel = useRef(props.paginationModel);
   if (!loading) shownModel.current = props.paginationModel;
+  // An auto-sized grid can shrink before MUI updates the measured overlay height after the last row disappears.
+  const messageHeight = height ? '100%' : 'min(100%, var(--DataGrid-overlayHeight, calc(var(--height) * 2)))';
   const message = (
-    <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 2, textAlign: 'center' }}>
+    <Stack sx={{ height: messageHeight, alignItems: 'center', justifyContent: 'center', px: 2, py: 1, textAlign: 'center' }}>
       <Typography variant="body2" color={failed ? 'error' : 'text.secondary'}>{failed ? t('common.loadFailed') : emptyHint ?? t('common.empty')}</Typography>
     </Stack>
   );

@@ -120,6 +120,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const currency = String(detail?.currencyCode ?? initial?.lines[0].currencyCode);
   const scale = Number(detail?.currencyDecimalPlaces ?? initial?.lines[0].decimalPlaces ?? 0);
   const supplierId = Number(detail?.supplierId ?? initial?.supplierId);
+  const supplierName = String(detail?.supplierName ?? initial?.supplierName ?? '').trim() || t('po.supplierNameUnavailable');
   const currencies = useQuery({ queryKey: ['po-currency', currencyId],
     queryFn: () => api<Choice[]>(catalogSelectionPath('/currencies', currencyId)) });
   const catalogRate = trimDecimal(currencies.data?.find(item => item.id === currencyId)?.exchangeRate ?? '');
@@ -180,8 +181,8 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     : submit && !header.paymentTermId ? 'paymentTermId'
     : submit && !header.deliveryLocationId ? 'deliveryLocationId' : '';
   const issue = attempt ? generalIssue(attempt === 'submit') : '';
-  // FE-VALIDATION-001: before any action only the quantity is checked, as typed when the value is surely wrong (over the
-  // known limit, too many decimals) and on leaving the cell when it may be unfinished (empty, 0); the rest waits for Lưu/Gửi duyệt.
+  // FE-VALIDATION-001: before any action only quantity is checked. A definite format or limit error is immediate;
+  // an empty, zero or unfinished value is checked on blur.
   const issues = new Map(lines.map(line => {
     const full = poLineIssue(line, attempt === 'submit');
     if (attempt) return [line.key, full];
@@ -223,7 +224,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   function select(key: 'paymentTermId' | 'deliveryLocationId', label: string, choices: Choice[] = [], savedName?: unknown) {
     const value = header[key];
     return <TextField select fullWidth size="small" id={`po-${key}`} label={t(label)} value={value}
-      error={issue === key} helperText={t('po.requiredToSubmit')} onChange={e => set(key, e.target.value)}>
+      error={issue === key} helperText={t('common.requiredToSubmit')} onChange={e => set(key, e.target.value)}>
       <MenuItem value="">—</MenuItem>
       {value && !choices.some(choice => String(choice.id) === value) && <MenuItem value={value}>{String(savedName ?? '')}</MenuItem>}
       {choices.map(choice => <MenuItem key={choice.id} value={String(choice.id)}>{choice.name}</MenuItem>)}
@@ -234,7 +235,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   return <>
     {children({
       general: <PoGeneralLayout fields={{
-        supplier: <ReadOnlyField label={t('po.supplier')} value={String(detail?.supplierName ?? initial?.supplierName)} />,
+        supplier: <ReadOnlyField label={t('po.supplier')} value={supplierName} />,
         owner: detail ? <ReadOnlyField label={t('scope.owner')} value={detail.ownerOrgUnitName ?? ''} />
           : <OwnerOrgUnitField units={units} value={ownerId} onChange={value => { setOwner(value); setApprover({ id: '', name: '' }); }} />,
         buyer: <ReadOnlyField label={t('po.buyer')} value={detail?.createdByName ?? me?.fullName ?? ''} />,
@@ -244,7 +245,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           textValue={dateText.orderDate} onTextChange={orderDate => setDateText(current => ({ ...current, orderDate }))}
           value={header.orderDate} onChange={value => set('orderDate', value)} />,
         deliveryDate: <DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
-          helperText={t(issue === 'expectedDeliveryDate' && !dateValidity.expectedDeliveryDate ? 'common.invalidDate' : 'po.requiredToSubmit')}
+          helperText={t(issue === 'expectedDeliveryDate' && !dateValidity.expectedDeliveryDate ? 'common.invalidDate' : 'common.requiredToSubmit')}
           error={issue === 'expectedDeliveryDate'} textValue={dateText.expectedDeliveryDate}
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
@@ -274,7 +275,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
       approver: { control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}
-        pageType="approvers" id={approver.id} name={approver.name} helperText={t('po.requiredToSubmit')}
+        pageType="approvers" id={approver.id} name={approver.name} helperText={t('common.requiredToSubmit')}
         error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined}
         onChange={(id, name) => setApprover({ id, name })} /> },
       receiver: { control: null },
@@ -286,7 +287,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
       allowNavigation={() => allowNavigation.current} />}
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; onBack(); }} />}
     {adding && <AddPoItemsDialog supplierId={supplierId} currencyId={currencyId} poId={detail?.id}
-      supplierName={String(detail?.supplierName ?? initial?.supplierName ?? '')} currencyCode={currency}
+      supplierName={supplierName} currencyCode={currency}
       excluded={lines.flatMap(line => line.sourceLineId == null ? [] : [line.sourceLineId])}
       onClose={() => setAdding(false)} onConfirm={rows => { setAdding(false); setLines([...lines, ...rows.map(poLineFromNeed)]); }} />}
     {confirm && <FormDialog title={t('doc.submit')} description={detail?.documentNumber}

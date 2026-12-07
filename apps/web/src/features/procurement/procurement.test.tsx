@@ -73,6 +73,32 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   }]));
 });
 
+it.each(['DRAFT', 'REJECTED'])('only requires PR workflow candidates on submit (%s)', async approvalStatus => {
+  const pr = {
+    id: 5, documentNumber: 'PR-2026-000005', approvalStatus, canEdit: true, actionPermissions: ['PR.CREATE'],
+    version: 2, approvalRound: 1, createdBy: 1, salesContractId: 9, salesContractNumber: 'SC-5',
+    category: 'MATERIAL', name: 'PR fixture', children: [], history: [],
+    lines: [{ id: 8, productId: 4, partNumber: 'PN-5', productName: 'Switch', uom: 'PCS', quantity: '2',
+      brandId: 1, supplierId: 2, unitOfMeasureId: 1, taxRateId: 1, unitPrice: '8' }],
+  };
+  const posts = mockApi({ '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
+    '/purchase-requisitions/5/candidates': { approvers: [], receivers: [] } });
+  wrap(<PurchaseRequisitionsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  expect(screen.getAllByText('Bắt buộc khi gửi duyệt.')).toHaveLength(2);
+  expect(screen.getByRole('combobox', { name: 'Người duyệt' }).getAttribute('aria-invalid')).toBe('false');
+  fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+  expect(await screen.findByText('Chọn người phê duyệt.')).toBeTruthy();
+  expect(screen.getByText('Chọn người tiếp nhận.')).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.id).toBe('pr-approver'));
+  expect(posts).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(posts[0]?.url).toBe('/purchase-requisitions/5'));
+  expect(posts[0].body).not.toHaveProperty('approverId');
+  expect(posts[0].body).not.toHaveProperty('receiverId');
+});
+
 it('keeps deletion local, allows cancellation, and blocks save and submit after deleting the last row', async () => {
   const pr = {
     id: 5, documentNumber: 'PR-2026-000005', approvalStatus: 'DRAFT', canEdit: true, actionPermissions: ['PR.CREATE'], version: 2, approvalRound: 0,
@@ -309,6 +335,18 @@ describe('Document editing (IM18)', () => {
     wrap(<PurchaseOrdersPage initialId={40} />);
     const qty = await screen.findByLabelText('SL đặt');
     await waitFor(() => expect((qty as HTMLInputElement).value).toBe('2'));
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    qty.focus();
+    for (const value of ['abc', '1234567890123456', '1,0001']) {
+      fireEvent.change(qty, { target: { value } });
+      expect(qty.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(qty);
+    }
+    fireEvent.change(qty, { target: { value: '1,' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.blur(qty);
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(qty, { target: { value: '1,5' } });
     expect(qty.getAttribute('aria-invalid')).toBe('false');
     // Neutral limit hint (B3.1) and submit-only requirement (B4) are shown before any action, without errors.
     fireEvent.mouseOver(qty);

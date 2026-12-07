@@ -68,9 +68,9 @@ export function PoList() {
   const columns: GridColDef<DocRow>[] = [
     { ...text('documentNumber', 'po.number', 154), renderCell: p =>
       <GridText value={p.value} to={`/purchase-orders/${p.id}${params.size ? '?' + params : ''}`} tabIndex={p.tabIndex} /> },
-    { ...text('supplierName', 'po.supplier', 165), flex: 2 },
-    text('supplierContractNumber', 'po.supplierContractNumber', 120),
-    { ...text('createdByName', 'po.buyer', 140), flex: 1 },
+    { ...text('supplierName', 'po.supplier', 165), flex: 3 },
+    { ...text('supplierContractNumber', 'po.supplierContractNumber', 120), flex: 1 },
+    text('createdByName', 'po.buyer', 170),
     date('orderDate', 'po.orderDate'),
     date('expectedDeliveryDate', 'needs.expectedDate'),
     { ...text('total', 'prPhase.total', 140), align: 'right', headerAlign: 'right', renderCell: p =>
@@ -78,7 +78,7 @@ export function PoList() {
     text('currencyCode', 'needs.currency', 88),
     { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
     { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    { ...text('handlerName', 'prPhase.handler', 148), flex: 1 },
+    text('handlerName', 'prPhase.handler', 180),
   ];
   const nameFilter = (key: 'supplierId' | 'buyerId', names: FilterOption[] = [], label: string) => {
     const value = names.find(option => String(option.id) === get(key)) ?? null;

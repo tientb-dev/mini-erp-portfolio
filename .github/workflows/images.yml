@@ -1,0 +1,45 @@
+name: Images
+
+# PROD2: manual build of the production images for one commit that already passed CI; tagged with the commit SHA.
+# Deployment stays manual on the server (docs/runbooks/prod2-production-deployment.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a passing CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?check_name=test-build" \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          if [ "$conclusion" = "0" ]; then echo "::error::CI (test-build) has not passed for ${{ github.sha }}"; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image names
+        id: names
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/api.Dockerfile
+          push: true
+          tags: ${{ steps.names.outputs.prefix }}/mini-erp-api:${{ github.sha }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/web.Dockerfile
+          push: true
+          tags: ${{ steps.names.outputs.prefix }}/mini-erp-web:${{ github.sha }}

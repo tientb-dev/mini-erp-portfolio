@@ -55,8 +55,12 @@ async function upsertUser(m: EntityManager, employeeCode: string, username: stri
   await m.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT $1, id FROM warehouses WHERE code = 'HCM'`, [created.id]);
 }
 
-/** Seeds the minimum local setup. Fixture users are available only on the dedicated test database. */
-export async function seed(ds: DataSource = dataSource, fixtureUsers = false): Promise<void> {
+/**
+ * Seeds the minimum local setup. Fixture users are available only on the dedicated test database.
+ * `production` (PROD2) skips the PCS unit and HCM warehouse: the owner creates real Master Data through the UI.
+ */
+export async function seed(ds: DataSource = dataSource, fixtureUsers = false, production = false): Promise<void> {
+  if (fixtureUsers && production) throw new Error('Fixture users are not allowed in production');
   await ds.transaction(async m => {
     if (fixtureUsers) {
       const [{ database }] = await m.query('SELECT current_database() AS database');
@@ -68,8 +72,10 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false): P
       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) ON CONFLICT (code) DO NOTHING`,
     [groups.map(([code]) => code), groups.map(([, group]) => group.documentType), groups.map(([, group]) => group.processPermission),
       groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name)]);
-    await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
-    await m.query(`INSERT INTO warehouses (code, name) VALUES ('HCM', 'Kho HCM') ON CONFLICT (code) DO NOTHING`);
+    if (!production) {
+      await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
+      await m.query(`INSERT INTO warehouses (code, name) VALUES ('HCM', 'Kho HCM') ON CONFLICT (code) DO NOTHING`);
+    }
     await upsertUser(m, process.env.SEED_ADMIN_EMPLOYEE_CODE || 'ADMIN', env('SEED_ADMIN_USERNAME'), env('SEED_ADMIN_PASSWORD'), 'Administrator');
     for (const [code, role] of Object.entries(ROLES)) {
       const [created] = await m.query('INSERT INTO roles (code, name) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id', [code, role.name]);
@@ -90,12 +96,12 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false): P
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length === 1 && args[0] !== '--fixture-users')) {
-    throw new Error('Usage: seed.ts [--fixture-users]');
+  if (args.length > 1 || (args.length === 1 && !['--fixture-users', '--production'].includes(args[0]))) {
+    throw new Error('Usage: seed [--fixture-users | --production]');
   }
   dataSource
     .initialize()
-    .then(() => seed(dataSource, args[0] === '--fixture-users'))
+    .then(() => seed(dataSource, args[0] === '--fixture-users', args[0] === '--production'))
     .then(() => console.log('Seed completed'))
     .finally(() => dataSource.destroy());
 }

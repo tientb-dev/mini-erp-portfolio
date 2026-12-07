@@ -281,6 +281,8 @@ Common Role/User Picker dùng cùng FormDialog, Search Input, DataTable và lự
 
 **Common Picker Field và Conflict Alert.** Picker đơn dùng radio, nút tìm và xóa có nhãn truy cập trong input; trường chỉ đọc ẩn thao tác. Conflict Alert thay lỗi chung cùng nguyên nhân, giữ bản nhập và hiển thị nút tải lại trên một dòng. Khi thiếu chiều ngang, nút chuyển xuống dưới và căn phải. Dialog có bảng phân trang có thể cố định chiều cao trong giới hạn viewport để nội dung cuộn giữa header và footer.
 
+Picker cần cuộn bên trong DataTable có thể bật `FormDialog constrainContent`. Để phần mô tả, alert và thanh lọc lấy chiều cao tự nhiên; vùng bảng co lại trong phần không gian còn lại. Giữ header bảng, phân trang và nút hành động trong vùng nhìn.
+
 ## COMMON-ACTIVITY-001 — Lịch sử đối tượng quản trị
 
 `ActivityHistoryTable` (shared) cho Vai trò và các đối tượng quản trị sau (Người dùng OA2, Cấu hình quy trình OA4): cột Thời gian, Người thực hiện, Hành động, Nội dung thay đổi; mới nhất trước; đọc metadata theo quy ước `before`/`after` (giá trị trước → sau), mảng mục được thêm/gỡ, `copiedFrom`; giá trị dạng đối tượng hiện mã (tên); mục lồng (membership) qua `formatItem`. Không hiển thị JSON thô. Chứng từ có vòng duyệt tiếp tục dùng `DocumentHistoryTable`.

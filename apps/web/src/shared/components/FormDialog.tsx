@@ -22,6 +22,8 @@ export function FormDialog(props: {
   /** Paper width in px for a compact form; still capped by the viewport on small screens. */ width?: number;
   /** Optional stable height with scrolling limited to DialogContent. */
   height?: string;
+  /** Allow the content child to shrink and manage its own scrolling under the description and error. */
+  constrainContent?: boolean;
 }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
@@ -51,8 +53,9 @@ export function FormDialog(props: {
     <>
       <Dialog open onClose={requestClose} aria-labelledby={titleId} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', ...{ noValidate: true }, onSubmit: submit, sx: { ...(props.width && { maxWidth: props.width }), ...(props.height && { height: props.height }) } } }}>
         <DialogHeading id={titleId} onClose={requestClose} disabled={props.pending}>{props.title}</DialogHeading>
-        <DialogContent data-compact={props.compact ? '' : undefined}>
-          <Stack spacing={2}>
+        <DialogContent data-compact={props.compact ? '' : undefined}
+          sx={props.constrainContent ? { display: 'flex', flexDirection: 'column' } : undefined}>
+          <Stack spacing={2} sx={props.constrainContent ? { minHeight: 0, '& > :not(:last-child)': { flexShrink: 0 } } : undefined}>
             {props.description && <Typography variant="body2" color="text.secondary">{props.description}</Typography>}
             <ErrorAlert error={props.error} />
             {props.children}

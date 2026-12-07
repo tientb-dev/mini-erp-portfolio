@@ -42,19 +42,19 @@ export function AddPoItemsDialog({ supplierId, supplierName, currencyId, currenc
   });
   // B7: the PO's supplier and currency scope the list; shown read-only under the title (they are changed on the PO, not here).
   const context = <Trans i18nKey="po.addItemsScope" values={{ supplier: supplierName, currency: currencyCode }}
-    components={{ b: <Box component="strong" sx={{ color: 'text.primary', fontWeight: 600 }} /> }} />;
+    components={{ b: <Box component="strong" sx={{ color: 'text.primary', fontWeight: 600, overflowWrap: 'anywhere' }} /> }} />;
   return <FormDialog title={t('needs.addItems')} description={context} width={1600} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
-    canSubmit={needs.isSuccess && selected.length > 0 && !loading} pending={false} error={needs.error}
+    constrainContent canSubmit={needs.isSuccess && selected.length > 0 && !loading} pending={false} error={needs.error}
     footerAside={needs.isError ? undefined : hiddenSelection > 0
       ? t('po.addItemsSelectedOutsideSearch', { count: selected.length, hidden: hiddenSelection })
       : t('needs.selected', { count: selected.length })}
     onClose={onClose} onSubmit={() => onConfirm(selected)}>
-    <Stack spacing={1}>
+    <Stack spacing={1} sx={{ minHeight: 0, '& > :first-child': { flexShrink: 0 } }}>
       <FilterToolbar refreshing={loading} onRefresh={() => { setSearch(''); setPage(model => ({ ...model, page: 0 })); void needs.refetch(); }}>
         <SearchInput label={t('master.search')} placeholder={t('needs.searchPlaceholder')} value={search}
           onChange={value => { setSearch(value); setPage(model => ({ ...model, page: 0 })); }} sx={{ flex: '1 1 240px' }} />
       </FilterToolbar>
-      <DataTable rows={rows} loading={loading} error={needs.error} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
+      <DataTable rows={rows} loading={loading} error={needs.error} maxHeight="100%" paginationModel={page} onPaginationModelChange={setPage}
         emptyHint={t(keyword && eligible.length ? 'po.addItemsNoMatch' : 'po.addItemsNone')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
         columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, loading),
           ...columns]} />

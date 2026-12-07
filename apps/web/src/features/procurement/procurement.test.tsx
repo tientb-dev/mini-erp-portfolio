@@ -73,28 +73,36 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   }]));
 });
 
-it.each(['DRAFT', 'REJECTED'])('only requires PR workflow candidates on submit (%s)', async approvalStatus => {
+it.each([
+  ['DRAFT', false], ['DRAFT', true], ['REJECTED', false], ['REJECTED', true],
+] as const)('only requires PR workflow candidates on submit (%s, approver selected: %s)', async (approvalStatus, hasApprover) => {
+  const candidate = { id: 2, username: 'candidate', fullName: 'Candidate', role: 'Configured workflow role' };
   const pr = {
     id: 5, documentNumber: 'PR-2026-000005', approvalStatus, canEdit: true, actionPermissions: ['PR.CREATE'],
     version: 2, approvalRound: 1, createdBy: 1, salesContractId: 9, salesContractNumber: 'SC-5',
     category: 'MATERIAL', name: 'PR fixture', children: [], history: [],
+    ...(hasApprover ? { draftApproverId: candidate.id } : {}),
     lines: [{ id: 8, productId: 4, partNumber: 'PN-5', productName: 'Switch', uom: 'PCS', quantity: '2',
       brandId: 1, supplierId: 2, unitOfMeasureId: 1, taxRateId: 1, unitPrice: '8' }],
   };
   const posts = mockApi({ '/auth/me': me(['PR.CREATE']), '/purchase-requisitions/5': pr,
-    '/purchase-requisitions/5/candidates': { approvers: [], receivers: [] } });
+    '/purchase-requisitions/5/candidates': { approvers: hasApprover ? [candidate] : [], receivers: [] } });
   wrap(<PurchaseRequisitionsPage initialId={5} />);
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
   expect(screen.getAllByText('Bắt buộc khi gửi duyệt.')).toHaveLength(2);
   expect(screen.getByRole('combobox', { name: 'Người duyệt' }).getAttribute('aria-invalid')).toBe('false');
+  if (hasApprover) await waitFor(() => expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Người duyệt' }).value).toBe(candidate.fullName));
   fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
-  expect(await screen.findByText('Chọn người phê duyệt.')).toBeTruthy();
-  expect(screen.getByText('Chọn người tiếp nhận.')).toBeTruthy();
-  await waitFor(() => expect(document.activeElement?.id).toBe('pr-approver'));
+  expect(await screen.findByText('Chọn người tiếp nhận.')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: /Người phê duyệt/, selected: true })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Người duyệt' }).getAttribute('aria-invalid')).toBe(String(!hasApprover));
+  expect(Boolean(screen.queryByText('Chọn người phê duyệt.'))).toBe(!hasApprover);
+  await waitFor(() => expect(document.activeElement?.id).toBe(hasApprover ? 'pr-receiver' : 'pr-approver'));
   expect(posts).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
   await waitFor(() => expect(posts[0]?.url).toBe('/purchase-requisitions/5'));
+  expect(posts).toHaveLength(1);
   expect(posts[0].body).not.toHaveProperty('approverId');
   expect(posts[0].body).not.toHaveProperty('receiverId');
 });

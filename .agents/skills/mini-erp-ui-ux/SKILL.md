@@ -7,13 +7,14 @@ description: Tư duy thiết kế, chất lượng thị giác và tự review U
 
 Skill này dạy **cách nghĩ và cách tự kiểm**, không thay thế quy chuẩn. Quy chuẩn cụ thể (component, layout, mã COMMON-*) nằm ở [FRONTEND.md](../../../docs/architecture/FRONTEND.md), không chép lại ở đây. Nghiệp vụ: [Business Flows](../../../docs/02-BUSINESS-FLOWS.md), [Business Rules](../../../docs/03-BUSINESS-RULES.md), [Permissions](../../../docs/04-PERMISSIONS.md).
 
-**Đọc FRONTEND.md theo tác vụ.** Bảng dưới là điểm bắt đầu, không phải giới hạn: tác vụ chạm nhiều nhóm thì đọc đủ mọi nhóm liên quan và các mã mà mục đó dẫn tới. Tìm theo mã (một số mã là đoạn in đậm nằm trong mục khác, ghi trong ngoặc). Mục mang tên module (*Chuẩn UAT cho Đề nghị mua hàng*, *HĐ bán · …*, *Căn lề PR*, tab Hồ sơ PR) là quyết định áp dụng riêng: chỉ đọc khi làm trên module đó hoặc cần đối chiếu pattern đã nghiệm thu.
+**Đọc FRONTEND.md theo tác vụ.** Bảng dưới là điểm bắt đầu, không phải giới hạn: tác vụ chạm nhiều nhóm thì đọc đủ các nhóm đó và các mã chúng dẫn tới. Tìm theo mã hoặc tên đoạn; mục chứa đoạn ghi trong ngoặc. Mã COMMON-*, UI-*, FE-* và đoạn được bảng trỏ tới là **quy chuẩn chung, kể cả khi nằm trong mục mang tên module**. Đoạn còn lại trong mục mang tên module (*HĐ bán · …*, *Căn lề PR*, tab Hồ sơ PR…) là quyết định riêng: đọc khi làm module đó hoặc cần đối chiếu pattern đã nghiệm thu.
 
 | Tác vụ | Mục / mã cần đọc |
 |---|---|
 | Mọi tác vụ UI | §6 Shared UI, §7 Quy ước Button/Link (gồm COMMON-DOC-FOOTER-001), §10 Design system, COMMON-BUTTON-001 (gồm *Header grid, trường View và dialog*, COMMON-READONLY-001), COMMON-UI-CHECKLIST-001, UI-EVIDENCE-001 |
 | Danh sách | §11 (phần danh sách và Thanh bộ lọc), COMMON-LIST-001, COMMON-LIST-002, *Common Search Input* (trong *Danh sách và grid chứng từ PR*), COMMON-LIST-TOOLBAR-001, COMMON-DOC-GRID-001 |
-| Chi tiết chứng từ / document workspace | §11, COMMON-DETAIL-PAGE-001, COMMON-DOC-PAGE-001, COMMON-DOC-FORM-001, COMMON-DOC-TABS-001, COMMON-WORKFLOW-CARD-001, COMMON-DOC-NAV-001 (trong *Chuẩn UAT cho Đề nghị mua hàng*), FE-VALIDATION-001, COMMON-FILE-CELL-001 khi có hồ sơ/file |
+| Chi tiết chứng từ / document workspace | §11, COMMON-DETAIL-PAGE-001, FE-VALIDATION-001; COMMON-DOC-PAGE-001, COMMON-DOC-FORM-001, COMMON-DOC-TABS-001, COMMON-WORKFLOW-CARD-001, *Common Status Badge*, COMMON-DOC-NAV-001 (trong *Chuẩn UAT cho Đề nghị mua hàng*); khi có hồ sơ/file: COMMON-FILE-CELL-001, *Quản trị Common Dossier* |
+| Thêm feature hoặc file mới | §1–§5, §8 Test |
 | Grid nhập liệu | COMMON-DOC-GRID-001, COMMON-EDITABLE-GRID-001/002, *Chỉnh sửa trực tiếp*, COMMON-DOC-TOTAL-001, *Nhập ngày và số*, *Validation trên grid* (trong *Danh sách và grid chứng từ PR*), FE-VALIDATION-001 |
 | Picker / dialog | COMMON-PICKER-001 (gồm Role/User Picker, *Common Picker Field*), COMMON-CONFIRM-001, UI-15 (Action Result, trong *Chuẩn UAT…*), *ProductPicker single* |
 | Danh mục | COMMON-MASTER-DATA-001, COMMON-MASTER-DATA-STATUS-001 |
@@ -95,11 +96,9 @@ Theo UI-EVIDENCE-001 trong FRONTEND.md. Vòng lặp: **chạy → nhìn → ghi 
 
 **Screenshot trước hết là đầu vào để phản biện chất lượng giao diện, đồng thời là bằng chứng kiểm chứng sau khi hoàn thành. Việc chụp screenshot không đồng nghĩa với việc đã hoàn thành visual review.**
 
-**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** trước khi review, xác định rủi ro cần kiểm của tác vụ, rồi chọn viewport, dữ liệu và trạng thái làm lộ rủi ro đó (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn, mép phải khi bảng hẹp hơn khung; sửa Common bảng → header, dòng xen kẽ, hover, selected, rỗng, lỗi).
+**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** trước khi review, xác định rủi ro cần kiểm, rồi chọn viewport, dữ liệu và trạng thái làm lộ rủi ro đó (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn, mép phải khi bảng hẹp hơn khung; sửa Common bảng → header, dòng xen kẽ, hover, selected, rỗng, lỗi). Viewport theo UI-EVIDENCE-001: **1366×768**; responsive layout, grid hoặc document workspace thêm **2560×1440**; tablet/điện thoại (768×1024, 390×844) khi chạm layout đáp ứng hoặc màn dùng trên thiết bị đó.
 
-**Viewport:** desktop **1366×768** là mặc định. Thay đổi responsive layout, grid hoặc document workspace kiểm **1366×768 và 2560×1440**. Tablet/điện thoại (768×1024, 390×844) khi thay đổi chạm layout đáp ứng hoặc màn được dùng trên thiết bị đó.
-
-**Ghi nhận:** với từng rủi ro đã xác định, ghi điều thực sự quan sát được: lỗi kèm vị trí và căn cứ (quy chuẩn hoặc nguyên tắc bị vi phạm), hoặc không phát hiện lỗi. Có thể gộp theo nhóm rủi ro khi nhiều screenshot cùng kiểm một nội dung. Không có số lượng nhận xét hay lỗi tối thiểu. Tách lỗi có căn cứ với đề xuất mang tính sở thích (chuyển BA). Sửa lỗi rồi kiểm lại trong điều kiện tương ứng. Ghi rõ đã kiểm và chưa kiểm gì.
+**Ghi nhận** theo UI-EVIDENCE-001 (lỗi có căn cứ hoặc không phát hiện lỗi, không có số lượng tối thiểu; được gộp theo nhóm rủi ro khi nhiều screenshot cùng kiểm một nội dung). Tách lỗi có căn cứ với đề xuất mang tính sở thích (chuyển BA). Sửa rồi kiểm lại trong điều kiện tương ứng; ghi rõ đã kiểm và chưa kiểm gì.
 
 **Review độc lập** (phiên hoặc subagent khác, ở cấp nhóm thay đổi có ý nghĩa, không sau từng chỉnh sửa nhỏ) bắt buộc khi: sửa Common Component hoặc Design System có ảnh hưởng màn đã nghiệm thu; hoặc triển khai màn chứng từ mới hoàn toàn. Chỉ giao ngữ cảnh đủ cho nhiệm vụ, không mặc định đọc toàn repository:
 - *Visual Review:* screenshot, Skill này, mục quy chuẩn Design System liên quan.

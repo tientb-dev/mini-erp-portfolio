@@ -31,3 +31,36 @@ Common bị ảnh hưởng: `theme.ts`, `DataTable`, `ScrollTable`, `DocumentNum
 2. PR cũng có Người duyệt/Người tiếp nhận chỉ bắt buộc khi Gửi duyệt; có thể áp cùng helper B4.
 3. Lịch sử có dữ liệu sát tiêu đề "Hàng hóa" bên dưới (khoảng cách nhỏ hơn trạng thái trống).
 4. Danh sách PR: nút Làm mới bị đẩy về cuối hàng thứ hai ở 1366 (đã tồn tại trước Phase B).
+
+## Phase C.1 — Sửa theo review và bàn giao kiểm chứng độc lập
+
+Ngày 07/12/2026, nhánh `feat/post-po-ui-ux-refinement`, baseline `732eaf6`, HEAD Phase B `55c0140`. Mã Phase C.1 ở commit `026808d`. Commit cập nhật hồ sơ này lưu evidence của Phase C và C.1. Mười ảnh Phase C được giữ nguyên. Kết quả dưới đây là self-review và smoke tích hợp của Implementation Agent.
+
+| Mục | Kết quả và cách kiểm lại | Ảnh C.1 |
+| --- | --- | --- |
+| C-01 | **PASS.** `ScrollTable` đặt lại cả màu nền hàng khi selected-hover để thắng rule MUI. Ở PO nháp, chọn và hover lần lượt hàng lẻ/chẵn, so màu thân hàng với ô sticky trái/phải. Các trạng thái normal, striped, hover, selected và selected-hover cho đúng token. Kiểm thêm grid HĐ và PR ở chế độ chỉnh sửa bằng phản hồi GET giả lập trạng thái nháp. | `04`, `18-*` |
+| C-02 | **PASS.** `poLineIssue` tách sai định dạng, quá 15 chữ số phần nguyên, quá ba chữ số thập phân, quá hạn mức và giá trị nhập dở. Trong ô SL đặt, thử `abc`, `1234567890123456`, `1,0001`, `4`, `3`, chuỗi rỗng và `1,` tại locale vi. Lỗi chắc chắn hiện khi focus còn ở ô. Blur kiểm lại giá trị nhập dở, nhập hợp lệ xóa lỗi. Không gọi API theo từng phím gõ. | `05` |
+| C-03 | **PASS.** Chặn thêm hàng lúc tải hoặc lỗi. Dùng lỗi của DataTable và chỉ thông báo không có dòng có thể thêm sau khi tải thành công. Giả lập 503 lần đầu, xác nhận thông báo hết dòng vắng mặt, sau đó Làm mới để tải lại. Kiểm cả lỗi khi đã có lựa chọn. | `11–12` |
+| C-04 | **PASS.** Tên NCC được trim và dùng placeholder vi/en khi thiếu. Hợp đồng dữ liệu hiện hành chỉ cung cấp ID và tên, không có mã NCC đáng tin cậy tại editor. Không thêm API chỉ để lấy mã cho trường hợp này. | `19` |
+| BA-01 | **PASS.** `PoList` ưu tiên tên và số HĐ NCC, hạn chế độ rộng hai cột tên người. Ở 2560, mặc định đo được 701/234 px, hai cột tên người 170/180 px. Kéo, reload, Khôi phục độ rộng và đo lại. HĐ và PR giữ phân bổ cho tên dài. Kiểm lọc cả ba danh sách và sort PR. | `01-*` |
+| BA-02 | **PASS.** `PoLineGrid` cho tên hàng/mô tả chia phần dư, giữ độ rộng cột số và hit area. Mã hàng sticky cùng mã PR từ breakpoint sm. Ở 2560, bảng/khung đều 2.238 px trên fixture. Ở 1366, bảng 2.234 px trong khung 1.044 px, hai mã vẫn đọc được khi cuộn hết phải. Kiểm thêm 768 px và bỏ sticky trái ở 390 px để hai mép không đè nhau. | `02–03` |
+| BA-03 | **PASS, giữ source Tabs.** Sau chuyển tab bằng click, tự chuyển vì validation, thêm dấu lỗi vào label và resize, Chromium xác nhận indicator khớp vị trí/chiều rộng của tab active, `aria-selected`, `aria-controls` và panel trỏ đúng. Chụp sau khi indicator ổn định. | `06–10` |
+| BA-04 | **PASS.** Layout PR/PO thêm 8 px phân khu dưới lịch sử có dữ liệu. Lịch sử rỗng giữ bố cục cũ. HĐ được kiểm riêng vì dùng `ScHistory` và tab hàng hóa khác. | `07–10` |
+| BA-05 | **PASS.** Trước sửa, khi lọc từ có hàng sang rỗng, phần chữ có thể rơi dưới pagination trong frame MUI giữ chiều cao vùng dữ liệu cũ. Common DataTable giới hạn căn giữa của thông báo ở vùng rỗng khi bảng tự co. Đo bounding box ngay sau khi lọc và sau khi ổn định. Kiểm rỗng, lỗi, loading, ít dòng và 36 dòng mô phỏng, gồm sang trang 2 ở 1366 và 2560. Danh sách nhiều dòng vẫn có thể cần cuộn nội dung dialog để tới pagination. | `11–15`, `20` |
+| BA-06 | **PASS.** Chọn một dòng, tìm từ khóa không khớp, xác nhận footer đếm dòng ngoài kết quả, xóa từ khóa và thấy checkbox còn chọn. Bấm Thêm để đối chiếu đúng dòng. Làm mới giữ lựa chọn còn đủ điều kiện; kết quả tải mới loại dòng đã mất điều kiện khỏi số đếm và tập xác nhận. Lỗi tải khóa nút Thêm. | `13` |
+| BA-07 | **PASS.** `PrPageEditor` hiển thị helper cho Người duyệt và Người tiếp nhận, dùng lỗi theo trường khi gửi/gửi lại mà chưa chọn. Lưu nháp giữ hành vi cũ. Cảnh báo eligibility tiếp tục dùng tín hiệu API. Test Web bao phủ cả Nháp và Bị từ chối. | `16–17` |
+
+### Kiểm chứng và fixture
+
+- **Web regression PASS** với 31/31 file, 243/243 test. `pnpm build` đạt cho API và Web, gồm typecheck. Vite vẫn cảnh báo chunk trên 500 kB. `git diff --check` đạt. Graphify đã cập nhật bằng AST; ba file SQL bị bỏ qua do thiếu parser SQL.
+- **Visual self-review PASS trong phạm vi kiểm** với Chromium ở 1366×768 và 2560×1440, thêm 768×1024 cho cột sticky và 390×844 cho grid/picker. Đã mở ảnh, kiểm vị trí indicator, dòng số, biên sticky, tín hiệu tải/rỗng/lỗi và bản vi/en. So sánh với HĐ OA6.5b, PR OA3.5, PO6 và ảnh Phase C. Review Common nội bộ phát hiện nguy cơ vùng sticky vượt chiều ngang mobile; sửa và kiểm lại trước bàn giao. Bản mobile vẫn dùng vùng cuộn riêng của `DocumentTotals` khi số tiền dài.
+- **API Test smoke PASS.** Xác minh Compose của workspace, `127.0.0.1:5442/mini_erp_test`, owner `mini_erp`, volume `mini-erp-portfolio_pgdata` và storage `.local/dossiers-test`. Dùng `SC-2026-000002`, `PR-2026-000002`, `PO-2026-000002` (Nháp, v1) và `PO-2026-000003` (Chờ xác nhận, v3) để kiểm đọc. Tạo hai chứng từ riêng qua API, sau đó bấm Lưu nháp với người xử lý bỏ trống và Gửi duyệt qua UI với ứng viên thật.
+  - `PO-2026-000004` do admin tạo. Từ Nháp v1 → Nháp v2 → Chờ duyệt v4. Dòng nguồn PR ID 6 giảm SL còn đặt từ 6 xuống 5 khi lưu, giữ 5 sau gửi duyệt.
+  - `PR-2026-000003` do Sales tạo từ `SC-2026-000002`. Từ Nháp v1 → Nháp v2 → Chờ duyệt v4. Người duyệt Trưởng bộ phận Sales và người tiếp nhận Nhân viên mua hàng. Hai chứng từ mới giữ lại ở trạng thái trên. Fixture cũ giữ trạng thái và version.
+- **Giới hạn.** 503, tập 36 dòng và tên NCC thiếu được mô phỏng ở browser. Khả năng gửi lại từ Bị từ chối được kiểm bằng Web test, chưa chạy trình duyệt với API thật ở trạng thái đó. Không chạy full API regression vì diff không đổi backend hoặc hợp đồng dữ liệu và bootstrap integration có thể ghi đè fixture. Quyền, workflow, reservation, khóa concurrency, transaction và dossier giữ nguyên theo diff và source.
+
+### Evidence và bước review tiếp theo
+
+- [Phase C trước khi sửa](../screenshots/post-po-ui-ux-phase-c/) và [Phase C.1 sau khi sửa](../screenshots/post-po-ui-ux-phase-c1/). Số đầu tên file tra theo bảng trên.
+- Independent reviewer tập trung vào selected-hover ba consumer, popup chuyển từ nhiều hàng sang rỗng, lỗi khi đang có lựa chọn và focus khi PR thiếu người tiếp nhận sau khi đã chọn người duyệt. Có thể dùng hai fixture PO cũ để tái hiện layout và tạo PR nháp riêng nếu cần kiểm lại đường Lưu/Gửi duyệt mà không dùng lại chứng từ đang chờ duyệt.
+- Deferred giữ nguyên đối với toolbar Làm mới PR ở 1366 và các hạng mục nghiệp vụ/kỹ thuật từ giai đoạn trước. Phase C.1 đã xử lý grid PO ở 2560, required PR và khoảng cách lịch sử trong phạm vi BA giao.

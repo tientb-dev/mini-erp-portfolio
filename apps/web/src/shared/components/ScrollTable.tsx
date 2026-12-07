@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Table, TableContainer } from '@mui/material';
+import { Box, Table, TableCell, TableContainer, TableRow, Typography } from '@mui/material';
 import { fillMedia, tokens } from '../../config/theme';
 
 export const documentScrollbar = {
@@ -18,7 +18,7 @@ export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths
   const width = columnWidths?.reduce<number>((total, column) => total + (typeof column === 'number' ? column : 0), 0);
   return (
     <TableContainer data-fill-grow tabIndex={visibleScrollbar ? 0 : undefined} role={visibleScrollbar ? 'region' : undefined}
-      aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, isolation: stickyLeftWidth ? 'isolate' : undefined,
+      aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, containerType: 'inline-size', isolation: stickyLeftWidth ? 'isolate' : undefined,
       ...(visibleScrollbar && documentScrollbar),
       scrollPaddingLeft: stickyLeftWidth, scrollPaddingRight: stickyRightWidth ?? (stickyLeftWidth ? 96 : undefined), scrollPaddingTop: stickyLeftWidth ? 44 : undefined,
       [fillMedia]: { flex: '0 1 auto', minHeight: 0 } }}>
@@ -54,4 +54,13 @@ export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths
       </Table>
     </TableContainer>
   );
+}
+
+/** Empty row of a ScrollTable, centred in the visible part of the box however wide the table scrolls (UAT R13; DataTable alike). */
+export function ScrollTableEmpty({ colSpan, children }: { colSpan: number; children: ReactNode }) {
+  return <TableRow><TableCell colSpan={colSpan} sx={{ p: 0, '&&': { overflow: 'visible' } }}>
+    <Box sx={{ position: 'sticky', left: 0, width: '100cqw', py: 3, px: 2, boxSizing: 'border-box', textAlign: 'center', whiteSpace: 'normal' }}>
+      <Typography variant="body2" color="text.secondary">{children}</Typography>
+    </Box>
+  </TableCell></TableRow>;
 }

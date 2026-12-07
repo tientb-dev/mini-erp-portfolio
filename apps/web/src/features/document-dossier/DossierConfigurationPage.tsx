@@ -9,7 +9,7 @@ import Delete from '@mui/icons-material/DeleteOutlined';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { api } from '../../services/api-client';
-import { ActionResultDialog, DataTable, DetailPageLayout, FilterToolbar, FormDialog, GridText, ImpactConfirmDialog, ListPageLayout, ScrollTable, StatusChip } from '../../shared/components';
+import { ActionResultDialog, DataTable, DetailPageLayout, FilterToolbar, FormDialog, GridText, ImpactConfirmDialog, ListPageLayout, ScrollTable, ScrollTableEmpty, StatusChip } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
@@ -131,7 +131,7 @@ function ConfigurationEditor({ documentType, title, initial }: { documentType: s
         <TableHead><TableRow><TableCell>{t('prPhase.row')}</TableCell><TableCell>{t('dossier.typeCode')}</TableCell>
           <TableCell>{t('dossier.typeName')}</TableCell><TableCell data-grid-actions>{t('common.actions')}</TableCell></TableRow></TableHead>
         <TableBody>
-          {items.length === 0 && <TableRow><TableCell colSpan={4}>{t('dossier.empty')}</TableCell></TableRow>}
+          {items.length === 0 && <ScrollTableEmpty colSpan={4}>{t('dossier.empty')}</ScrollTableEmpty>}
           {items.map((item, index) => <TableRow key={item.id}>
             <TableCell>{index + 1}</TableCell><TableCell><GridText value={item.code} /></TableCell>
             <TableCell><Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><GridText value={item.name} />

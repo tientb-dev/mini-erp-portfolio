@@ -33,7 +33,7 @@ PR cần VIEW riêng cho danh sách, chi tiết, dòng, hồ sơ, ghi chú, lị
 
 Quyết định BA PO4 Refinement thay thế BA-OA3-04 về phạm vi của ASSIGNED cho PR và PO. ASSIGNED gồm người được giao bước hiện tại còn hiệu lực và người thực sự duyệt, từ chối, tiếp nhận PR hoặc xác nhận PO ở bất kỳ vòng nào, kể cả vòng đã thu hồi. Lựa chọn cho bước chưa giao, phân công đã chuyển đi và phân công chưa xử lý bị vô hiệu khi thu hồi không cấp scope. Vẫn cần permission tương ứng. Các scope khác hợp theo OR độc lập. Lịch sử xử lý cấp quyền xem theo scope nhưng thao tác workflow vẫn cần phân công hiện tại và các điều kiện của bước. Giữ nguyên lịch sử phân công, chuyển giao và các vòng.
 
-Picker và lưu nguồn mới kiểm quyền nguồn. Tham chiếu được che theo D04–D07 ở các đường đọc liên quan. Inventory giữ lô theo `INVENTORY.VIEW` và kho. D04 che ID/mã HĐ và ID/tên Sales nguồn khi HĐ bị ẩn. D07 áp dụng Sales nguồn đủ eligibility cho bước đầu GIR B/D.
+Picker và lưu nguồn mới kiểm quyền nguồn. Tham chiếu được che theo D04–D07 ở các đường đọc liên quan. Inventory giữ lô theo `INVENTORY.VIEW` và kho. D04 che ID/mã HĐ và ID/tên Sales nguồn khi HĐ bị ẩn; riêng trên PR, mã HĐ và tên khách hàng hiển thị làm thông tin tham chiếu, chỉ ID (điều hướng) bị che (PROD UAT R01). D07 áp dụng Sales nguồn đủ eligibility cho bước đầu GIR B/D.
 
 Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận §7.1. Seed chỉ tạo Role còn thiếu và giữ cấu hình quản trị đã lưu. Fixture quyền nằm trên Test. [Runbook Clean Reset](runbooks/oa3-migration-deployment.md)
 
@@ -73,7 +73,8 @@ Danh mục hãng, mã tạm, tiền tệ và thuế dùng `PRODUCT.VIEW` để �
 - **Chờ tôi duyệt:** chứng từ Chờ duyệt (ở bước hiện tại) mà người dùng là người được giao duyệt và không phải người tạo.
 - **Chứng từ của tôi:** tất cả chứng từ do người dùng tạo.
 - Với HĐ/PR, danh sách con, tổng và chi tiết áp dụng VIEW + scope của chứng từ con. Các chứng từ legacy còn lại theo quy tắc phân hệ.
-- PR chỉ hiện dữ liệu khách hàng của HĐ nguồn khi người xem cũng có VIEW và scope khớp HĐ đó.
+- PR luôn hiện mã HĐ nguồn và tên khách hàng làm tham chiếu (tìm kiếm, sắp xếp theo hai trường này). Liên kết mở HĐ, dòng HĐ và lịch sử chi tiết HĐ chỉ có khi người xem có VIEW và scope khớp HĐ đó (PROD UAT R01).
+- Dòng PO luôn hiện mã PR nguồn làm tham chiếu; liên kết mở PR chỉ có khi người xem đọc được PR (PROD UAT R02).
 
 ## 5. SN và GR
 - Người khai báo kho xem chi tiết GR trong kho ở mọi trạng thái, chỉ chỉnh chi tiết Nháp/Bị từ chối.

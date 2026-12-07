@@ -6,7 +6,7 @@ import Edit from '@mui/icons-material/EditOutlined';
 import Warning from '@mui/icons-material/WarningAmberRounded';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api-client';
-import { ErrorAlert, FormDialog, GridText, ScrollTable } from '../../shared/components';
+import { ErrorAlert, FormDialog, GridText, ScrollTable, ScrollTableEmpty } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DialogHeading } from '../../shared/components/DialogHeading';
 import { DocumentTotals } from '../../shared/components/DocumentTotals';
@@ -65,7 +65,7 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
         {editable && <TableCell data-grid-actions>{t('prPhase.actions')}</TableCell>}
       </TableRow></TableHead>
       <TableBody>
-        {!lines.length && <TableRow><TableCell colSpan={labels.length + Number(Boolean(onSelection)) + Number(editable)}>{t('prPhase.emptyLines')}</TableCell></TableRow>}
+        {!lines.length && <ScrollTableEmpty colSpan={labels.length + Number(Boolean(onSelection)) + Number(editable)}>{t('prPhase.emptyLines')}</ScrollTableEmpty>}
         {lines.map((line, index) => {
           const duplicates = lines.flatMap((other, i) => i !== index && other.partNumber.trim().toLowerCase() === line.partNumber.trim().toLowerCase() ? [i + 1] : []);
           const preview = previews[index];

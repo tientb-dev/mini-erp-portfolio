@@ -77,7 +77,7 @@ export function SideNav({ active, allowed, onNavigate, withHeaderGroups = true, 
                     >
                       <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}><GroupIcon fontSize="small" /></ListItemIcon>
                       <ListItemText primary={t(group)}
-                        slotProps={{ primary: { sx: { fontWeight: 700, fontSize: 13 } } }} />
+                        slotProps={{ primary: { sx: { fontWeight: 600, fontSize: 13 } } }} />
                       {open ? <ExpandLess fontSize="small" aria-hidden /> : <ExpandMore fontSize="small" aria-hidden />}
                     </ListItemButton>
                   )}
@@ -103,7 +103,7 @@ export function SideNav({ active, allowed, onNavigate, withHeaderGroups = true, 
                               <ItemIcon sx={{ fontSize: mini ? 20 : 18 }} />
                             </ListItemIcon>
                             {!mini && <ListItemText primary={label}
-                              slotProps={{ primary: { sx: { fontSize: 13, fontWeight: selected ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } } }} />}
+                              slotProps={{ primary: { sx: { fontSize: 14, fontWeight: selected ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } } }} />}
                           </ListItemButton>
                         </Tooltip>
                       );

@@ -59,7 +59,7 @@ it.each([false, true])('keeps the PR submit context after refresh (hidden source
   fireEvent.click(await screen.findByRole('tab', { name: 'Hồ sơ' }));
   // AO3.3 F30: a saved draft is still "Đang khởi tạo".
   expect([...document.querySelectorAll('[data-step-state]')].map(step => step.getAttribute('data-step-state'))).toEqual(['creating', 'future', 'future']);
-  expect(await within(screen.getByRole('tabpanel')).findByText('Chưa có hồ sơ')).toBeTruthy();
+  expect(await within(screen.getByRole('tabpanel')).findAllByText('Chưa có hồ sơ')).toHaveLength(2); // configured + supplemental
   fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'Người duyệt' }) as HTMLInputElement).value).toBe('Candidate'));
   expect(screen.getAllByText('Configured workflow role')).toHaveLength(2);

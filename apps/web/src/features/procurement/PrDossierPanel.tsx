@@ -93,6 +93,7 @@ export function PrDossierPanel({ model, saving, onSave, onResult, templateConfli
               <TableCell><FileAttachmentCell name={value.file?.name} editable={manage && !saving}
                 pending={model.working.has(row.dossierTypeId)}
                 onChoose={file => value.file ? setConfirmation({ row, file }) : upload(row, file)}
+                onOpen={() => { if (value.file) void model.open(value.file).catch(error => failure('download', error)); }}
                 onDownload={() => { if (value.file) void model.download(value.file).catch(error => failure('download', error)); }}
                 onRemove={() => setConfirmation({ row })} /></TableCell>
             </TableRow>;

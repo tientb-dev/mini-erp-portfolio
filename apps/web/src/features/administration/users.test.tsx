@@ -140,6 +140,20 @@ describe('User detail', () => {
     expect(await screen.findByText('Đã mở khóa tài khoản')).toBeTruthy();
   });
 
+  it('UAT R15: manages roles in place from View, confirmed, sending only the roles with the version', async () => {
+    const calls = serve();
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
+    expect(screen.queryByRole('button', { name: 'Lưu vai trò' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu vai trò' }));
+    const confirm = await screen.findByRole('dialog');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({
+      profile: { fullName: 'Nguyễn An', email: 'an@x.vn', phone: null }, roleIds: [], version: 5 }));
+    expect(await screen.findByText('Đã lưu người dùng')).toBeTruthy();
+  });
+
   it('hides management for a viewer and shows View read-only', async () => {
     serve({ 'GET /auth/me': () => [200, { ...me, permissions: ['USER.VIEW'] }] });
     wrap(<UsersPage initialId={7} />, '/users/7');

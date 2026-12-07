@@ -7,7 +7,7 @@ import { ErrorAlert } from '../../shared/components/ErrorAlert';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { fmtDate } from '../../shared/utils/format';
 import { formatDocumentDate } from '../../shared/utils/document-date';
-import { downloadContractFile, fileSize, type ContractFile } from './contract-file';
+import { openContractFile, fileSize, type ContractFile } from './contract-file';
 import type { ScDetail } from './types';
 
 interface Note { id: number; body: string; createdAt: string; authorName: string }
@@ -101,7 +101,7 @@ function Changes({ entry, contract }: { entry: Entry; contract: ScDetail }) {
     .map(field => <Typography key={field} variant="body2"><strong>{label(field)}:</strong> {before ? `${value(field, before[field])} → ` : ''}{value(field, after?.[field])}</Typography>);
   const lineText = (l: Values) => [l.itemCode, l.itemName, l.quantity && `${value('quantity', l.quantity)} ${String(l.unitOfMeasureCode ?? '')}`].filter(Boolean).join(' · ');
   const file = (f: ContractFile | null | undefined) => f
-    ? <Link component="button" type="button" onClick={() => void downloadContractFile(contract.id, f)}>{f.name} ({fileSize(f.size)})</Link> : '—';
+    ? <Link component="button" type="button" onClick={() => void openContractFile(contract.id, f)}>{f.name} ({fileSize(f.size)})</Link> : '—';
   const lines: ReactNode[] = [];
   const before = m.before as Values | undefined;
   const after = m.after as Values | undefined;

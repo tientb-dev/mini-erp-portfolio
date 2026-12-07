@@ -5,13 +5,15 @@ import { useTranslation } from 'react-i18next';
 import { ActionButton, actionIcons } from './ActionButton';
 import { GridText } from './GridText';
 
-export function FileAttachmentCell({ name, editable, pending, onChoose, onDownload, onRemove }: {
-  name?: string; editable: boolean; pending: boolean; onChoose: (file: File) => void; onDownload: () => void; onRemove: () => void;
+/** `onOpen` (name click) previews PDF/images in a new tab (`openFile`); the download button always saves the file (UAT R05). */
+export function FileAttachmentCell({ name, editable, pending, onChoose, onOpen, onDownload, onRemove }: {
+  name?: string; editable: boolean; pending: boolean; onChoose: (file: File) => void; onOpen: () => void; onDownload: () => void; onRemove: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const Replace = actionIcons.replace;
   const Delete = actionIcons.delete;
+  const Download = actionIcons.download;
   function select(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -22,7 +24,9 @@ export function FileAttachmentCell({ name, editable, pending, onChoose, onDownlo
     {editable && <input ref={input} type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" hidden onChange={select} />}
     {name ? <>
       <InsertDriveFileOutlined fontSize="small" color="primary" sx={{ flexShrink: 0 }} />
-      <GridText value={name} onActivate={onDownload} />
+      <GridText value={name} onActivate={onOpen} />
+      <Tooltip title={t('prDossier.download')}><span><IconButton size="small" color="primary"
+        aria-label={`${t('prDossier.download')} · ${name}`} onClick={onDownload}><Download fontSize="small" /></IconButton></span></Tooltip>
       {editable && <>
         <Tooltip title={t('prDossier.replace')}><span><IconButton size="small" color="primary" disabled={pending}
           aria-label={t('prDossier.replace')} onClick={() => input.current?.click()}><Replace fontSize="small" /></IconButton></span></Tooltip>

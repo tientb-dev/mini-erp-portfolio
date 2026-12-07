@@ -78,7 +78,8 @@ class CreateUserInput extends RelationsInput {
   @ApiPropertyOptional({ type: AccountInput }) @IsOptional() @ValidateNested() @Type(() => AccountInput) account?: AccountInput;
 }
 class UpdateUserInput extends RelationsInput {
-  @ApiProperty({ type: ProfileInput }) @ValidateNested() @Type(() => ProfileInput) profile!: ProfileInput;
+  /** Absent: the profile is left as stored (roles managed from View, UAT R15). */
+  @ApiPropertyOptional({ type: ProfileInput }) @IsOptional() @ValidateNested() @Type(() => ProfileInput) profile?: ProfileInput;
   @ApiProperty() @IsInt() @Min(1) version!: number;
 }
 class CreateAccountInput extends AccountInput {
@@ -223,7 +224,8 @@ export class UserAdminService {
 
   /** The employee code is immutable (BA decision OA2.3a). Self-service is limited to email and phone (BA-USR-09). */
   async update(actor: Actor, id: number, input: UpdateUserInput) {
-    const after: Profile = { fullName: input.profile.fullName.trim(), email: blank(input.profile.email), phone: blank(input.profile.phone) };
+    const p = input.profile;
+    const after: Profile | undefined = p && { fullName: p.fullName.trim(), email: blank(p.email), phone: blank(p.phone) };
     await this.ds.transaction(async m => {
       // Lock graph (§11.0): admin-guard when roles may change → gate exclusive when roles, warehouses or memberships (ORG
       // scope, OA3.2) may change → users rows (actor, employee, managers; id order) → roles → org-tree → org_units →
@@ -232,9 +234,9 @@ export class UserAdminService {
       if (input.roleIds || input.warehouseIds || input.memberships) await lockGrantsExclusive(m);
       await this.lockTarget(m, actor, id, input.version, managerIds(input));
       const [row] = await m.query('SELECT full_name AS "fullName", email, phone FROM users WHERE id = $1', [id]);
-      const changed = (Object.keys(after) as (keyof Profile)[]).filter(k => after[k] !== row[k]);
+      const changed = after ? (Object.keys(after) as (keyof Profile)[]).filter(k => after[k] !== row[k]) : [];
       if (actor.id === id && changed.includes('fullName')) throw selfChange();
-      if (changed.length) {
+      if (after && changed.length) {
         await m.query('UPDATE users SET full_name = $2, email = $3, phone = $4 WHERE id = $1', [id, after.fullName, after.email, after.phone]);
         await audit(m, id, 'EMPLOYEE_UPDATED', actor.id, {
           before: Object.fromEntries(changed.map(k => [k, row[k]])), after: Object.fromEntries(changed.map(k => [k, after[k]])) });

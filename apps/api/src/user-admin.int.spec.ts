@@ -203,6 +203,21 @@ describe('User management OA2.3a (PostgreSQL, HTTP)', () => {
       expect(accounts.find(r => r.status === 409)!.body.code).toBe('USERNAME_TAKEN');
     });
 
+    it('UAT R15/F01: a roles-only save keeps the profile and cannot restore a role another admin revoked meanwhile', async () => {
+      const e = await employee(true);
+      const roleId = (await ds.query("SELECT id FROM roles WHERE code = 'SALES'"))[0].id as number;
+      const roles = (t: string, roleIds: number[], version: number) =>
+        http().put(`/admin/users/${e.id}`).set(bearer(t)).send({ roleIds, version });
+      await roles(admin, [roleId], 1).expect(204);
+      const draftVersion = await ver(e.id); // admin A opens the Roles tab at this version
+      await put(admin, e.id, { fullName: 'Renamed by B', email: 'b@example.com' }, draftVersion).expect(204); // admin B edits the profile
+      await http().put(`/admin/users/${e.id}`).set(bearer(admin)).send({ roleIds: [], version: draftVersion + 1 }).expect(204); // B revokes
+      await roles(admin, [roleId], draftVersion).expect(409).expect(r => expect(r.body.code).toBe('VERSION_CONFLICT'));
+      expect(await detail(e.id)).toMatchObject({ fullName: 'Renamed by B', email: 'b@example.com', roles: [], version: draftVersion + 2 });
+      await roles(admin, [roleId], draftVersion + 2).expect(204); // after reload: roles only, profile untouched
+      expect(await detail(e.id)).toMatchObject({ fullName: 'Renamed by B', email: 'b@example.com', roles: [{ id: roleId }] });
+    });
+
     it('serializes concurrent saves on one employee: one wins the version, the other gets VERSION_CONFLICT', async () => {
       const e = await employee();
       const results = await Promise.all([put(admin, e.id, { fullName: 'A' }, 1), employment(admin, e.id, 'INACTIVE', 1), account(admin, e.id, e.username, 1)]);

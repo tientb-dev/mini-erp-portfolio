@@ -110,8 +110,20 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
         .send({ ...header(), salesContractId: undefined, version: doc.version }).expect(204);
       expect((await get(dossier(old)).expect(200)).body.rows).toEqual([]);
     }
+    // F03: a legacy PR offers no dossier management, and staging, View save and Edit save all refuse supplements alike.
+    expect((await get(dossier(legacy)).expect(200)).body).toMatchObject({ rows: [], supplements: [], canManage: false });
+    expect((await get(dossier(empty)).expect(200)).body.canManage).toBe(true);
+    const session = randomUUID();
+    const files = await ds.query('SELECT count(*)::int AS n FROM document_dossier_files');
+    expect((await upload(`${dossier(legacy)}/files/0?session=${session}`).expect(409)).body.code).toBe('PR_DOSSIER_LEGACY');
+    expect(await ds.query('SELECT count(*)::int AS n FROM document_dossier_files')).toEqual(files); // nothing staged
+    const staged = (await upload(`${dossier(empty)}/files/0?session=${session}`).expect(201)).body;
+    expect((await put(dossier(legacy), { sessionKey: session, rows: [], added: [staged.id] }).expect(409)).body.code).toBe('PR_DOSSIER_LEGACY');
+    const doc = (await get(endpoint + '/' + legacy).expect(200)).body;
+    expect((await http().patch(endpoint + '/' + legacy).auth(admin, { type: 'bearer' }).send({ ...header(), salesContractId: undefined,
+      version: doc.version, dossier: { sessionKey: session, rows: [], added: [staged.id] } }).expect(409)).body.code).toBe('PR_DOSSIER_LEGACY');
     const markers = await ds.query("SELECT document_id FROM document_dossier_snapshots WHERE document_type = 'PR' AND document_id IN ($1,$2)", [legacy, empty]);
-    expect(markers).toEqual([{ document_id: empty }]);
+    expect(markers).toEqual([{ document_id: empty }]); // no retroactive snapshot
   });
 
   it('stages and claims files atomically, supports four paper/electronic combinations and preserves history', async () => {
@@ -252,6 +264,20 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
     const history = (await get(endpoint + '/' + id).expect(200)).body.history
       .filter((h: { metadata?: { supplemental?: boolean } }) => h.metadata?.supplemental);
     expect(history.map((h: { metadata: { fileAction: string } }) => h.metadata.fileAction).sort()).toEqual(['REMOVE', 'UPLOAD', 'UPLOAD']);
+  });
+
+  it('F04: a create retried with a pre-R04 payload (no supplements) keeps its request fingerprint', async () => {
+    await configure([types[0]]);
+    const { revision } = await template();
+    const dto = { ...header(), submit: false, requestKey: randomUUID(), dossier: { revision, rows: [] } };
+    const { id } = (await post(endpoint + '/save-new', dto).expect(201)).body;
+    const [{ fingerprint }] = await ds.query('SELECT create_request_fingerprint AS fingerprint FROM purchase_requisitions WHERE id = $1', [id]);
+    expect((await post(endpoint + '/save-new', dto).expect(201)).body.id).toBe(id);
+    expect((await post(endpoint + '/save-new', { ...dto, dossier: { ...dto.dossier, added: [] } }).expect(201)).body.id).toBe(id);
+    expect((await ds.query('SELECT create_request_fingerprint AS fingerprint FROM purchase_requisitions WHERE id = $1', [id]))[0].fingerprint)
+      .toBe(fingerprint);
+    expect((await post(endpoint + '/save-new', { ...dto, dossier: { ...dto.dossier, added: [2_000_000] } }).expect(409)).body.code)
+      .toBe('PR_REQUEST_REUSED');
   });
 
   it('serializes dossier saves with workflow changes and rechecks a revoked grant', async () => {

@@ -127,7 +127,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           control={assignment?.control} alignControl={isPo && Boolean(editor)}
           value={index === 0 || (isPo && index === 2 && !node) ? d.createdByName : node?.actorName ?? node?.assigneeName} />
         {index === 0 && d.creatorRoute && <WorkflowCardField label={t('pr.route')} value={d.creatorRoute === 'SALES' ? 'Sales' : 'PM'} />}
-        <WorkflowCardField label={t('pr.workflowRole')} value={index === 0 || (isPo && index === 2) ? d.creatorRole : assignment ? assignment.role : node?.assigneeRoleLabel} />
+        <WorkflowCardField label={t('pr.workflowRole')} value={index === 0 ? d.creatorRole : assignment ? assignment.role : node?.assigneeRoleLabel} />
         <WorkflowCardField label={t(index === 0 ? 'pr.createdAt' : 'pr.processedAt')}
           value={index === 0 && d.createdAt ? fmtDate(d.createdAt) : node?.actedAt ? fmtDate(node.actedAt) : null} />
         {waiting && index === activeStep && d.pendingAssigneeEligible === false &&

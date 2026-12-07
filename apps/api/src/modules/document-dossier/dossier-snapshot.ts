@@ -33,3 +33,9 @@ export async function snapshotDocumentDossier(m: EntityManager, type: DocumentTa
     SELECT document_id FROM initialized`, [type, id, actorId, JSON.stringify(types)]);
   return rows.length > 0;
 }
+
+/** DOSSIER-008: a document saved before its dossier snapshot existed keeps an empty dossier (no rows, no supplements). */
+export async function hasDossierSnapshot(m: EntityManager, type: DocumentTarget, id: number) {
+  const [row] = await m.query('SELECT 1 FROM document_dossier_snapshots WHERE document_type = $1 AND document_id = $2', [type, id]);
+  return Boolean(row);
+}

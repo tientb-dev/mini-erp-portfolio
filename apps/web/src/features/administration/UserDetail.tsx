@@ -61,7 +61,13 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
     ? { employeeCode: '', fullName: '', email: '', phone: '', withAccount: false, username: '', password: '', memberships: [], roles: [], warehouses: [] }
     : loaded && { employeeCode: loaded.employeeCode, fullName: loaded.fullName, email: loaded.email ?? '', phone: loaded.phone ?? '', withAccount: false,
       username: '', password: '', memberships: loaded.memberships, roles: loaded.roles, warehouses: loaded.warehouses }, [creating, loaded]);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraftState] = useState<Draft>();
+  // F01: the version the draft was started from; a save with it fails (409) if another admin changed the user meanwhile.
+  const [draftVersion, setDraftVersion] = useState<number>();
+  const setDraft = (next: Draft | undefined | ((previous: Draft | undefined) => Draft)) => {
+    if (next === undefined) setDraftVersion(undefined); else setDraftVersion(previous => previous ?? loaded?.version);
+    setDraftState(next);
+  };
   const [editRequested, setEditing] = useState(creating || startEditing);
   const editing = editRequested && canManage;
   const [tab, setTab] = useState('general');
@@ -111,7 +117,10 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
       };
       if (creating) return api<{ id: number }>(USERS, { method: 'POST', body: JSON.stringify({ profile: { ...profile, employeeCode: v.employeeCode.trim() },
         ...(v.withAccount && { account: { username: v.username.trim(), initialPassword: v.password } }), ...relations }) });
-      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify({ profile, ...relations, version: loaded!.version }) });
+      const version = draftVersion ?? loaded!.version;
+      // Roles managed from View change the roles only, never the profile (UAT R15, F01).
+      const body = editing ? { profile, ...relations, version } : { roleIds: v.roles.map(r => r.id), version };
+      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify(body) });
       return { id };
     },
     onSuccess: async ({ id: saved }) => {

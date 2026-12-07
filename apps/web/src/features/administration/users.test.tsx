@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import { Route, Routes } from 'react-router-dom';
 import { wrap } from '../../test/helpers/api';
 import { UsersPage } from './UsersPage';
@@ -140,17 +141,20 @@ describe('User detail', () => {
     expect(await screen.findByText('Đã mở khóa tài khoản')).toBeTruthy();
   });
 
-  it('UAT R15: manages roles in place from View, confirmed, sending only the roles with the version', async () => {
-    const calls = serve();
+  it('UAT R15: manages roles in place from View, confirmed, sending only the roles with the draft version', async () => {
+    let reads = 0;
+    // F01: the user is reloaded at version 6 after the draft started; the save keeps the draft's version 5.
+    const calls = serve({ 'GET /admin/users/7': () => [200, { ...an, version: reads++ ? 6 : 5 }] });
     wrap(<UsersPage initialId={7} />, '/users/7');
     fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
     expect(screen.queryByRole('button', { name: 'Lưu vai trò' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); }); // another admin's save is reloaded
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu vai trò' }));
     const confirm = await screen.findByRole('dialog');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
-    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({
-      profile: { fullName: 'Nguyễn An', email: 'an@x.vn', phone: null }, roleIds: [], version: 5 }));
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ roleIds: [], version: 5 }));
     expect(await screen.findByText('Đã lưu người dùng')).toBeTruthy();
   });
 

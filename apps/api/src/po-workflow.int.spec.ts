@@ -130,6 +130,33 @@ describe('PO4 workflow (PostgreSQL)', () => {
     expect(await remaining(line)).toBe(before);
   });
 
+  it('F02: the confirmer Role stays the submit snapshot after renaming or revoking the Role; a legacy PO without one shows none', async () => {
+    const creatorRole = await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['CREATOR', 'ASSIGNED'], 'PO.CREATE': ['CREATOR'] });
+    const creator = await employee([creatorRole], false);
+    await ds.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [creator.id, await role(['PR.VIEW'], { 'PR.VIEW': ['ALL'] })]);
+    const { id } = await newPo(2, true, creator.token);
+    await act(creator.token, id, 'submit', { approverId }).expect(204);
+    await act(approver, id, 'approve').expect(204);
+    await act(creator.token, id, 'confirm').expect(204);
+    const confirmer = async () => (await detail(id)).nodes.find((n: { step: string }) => n.step === 'CONFIRMATION').assigneeRoleLabel;
+    const [{ name: snapshot }] = await ds.query('SELECT name FROM roles WHERE id = $1', [creatorRole]);
+    expect(await confirmer()).toBe(snapshot);
+    await ds.query('UPDATE roles SET name = $2 WHERE id = $1', [creatorRole, 'Renamed after DONE']);
+    expect(await confirmer()).toBe(snapshot);
+    await ds.query(`DELETE FROM role_permissions WHERE role_id = $1
+      AND permission_id = (SELECT id FROM permissions WHERE code = 'PO.CREATE')`, [creatorRole]); // grant revoked
+    expect(await confirmer()).toBe(snapshot);
+    await ds.query('DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2', [creator.id, creatorRole]); // role removed
+    expect(await confirmer()).toBe(snapshot);
+    // A PO submitted before the snapshot existed: its node holds a person's name, never shown as a Role, nor derived from grants.
+    await ds.transaction(async m => { // the activity log is append-only: rewrite it only to fake a pre-change PO
+      await m.query('SET LOCAL session_replication_role = replica');
+      await m.query(`UPDATE approval_histories SET metadata = NULL WHERE document_type = 'PO' AND document_id = $1 AND action = 'SUBMIT'`, [id]);
+    });
+    await ds.query(`UPDATE po_workflow_nodes SET assignee_role_label = 'Administrator Person' WHERE po_id = $1 AND step = 'CONFIRMATION'`, [id]);
+    expect(await confirmer()).toBeNull();
+  });
+
   it('submit requires delivery date, payment term, delivery location and the PR allocation', async () => {
     const { id, line } = await newPo(2, false);
     const missing = (await act(admin, id, 'submit', { approverId }).expect(422)).body;

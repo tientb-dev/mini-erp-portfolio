@@ -31,4 +31,3 @@ export class DossierUpdate {
 export class NewDossierUpdate extends DossierUpdate {
   @ApiProperty() @Matches(/^[0-9a-f]{64}$/) revision!: string;
 }
-

@@ -19,7 +19,7 @@ import { documentPage, insertNote, latestRoundActivity } from '../document-recor
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 import { DossierDocuments } from '../document-dossier/dossier-documents';
-import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
+import { dossierTemplate, hasDossierSnapshot, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
 import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
 import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
 
@@ -457,7 +457,10 @@ export class ProcurementService {
     await SalesContractFacade.lockActiveLines(m, head.sales_contract_id, scLineIds(lines));
     const doc = await prWorkflow.lock(m, id);
     await assertCanAct(m, s, VIEW, CREATE, PR_SOURCE, id);
-    if (dossierChanged(selection.dossier)) await this.assertScoped(m, s, DOSSIER, id);
+    if (dossierChanged(selection.dossier)) {
+      await this.assertScoped(m, s, DOSSIER, id);
+      await this.assertPrDossierSnapshot(m, id);
+    }
     if (context) assertActionContext(doc, doc.approval_round, prWorkflow.currentStep(doc.approval_status), context);
     wf.assertEditable(doc, user, version);
     await prWorkflow.creatorRoute(m, user, doc.sales_contract_id, doc.creator_route);
@@ -499,7 +502,9 @@ export class ProcurementService {
       ...(hasCommercialFields ? [[commercialHeader, commercialLines]] : []),
       ...(dto.ownerOrgUnitId !== undefined ? [['owner', dto.ownerOrgUnitId]] : []),
       ...(dto.dossier ? [[dto.dossier.revision, dto.dossier.sessionKey, dto.dossier.rows.map(row => [row.dossierTypeId, row.version, row.hasPaper,
-        row.issuedOn ?? null, row.issuer ?? null, row.note ?? null, row.fileId ?? null]), dto.dossier.added ?? []]] : []),
+        row.issuedOn ?? null, row.issuer ?? null, row.note ?? null, row.fileId ?? null]),
+        // F04: supplements only when sent, so a pre-R04 payload keeps its fingerprint across the deployment.
+        ...(dto.dossier.added?.length ? [dto.dossier.added] : [])]] : []),
     ])).digest('hex');
     return this.ds.transaction(async m => {
       await m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [user.id, 'PR:create:' + requestKey]);
@@ -972,10 +977,18 @@ export class ProcurementService {
     if (status === 'CANCELED') throw new BusinessError('PR_DOSSIER_CANCELED', 'Không thể cập nhật hồ sơ của PR đã hủy.', HttpStatus.CONFLICT);
   }
 
+  /** DOSSIER-008 (F03): a PR without a dossier snapshot keeps an empty dossier, so nothing can be staged or saved for it. */
+  private async assertPrDossierSnapshot(m: EntityManager, id: number) {
+    if (!(await hasDossierSnapshot(m, 'PR', id))) {
+      throw new BusinessError('PR_DOSSIER_LEGACY', 'PR tạo trước khi có hồ sơ chứng từ giữ hồ sơ trống.', HttpStatus.CONFLICT);
+    }
+  }
+
   prDossier(user: CurrentUser, id: number) {
     return readSnapshot(this.ds, async m => {
       const { header, scoped } = await this.readPr(m, user, id);
-      return this.readDossier(m, 'PR', id, scoped.includes(DOSSIER) && header.approvalStatus !== 'CANCELED');
+      return this.readDossier(m, 'PR', id, scoped.includes(DOSSIER) && header.approvalStatus !== 'CANCELED'
+        && await hasDossierSnapshot(m, 'PR', id));
     });
   }
 
@@ -983,6 +996,7 @@ export class ProcurementService {
     return this.ds.transaction(async m => {
       const { doc } = await this.lockPr(m, user, id, DOSSIER);
       this.assertDossierManage(user, doc.approval_status);
+      await this.assertPrDossierSnapshot(m, id);
       await this.writeDossier(m, 'PR', id, user.id, this.existingDossierContext(id, body.sessionKey), body);
       return this.readDossier(m, 'PR', id, true);
     });
@@ -1001,6 +1015,7 @@ export class ProcurementService {
       const { header, scoped } = await this.readPr(m, user, key);
       if (!scoped.includes(DOSSIER)) throw new ForbiddenException(`Missing permission: ${DOSSIER}`);
       this.assertDossierManage(user, header.approvalStatus);
+      await this.assertPrDossierSnapshot(m, key);
       return this.dossiers.list(m, 'PR', key);
     });
     if (typeId !== null && !rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException('Dossier type not in snapshot');
@@ -1514,7 +1529,11 @@ export class ProcurementService {
         ...await poWorkflow.detailFlags(m, doc, user, scoped, await this.poHasChildren(m, id)),
         creatorRole: (await grantRole(m, po.createdBy, PO_CREATE))?.role ?? null,
         history: history.items, historyCursor: history.nextCursor, notes: notes.items, notesCursor: notes.nextCursor,
-        nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
+        // F02: the confirmer's Role is the snapshot taken at submit (round's SUBMIT/RESUBMIT activity); none → null ("—").
+        nodes: await m.query(`SELECT n.step, n.round, CASE WHEN n.step = 'CONFIRMATION' THEN (SELECT h.metadata->>'confirmerRole'
+            FROM approval_histories h WHERE h.document_type = 'PO' AND h.document_id = n.po_id AND h.approval_round = n.round
+              AND h.action IN ('SUBMIT', 'RESUBMIT') ORDER BY h.id DESC LIMIT 1) ELSE n.assignee_role_label END AS "assigneeRoleLabel",
+          n.result, n.assignee_id AS "assigneeId",
           a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
           FROM po_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
           WHERE n.po_id = $1 ORDER BY n.round DESC, n.step`, [id]) };

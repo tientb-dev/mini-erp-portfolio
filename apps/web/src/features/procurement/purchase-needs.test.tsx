@@ -36,7 +36,9 @@ describe('PO3 purchase needs', () => {
       expect(poLineIssue({ ...line, quantity }, false).quantity).toBe('po.invalidQuantity');
     }
     expect(poLineIssue({ ...line, quantity: '1.0001' }, false).quantity).toBe('po.quantityPrecision');
-    expect(poLineIssue({ ...line, quantity: '2.001' }, false).quantity).toBe('po.quantityLimit');
+    // The limit includes what the PO already holds (left 1 + held 1): the message says so.
+    expect(poLineIssue({ ...line, quantity: '2.001' }, false).quantity).toBe('po.quantityLimitHeld');
+    expect(poLineIssue({ ...line, remainingToOrder: '2', quantity: '2.001' }, false).quantity).toBe('po.quantityLimit');
     expect(poLineIssue({ ...line, quantity: '2' }, false).quantity).toBeUndefined();
   });
 
@@ -123,7 +125,13 @@ describe('PO3 purchase needs', () => {
     expect(within(dialog).queryByText('PN-2')).toBeNull(); // already on the PO
     expect(within(dialog).queryByText('PN-7')).toBeNull(); // other currency
     expect(within(dialog).queryByText('PN-4')).toBeNull(); // other supplier
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'PR-6 PN-6' }));
+    // B7: the supplier and currency scoping the list are shown read-only; an empty search names that scope.
+    expect(within(dialog).getByText('Supplier 7').tagName).toBe('STRONG');
+    expect(within(dialog).getByText('VND').tagName).toBe('STRONG');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'zzz' } });
+    expect(await within(dialog).findByText('Không có hàng hóa khớp từ khóa trong phạm vi NCC và tiền tệ của PO.')).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '' } });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'PR-6 PN-6' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm (1)' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(save);

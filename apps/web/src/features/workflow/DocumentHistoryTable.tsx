@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
-import { InfoOutlined } from '@mui/icons-material';
+import { HistoryOutlined, InfoOutlined } from '@mui/icons-material';
 import { useTranslation } from 'react-i18next';
 import { Field } from '../../shared/components';
+import { DocumentEmptyState } from '../../shared/components/DocumentEmptyState';
 import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocumentDialog';
 import { fmtDate } from '../../shared/utils/format';
 import { formatDocumentDate } from '../../shared/utils/document-date';
@@ -50,7 +51,7 @@ export function DocumentActivityDialog({ entry, onClose, title }: { entry: Histo
 export function DocumentHistoryTable({ history }: { history: HistoryEntry[] }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
-  if (!history.length) return <Typography variant="body2">{t('gr.noHistory')}</Typography>;
+  if (!history.length) return <DocumentEmptyState icon={<HistoryOutlined fontSize="small" />} label={t('gr.noHistory')} />;
   return (
     <>
       <TableContainer sx={{ maxHeight: { xs: 260, md: 300 } }}>

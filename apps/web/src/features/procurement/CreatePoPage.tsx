@@ -107,6 +107,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const [approver, setApprover] = useState({ id: '', name: '' });
   const [tab, setTab] = useState('general');
   const [attempt, setAttempt] = useState<'save' | 'submit'>();
+  const [leftQuantity, setLeftQuantity] = useState(new Set<string>());
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -179,12 +180,20 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
     : submit && !header.paymentTermId ? 'paymentTermId'
     : submit && !header.deliveryLocationId ? 'deliveryLocationId' : '';
   const issue = attempt ? generalIssue(attempt === 'submit') : '';
-  const issues = new Map(attempt ? lines.map(line => [line.key, poLineIssue(line, attempt === 'submit')]) : []);
+  // FE-VALIDATION-001: before any action only the quantity is checked, as typed when the value is surely wrong (over the
+  // known limit, too many decimals) and on leaving the cell when it may be unfinished (empty, 0); the rest waits for Lưu/Gửi duyệt.
+  const issues = new Map(lines.map(line => {
+    const full = poLineIssue(line, attempt === 'submit');
+    if (attempt) return [line.key, full];
+    const quantity = full.quantity !== 'po.invalidQuantity' || leftQuantity.has(line.key) ? full.quantity : undefined;
+    return [line.key, quantity ? { quantity } : {}];
+  }));
   const invalidCells = [...issues.values()].reduce((count, fields) => count + Object.keys(fields).length, 0);
   const invalidLine = invalidCells === 1 ? lines.find(line => issues.get(line.key)?.quantity) : undefined;
   const lineValidation = attempt && !lines.length ? t('po.lineRequired')
     : invalidLine ? t(issues.get(invalidLine.key)!.quantity!, {
       max: displayDocumentNumber(String(invalidLine.availableQuantity ?? ''), i18n.language, 3, true),
+      remaining: displayDocumentNumber(String(invalidLine.remainingToOrder ?? ''), i18n.language, 3, true),
     })
     : invalidCells ? t('scDoc.lineErrors', { count: invalidCells }) : undefined;
   const focus = (id: string) => requestAnimationFrame(() => {
@@ -214,7 +223,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   function select(key: 'paymentTermId' | 'deliveryLocationId', label: string, choices: Choice[] = [], savedName?: unknown) {
     const value = header[key];
     return <TextField select fullWidth size="small" id={`po-${key}`} label={t(label)} value={value}
-      error={issue === key} helperText={issue === key ? t('po.requiredToSubmit') : undefined} onChange={e => set(key, e.target.value)}>
+      error={issue === key} helperText={t('po.requiredToSubmit')} onChange={e => set(key, e.target.value)}>
       <MenuItem value="">—</MenuItem>
       {value && !choices.some(choice => String(choice.id) === value) && <MenuItem value={value}>{String(savedName ?? '')}</MenuItem>}
       {choices.map(choice => <MenuItem key={choice.id} value={String(choice.id)}>{choice.name}</MenuItem>)}
@@ -235,7 +244,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           textValue={dateText.orderDate} onTextChange={orderDate => setDateText(current => ({ ...current, orderDate }))}
           value={header.orderDate} onChange={value => set('orderDate', value)} />,
         deliveryDate: <DocumentDatePicker fullWidth id="po-expectedDeliveryDate" label={t('needs.expectedDate')}
-          helperText={issue === 'expectedDeliveryDate' ? t(dateValidity.expectedDeliveryDate ? 'po.requiredToSubmit' : 'common.invalidDate') : undefined}
+          helperText={t(issue === 'expectedDeliveryDate' && !dateValidity.expectedDeliveryDate ? 'common.invalidDate' : 'po.requiredToSubmit')}
           error={issue === 'expectedDeliveryDate'} textValue={dateText.expectedDeliveryDate}
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
@@ -254,13 +263,19 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         description: text('description', 'needs.description'),
       }} />,
       grid: <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
-          validation={lineValidation} onChange={setLines} onAdd={() => setAdding(true)} />,
+          onQuantityBlur={key => setLeftQuantity(previous => previous.has(key) ? previous : new Set(previous).add(key))}
+          validation={lineValidation} onAdd={() => setAdding(true)} onChange={next => {
+            // Editing a quantity again hides the 'left the cell' check until the next blur (FE-VALIDATION-001).
+            setLeftQuantity(previous => new Set([...previous].filter(key => next.find(line => line.key === key)?.quantity === lines.find(line => line.key === key)?.quantity)));
+            setLines(next);
+          }} />,
       footer: <>
         <ActionButton action="save" variant="outlined" disabled={save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('needs.savePo')}</ActionButton>
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
       approver: { control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}
-        pageType="approvers" id={approver.id} name={approver.name} error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined}
+        pageType="approvers" id={approver.id} name={approver.name} helperText={t('po.requiredToSubmit')}
+        error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined}
         onChange={(id, name) => setApprover({ id, name })} /> },
       receiver: { control: null },
       tab, setTab, invalidTab: issue ? 'general' : attempt && dossier?.invalid ? 'dossier' : attempt === 'submit' && !approver.id ? 'approvers' : '',
@@ -271,6 +286,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
       allowNavigation={() => allowNavigation.current} />}
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; onBack(); }} />}
     {adding && <AddPoItemsDialog supplierId={supplierId} currencyId={currencyId} poId={detail?.id}
+      supplierName={String(detail?.supplierName ?? initial?.supplierName ?? '')} currencyCode={currency}
       excluded={lines.flatMap(line => line.sourceLineId == null ? [] : [line.sourceLineId])}
       onClose={() => setAdding(false)} onConfirm={rows => { setAdding(false); setLines([...lines, ...rows.map(poLineFromNeed)]); }} />}
     {confirm && <FormDialog title={t('doc.submit')} description={detail?.documentNumber}

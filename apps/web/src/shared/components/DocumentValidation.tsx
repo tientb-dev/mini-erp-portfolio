@@ -2,11 +2,16 @@ import { Box, Tooltip, type TooltipProps } from '@mui/material';
 import Warning from '@mui/icons-material/WarningAmberRounded';
 import type { ReactNode } from 'react';
 
-export function ValidationTooltip(props: Pick<TooltipProps, 'title' | 'children'>) {
-  return <Tooltip {...props} arrow describeChild slotProps={{
+/**
+ * Error of a grid cell (COMMON-EDITABLE-GRID-002). `hint`: neutral context shown in the same tooltip while the cell is
+ * valid (e.g. the edit limit); one tooltip for both, so the input underneath never remounts while the user types.
+ */
+export function ValidationTooltip({ title, hint, children }: Pick<TooltipProps, 'title' | 'children'> & { hint?: string }) {
+  const error = Boolean(title);
+  return <Tooltip title={error ? title : hint ?? ''} arrow describeChild slotProps={error ? {
     tooltip: { sx: { bgcolor: 'background.paper', color: 'error.main', border: 1, borderColor: 'error.main' } },
     arrow: { sx: { color: 'background.paper', '&::before': { border: 1, borderColor: 'error.main' } } },
-  }} />;
+  } : undefined}>{children}</Tooltip>;
 }
 
 export function ValidationMessage({ children, warning }: { children?: ReactNode; warning?: boolean }) {

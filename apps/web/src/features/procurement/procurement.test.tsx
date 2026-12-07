@@ -302,6 +302,33 @@ describe('Document editing (IM18)', () => {
     }]));
   });
 
+  it('flags an over-limit quantity as typed, an empty one only on leaving the cell, and explains a limit that includes held quantity', async () => {
+    const row = rejectedPo(1);
+    const held = { ...row, lines: [{ ...row.lines[0], quantity: '2.000', remainingToOrder: '1', availableQuantity: '3' }] };
+    const posts = mockApi({ '/auth/me': me(['PO.VIEW', 'PO.CREATE']), '/purchase-needs': [], '/purchase-orders/40': held, '/purchase-orders': [held] });
+    wrap(<PurchaseOrdersPage initialId={40} />);
+    const qty = await screen.findByLabelText('SL đặt');
+    await waitFor(() => expect((qty as HTMLInputElement).value).toBe('2'));
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    // Neutral limit hint (B3.1) and submit-only requirement (B4) are shown before any action, without errors.
+    fireEvent.mouseOver(qty);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Tối đa có thể đặt: 3 (còn được đặt 1 + số lượng PO này đang giữ).');
+    expect(screen.getAllByText('Bắt buộc khi gửi duyệt.').length).toBeGreaterThan(0);
+    fireEvent.change(qty, { target: { value: '4' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('status').textContent).toContain('không được vượt quá 3 (còn được đặt 1');
+    fireEvent.change(qty, { target: { value: '3' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.change(qty, { target: { value: '' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.blur(qty);
+    expect(qty.getAttribute('aria-invalid')).toBe('true');
+    // Typing again ("0" on the way to "0,5") is unfinished input: no error until the cell is left again.
+    fireEvent.change(qty, { target: { value: '0' } });
+    expect(qty.getAttribute('aria-invalid')).toBe('false');
+    expect(posts).toHaveLength(0);
+  });
+
   it('edits a retained PO line by its own ID when the source PR is hidden', async () => {
     const row = rejectedPo(1);
     const hidden = { ...row, lines: [{ ...row.lines[0], sourceLineId: null, ref: null }] };

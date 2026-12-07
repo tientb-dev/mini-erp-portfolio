@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Stack } from '@mui/material';
+import { Box, Stack } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api } from '../../services/api-client';
 import { DataTable, FilterToolbar, FormDialog } from '../../shared/components';
 import { pickerSelectionColumn } from '../../shared/components/PickerSelection';
@@ -12,8 +12,8 @@ import { fetchNeeds, matchesNeed, NEEDS_KEY, needColumns, PurchaseNeed } from '.
  * PO3 "Thêm hàng" (po0-ba-specification §2): needs of the PO's supplier and currency only, without the lines already on
  * the PO; no grouping and no supplier change here. The caller adds the picked rows at their remaining quantity.
  */
-export function AddPoItemsDialog({ supplierId, currencyId, excluded, poId, onClose, onConfirm }: {
-  supplierId: number; currencyId: number; excluded: number[]; poId?: number;
+export function AddPoItemsDialog({ supplierId, supplierName, currencyId, currencyCode, excluded, poId, onClose, onConfirm }: {
+  supplierId: number; supplierName: string; currencyId: number; currencyCode: string; excluded: number[]; poId?: number;
   onClose: () => void; onConfirm: (rows: PurchaseNeed[]) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -38,7 +38,10 @@ export function AddPoItemsDialog({ supplierId, currencyId, excluded, poId, onClo
     for (const item of items) { if (checked) next.add(item.id); else next.delete(item.id); }
     return next;
   });
-  return <FormDialog title={t('needs.addItems')} width={1600} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
+  // B7: the PO's supplier and currency scope the list; shown read-only under the title (they are changed on the PO, not here).
+  const context = <Trans i18nKey="po.addItemsScope" values={{ supplier: supplierName, currency: currencyCode }}
+    components={{ b: <Box component="strong" sx={{ color: 'text.primary', fontWeight: 600 }} /> }} />;
+  return <FormDialog title={t('needs.addItems')} description={context} width={1600} submitAction="add" submitLabel={t('needs.addCount', { count: selected.length })}
     canSubmit={selected.length > 0 && !needs.isFetching} pending={false} error={needs.error}
     footerAside={t('needs.selected', { count: selected.length })} onClose={onClose} onSubmit={() => onConfirm(selected)}>
     <Stack spacing={1}>
@@ -47,7 +50,7 @@ export function AddPoItemsDialog({ supplierId, currencyId, excluded, poId, onClo
           onChange={value => { setSearch(value); setPage(model => ({ ...model, page: 0 })); }} sx={{ flex: '1 1 240px' }} />
       </FilterToolbar>
       <DataTable rows={rows} loading={needs.isFetching} maxHeight="calc(min(760px, 100dvh - 16px) - 260px)" paginationModel={page} onPaginationModelChange={setPage}
-        emptyHint={t('po.noLines')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
+        emptyHint={t(keyword && eligible.length ? 'po.addItemsNoMatch' : 'po.addItemsNone')} getRowClassName={({ id }) => picked.has(Number(id)) ? 'common-grid-selected' : ''}
         columns={[pickerSelectionColumn<PurchaseNeed>(row => picked.has(row.id), change, row => `${row.prNumber} ${row.partNumber}`, needs.isFetching),
           ...columns]} />
     </Stack>

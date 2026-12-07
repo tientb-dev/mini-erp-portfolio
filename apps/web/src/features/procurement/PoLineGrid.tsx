@@ -45,7 +45,8 @@ export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
   const issues: PoLineIssue = {};
   if (!/^\d{1,15}(\.\d+)?$/.test(line.quantity) || Number(line.quantity) <= 0) issues.quantity = 'po.invalidQuantity';
   else if (/\.\d{4}/.test(line.quantity)) issues.quantity = 'po.quantityPrecision';
-  else if (Number(line.quantity) > Number(line.availableQuantity)) issues.quantity = 'po.quantityLimit';
+  else if (Number(line.quantity) > Number(line.availableQuantity)) issues.quantity = line.remainingToOrder != null
+    && Number(line.remainingToOrder) !== Number(line.availableQuantity) ? 'po.quantityLimitHeld' : 'po.quantityLimit';
   if (!/^\d{1,15}(\.\d{1,4})?$/.test(line.unitPrice) || Number(line.unitPrice) > Number(line.approvedUnitPrice)
     || (submit && Number(line.unitPrice) <= 0)) issues.unitPrice = 'po.invalidPrice';
   if (submit && !line.taxRateId) issues.taxRateId = 'po.taxRequired';
@@ -60,9 +61,9 @@ const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 const selectionWidth = 40;
 const actionsWidth = 88;
 
-export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, official, validation }: {
+export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, onQuantityBlur, official, validation }: {
   lines: PoLine[]; currency: string; scale: number; taxes?: PoTax[]; issues?: Map<string, PoLineIssue>;
-  onChange?: (lines: PoLine[]) => void; onAdd?: () => void;
+  onChange?: (lines: PoLine[]) => void; onAdd?: () => void; onQuantityBlur?: (key: string) => void;
   official?: [string?, string?, string?]; validation?: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -71,6 +72,11 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
   const update = (line: PoLine, fields: Partial<PoLine>) => onChange?.(lines.map(row => row.key === line.key ? { ...row, ...fields } : row));
   const qty = (value?: string) => value == null ? '—' : displayDocumentNumber(trimDecimal(value), i18n.language, 3, true);
   const money = (value?: string) => formatDocumentAmount(value, scale, i18n.language);
+  // B3.1: the edit limit comes from the API (left to order + what this PO already holds); say so when they differ.
+  const limitHint = (line: PoLine) => line.availableQuantity == null ? undefined
+    : Number(line.availableQuantity) === Number(line.remainingToOrder ?? line.availableQuantity)
+      ? t('po.quantityMax', { max: qty(line.availableQuantity) })
+      : t('po.quantityMaxHeld', { max: qty(line.availableQuantity), remaining: qty(line.remainingToOrder) });
   const amount = (value?: bigint | null) => value == null ? undefined : decimalFromMinor(value, scale);
   let net = 0n, tax = 0n, total = 0n;
   let netComplete = true, taxComplete = true;
@@ -114,9 +120,11 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
         const issue = issues?.get(line.key);
         const temporary = !line.pendingProduct && line.sourceType === 'TEMPORARY';
         const numeric = (field: 'quantity' | 'unitPrice', label: string, precision: number) => onChange
-          ? <ValidationTooltip title={issue?.[field] ? t(issue[field], { max: qty(line.availableQuantity) }) : ''}><span>
+          ? <ValidationTooltip title={issue?.[field] ? t(issue[field], { max: qty(line.availableQuantity), remaining: qty(line.remainingToOrder) }) : ''}
+            hint={field === 'quantity' ? limitHint(line) : undefined}><span>
             <DocumentNumericInput id={poCellId(line, field)} value={line[field]} inputLabel={t(label)}
-              precision={precision} alignRight error={Boolean(issue?.[field])} onChange={value => update(line, { [field]: value })} />
+              precision={precision} alignRight error={Boolean(issue?.[field])} onChange={value => update(line, { [field]: value })}
+              onBlur={field === 'quantity' ? () => onQuantityBlur?.(line.key) : undefined} />
           </span></ValidationTooltip>
           : displayDocumentNumber(line[field], i18n.language, precision, true);
         const preview = previews[index];
@@ -157,7 +165,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           <TableCell align="right">{qty(line.remainingReceipt)}</TableCell>
           {onChange && <TableCell data-grid-actions><Stack direction="row" spacing={0.5}>
             <ChangeProduct compact line={line} pending={line.pendingProduct} onChange={pendingProduct => update(line, { pendingProduct })} />
-            <Tooltip title={t('needs.removeLine')}><IconButton size="small" aria-label={t('needs.removeLine')}
+            <Tooltip title={t('needs.removeLine')}><IconButton size="small" color="error" aria-label={t('needs.removeLine')}
               onClick={() => onChange(lines.filter(row => row.key !== line.key))}><DeleteOutlined fontSize="small" /></IconButton></Tooltip>
           </Stack></TableCell>}
         </TableRow>;

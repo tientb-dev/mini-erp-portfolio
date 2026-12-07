@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IconButton, TextField, Tooltip, Typography } from '@mui/material';
-import SwapHoriz from '@mui/icons-material/SwapHoriz';
+import SwapHorizontalCircleOutlined from '@mui/icons-material/SwapHorizontalCircleOutlined';
 import Undo from '@mui/icons-material/Undo';
 import { useTranslation } from 'react-i18next';
 import { FormDialog } from '../../shared/components';
@@ -29,7 +29,7 @@ export function ChangeProduct({ line, pending, onChange, compact }: {
   return <>
     {compact ? <Tooltip title={t(pending ? 'productChange.undo' : 'productChange.action')}>
       <IconButton size="small" aria-label={t(pending ? 'productChange.undo' : 'productChange.action')}
-        onClick={() => pending ? onChange() : setPicking(true)}>{pending ? <Undo fontSize="small" /> : <SwapHoriz fontSize="small" />}</IconButton>
+        onClick={() => pending ? onChange() : setPicking(true)}>{pending ? <Undo fontSize="small" /> : <SwapHorizontalCircleOutlined fontSize="small" />}</IconButton>
     </Tooltip> : pending
       ? <ActionButton action="cancel" variant="outlined" onClick={() => onChange()}>{t('productChange.undo')}</ActionButton>
       : <ActionButton action="edit" variant="outlined" onClick={() => setPicking(true)}>{t('productChange.action')}</ActionButton>}

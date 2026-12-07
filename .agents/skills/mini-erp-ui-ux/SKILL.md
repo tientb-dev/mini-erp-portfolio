@@ -5,7 +5,19 @@ description: Tư duy thiết kế, chất lượng thị giác và tự review U
 
 # Mini ERP UI/UX
 
-Skill này dạy **cách nghĩ và cách tự kiểm**, không thay thế quy chuẩn. Quy chuẩn cụ thể (component, layout, mã COMMON-*) nằm ở [FRONTEND.md](../../../docs/architecture/FRONTEND.md) — đọc đúng mục liên quan, không chép lại ở đây. Nghiệp vụ: [Business Flows](../../../docs/02-BUSINESS-FLOWS.md), [Business Rules](../../../docs/03-BUSINESS-RULES.md), [Permissions](../../../docs/04-PERMISSIONS.md).
+Skill này dạy **cách nghĩ và cách tự kiểm**, không thay thế quy chuẩn. Quy chuẩn cụ thể (component, layout, mã COMMON-*) nằm ở [FRONTEND.md](../../../docs/architecture/FRONTEND.md), không chép lại ở đây. Nghiệp vụ: [Business Flows](../../../docs/02-BUSINESS-FLOWS.md), [Business Rules](../../../docs/03-BUSINESS-RULES.md), [Permissions](../../../docs/04-PERMISSIONS.md).
+
+**Đọc FRONTEND.md theo tác vụ.** Bảng dưới là điểm bắt đầu, không phải giới hạn: tác vụ chạm nhiều nhóm thì đọc đủ mọi nhóm liên quan và các mã mà mục đó dẫn tới. Tìm theo mã (một số mã là đoạn in đậm nằm trong mục khác, ghi trong ngoặc). Mục mang tên module (*Chuẩn UAT cho Đề nghị mua hàng*, *HĐ bán · …*, *Căn lề PR*, tab Hồ sơ PR) là quyết định áp dụng riêng: chỉ đọc khi làm trên module đó hoặc cần đối chiếu pattern đã nghiệm thu.
+
+| Tác vụ | Mục / mã cần đọc |
+|---|---|
+| Mọi tác vụ UI | §6 Shared UI, §7 Quy ước Button/Link (gồm COMMON-DOC-FOOTER-001), §10 Design system, COMMON-BUTTON-001 (gồm *Header grid, trường View và dialog*, COMMON-READONLY-001), COMMON-UI-CHECKLIST-001, UI-EVIDENCE-001 |
+| Danh sách | §11 (phần danh sách và Thanh bộ lọc), COMMON-LIST-001, COMMON-LIST-002, *Common Search Input* (trong *Danh sách và grid chứng từ PR*), COMMON-LIST-TOOLBAR-001, COMMON-DOC-GRID-001 |
+| Chi tiết chứng từ / document workspace | §11, COMMON-DETAIL-PAGE-001, COMMON-DOC-PAGE-001, COMMON-DOC-FORM-001, COMMON-DOC-TABS-001, COMMON-WORKFLOW-CARD-001, COMMON-DOC-NAV-001 (trong *Chuẩn UAT cho Đề nghị mua hàng*), FE-VALIDATION-001, COMMON-FILE-CELL-001 khi có hồ sơ/file |
+| Grid nhập liệu | COMMON-DOC-GRID-001, COMMON-EDITABLE-GRID-001/002, *Chỉnh sửa trực tiếp*, COMMON-DOC-TOTAL-001, *Nhập ngày và số*, *Validation trên grid* (trong *Danh sách và grid chứng từ PR*), FE-VALIDATION-001 |
+| Picker / dialog | COMMON-PICKER-001 (gồm Role/User Picker, *Common Picker Field*), COMMON-CONFIRM-001, UI-15 (Action Result, trong *Chuẩn UAT…*), *ProductPicker single* |
+| Danh mục | COMMON-MASTER-DATA-001, COMMON-MASTER-DATA-STATUS-001 |
+| Lịch sử, cây | COMMON-ACTIVITY-001, COMMON-TREE-VIEW-001 |
 
 Người dùng ERP làm việc hàng giờ, lặp lại cùng thao tác, cần đọc nhanh và không sai. Mục tiêu không phải "đẹp" mà là: **nhìn đúng chỗ, thao tác ít bước, không bất ngờ, không mất dữ liệu.**
 
@@ -14,12 +26,14 @@ Người dùng ERP làm việc hàng giờ, lặp lại cùng thao tác, cần �
 Trả lời ngắn (trong đầu hoặc trong PR) trước khi chọn component:
 
 1. Người dùng là ai (người lập, người duyệt, kho, kế toán)? Họ đến màn này để **làm gì** và **quyết định gì**?
-2. Thông tin nào họ cần thấy **đầu tiên** (mã, trạng thái, đối tác, tổng tiền, việc đang chờ mình)? Thông tin nào chỉ tra cứu khi cần?
-3. Thao tác chính là gì, tần suất ra sao? Thao tác nào nguy hiểm/không đảo ngược?
+2. Thông tin nào họ cần thấy **đầu tiên** (mã, trạng thái, đối tác, tổng tiền, việc đang chờ mình)? Thông tin nào chỉ tra cứu khi cần (ẩn hoặc lùi lại để giảm tải nhận thức)? Hệ thống đang **lọc, khóa hoặc giới hạn** điều gì theo ngữ cảnh mà người dùng không nhìn thấy tại chỗ (đối tác, tiền tệ, kho, hạn mức)? Hiển thị ngữ cảnh đó ở nơi nó tác động; không lặp lại khi nó đã nằm trong vùng nhìn và không đổi theo thao tác.
+3. Thao tác chính là gì, tần suất ra sao? Thao tác nào nguy hiểm/không đảo ngược? Người dùng có thể nhập sai gì, và **phát hiện sớm nhất ở đâu** (thời điểm theo FE-VALIDATION-001)? Ngăn được thì ngăn; không ngăn được thì báo đúng chỗ, nói rõ giới hạn và cách sửa.
 4. Trạng thái + quyền + vai trò làm màn hình khác nhau thế nào (Draft/Chờ duyệt/Đã duyệt/Đã hủy; người tạo vs người duyệt vs chỉ xem)?
 5. Màn tương đương đã nghiệm thu (HĐ bán, PR) giải bài toán này thế nào? Có lý do gì để PO/màn mới **khác**?
 
 Không trả lời được → đọc tài liệu nghiệp vụ hoặc ghi câu hỏi cho BA, đừng đoán bằng layout.
+
+**Ranh giới:** Agent chủ động quyết định *cách trình bày và tương tác* (hiển thị ngữ cảnh, nhóm thông tin, thời điểm phản hồi, empty state). Mọi thay đổi Business Rule, Authorization hoặc Workflow (điều kiện lưu/gửi, quyền, trạng thái, hạn mức) → ghi đề xuất cho BA, không tự làm.
 
 ## 2. Nguyên tắc thiết kế (áp dụng tinh thần frontend-design cho ERP)
 
@@ -79,15 +93,24 @@ Các quyết định khác (bố cục fill/cuộn, FilterToolbar "Làm mới", 
 
 Theo UI-EVIDENCE-001 trong FRONTEND.md. Vòng lặp: **chạy → nhìn → ghi vấn đề → sửa → nhìn lại cùng viewport**.
 
-**Viewport:** ưu tiên desktop **1366×768**; thêm **1920×1080** để thấy bố cục có bị thưa/lệch khi rộng. Tablet/điện thoại (768×1024, 390×844) khi thay đổi chạm layout đáp ứng hoặc màn được dùng trên thiết bị đó.
+**Screenshot trước hết là đầu vào để phản biện chất lượng giao diện, đồng thời là bằng chứng kiểm chứng sau khi hoàn thành. Việc chụp screenshot không đồng nghĩa với việc đã hoàn thành visual review.**
 
-**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** chọn các tổ hợp viewport × vai trò × trạng thái mà thay đổi thực sự ảnh hưởng (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn). Ghi rõ đã kiểm và chưa kiểm gì.
+**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** trước khi review, xác định rủi ro cần kiểm của tác vụ, rồi chọn viewport, dữ liệu và trạng thái làm lộ rủi ro đó (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn, mép phải khi bảng hẹp hơn khung; sửa Common bảng → header, dòng xen kẽ, hover, selected, rỗng, lỗi).
+
+**Viewport:** desktop **1366×768** là mặc định. Thay đổi responsive layout, grid hoặc document workspace kiểm **1366×768 và 2560×1440**. Tablet/điện thoại (768×1024, 390×844) khi thay đổi chạm layout đáp ứng hoặc màn được dùng trên thiết bị đó.
+
+**Ghi nhận:** với từng rủi ro đã xác định, ghi điều thực sự quan sát được: lỗi kèm vị trí và căn cứ (quy chuẩn hoặc nguyên tắc bị vi phạm), hoặc không phát hiện lỗi. Có thể gộp theo nhóm rủi ro khi nhiều screenshot cùng kiểm một nội dung. Không có số lượng nhận xét hay lỗi tối thiểu. Tách lỗi có căn cứ với đề xuất mang tính sở thích (chuyển BA). Sửa lỗi rồi kiểm lại trong điều kiện tương ứng. Ghi rõ đã kiểm và chưa kiểm gì.
+
+**Review độc lập** (phiên hoặc subagent khác, ở cấp nhóm thay đổi có ý nghĩa, không sau từng chỉnh sửa nhỏ) bắt buộc khi: sửa Common Component hoặc Design System có ảnh hưởng màn đã nghiệm thu; hoặc triển khai màn chứng từ mới hoàn toàn. Chỉ giao ngữ cảnh đủ cho nhiệm vụ, không mặc định đọc toàn repository:
+- *Visual Review:* screenshot, Skill này, mục quy chuẩn Design System liên quan.
+- *UX Review:* thêm mục tiêu tác nghiệp và BA Specification liên quan.
+- *Implementation Review:* thêm source, test và phạm vi thay đổi.
 
 **Quality Gate** — chỉ bàn giao khi trả lời "có" cho cả hai phần, không chỉ "đúng quy chuẩn":
 
-- *Usability:* người dùng làm xong việc chính với ít bước, không phải đoán; trạng thái loading/rỗng/lỗi/pending rõ; bàn phím (Tab, Enter, Esc) đi đúng; hiển thị theo quyền/trạng thái đúng; không mất dữ liệu.
+- *Usability:* người dùng làm xong việc chính với ít bước, không phải đoán; ràng buộc đang áp lên thao tác nhìn thấy được; lỗi được báo đúng thời điểm và đúng chỗ; trạng thái loading/rỗng/lỗi/pending rõ; bàn phím (Tab, Enter, Esc) đi đúng; hiển thị theo quyền/trạng thái đúng; không mất dữ liệu.
 - *Chất lượng thị giác:* nhìn screenshot 3 giây, mắt rơi đúng chỗ; nhóm và tỷ lệ cân đối; căn chỉnh, chữ, màu, viền có hệ thống; bảng đọc nhanh; không có dấu hiệu "chưa chuyên nghiệp" trong [references/visual-design.md](references/visual-design.md) §5; cùng "họ" với HĐ/PR.
 
-**Bàn giao kèm:** viewport và tình huống đã kiểm, screenshot trước/sau cho thay đổi thị giác, vấn đề còn lại và lý do, đề xuất thay đổi common/quy chuẩn (nếu có).
+**Bàn giao kèm:** rủi ro đã xác định và kết quả quan sát, viewport và tình huống đã kiểm, kết quả review độc lập (nếu thuộc diện bắt buộc), screenshot trước/sau cho thay đổi thị giác, vấn đề còn lại và lý do, đề xuất thay đổi common/quy chuẩn (nếu có).
 
 Không chạy được trình duyệt → nói rõ **chưa kiểm chứng thị giác**, không bàn giao như đã xong.

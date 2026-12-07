@@ -218,8 +218,8 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 ## UI-EVIDENCE-001 — Kiểm chứng bằng trình duyệt
 
 - Trước khi triển khai, mở màn hình đã nghiệm thu gần nhất có cùng thao tác. Đối chiếu mã nguồn và giao diện ở trạng thái có dữ liệu. Chọn pattern dùng lại và ghi rõ điểm khác do nghiệp vụ.
-- Chạy Chromium có backend và PostgreSQL Test đã xác minh. Kiểm tra trước và sau ở 1366×768. Kiểm thêm 1920×1080 khi layout thay đổi theo chiều rộng hoặc cần đối chiếu màn hình rộng. Kiểm tra dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
-- Agent phải mở ảnh sau triển khai, tự kiểm thứ tự đọc, vùng nhìn ban đầu, mật độ, cuộn, lỗi nhập liệu và khả năng tìm thao tác. Sửa rồi chạy lại các kịch bản liên quan. Test và build đạt hay việc dùng Common chỉ là kiểm chứng bổ sung.
+- Chạy Chromium có backend và PostgreSQL Test đã xác minh. Kiểm tra trước và sau ở 1366×768. Thay đổi responsive layout, grid hoặc document workspace kiểm thêm 2560×1440. Chọn dữ liệu và trạng thái theo rủi ro của tác vụ: dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
+- Screenshot trước hết là đầu vào để phản biện chất lượng giao diện, đồng thời là bằng chứng kiểm chứng; chụp ảnh không đồng nghĩa đã review. Xác định rủi ro cần kiểm trước, mở ảnh và tự kiểm thứ tự đọc, vùng nhìn ban đầu, mật độ, cuộn, lỗi nhập liệu và khả năng tìm thao tác. Ghi kết quả quan sát thực tế: lỗi có căn cứ hoặc không phát hiện lỗi, không có số lượng tối thiểu. Sửa rồi chạy lại các kịch bản liên quan. Test và build đạt hay việc dùng Common chỉ là kiểm chứng bổ sung. Review độc lập và cách chọn phạm vi theo skill [mini-erp-ui-ux](../../.agents/skills/mini-erp-ui-ux/SKILL.md) §6.
 - Lưu ảnh cuối cần BA xem tại `docs/screenshots/<phase>/`. Giữ ảnh trước và trace phục vụ chẩn đoán trong `artifacts/evidence/` khi cần. Bàn giao các kịch bản đã kiểm thực tế và giới hạn còn lại. Đánh dấu BLOCKED nếu không chạy được trình duyệt.
 
 ## Danh sách và grid chứng từ PR
@@ -232,7 +232,7 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **COMMON-EDITABLE-GRID-001.** Grid nhập liệu dùng một hàng cho mỗi dòng, cột có chiều rộng cố định phù hợp, sticky header, nhóm cột định danh bên trái và thao tác bên phải. Chỉ grid cuộn ngang và dọc. Toolbar, tổng tiền và footer nằm ngoài vùng cuộn. Dùng chung ScrollTable và GridText theo COMMON-DOC-GRID-001. Popup sửa dòng giữ bản sao cục bộ theo ID ổn định, áp dụng vào chứng từ khi Xác nhận.
 
-**COMMON-EDITABLE-GRID-002.** Dành sẵn một hàng thông báo lỗi. Khi xác nhận, đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
+**COMMON-EDITABLE-GRID-002.** Thời điểm phát hiện lỗi theo [FE-VALIDATION-001](#fe-validation-001--validation-form-và-nút-lưu); mục này quy định cách trình bày trên grid. Dành sẵn một hàng thông báo lỗi. Đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Khi bấm hành động còn lỗi, cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
 
 **Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
 
@@ -285,9 +285,15 @@ Common Role/User Picker dùng cùng FormDialog, Search Input, DataTable và lự
 
 ## FE-VALIDATION-001 — Validation form và nút Lưu
 
-- Không hiện lỗi khi vừa mở form Create. Lỗi hiện sau khi rời trường (blur) hoặc bấm Lưu; dấu * chỉ là bắt buộc, không phải lỗi.
-- Label, viền và thông báo lỗi dùng cùng một trạng thái; giá trị hợp lệ thì xóa lỗi ngay.
-- Nút Lưu **không** bị disable vì validation ẩn; chỉ disable khi đang gửi hoặc không có quyền. Bấm Lưu khi chưa hợp lệ: mở tab chứa lỗi, focus trường lỗi đầu tiên.
+Nguồn duy nhất về **thời điểm** validation cho form, dialog và grid nhập liệu. Cách trình bày lỗi trên grid theo COMMON-EDITABLE-GRID-002.
+
+- Không hiện lỗi khi vừa mở form (Create, Edit, dialog). Dấu * chỉ là bắt buộc, không phải lỗi; trường chỉ bắt buộc cho một hành động (ví dụ Gửi duyệt) được kiểm theo hành động đó.
+- **Hạn mức đã biết:** khi frontend đã có dữ liệu hạn mức tin cậy (ví dụ số lượng tối đa do API trả cùng dòng), báo lỗi ngay khi giá trị nhập đủ để so sánh. Không gọi API theo từng phím gõ để validation.
+- **Định dạng:** báo khi thay đổi nếu giá trị chắc chắn sai (ký tự không hợp lệ, vượt số chữ số cho phép); giá trị có thể đang nhập dở (chuỗi ngày chưa đủ, số chưa xong) báo khi rời trường (blur).
+- **Bắt buộc và điều kiện của hành động:** kiểm khi bấm hành động tương ứng (Lưu, Gửi duyệt…) theo điều kiện nghiệp vụ đã nghiệm thu; sau lần bấm đó, lỗi cập nhật theo giá trị đang nhập. Frontend không tự thêm hay bớt điều kiện so với Business Rules.
+- Label, viền và thông báo lỗi dùng cùng một trạng thái; giá trị trở lại hợp lệ thì xóa lỗi ngay.
+- Nút Lưu **không** bị disable vì validation ẩn; chỉ disable khi đang gửi hoặc không có quyền. Bấm hành động khi chưa hợp lệ: mở tab chứa lỗi, focus trường hoặc ô lỗi đầu tiên.
+- Backend vẫn kiểm tra dữ liệu, quyền, concurrency và tính toàn vẹn; validation frontend chỉ để phản hồi sớm.
 - Lỗi backend gắn đúng trường khi xác định được (ví dụ trùng mã); lưu thất bại giữ nguyên dữ liệu đang nhập; xung đột version nêu cách xử lý.
 
 ## COMMON-UI-CHECKLIST-001

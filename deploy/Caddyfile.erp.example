@@ -1,0 +1,27 @@
+# Mini ERP site block for the shared Caddy gateway (PROD2 template; applied in PROD3).
+# The gateway container must be on the edge network; erp-web / erp-api are the Mini ERP network aliases.
+# Caddy replaces any client-sent X-Forwarded-For (no trusted_proxies configured), so the API sees the real client address.
+erp.destinylabs.io.vn {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# MUI/Emotion injects <style> tags at runtime: inline styles stay allowed, scripts do not.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	handle_path /api/* {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy erp-api:3100
+	}
+
+	handle {
+		reverse_proxy erp-web:8080
+	}
+}

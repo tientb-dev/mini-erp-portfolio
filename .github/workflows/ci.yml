@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  # PROD2: the merged commit on main gets its own CI result, which the Images workflow requires before publishing.
+  push:
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}

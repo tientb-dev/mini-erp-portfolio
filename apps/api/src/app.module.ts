@@ -2,6 +2,7 @@ import { DossierModule } from './modules/document-dossier/dossier.module';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { HealthController } from './common/health.controller';
 import { ProblemDetailsFilter } from './common/problem-details.filter';
 import { dataSourceOptions } from './database/data-source';
 import { AuthGuard } from './modules/identity/auth';
@@ -31,6 +32,7 @@ import { CandidateGroupsModule } from './modules/workflow/candidate-groups';
     InboundModule,
     OutboundModule,
   ],
+  controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },

@@ -1,0 +1,20 @@
+# Build context for deploy/*.Dockerfile: sources and lockfile only, never secrets, local data or docs.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env.*
+.local
+artifacts
+docs
+graphify-out
+deploy/backups
+.claude
+.agents
+.codex
+.playwright-mcp
+.vscode
+.idea
+**/*.log

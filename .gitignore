@@ -12,6 +12,8 @@ coverage/
 .env
 .env.*
 !.env.example
+!deploy/.env.prod.example
+deploy/backups/
 
 # tests
 playwright-report/

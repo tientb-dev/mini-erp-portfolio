@@ -233,6 +233,27 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
       metadata: { fileAction: 'UPLOAD', before: { file: null }, after: { file: staged } } });
   });
 
+  it('keeps supplemental files like the PO dossier: staged on create and in View, owner session only, history retained (UAT R04)', async () => {
+    await configure([types[0]]);
+    const { revision } = await template();
+    const requestKey = randomUUID();
+    const sessionKey = randomUUID();
+    const first = (await upload(`${endpoint}/dossier-staging/${sessionKey}/0`, pdf, 'Phụ lục.pdf').expect(201)).body;
+    const { id } = (await post(endpoint + '/save-new', { ...header(), requestKey, submit: false,
+      dossier: { revision, sessionKey, rows: [], added: [first.id] } }).expect(201)).body;
+    expect((await get(dossier(id)).expect(200)).body.supplements).toMatchObject([{ id: first.id, name: 'Phụ lục.pdf' }]);
+    const session = randomUUID();
+    const second = (await upload(`${dossier(id)}/files/0?session=${session}`).expect(201)).body;
+    await put(dossier(id), { sessionKey: randomUUID(), rows: [], added: [second.id] }).expect(404); // another session's file
+    await upload(`${dossier(id)}/files/0?session=${session}`, pdf, 'x.pdf', 'application/pdf', reader).expect(403);
+    const saved = (await put(dossier(id), { sessionKey: session, rows: [], added: [second.id], removed: [first.id] }).expect(200)).body;
+    expect(saved.supplements).toMatchObject([{ id: second.id }]);
+    await get(`${dossier(id)}/files/${first.id}`).expect(200); // ended supplements stay readable through history
+    const history = (await get(endpoint + '/' + id).expect(200)).body.history
+      .filter((h: { metadata?: { supplemental?: boolean } }) => h.metadata?.supplemental);
+    expect(history.map((h: { metadata: { fileAction: string } }) => h.metadata.fileAction).sort()).toEqual(['REMOVE', 'UPLOAD', 'UPLOAD']);
+  });
+
   it('serializes dossier saves with workflow changes and rechecks a revoked grant', async () => {
     await configure([types[0]]);
     const id = await create();

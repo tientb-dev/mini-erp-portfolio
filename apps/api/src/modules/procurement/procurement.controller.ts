@@ -10,7 +10,7 @@ import { WORKFLOW_STEPS, WorkflowStep } from '../workflow/action-context';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
 import { IncomingDossierFile } from '../document-dossier/dossier-storage';
-import { DossierUpdate, MAX_DOSSIER_ID, NewDossierUpdate, NewPoDossierUpdate, PoDossierUpdate } from '../document-dossier/dossier-update.dto';
+import { DossierUpdate, MAX_DOSSIER_ID, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
 
 const dossierIdRange = {
   transform(value: number) {
@@ -170,7 +170,7 @@ class AssignNeedSupplierDto {
 }
 
 class CreatePoDto extends PoHeaderDto {
-  @IsOptional() @ValidateNested() @Type(() => NewPoDossierUpdate) dossier?: NewPoDossierUpdate;
+  @IsOptional() @ValidateNested() @Type(() => NewDossierUpdate) dossier?: NewDossierUpdate;
   @ApiProperty() @IsInt() supplierId!: number;
   @ApiPropertyOptional({ nullable: true, description: 'Owner unit: omitted → primary unit; fixed after creation' })
   @IsOptional() @IsInt() ownerOrgUnitId?: number | null;
@@ -200,7 +200,7 @@ class UpdatePoLineDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;
 }
 class UpdatePoDto extends PoHeaderDto {
-  @IsOptional() @ValidateNested() @Type(() => PoDossierUpdate) dossier?: PoDossierUpdate;
+  @IsOptional() @ValidateNested() @Type(() => DossierUpdate) dossier?: DossierUpdate;
   @ApiPropertyOptional({ description: 'Read-only after creation; a different value is rejected' }) @IsOptional() @IsInt() supplierId?: number;
   @ApiProperty({ type: [UpdatePoLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => UpdatePoLineDto) lines!: UpdatePoLineDto[];
   @ApiProperty() @IsInt() version!: number;
@@ -262,8 +262,8 @@ export class ProcurementController {
   @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
   @UseInterceptors(dossierUpload)
   stageNewDossier(@Req() req: AuthedRequest, @Param('key', new ParseUUIDPipe({ version: '4' })) key: string,
-    @Param('typeId', ParseIntPipe, dossierIdRange) typeId: number, @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
-    return this.svc.stagePrDossier(req.user, key, typeId, file);
+    @Param('typeId', ParseIntPipe) typeId: number, @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.svc.stagePrDossier(req.user, key, typeId === 0 ? null : typeId, file); // 0 = supplemental file, as for PO
   }
 
   @Post('purchase-requisitions/:id/dossier/files/:typeId')
@@ -271,9 +271,9 @@ export class ProcurementController {
   @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
   @UseInterceptors(dossierUpload)
   stageExistingDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
-    @Param('typeId', ParseIntPipe, dossierIdRange) typeId: number, @Query('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('session', new ParseUUIDPipe({ version: '4' })) session: string,
     @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
-    return this.svc.stagePrDossier(req.user, id, typeId, file, session);
+    return this.svc.stagePrDossier(req.user, id, typeId === 0 ? null : typeId, file, session);
   }
 
   @Get('purchase-requisitions/dossier-staging/:key/:fileId')
@@ -378,7 +378,7 @@ export class ProcurementController {
 
   @Put('purchase-orders/:id/dossier')
   @RequirePermissions('PO.VIEW', 'PO.DOSSIER_MANAGE')
-  savePoDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() body: PoDossierUpdate) {
+  savePoDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() body: DossierUpdate) {
     return this.svc.savePoDossier(req.user, id, body);
   }
 

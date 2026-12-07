@@ -98,6 +98,11 @@ describe('PO4 workflow (PostgreSQL)', () => {
 
     await act(admin, id, 'submit', { approverId }).expect(204);
     expect(await detail(id)).toMatchObject({ approvalStatus: 'WAITING_FOR_APPROVE', approvalRound: 1, assignedApproverId: approverId, canSubmit: false });
+    const [{ role_label: confirmerRole }] = await ds.query(`SELECT assignee_role_label AS role_label FROM po_workflow_nodes
+      WHERE po_id = $1 AND step = 'CONFIRMATION'`, [id]);
+    // UAT R03: the Role granting PO.CREATE to the creator, not the creator's full name.
+    expect(confirmerRole).toBe((await detail(id)).creatorRole);
+    expect((await ds.query('SELECT 1 FROM roles WHERE name = $1', [confirmerRole]))).toHaveLength(1);
     expect((await get(approver, `/purchase-orders/${id}`).expect(200)).body).toMatchObject({ canDecide: true, canConfirm: false });
     await act(admin, id, 'approve').expect(403);
     await act(approver, id, 'approve').expect(204);

@@ -31,7 +31,7 @@ export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths
           bgcolor: 'var(--grid-row-bg)',
           '&:nth-of-type(even)': { '--grid-row-bg': tokens.gridEven },
           '&:hover': { '--grid-row-bg': tokens.gridHover },
-          '&.Mui-selected, &.Mui-selected:hover': { '--grid-row-bg': tokens.gridSelected, bgcolor: 'var(--grid-row-bg)' },
+          '&.Mui-selected': { '--grid-row-bg': tokens.gridSelected, bgcolor: 'var(--grid-row-bg)', '&:hover': { '--grid-row-bg': tokens.gridSelectedHover } },
           '& > td, & > th': { borderBottomColor: tokens.gridSeparator },
         },
         ...(columnWidths && {

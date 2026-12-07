@@ -197,7 +197,7 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 ## COMMON-DOC-GRID-001 — Bảng chứng từ và danh mục
 
-- DataTable và ScrollTable dùng độ rộng cột theo loại dữ liệu và chiều cao dòng nhất quán. Mã, tên, mô tả và văn bản dài hiển thị một dòng với ellipsis. GridText mở tooltip đầy đủ khi rê chuột hoặc dùng bàn phím nếu nội dung thực sự bị cắt. Giữ nguyên giá trị gốc.
+- DataTable và ScrollTable dùng độ rộng cột theo loại dữ liệu và chiều cao dòng nhất quán. Cột văn bản dài (tên, đối tác, người) của DataTable khai báo `width` và `flex`: `width` là độ rộng tối thiểu, màn rộng chia phần dư theo `flex`, màn hẹp cuộn ngang; cột số, ngày, trạng thái, thao tác giữ `width` cố định. Cột người dùng tự kéo bỏ `flex`. Mã, tên, mô tả và văn bản dài hiển thị một dòng với ellipsis. GridText mở tooltip đầy đủ khi rê chuột hoặc dùng bàn phím nếu nội dung thực sự bị cắt. Giữ nguyên giá trị gốc.
 - Số lượng và giá trị tiền căn phải. Header giữ vị trí khi cuộn dọc. Cột thao tác giữ vị trí bên phải khi cuộn ngang; bảng phải cuộn được tới cột và dòng cuối. Toolbar và tổng số dòng nằm ngoài vùng bảng cuộn.
 - Giữ biểu tượng cảnh báo trùng cạnh mã, kể cả khi phần chữ của mã bị cắt.
 - Grid PR ở Create/Edit dùng cùng checkbox cho Sửa và Xóa nhiều dòng. Nút Xóa (N) luôn có vị trí cố định và dùng kiểu destructive. Confirm Dialog giữ danh sách ID dòng đã chọn. Xác nhận cập nhật form cục bộ, giữ thứ tự các dòng còn lại và xóa selection. Hủy giữ dữ liệu và selection. View chỉ hiển thị grid.
@@ -232,7 +232,7 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 
 **COMMON-EDITABLE-GRID-001.** Grid nhập liệu dùng một hàng cho mỗi dòng, cột có chiều rộng cố định phù hợp, sticky header, nhóm cột định danh bên trái và thao tác bên phải. Chỉ grid cuộn ngang và dọc. Toolbar, tổng tiền và footer nằm ngoài vùng cuộn. Dùng chung ScrollTable và GridText theo COMMON-DOC-GRID-001. Popup sửa dòng giữ bản sao cục bộ theo ID ổn định, áp dụng vào chứng từ khi Xác nhận.
 
-**COMMON-EDITABLE-GRID-002.** Thời điểm phát hiện lỗi theo [FE-VALIDATION-001](#fe-validation-001); mục này quy định cách trình bày trên grid. Dành sẵn một hàng thông báo lỗi. Đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Khi bấm hành động còn lỗi, cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
+**COMMON-EDITABLE-GRID-002.** Thời điểm phát hiện lỗi theo [FE-VALIDATION-001](#fe-validation-001); mục này quy định cách trình bày trên grid. Dành sẵn một hàng thông báo lỗi. Đánh dấu các ô lỗi và hiện nguyên nhân qua tooltip khi hover hoặc focus. Ô có hạn mức hiện hạn mức qua cùng tooltip ở dạng trung tính khi chưa lỗi (`ValidationTooltip hint`), nêu rõ khi hạn mức gồm cả số lượng chứng từ đang giữ. Khi bấm hành động còn lỗi, cuộn đến và focus ô lỗi đầu tiên theo thứ tự dòng/cột, chừa khoảng cho sticky header và các cột sticky. Sửa giá trị cập nhật số lỗi mà không tự cuộn lại. API có thể trả `fieldIssue` gồm chỉ số dòng và tên trường để mở editor tại ô tương ứng.
 
 **Chỉnh sửa trực tiếp.** HĐ và PO dùng `ExpandableGridTextInput` cho ô văn bản dài. Ô mở rộng khi focus và giữ nguyên chiều cao hàng. PO dùng `DocumentNumericInput` cho số lượng và đơn giá, dropdown danh mục cho thuế suất và preview theo DEC-19-07. Lưới nằm dưới vùng tab, giữ dữ liệu bản nháp khi chuyển tab. Toolbar và tổng tiền nằm ngoài vùng cuộn của bảng.
 
@@ -287,7 +287,7 @@ Common Role/User Picker dùng cùng FormDialog, Search Input, DataTable và lự
 
 Nguồn duy nhất về **thời điểm** validation cho form, dialog và grid nhập liệu. Cách trình bày lỗi trên grid theo COMMON-EDITABLE-GRID-002.
 
-- Không hiện lỗi khi vừa mở form (Create, Edit, dialog). Dấu * chỉ là bắt buộc, không phải lỗi; trường chỉ bắt buộc cho một hành động (ví dụ Gửi duyệt) được kiểm theo hành động đó.
+- Không hiện lỗi khi vừa mở form (Create, Edit, dialog). Dấu * chỉ là bắt buộc khi Lưu, không phải lỗi; trường chỉ bắt buộc cho một hành động (ví dụ Gửi duyệt) không dùng dấu *, hiện helper trung tính "Bắt buộc khi gửi duyệt." ngay từ đầu, được kiểm theo hành động đó và cùng helper chuyển sang trạng thái lỗi.
 - **Hạn mức đã biết:** khi frontend đã có dữ liệu hạn mức tin cậy (ví dụ số lượng tối đa do API trả cùng dòng), báo lỗi ngay khi giá trị nhập đủ để so sánh. Không gọi API theo từng phím gõ để validation.
 - **Định dạng:** báo khi thay đổi nếu giá trị chắc chắn sai (ký tự không hợp lệ, vượt số chữ số cho phép); giá trị có thể đang nhập dở (chuỗi ngày chưa đủ, số chưa xong) báo khi rời trường (blur).
 - **Bắt buộc và điều kiện của hành động:** kiểm khi bấm hành động tương ứng (Lưu, Gửi duyệt…) theo điều kiện nghiệp vụ đã nghiệm thu; sau lần bấm đó, lỗi cập nhật theo giá trị đang nhập. Frontend không tự thêm hay bớt điều kiện so với Business Rules.
@@ -315,7 +315,7 @@ Nút thao tác nghiệp vụ dùng `ActionButton` và mapping icon theo ngữ ng
 
 ### Header grid, trường View và dialog
 
-- DataTable và ScrollTable dùng header #E8EEF5, chữ #334155, weight 600, viền dưới #CBD5E1 và phân cách cột nhẹ #E2E8F0. Dòng lẻ #FFFFFF, dòng chẵn #F5F7FA, hover #EDF2F7 và selected #EFF5FF. Selected ưu tiên hơn hover và nền xen kẽ. Phân cách dòng #E2E8F0. Ô sticky giữ cùng nền với dòng; ô nhập và lỗi validation vẫn dùng style hiện tại. Header và nội dung văn bản dài nằm một dòng.
+- DataTable và ScrollTable dùng header #E8EEF5, chữ #334155, weight 600, viền dưới #CBD5E1 và phân cách cột nhẹ #E2E8F0; nền header kéo liền tới mép phải bảng (DataGrid lấy từ `palette.DataGrid.headerBg`). Dòng lẻ #FFFFFF, dòng chẵn #F5F7FA, hover #E6EFFC (sắc xanh, tách khỏi header trung tính) và selected #D6E4FA, selected khi hover #CADCF7. Selected ưu tiên hơn hover và nền xen kẽ. Phân cách dòng #E2E8F0. Ô sticky giữ cùng nền với dòng; ô nhập và lỗi validation vẫn dùng style hiện tại. Header và nội dung văn bản dài nằm một dòng.
 - **COMMON-READONLY-001.** `ReadOnlyField` dùng nền #F8FAFC, chữ #334155, viền #E2E8F0 (kể cả khi hover/focus). Readonly **khác** disabled: không dùng `disabled` cho dữ liệu chỉ đọc (View Mode và trường bất biến trong Edit, ví dụ mã). Dữ liệu chọn và sao chép được; giá trị trống dùng dấu —. View hiển thị nhãn lựa chọn dạng văn bản và bỏ required, mũi tên dropdown, clear. Disabled chỉ dành cho control tạm thời không thao tác được (đang gửi, thiếu quyền).
 - Header dialog nền trắng cao tối thiểu 56px, padding ngang 24px và flex căn giữa title 18px weight 600 cùng icon Đóng. Content cuộn riêng, padding 24px hoặc 12px ở biến thể compact. Footer có divider, thông tin selection ở trái khi có và nhóm nút ở phải. Dialog bo 12px. ActionResultDialog giữ trình bày riêng.
 

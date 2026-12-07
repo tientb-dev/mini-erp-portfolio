@@ -30,7 +30,9 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
   const customized = Object.keys(widths).length > 0;
   const displayColumns = useMemo(() => columns.map((given): GridColDef<R> => {
     // A user width replaces the default width and any flex (flex would stretch it back).
-    const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined } : given;
+    // A flex column (long text) keeps its declared width as the floor: wide screens share the spare room, narrow ones scroll.
+    const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined }
+      : given.flex ? { ...given, minWidth: given.minWidth ?? given.width } : given;
     if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions' };
     if (column.renderCell || (column.type && !['string', 'number'].includes(column.type))) return column;
     return {
@@ -85,8 +87,9 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
               bgcolor: 'var(--grid-row-bg)',
               '&.common-grid-even': { '--grid-row-bg': tokens.gridEven },
               '&:hover': { '--grid-row-bg': tokens.gridHover, bgcolor: 'var(--grid-row-bg)' },
-              '&.Mui-selected, &.Mui-selected:hover, &.common-grid-selected, &.common-grid-selected:hover': {
+              '&.Mui-selected, &.common-grid-selected': {
                 '--grid-row-bg': tokens.gridSelected, bgcolor: 'var(--grid-row-bg)',
+                '&:hover': { '--grid-row-bg': tokens.gridSelectedHover },
               },
             },
             '& .common-picker-check': { display: 'flex', alignItems: 'center', justifyContent: 'center', p: 0, textOverflow: 'clip' },

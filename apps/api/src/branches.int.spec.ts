@@ -29,9 +29,9 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
 
   // Runs first: the template has the seeded HCM mapping and no BRANCH/WAREHOUSE activity yet.
   it('release 1 ships M2a only; Admin mapping; release 2 M2d stops on unmapped warehouses, nothing guessed (R01, I-MG-01, M9)', async () => {
-    // INV2.2 M3 runs after M2a; M2d stays unregistered.
+    // INV2.2 M3 and INV2.3 M5 run after M2a; M2d stays unregistered.
     expect((await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 2')).map((m: { name: string }) => m.name))
-      .toEqual(['BranchWorkflowCandidates1735603200000', 'Branches1735430400000']);
+      .toEqual(['DefaultDossierPermissions1735689600000', 'BranchWorkflowCandidates1735603200000']);
     expect(await nullable()).toBe('YES');
     const m2d = new WarehouseBranchRequired1735516800000();
     const runM2d = async () => {
@@ -58,6 +58,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     const runner = ds.createQueryRunner();
     await m2d.down(runner);
     await runner.release();
+    await ds.undoLastMigration(); // INV2.3 M5: no-op down
     await ds.undoLastMigration(); // INV2.2 M3: no branch candidate configuration on this database
     await expect(ds.undoLastMigration()).rejects.toThrow(/activity exists/);
   });
@@ -66,12 +67,13 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     await app.close(); // the clone below replaces this suite's database
     const fresh = await bootTestApp();
     try {
+      await fresh.ds.undoLastMigration(); // INV2.3 M5 (no-op down)
       await fresh.ds.undoLastMigration(); // INV2.2 M3
       await fresh.ds.undoLastMigration();
       expect(await fresh.ds.query(`SELECT to_regclass('branches') AS t, (SELECT count(*)::int FROM permissions WHERE code LIKE 'BRANCH.%') AS p`))
         .toEqual([{ t: null, p: 0 }]);
       expect(await fresh.ds.query('SELECT code FROM warehouses')).toEqual([{ code: 'HCM' }]);
-      expect((await fresh.ds.runMigrations()).map(m => m.name)).toEqual(['Branches1735430400000', 'BranchWorkflowCandidates1735603200000']);
+      expect((await fresh.ds.runMigrations()).map(m => m.name)).toEqual(['Branches1735430400000', 'BranchWorkflowCandidates1735603200000', 'DefaultDossierPermissions1735689600000']);
       expect(await fresh.ds.query(`SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'BRANCH.%'`)).toEqual([{ n: 3 }]);
     } finally {
       await fresh.app.close();

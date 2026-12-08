@@ -324,12 +324,14 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       const baselineKeys = [...new Set(Object.values(ROLES).flatMap(r => r.permissions).concat(
         'DOSSIER_TYPE.VIEW', 'DOSSIER_TYPE.MANAGE', 'DOSSIER_CONFIG.MANAGE', 'PR.DOSSIER_MANAGE', 'PRODUCT.UPDATE', 'PROCUREMENT_CATALOG.MANAGE',
         'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))]
-        .filter(key => key !== 'SALES_CONTRACT.ASSIGN_PM');
+        .filter(key => key !== 'SALES_CONTRACT.ASSIGN_PM' && key !== 'PO.DOSSIER_MANAGE');
+      // OA0 roles had no dossier grant; INV2.3 M5 adds them on upgrade (DOSSIER-PERM-001).
+      const oa0 = (permissions: string[]) => permissions.filter(key => !key.endsWith('.DOSSIER_MANAGE'));
       await up.query(`INSERT INTO permissions (code) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, [baselineKeys]);
       await up.query(`INSERT INTO roles (code, name) VALUES ('ADMIN', 'Administrator')`);
       for (const [code, r] of Object.entries(ROLES)) {
         await up.query('INSERT INTO roles (code, name) VALUES ($1, $2)', [code, r.name]);
-        await up.query(`INSERT INTO role_permissions SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = $1 AND p.code = ANY($2)`, [code, r.permissions]);
+        await up.query(`INSERT INTO role_permissions SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = $1 AND p.code = ANY($2)`, [code, oa0(r.permissions)]);
       }
       await up.query(`INSERT INTO role_permissions SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'ADMIN' ON CONFLICT DO NOTHING`);
       await up.query(`INSERT INTO users (username, password_hash, full_name) SELECT lower(code), 'x', name FROM roles`);
@@ -354,11 +356,13 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
         'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE'];
+      const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE'];
       expect(diff(before.roles, after.roles)).toEqual({
-        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
+        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults].sort(), removed: [],
       });
       expect(diff(before.users, after.users)).toEqual({
-        added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
+        added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM',
+          ...dossierDefaults.map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
       });
 
       await seed(up);
@@ -372,7 +376,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // Revert every migration from OA1.1 on (OA1.1 … OA6.5a and any later one).
       await revertTo(up, (await migrationNames('AuthorizationFoundation1733443200000')).before.at(-1)!);
       // OA6.3a/OA6.3b down restore the retired keys in the catalog but not their business grants (no data migration).
-      const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$|GIR\.SALES_CONFIRM$/.test(g));
+      // INV2.3 M5 down is a no-op (no provenance): its PR dossier grants stay; rolling back grants means the M0 backup.
+      const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$|GIR\.SALES_CONFIRM$|^(SALES|PM)>PR\.DOSSIER_MANAGE$/.test(g));
       expect(live(await roleGrants(up))).toEqual(live(before.roles));
       // The seed added the approver after the first upgrade: declared before upgrading again.
       process.env.EMPLOYEE_CODES = JSON.stringify(Object.fromEntries((await up.query(`SELECT username FROM users`) as { username: string }[])

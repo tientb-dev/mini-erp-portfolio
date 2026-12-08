@@ -16,6 +16,6 @@ import { Permission, Role, User } from './identity.entities';
   ],
   controllers: [AuthController, AccountAdminController, RoleAdminController, UserAdminController, MembershipAdminController, MeController],
   providers: [IdentityService, AccountSecurityService, AttemptLimiter, RoleAdminService, UserAdminService],
-  exports: [IdentityService, JwtModule],
+  exports: [IdentityService, JwtModule, AttemptLimiter],
 })
 export class IdentityModule {}

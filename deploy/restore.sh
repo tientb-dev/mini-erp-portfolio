@@ -39,5 +39,9 @@ printf '%s\n' "$keys" "---" "$committed" | compose run --rm --no-deps -T --entry
   for k in $committed; do [ -f "$k" ] || { echo "Missing dossier file: $k" >&2; missing=1; }; done
   exit $missing'
 
+# Sessions open when the backup was taken must not come back to life (PROD4: shared demo sessions included).
+# Tokens issued after the backup have no session row any more and fail on their own.
+compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "UPDATE user_sessions SET expires_at = now() WHERE revoked_at IS NULL AND expires_at > now()"'
+
 compose start api
-echo "Restore complete from $src."
+echo "Restore complete from $src. Every session has ended: users (and demo visitors) sign in again."

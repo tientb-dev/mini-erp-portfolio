@@ -125,6 +125,17 @@ describe('Personal profile', () => {
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('giu@x.vn');
   });
 
+  it('PROD4 D03: a demo session sees the profile read-only, with Close only', async () => {
+    const calls = serveProfile();
+    wrap(<ProfileDialog readOnly onClose={() => {}} />);
+    expect(await screen.findByText('Tài khoản trải nghiệm dùng chung: hồ sơ chỉ để xem.')).toBeTruthy();
+    expect((screen.getByLabelText('Email') as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByLabelText('Số điện thoại') as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Đóng' }).length).toBeGreaterThan(0);
+    expect(calls.filter(c => c.method === 'PATCH')).toEqual([]);
+  });
+
   it('F04: Save only when changed; validation stays inline; saves email/phone with the version, then closes after the result', async () => {
     const calls = serveProfile();
     const onClose = vi.fn();

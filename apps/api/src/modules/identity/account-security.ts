@@ -5,7 +5,8 @@ import { DataSource, EntityManager } from 'typeorm';
 import { appendActivity } from '../document-records/document-records';
 import { BusinessError } from '../workflow/workflow';
 import { AttemptLimiter, LIMITS } from './attempt-limiter';
-import { activeAdminCount, grantRole, lockAdminGuard, lockGrantsExclusive, lockGrantsShared } from './authorization';
+import { activeAdminCount, grantRole, loadGrants, lockAdminGuard, lockGrantsExclusive, lockGrantsShared } from './authorization';
+import { DEMO_LIMITS, demoAllowed, demoUnavailable, isDemoUsername } from './public-demo';
 import { hashPassword, verifyPassword } from './password';
 
 export const MAX_FAILED_LOGINS = 5; // BA-USR-11
@@ -101,6 +102,29 @@ export class AccountSecurityService {
     });
     if (!result) throw invalidLogin();
     return result;
+  }
+
+  /**
+   * PROD4: opens a session for a configured demo account without a password. Only accounts that pass the demo policy
+   * (configured, active, no admin grant, no pending password change) are accepted; the session is marked is_demo so
+   * AuthGuard re-applies the policy on every request. A login lockout does not block it: the lockout protects the
+   * password, which this path never uses, and a visitor mistyping it must not take the demo down for everyone.
+   */
+  async demoLogin(username: string, clientIp = 'unknown'): Promise<{ accessToken: string; mustChangePassword: boolean }> {
+    if (!this.limiter.take(`demo-login:${clientIp}`, DEMO_LIMITS.loginPerIp())) throw tooMany();
+    if (!isDemoUsername(username)) throw demoUnavailable();
+    return this.ds.transaction(async m => {
+      await lockGrantsShared(m);
+      const [row] = await m.query('SELECT id FROM users WHERE lower(username) = $1 AND is_active FOR SHARE', [username.trim().toLowerCase()]);
+      const user = row && await loadGrants(m, row.id);
+      if (!user || !demoAllowed(user)) throw demoUnavailable();
+      const sid = randomUUID();
+      const accessToken = await this.jwt.signAsync({ sub: user.id, sid });
+      const { exp } = this.jwt.decode<{ exp: number }>(accessToken);
+      await m.query('INSERT INTO user_sessions (id, user_id, expires_at, is_demo) VALUES ($1, $2, to_timestamp($3), true)', [sid, user.id, exp]);
+      await audit(m, user.id, 'LOGIN_SUCCEEDED', user.id, { method: 'PUBLIC_DEMO' });
+      return { accessToken, mustChangePassword: false };
+    });
   }
 
   async logout(userId: number, sessionId: string) {

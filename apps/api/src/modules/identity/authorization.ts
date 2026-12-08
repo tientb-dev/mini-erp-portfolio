@@ -16,13 +16,14 @@ export const roleMembershipsSql = `SELECT ur.user_id, r.id AS role_id, r.code, r
  */
 export async function loadGrants(m: EntityManager, userId: number, sessionId?: string): Promise<{
   id: number; username: string; fullName: string; mustChangePassword: boolean;
-  permissions: string[]; roleCodes: string[]; warehouseIds: number[];
+  permissions: string[]; roleCodes: string[]; warehouseIds: number[]; isDemo: boolean;
 } | undefined> {
   const [user] = await m.query(`SELECT u.id, u.username, u.full_name AS "fullName", u.must_change_password AS "mustChangePassword",
       ARRAY(SELECT DISTINCT g.permission FROM v_user_grants g WHERE g.user_id = u.id ORDER BY 1) AS permissions,
       ARRAY(SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id AND r.is_active
         WHERE ur.user_id = u.id ORDER BY r.id) AS "roleCodes",
-      ARRAY(SELECT uw.warehouse_id FROM user_warehouses uw WHERE uw.user_id = u.id ORDER BY 1) AS "warehouseIds"
+      ARRAY(SELECT uw.warehouse_id FROM user_warehouses uw WHERE uw.user_id = u.id ORDER BY 1) AS "warehouseIds",
+      EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = $2 AND s.is_demo) AS "isDemo"
     FROM users u WHERE u.id = $1 AND u.is_active
       AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = $2 AND s.user_id = u.id
         AND s.revoked_at IS NULL AND s.expires_at > now()))`, [userId, sessionId ?? null]);

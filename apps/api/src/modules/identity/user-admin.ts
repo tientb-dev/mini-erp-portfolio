@@ -13,7 +13,7 @@ import { BusinessError } from '../workflow/workflow';
 import {
   Actor, LockedUser, assertAdminRemains, assertPasswordPolicy, employmentInactive, lockActor, PASSWORD_MAX_LENGTH, revokeSessions,
 } from './account-security';
-import { AuthedRequest, RequirePermissions } from './auth';
+import { AuthedRequest, NotForDemo, RequirePermissions } from './auth';
 import { loadGrants, lockAdminGuard, lockGrantsExclusive } from './authorization';
 import { hashPassword } from './password';
 import {
@@ -533,6 +533,6 @@ export class MeController {
   @Get()
   profile(@Req() req: AuthedRequest) { return this.users.get(req.user.id); }
 
-  @Patch() @HttpCode(204)
+  @Patch() @HttpCode(204) @NotForDemo()
   updateContact(@Req() req: AuthedRequest, @Body() input: OwnContactInput) { return this.users.updateOwnContact(actorOf(req), input); }
 }

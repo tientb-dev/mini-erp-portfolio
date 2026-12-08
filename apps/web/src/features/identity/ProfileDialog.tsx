@@ -28,8 +28,9 @@ const person = (p: Person | null) => (p ? `${p.employeeCode} · ${p.fullName}` :
 /**
  * Hồ sơ cá nhân (BA-UI-07, OA2.4): own employee, account, organization and roles read-only; only email and phone are
  * editable (BA-USR-09; the API rejects any other field). Saved with the profile version; a conflict keeps the input.
+ * `readOnly` (PROD4 Public Demo session): contact fields are shown, not edited; the API refuses the change as well.
  */
-export function ProfileDialog({ onClose }: { onClose: () => void }) {
+export function ProfileDialog({ onClose, readOnly = false }: { onClose: () => void; readOnly?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   // F04: every opening reads the latest profile (no cached copy is kept after closing).
@@ -70,6 +71,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
     save.mutate();
   };
   const input = (field: Field, max: number) => {
+    if (readOnly) return <ReadOnlyField label={t(`users.${field}`)} value={value[field]} />;
     const error = touched[field] ? issues[field] : undefined;
     return <TextField fullWidth size="small" label={t(`users.${field}`)} value={value[field]} inputRef={refs[field]} error={Boolean(error)} helperText={error}
       disabled={save.isPending} onBlur={() => setTouched(previous => ({ ...previous, [field]: true }))}
@@ -93,7 +95,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
           '& .MuiTabs-root': { position: 'sticky', top: -20, zIndex: 2, bgcolor: 'background.paper' } }}>
           <DetailTabs value={tab} onChange={setTab} tabs={[
             { key: 'general', label: t('users.tabGeneral'), invalid, content: <>
-              <Alert severity="info" sx={{ py: 0, '& .MuiAlert-icon': { py: 0.75 }, '& .MuiAlert-message': { py: 0.75, fontSize: 13 } }}>{t('profile.editHint')}</Alert>
+              <Alert severity="info" sx={{ py: 0, '& .MuiAlert-icon': { py: 0.75 }, '& .MuiAlert-message': { py: 0.75, fontSize: 13 } }}>{t(readOnly ? 'profile.demoHint' : 'profile.editHint')}</Alert>
               <DocumentFormGrid compact>
                 {section(t('profile.employee'), <StatusChip label={t(`users.employment.${p.employmentStatus}`)} tone={p.employmentStatus === 'ACTIVE' ? 'success' : 'muted'} />)}
                 <DocumentFormCell span={6}><ReadOnlyField label={t('users.employeeCode')} value={p.employeeCode} /></DocumentFormCell>

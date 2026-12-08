@@ -145,6 +145,9 @@ const vi = {
     failed: 'Sai tên đăng nhập hoặc mật khẩu. Kiểm tra lại rồi thử lần nữa.',
     forgot: 'Quên mật khẩu? Liên hệ quản trị viên.', tooMany: 'Bạn đã thử quá nhiều lần. Vui lòng chờ một lát rồi thử lại.',
     sessionInvalid: 'Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại để tiếp tục.',
+    demoTitle: 'Trải nghiệm nhanh theo vai trò', demoHint: 'Chọn một vai trò để vào ngay, không cần mật khẩu. Dữ liệu giả lập dùng chung; đăng xuất để đổi vai trò.',
+    accountTitle: 'Đăng nhập bằng tài khoản', accountHint: 'Dành cho người dùng đã được cấp tài khoản.',
+    demoOr: 'hoặc đăng nhập bằng tài khoản', demoFailed: 'Vai trò này hiện không khả dụng. Hãy chọn vai trò khác hoặc thử lại sau.',
     logoutUnconfirmed: 'Đã đăng xuất trên trình duyệt này nhưng chưa xác nhận được với máy chủ. Nếu dùng máy dùng chung, hãy báo quản trị viên.',
   },
   // Keyed by permission code with "." → "_" (i18next key separator); the API name is the fallback.
@@ -364,7 +367,7 @@ const vi = {
     employee: 'Thông tin nhân sự', account: 'Tài khoản đăng nhập', organization: 'Tổ chức', memberships: 'Các phân công tổ chức',
     rolesWarehouses: 'Vai trò & Kho', grantedRoles: 'Vai trò được cấp', grantedWarehouses: 'Kho được cấp',
     accessCaption: 'Quyền thao tác được xác định theo vai trò và phạm vi dữ liệu tương ứng.',
-    editHint: 'Bạn có thể cập nhật email và số điện thoại. Các thông tin khác do quản trị viên quản lý.', save: 'Lưu', saved: 'Đã lưu hồ sơ cá nhân', saveFailed: 'Lưu hồ sơ cá nhân không thành công',
+    demoHint: 'Tài khoản trải nghiệm dùng chung: hồ sơ chỉ để xem.', editHint: 'Bạn có thể cập nhật email và số điện thoại. Các thông tin khác do quản trị viên quản lý.', save: 'Lưu', saved: 'Đã lưu hồ sơ cá nhân', saveFailed: 'Lưu hồ sơ cá nhân không thành công',
     conflictHint: 'Hồ sơ vừa được cập nhật ở nơi khác. Dữ liệu bạn nhập vẫn được giữ; đóng hồ sơ, mở lại rồi thực hiện lại.',
   },
   account: {
@@ -1025,6 +1028,9 @@ const en: typeof vi = {
     failed: 'Wrong username or password. Check them and try again.',
     forgot: 'Forgot your password? Contact your administrator.', tooMany: 'Too many attempts. Wait a moment and try again.',
     sessionInvalid: 'Your session is no longer valid. Sign in again to continue.',
+    demoTitle: 'Quick demo by role', demoHint: 'Pick a role to enter right away, no password needed. Sample data is shared; sign out to switch roles.',
+    accountTitle: 'Sign in with an account', accountHint: 'For users who have been given an account.',
+    demoOr: 'or sign in with an account', demoFailed: 'This role is not available right now. Pick another role or try again later.',
     logoutUnconfirmed: 'Signed out in this browser, but the server could not confirm it. On a shared computer, tell your administrator.',
   },
   // Keyed by permission code with "." → "_" (i18next key separator); the API name is the fallback.
@@ -1244,7 +1250,7 @@ const en: typeof vi = {
     employee: 'Employee', account: 'Sign-in account', organization: 'Organization', memberships: 'Organization assignments',
     rolesWarehouses: 'Roles & warehouses', grantedRoles: 'Granted roles', grantedWarehouses: 'Granted warehouses',
     accessCaption: 'What you can do follows your roles and their data scope.',
-    editHint: 'You can update your email and phone number. Other information is managed by an administrator.', save: 'Save', saved: 'Profile saved', saveFailed: 'Could not save the profile',
+    demoHint: 'Shared demo account: the profile is view-only.', editHint: 'You can update your email and phone number. Other information is managed by an administrator.', save: 'Save', saved: 'Profile saved', saveFailed: 'Could not save the profile',
     conflictHint: 'Your profile was just changed elsewhere. Your input is kept; close the profile, reopen it and apply your change again.',
   },
   account: {

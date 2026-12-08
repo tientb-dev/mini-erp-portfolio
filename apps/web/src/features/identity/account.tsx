@@ -148,11 +148,11 @@ export function AccountMenu({ me, onLogout, onPasswordChanged }: { me: Me; onLog
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem onClick={() => pick('profile')}><ListItemIcon><PersonOutlined fontSize="small" /></ListItemIcon><ListItemText>{t('account.profile')}</ListItemText></MenuItem>
-        <MenuItem onClick={() => pick('password')}><ListItemIcon><Password fontSize="small" /></ListItemIcon><ListItemText>{t('account.changePassword')}</ListItemText></MenuItem>
+        {!me.isDemo && <MenuItem onClick={() => pick('password')}><ListItemIcon><Password fontSize="small" /></ListItemIcon><ListItemText>{t('account.changePassword')}</ListItemText></MenuItem>}
         <Divider />
         <MenuItem onClick={() => { setAnchor(null); onLogout(); }}><ListItemIcon><Logout fontSize="small" /></ListItemIcon><ListItemText>{t('app.logout')}</ListItemText></MenuItem>
       </Menu>
-      {open === 'profile' && <ProfileDialog onClose={() => setOpen(null)} />}
+      {open === 'profile' && <ProfileDialog readOnly={me.isDemo} onClose={() => setOpen(null)} />}
       {open === 'password' && <ChangePasswordDialog onClose={() => setOpen(null)} onChanged={onPasswordChanged} />}
     </>
   );

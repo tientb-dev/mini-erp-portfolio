@@ -141,4 +141,30 @@ describe('Authentication state', () => {
     expect(await screen.findByText(/Sai tên đăng nhập hoặc mật khẩu/)).toBeTruthy();
     expect(screen.queryByText(/Phiên đăng nhập không còn hiệu lực/)).toBeNull();
   });
+
+  it('PROD4: Login lists demo roles and signs in with one click; a demo session hides password change', async () => {
+    const demoLogin = vi.fn(() => json(200, { accessToken: 'demo', mustChangePassword: false }));
+    serve({
+      '/auth/demo-accounts': () => json(200, [{ username: 'demo.sales', label: 'Nhân viên Sales', description: 'Lập hợp đồng bán' }]),
+      '/auth/demo-login': demoLogin,
+      '/auth/me': () => json(200, { id: 9, username: 'demo.sales', fullName: 'Demo Sales', permissions: [], warehouseIds: [], isDemo: true }),
+    });
+    renderApp();
+    const role = await screen.findByRole('button', { name: /Nhân viên Sales/ });
+    expect(document.activeElement).not.toBe(screen.getByLabelText(/Tên đăng nhập/)); // D01: no autofocus while demo is on
+    fireEvent.click(role);
+    await waitFor(() => expect(token.get()).toBe('demo'));
+    expect(demoLogin).toHaveBeenCalledOnce();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tài khoản' }));
+    expect(await screen.findByText('Hồ sơ cá nhân')).toBeTruthy();
+    expect(screen.queryByText('Đổi mật khẩu')).toBeNull();
+  });
+
+  it('PROD4: without demo roles Login shows only the account form', async () => {
+    serve({ '/auth/demo-accounts': () => json(200, []) });
+    renderApp();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeTruthy());
+    expect(screen.queryByText('Trải nghiệm nhanh theo vai trò')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/Tên đăng nhập/)));
+  });
 });

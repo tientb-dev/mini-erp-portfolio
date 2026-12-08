@@ -130,7 +130,7 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 | M2b Gán Chi nhánh | BA cung cấp file đã xác nhận: Chi nhánh (mã, tên) và kho → Chi nhánh. Admin tạo Chi nhánh và gán kho qua UI/API thông thường (có Activity History) | Không suy từ tên kho hay đơn vị tổ chức. Kho thiếu trong file → không gán, báo cáo |
 | M2c Kiểm tra | `SELECT … WHERE branch_id IS NULL` phải rỗng | Còn kho chưa gán → không chuyển sang M2d |
 | M2d NOT NULL | Migration riêng, phát hành ở **bản sau** khi M2c đạt trên môi trường đích. Đầu migration kiểm còn NULL thì raise lỗi và rollback toàn bộ, không đặt constraint | Mọi môi trường (BA R01/R02): bản 1 chỉ M2a; Admin gán qua UI; bản 2 đăng ký M2d. Không script/file mapping, không Clean Reset DEV. Trạng thái: M2a + M2b/M2c đạt trên DEV (08/12/2026); M2d chưa đăng ký, chờ PROD mapping |
-| M3 Ứng viên | Thêm `branch_scoped`/`branch_id`; tạo nhóm mới rỗng. Admin cấu hình theo Chi nhánh trước khi mở cho người dùng. Nhóm PR/PO giữ nguyên | I-CD-07 |
+| M3 Ứng viên | Thêm `branch_scoped`/`branch_id`; tạo nhóm mới rỗng. Admin cấu hình theo Chi nhánh trước khi mở cho người dùng. Nhóm PR/PO giữ nguyên. *Đã triển khai INV2.2:* `BranchWorkflowCandidates1735603200000` | I-CD-07 |
 | M4 Permission/role | Thêm mã quyền mới và grant ADMIN theo convention. Tạo role `WAREHOUSE_STAFF`, `CHIEF_ACCOUNTANT`, `COO` nếu chưa có. Grant mặc định (04) chỉ **thêm** khi chưa có; không sửa/xóa grant hiện có. Việc thu hẹp quyền của `WAREHOUSE_MANAGER` chỉ áp vào seed mới; trên hệ thống đã triển khai, Admin tự quyết định theo báo cáo M1 vì migration không thu hồi grant | I-AU-12, I-DP-03 |
 | M5 Quyền hồ sơ | Thêm `X.DOSSIER_MANAGE` C cho role mặc định đang có `X.CREATE` mà chưa có grant đó. Không áp cho role tùy chỉnh. Chấp nhận có thể cấp lại grant Admin từng thu hồi (Q09) | I-DP-01…04 |
 | M6 Chứng từ trung gian | Q10: PROD không có ĐNNK/PNK. Không viết logic chuyển đổi. Nếu M1 tìm thấy ĐNNK/PNK → dừng, báo cáo BA. Dev/Test: reset | I-MG-03 |
@@ -192,7 +192,7 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | Checkpoint | Phạm vi | Phụ thuộc | Acceptance gate |
 |---|---|---|---|
 | INV2.1 Chi nhánh và kho — *BA PASS DEV UAT 08/12/2026; M2d chờ PROD mapping* ([runbook](inv2.1-branch-warehouse.md)) | `branches`, `BRANCH.*`, danh mục UI, trường Chi nhánh trên kho, BRANCH-002, M2a (M2d ở bản sau) | — | I-BR-*, I-MG-01 |
-| INV2.2 Ứng viên theo Chi nhánh | ADR-0019 §4, cấu hình UI theo Chi nhánh, API ứng viên theo kho, B06 | 2.1 | I-CD-*; regression OA4.5 |
+| INV2.2 Ứng viên theo Chi nhánh — *BA PASS 08/12/2026* ([runbook](inv2.2-branch-workflow-candidates.md)) | ADR-0019 §4, cấu hình UI theo Chi nhánh, helper ứng viên theo Chi nhánh của kho cho module chứng từ (endpoint picker trên chứng từ ở INV2.6/2.7), B06 | 2.1 | I-CD-*; regression OA4.5 |
 | INV2.3 Quyền hồ sơ mặc định | DOSSIER-PERM-001 cho PR/PO; seed; M5 | — | I-DP-01…05 |
 | INV2.4 Số lượng | QTY-001 từ HĐ đến PXK, mã tạm và xác định mã chính, thành phần số lượng dùng chung, B07, M7, validation xuất kho | — | I-QT-*; regression 05 §A–§E |
 | INV2.5 Authorization và Data Scope | Permission/scope/role mới, bộ quyền mặc định, SG-01…05, bỏ đọc ngầm, M4 | 2.1 | I-AU-* |

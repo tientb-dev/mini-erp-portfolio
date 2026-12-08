@@ -4,7 +4,7 @@ import { loadDataScope } from '../identity/data-scope';
 import { CandidateGroupCode, CANDIDATE_GROUPS } from './candidate-group-registry';
 
 export type CandidateGroupReason = 'NOT_IN_GROUP' | 'ROLE_INACTIVE' | 'NO_ACCOUNT' | 'EMPLOYMENT_INACTIVE'
-  | 'ACCOUNT_INACTIVE' | 'MISSING_PERMISSION';
+  | 'ACCOUNT_INACTIVE' | 'MISSING_PERMISSION' | 'BRANCH_INACTIVE';
 
 export type CandidateSource = { kind: 'USER'; id: number } |
   { kind: 'ROLE'; id: number; code: string; name: string; active: boolean };
@@ -27,12 +27,17 @@ export interface CandidatePage {
   pageSize?: number;
 }
 
-const candidateRows = (preview = false) => `
+/**
+ * `branch` is the placeholder of the branch id: global groups match members with no branch (pass NULL), branch-scoped
+ * groups only the members of that branch. A NULL branch on a branch-scoped group matches nobody: no global fallback.
+ */
+const candidateRows = (branch: string, preview = false) => `
   WITH configured AS (
-    ${preview ? `SELECT role_id, NULL::int AS user_id FROM workflow_candidate_groups g CROSS JOIN unnest($8::int[]) AS role_id WHERE g.code = $1
-      UNION ALL SELECT NULL::int, unnest($9::int[])` : `SELECT member.role_id, member.user_id
+    ${preview ? `SELECT x.role_id, x.user_id FROM workflow_candidate_groups g CROSS JOIN (SELECT unnest($9::int[]), NULL::int
+      UNION ALL SELECT NULL::int, unnest($10::int[])) x(role_id, user_id)
+      WHERE g.code = $1 AND (${branch}::int IS NOT NULL) = g.branch_scoped` : `SELECT member.role_id, member.user_id
       FROM workflow_candidate_members member JOIN workflow_candidate_groups g ON g.id = member.group_id
-      WHERE g.code = $1`}
+      WHERE g.code = $1 AND member.branch_id IS NOT DISTINCT FROM ${branch}::int`}
   ), members AS (
     SELECT member.user_id, 'USER' AS kind, member.user_id AS source_id, NULL::text AS code, NULL::text AS name, true AS active
       FROM configured member
@@ -52,6 +57,8 @@ const candidateRows = (preview = false) => `
     SELECT u.id, u.employee_code AS "employeeCode", u.full_name AS "fullName", coalesce(s.refs, '[]') AS sources,
       CASE
         WHEN s.user_id IS NULL THEN 'NOT_IN_GROUP'
+        -- An Inactive branch keeps its configuration for review but offers no candidate (BRANCH-001).
+        WHEN EXISTS (SELECT 1 FROM branches b WHERE b.id = ${branch}::int AND NOT b.is_active) THEN 'BRANCH_INACTIVE'
         WHEN NOT s.active THEN 'ROLE_INACTIVE'
         WHEN u.username IS NULL THEN 'NO_ACCOUNT'
         WHEN u.employment_status <> 'ACTIVE' THEN 'EMPLOYMENT_INACTIVE'
@@ -69,11 +76,12 @@ const candidateRows = (preview = false) => `
 
 const sortColumns = { employeeCode: '"employeeCode"', fullName: '"fullName"', eligible: 'eligible' };
 
-export async function listGroupCandidates(m: EntityManager, code: CandidateGroupCode, query: CandidatePage, preview?: { roleIds: number[]; userIds: number[] }) {
+export async function listGroupCandidates(m: EntityManager, code: CandidateGroupCode, branchId: number | null, query: CandidatePage,
+  preview?: { roleIds: number[]; userIds: number[] }) {
   const sort = sortColumns[query.sort ?? 'employeeCode'];
   const direction = query.direction === 'desc' ? 'DESC' : 'ASC';
   const pageSize = query.pageSize ?? 25;
-  const [{ items, total, eligibleTotal, ineligibleTotal }]: { items: GroupCandidate[]; total: number; eligibleTotal: number; ineligibleTotal: number }[] = await m.query(`${candidateRows(Boolean(preview))},
+  const [{ items, total, eligibleTotal, ineligibleTotal }]: { items: GroupCandidate[]; total: number; eligibleTotal: number; ineligibleTotal: number }[] = await m.query(`${candidateRows('$8', Boolean(preview))},
     filtered AS (
       SELECT * FROM candidates WHERE ($4::text IS NULL OR "employeeCode" ILIKE $4 OR "fullName" ILIKE $4)
         AND ($5::boolean IS NULL OR eligible = $5)
@@ -84,7 +92,7 @@ export async function listGroupCandidates(m: EntityManager, code: CandidateGroup
       coalesce((SELECT jsonb_agg(to_jsonb(page_row) ORDER BY ${sort} ${direction}, id) FROM
         (SELECT * FROM filtered ORDER BY ${sort} ${direction}, id LIMIT $6 OFFSET $7) page_row), '[]') AS items`,
   [code, CANDIDATE_GROUPS[code].processPermission, null, query.q?.trim() ? `%${query.q.trim()}%` : null,
-    query.status === undefined ? null : query.status === 'ELIGIBLE', pageSize, ((query.page ?? 1) - 1) * pageSize, ...(preview ? [preview.roleIds, preview.userIds] : [])]);
+    query.status === undefined ? null : query.status === 'ELIGIBLE', pageSize, ((query.page ?? 1) - 1) * pageSize, branchId, ...(preview ? [preview.roleIds, preview.userIds] : [])]);
   return { items, total, eligibleTotal, ineligibleTotal };
 }
 
@@ -93,17 +101,17 @@ export async function listGroupCandidates(m: EntityManager, code: CandidateGroup
  * group check passes. Writes call this with the transaction manager after taking the shared grants gate and locking
  * the document. Previews use a repeatable-read snapshot. This helper does not take or upgrade locks.
  */
-export async function loadCandidateAccess(m: EntityManager, code: CandidateGroupCode, userId: number, describe = false) {
-  const [candidate]: GroupCandidate[] = await m.query(`${candidateRows()} SELECT * FROM candidates`,
-    [code, CANDIDATE_GROUPS[code].processPermission, userId]);
+export async function loadCandidateAccess(m: EntityManager, code: CandidateGroupCode, userId: number, describe = false, branchId: number | null = null) {
+  const [candidate]: GroupCandidate[] = await m.query(`${candidateRows('$4')} SELECT * FROM candidates`,
+    [code, CANDIDATE_GROUPS[code].processPermission, userId, branchId]);
   return { candidate: candidate ?? null, access: candidate?.eligible ? await loadDataScope(m, userId, false, describe) : null };
 }
 
 /** Eligible group members before document filtering and pagination. Only picker fields leave this query. */
-export function eligibleGroupOptions(m: EntityManager, code: CandidateGroupCode, q = '', candidateId?: number):
+export function eligibleGroupOptions(m: EntityManager, code: CandidateGroupCode, q = '', candidateId?: number, branchId: number | null = null):
   Promise<Pick<GroupCandidate, 'id' | 'employeeCode' | 'fullName'>[]> {
-  return m.query(`${candidateRows()}
+  return m.query(`${candidateRows('$5')}
     SELECT id, "employeeCode", "fullName" FROM candidates WHERE eligible
       AND (strpos(lower("employeeCode"), lower($4)) > 0 OR strpos(lower("fullName"), lower($4)) > 0)
-    ORDER BY "employeeCode", id`, [code, CANDIDATE_GROUPS[code].processPermission, candidateId ?? null, q.trim()]);
+    ORDER BY "employeeCode", id`, [code, CANDIDATE_GROUPS[code].processPermission, candidateId ?? null, q.trim(), branchId]);
 }

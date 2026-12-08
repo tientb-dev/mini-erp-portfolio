@@ -252,6 +252,8 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-BR-14 | Kích hoạt kho thuộc Chi nhánh Inactive | UI chặn trước khi xác nhận, nêu nguyên nhân; kho đã khóa Chi nhánh không gợi ý đổi Chi nhánh; backend vẫn chặn |
 
 ### I.2 Ứng viên theo Chi nhánh
+*INV2.2* kiểm cấu hình và ứng viên nhóm: I-CD-01, 02, 04 (lý do loại chung), 07, 08, 09, 11 và I-BR-03 phần cấu hình ([runbook §6](runbooks/inv2.2-branch-workflow-candidates.md#6-test-evidence)). I-CD-03, 05, 06, 10 kiểm trên chứng từ ở INV2.6/2.7.
+
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | I-CD-01 | Cấu hình `GRR_APPROVE` cho Chi nhánh HCM gồm User A | ĐNNK kho thuộc HCM: A là ứng viên (nếu đủ quyền/scope); kho thuộc HN: A không là ứng viên |

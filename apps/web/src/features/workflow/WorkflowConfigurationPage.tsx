@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Box, Button, Card, CircularProgress, Link, List, ListItemButton, MenuItem, Stack, Tooltip, IconButton, TextField, Typography } from '@mui/material';
 import CheckCircle from '@mui/icons-material/CheckCircle';
@@ -7,6 +7,7 @@ import Groups from '@mui/icons-material/GroupsOutlined';
 import TaskAlt from '@mui/icons-material/TaskAltOutlined';
 import WarningAmber from '@mui/icons-material/WarningAmberOutlined';
 import { TFunction } from 'i18next';
+import type { Theme } from '@mui/material/styles';
 import { useTranslation } from 'react-i18next';
 import { permissionName } from '../administration';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -27,15 +28,23 @@ import { SearchInput } from '../../shared/components/SearchInput';
 const root = '/admin/workflow-groups';
 type Kind = 'ROLE' | 'USER';
 type Member = PersonOption & { kind: Kind };
-interface Group { id: number; code: string; name: string; documentType: string; processPermission: string; version: number }
+interface Group { id: number; code: string; name: string; documentType: string; processPermission: string; branchScoped: boolean; version: number }
+interface Branch { id: number; code: string; name: string; active: boolean }
+/** Branch-scoped groups (ADR-0019 §4) are read and written per branch; global groups never take one. */
+type BranchId = number | undefined;
+const branchLabel = (t: TFunction, branch: Branch) => {
+  const label = t('workflowConfig.branchOption', { code: branch.code, name: branch.name });
+  return branch.active ? label : t('workflowConfig.branchInactive', { label });
+};
+const withBranch = (url: string, branchId: BranchId) => branchId ? `${url}${url.includes('?') ? '&' : '?'}branchId=${branchId}` : url;
 /** Fixed system group name in the current language; the API name is the fallback. */
 const groupName = (t: TFunction, group: Pick<Group, 'code' | 'name'>) => t(`workflowConfig.groups.${group.code}`, { defaultValue: group.name });
-interface GroupDetail extends Group { members: Member[] }
+interface GroupDetail extends Group { branch: Branch | null; members: Member[] }
 interface Candidate {
   id: number; employeeCode: string; fullName: string; eligible: boolean; reasonCodes: string[];
   sources: { kind: Kind; id: number; name?: string; active?: boolean }[];
 }
-type Payload = { version: number; roleIds: number[]; userIds: number[] };
+type Payload = { version: number; branchId?: number; roleIds: number[]; userIds: number[] };
 /** Document types in menu order; names and descriptions are in i18n `workflowConfig.documents`. */
 const documents = ['SALES_CONTRACT', 'PR', 'PO', 'GRR', 'GR', 'GIR', 'GI'] as const;
 const kindName = (t: TFunction, kind: Kind) => t(`workflowConfig.kind.${kind}`);
@@ -43,12 +52,25 @@ const memberName = (t: TFunction, member: Member) =>
   t('workflowConfig.memberName', { kind: kindName(t, member.kind), code: member.code, name: member.name });
 const key = (member: Member) => `${member.kind}:${member.id}`;
 const groupPath = (group: Group) => `${root}/${group.id}`;
-const useGroupDetail = (group: Group) => useQuery({ queryKey: ['workflow-groups', groupPath(group)],
-  queryFn: ({ signal }) => api<GroupDetail>(groupPath(group), { signal }) });
-const useEligibleCount = (group: Group) => useQuery({ queryKey: ['workflow-groups', groupPath(group), 'count'], queryFn: ({ signal }) =>
-  api<{ total: number }>(`${groupPath(group)}/candidates?status=ELIGIBLE&pageSize=1`, { signal }) });
-/** PR order in the fixed workflow: both approval routes, then the shared receipt step. */
-const prOrder = ['PR_APPROVE_SALES', 'PR_APPROVE_PM', 'PR_RECEIVE'];
+const useGroupDetail = (group: Group, branchId: BranchId) => useQuery({ queryKey: ['workflow-groups', groupPath(group), branchId ?? null],
+  queryFn: ({ signal }) => api<GroupDetail>(withBranch(groupPath(group), branchId), { signal }) });
+const useEligibleCount = (group: Group, branchId: BranchId) => useQuery({ queryKey: ['workflow-groups', groupPath(group), 'count', branchId ?? null],
+  queryFn: ({ signal }) => api<{ total: number }>(withBranch(`${groupPath(group)}/candidates?status=ELIGIBLE&pageSize=1`, branchId), { signal }) });
+/**
+ * Fixed workflows approved by BA, drawn for reading only (not a designer, runtime unaffected). Each column holds one node or
+ * two parallel ones; a group code is a step handled by its configured candidate group, a `creator` key a step the document
+ * creator performs. `assign` draws dashed links: responsibility assignment, not an approval step. GIR/GI: no diagram yet.
+ */
+type FlowStep = string | { creator: string; subtitle: string; done?: boolean };
+const flows: Partial<Record<typeof documents[number], { columns: FlowStep[][]; assign?: boolean }>> = {
+  SALES_CONTRACT: { columns: [[{ creator: 'stepCreate', subtitle: 'creatorContract' }], ['SC_RESPONSIBLE_SALES', 'SC_RESPONSIBLE_PM']], assign: true },
+  PR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['PR_APPROVE_SALES', 'PR_APPROVE_PM'], ['PR_RECEIVE']] },
+  PO: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['PO_APPROVE'], [{ creator: 'stepConfirmOrder', subtitle: 'creator', done: true }]] },
+  GRR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GRR_APPROVE']] },
+  GR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GR_REVIEW'], ['GR_APPROVE']] },
+};
+/** Table rows follow the diagram order. */
+const stepOrder = Object.values(flows).flatMap(flow => flow.columns.flat().filter((step): step is string => typeof step === 'string'));
 
 export function WorkflowConfigurationPage() {
   const { t } = useTranslation();
@@ -60,15 +82,22 @@ export function WorkflowConfigurationPage() {
   const [result, setResult] = useState<ActionResult>();
   const [open, setOpen] = useState<{ group: Group; mode: 'edit' | 'history' | 'candidates' }>();
   const rows = (groups.data ?? []).filter(group => group.documentType === document)
-    .sort((a, b) => prOrder.indexOf(a.code) - prOrder.indexOf(b.code));
-  const byCode = (code: string) => rows.find(group => group.code === code);
+    .sort((a, b) => stepOrder.indexOf(a.code) - stepOrder.indexOf(b.code));
+  const branchScoped = rows.some(group => group.branchScoped);
+  const branches = useQuery({ queryKey: ['workflow-groups', 'branches'], enabled: branchScoped,
+    queryFn: ({ signal }) => api<Branch[]>(`${root}/branches`, { signal }) });
+  const branch = branchScoped ? branches.data?.find(item => String(item.id) === params.get('branch'))
+    ?? branches.data?.find(item => item.active) ?? branches.data?.[0] : undefined;
+  const branchId = branch?.id;
+  const ready = !branchScoped || Boolean(branch);
   return <ListPageLayout title={t('nav.workflowConfiguration')} error={groups.error}>
     {groups.isPending && <CircularProgress size={24} />}
     {!groups.error && groups.data && <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: 'flex-start' }}>
       <Card sx={{ width: { xs: '100%', md: 250 }, flexShrink: 0 }}>
         <Typography variant="subtitle2" sx={{ px: 2, pt: 1.5 }}>{t('workflowConfig.documentTypes')}</Typography>
         <List aria-label={t('workflowConfig.documentTypes')} disablePadding>
-          {available.map(type => <ListItemButton key={type} selected={type === document} onClick={() => setParams({ type })}>
+          {available.map(type => <ListItemButton key={type} selected={type === document}
+            onClick={() => setParams(branch && type !== document ? { type, branch: String(branch.id) } : { type })}>
             {t(`workflowConfig.documents.${type}.name`)}
           </ListItemButton>)}
         </List>
@@ -79,62 +108,115 @@ export function WorkflowConfigurationPage() {
             <Typography variant="h6">{t(`workflowConfig.documents.${document}.name`)}</Typography>
             <Typography variant="body2" color="text.secondary">{t(`workflowConfig.documents.${document}.description`)}</Typography>
           </Box>
-          {document === 'PR' && <PrFlow sales={byCode('PR_APPROVE_SALES')} pm={byCode('PR_APPROVE_PM')} receive={byCode('PR_RECEIVE')} />}
-          <Typography variant="subtitle1">{t('workflowConfig.steps')}</Typography>
+          {branchScoped && <Stack spacing={1.5}>
+            <ErrorAlert error={branches.error} />
+            {branches.isPending && <CircularProgress size={24} />}
+            {branches.data && !branches.data.length && <Alert severity="warning">{t('workflowConfig.noBranches')}</Alert>}
+            {/* The field's own label and input become grid items (display: contents), so the note centres on the input row only. */}
+            {branch && <Box sx={{ display: 'grid', columnGap: 2, rowGap: 0.5, alignItems: 'center',
+              gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 320px) minmax(0, 1fr)' } }}>
+              <TextField select label={t('workflowConfig.branch')} value={branch.id} sx={{ display: 'contents' }}
+                slotProps={{ inputLabel: { sx: { gridColumn: 1 } }, input: { sx: { gridColumn: 1, minWidth: 0 } } }}
+                onChange={event => setParams({ type: document, branch: String(event.target.value) })}>
+                {branches.data?.map(item => <MenuItem key={item.id} value={item.id}>{branchLabel(t, item)}</MenuItem>)}
+              </TextField>
+              <Typography variant="body2" color="text.secondary" sx={{ gridColumn: { xs: 1, sm: 2 }, gridRow: { sm: 2 } }}>
+                {t('workflowConfig.branchNote')}</Typography>
+            </Box>}
+          </Stack>}
+          {ready && flows[document] && <WorkflowDiagram {...flows[document]!} groups={rows} branchId={branchId} />}
+          {ready && <><Typography variant="subtitle1">{t('workflowConfig.steps')}</Typography>
           <DataTable rows={rows} hideFooter getRowHeight={() => 'auto'} disableColumnSorting
             sx={{ '& .MuiDataGrid-cell': { py: 1 } }} columns={[
-              { field: 'name', headerName: t('workflowConfig.colStep'), width: 230, valueGetter: (_v, row) => groupName(t, row) },
-              { field: 'members', headerName: t('workflowConfig.colMembers'), flex: 1, minWidth: 260,
-                renderCell: ({ row }) => <MembersCell group={row} /> },
-              { field: 'candidates', headerName: t('workflowConfig.colCandidates'), width: 190,
-                renderCell: ({ row }) => <CandidatesLink group={row} onOpen={() => setOpen({ group: row, mode: 'candidates' })} /> },
-              { field: 'actions', headerName: t('common.actions'), width: 210, renderCell: ({ row }) => <EditActions group={row}
+              { field: 'name', headerName: t('workflowConfig.colStep'), width: 185, valueGetter: (_v, row) => groupName(t, row) },
+              { field: 'members', headerName: t('workflowConfig.colMembers'), flex: 1, minWidth: 170,
+                renderCell: ({ row }) => <MembersCell group={row} branchId={branchId} /> },
+              { field: 'candidates', headerName: t('workflowConfig.colCandidates'), width: 165,
+                renderCell: ({ row }) => <CandidatesLink group={row} branchId={branchId} onOpen={() => setOpen({ group: row, mode: 'candidates' })} /> },
+              { field: 'actions', headerName: t('common.actions'), width: 210, renderCell: ({ row }) => <EditActions group={row} branchId={branchId}
                 onEdit={() => setOpen({ group: row, mode: 'edit' })} onHistory={() => setOpen({ group: row, mode: 'history' })} /> },
-            ]} />
-          {(document === 'PR' || document === 'SALES_CONTRACT') &&
-            <Typography variant="body2" color="text.secondary">{t('workflowConfig.note')}</Typography>}
+            ]} /></>}
+          {/* B06: the eligibility rules behind the counts, for every group (global and per branch). */}
+          {ready && rows.length > 0 && <Alert severity="info" icon={false}>
+            <Typography variant="subtitle2">{t('workflowConfig.conditionsTitle')}</Typography>
+            <Typography variant="body2">{t(branchScoped ? 'workflowConfig.conditions' : 'workflowConfig.conditionsGlobal')}</Typography>
+          </Alert>}
         </Stack>
       </Card>
     </Stack>}
-    {open?.mode === 'edit' && <GroupEditorLoader group={open.group} onClose={() => setOpen(undefined)} onResult={setResult} />}
+    {open?.mode === 'edit' && <GroupEditorLoader group={open.group} branchId={branchId} onClose={() => setOpen(undefined)} onResult={setResult} />}
     {open?.mode === 'history' && <GroupHistory group={open.group} path={groupPath(open.group)} onClose={() => setOpen(undefined)} />}
-    {open?.mode === 'candidates' && <CandidatesDialog group={open.group} path={groupPath(open.group)} onClose={() => setOpen(undefined)} />}
+    {open?.mode === 'candidates' && <CandidatesDialog group={open.group} branch={branch} path={groupPath(open.group)} onClose={() => setOpen(undefined)} />}
     {result && <ActionResultDialog result={result} onClose={() => setResult(undefined)} />}
   </ListPageLayout>;
 }
 
-/** Fixed PR workflow (BA): creator → Sales or PM route approval → shared receipt. Fork/merge drawn at fixed size, so no scaling. */
-function PrFlow({ sales, pm, receive }: { sales?: Group; pm?: Group; receive?: Group }) {
+/** Diagram of a fixed workflow. Nodes share the width and keep a readable minimum; narrower screens scroll inside the diagram only. */
+function WorkflowDiagram({ columns, assign, groups, branchId }: { columns: FlowStep[][]; assign?: boolean; groups: Group[]; branchId: BranchId }) {
   const { t } = useTranslation();
-  const line = { fill: 'none', strokeWidth: 1.5 } as const;
-  const fork = (merge: boolean) => <Box component="svg" aria-hidden width={48} height={144} viewBox="0 0 48 144"
-    sx={{ flexShrink: 0, color: 'text.disabled', stroke: 'currentColor' }}>
-    <path {...line} d={merge ? 'M0 32 H16 Q24 32 24 40 V104 Q24 112 16 112 H0 M24 72 H42' : 'M6 72 H24 M24 72 V40 Q24 32 32 32 H42 M24 72 V104 Q24 112 32 112 H42'} />
-    {(merge ? [72] : [32, 112]).map(y => <path key={y} d={`M42 ${y - 4} L48 ${y} L42 ${y + 4} Z`} fill="currentColor" stroke="none" />)}
-  </Box>;
-  return <Box role="img" aria-label={t('workflowConfig.flowLabel')} sx={{ overflowX: 'auto', py: 1 }}>
-    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'center', minWidth: 'max-content' }}>
-      <FlowNode icon={<PlayArrow />} title={t('workflowConfig.stepCreate')} subtitle={t('workflowConfig.creator')} />
-      {fork(false)}
-      <Stack spacing={2}>{[sales, pm].map(group => group && <GroupNode key={group.id} group={group} />)}</Stack>
-      {fork(true)}
-      {receive && <GroupNode group={receive} done />}
+  const last = columns.length - 1;
+  const node = (step: FlowStep, done: boolean) => {
+    if (typeof step !== 'string') return <FlowNode key={step.creator} tone="neutral" icon={step.done ? <TaskAlt color="success" /> : <PlayArrow />}
+      title={t(`workflowConfig.${step.creator}`)} subtitle={t(`workflowConfig.${step.subtitle}`)} />;
+    const group = groups.find(item => item.code === step);
+    return group && <GroupNode key={step} group={group} branchId={branchId} done={done} />;
+  };
+  return <Box sx={{ minWidth: 0 }}>
+    <Box role="img" aria-label={t('workflowConfig.flowLabel')} sx={{ overflowX: 'auto', py: 1 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'center', minWidth: 'min-content' }}>
+        {columns.map((column, index) => <Fragment key={index}>
+          {index > 0 && <Connector from={columns[index - 1].length} to={column.length} dashed={assign} />}
+          <Stack spacing={2} sx={{ flex: '1 1 0', minWidth: 224, maxWidth: 260 }}>
+            {column.map(step => node(step, index === last && !assign))}
+          </Stack>
+        </Fragment>)}
+      </Stack>
+    </Box>
+    <Stack direction="row" spacing={2.5} sx={{ justifyContent: 'center', flexWrap: 'wrap', rowGap: 0.5, color: 'text.secondary' }}>
+      <Legend tone="neutral" label={t('workflowConfig.legendCreator')} />
+      <Legend tone="primary" label={t(assign ? 'workflowConfig.legendAssign' : 'workflowConfig.legendGroup')} dashed={assign} />
     </Stack>
   </Box>;
 }
 
-function GroupNode({ group, done }: { group: Group; done?: boolean }) {
+/** One to one, one to two (fork) or two to one (merge); sized for 64px nodes 16px apart, drawn 48 wide and fitted to 40px. */
+function Connector({ from, to, dashed }: { from: number; to: number; dashed?: boolean }) {
+  const line = { fill: 'none', strokeWidth: 1.5, strokeDasharray: dashed ? '4 3' : undefined } as const;
+  const [height, d, heads] = from === 1 && to === 1 ? [64, 'M4 32 H42', [32]]
+    : to > from ? [144, 'M6 72 H24 M24 72 V40 Q24 32 32 32 H42 M24 72 V104 Q24 112 32 112 H42', [32, 112]]
+    : [144, 'M0 32 H16 Q24 32 24 40 V104 Q24 112 16 112 H0 M24 72 H42', [72]];
+  return <Box component="svg" aria-hidden width={40} height={height} viewBox={`0 0 48 ${height}`} preserveAspectRatio="none"
+    sx={{ flexShrink: 0, color: 'text.disabled', stroke: 'currentColor' }}>
+    <path {...line} d={d} />
+    {heads.map(y => <path key={y} d={`M42 ${y - 4} L48 ${y} L42 ${y + 4} Z`} fill="currentColor" stroke="none" />)}
+  </Box>;
+}
+
+function Legend({ tone, label, dashed }: { tone: Tone; label: string; dashed?: boolean }) {
+  return <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+    <Box sx={{ width: 14, height: 14, borderRadius: 0.5, border: 1, borderStyle: dashed ? 'dashed' : 'solid', borderColor: toneColor(tone), bgcolor: toneFill(tone) }} />
+    <Typography variant="caption">{label}</Typography>
+  </Stack>;
+}
+
+/** Members of the group (at the selected branch for branch-scoped groups): configured data, never a hardcoded title. */
+function GroupNode({ group, branchId, done }: { group: Group; branchId: BranchId; done?: boolean }) {
   const { t } = useTranslation();
-  const detail = useGroupDetail(group);
+  const detail = useGroupDetail(group, branchId);
   const members = detail.data?.members;
   return <FlowNode icon={done ? <TaskAlt /> : <Groups />} tone={done ? 'success' : 'primary'} title={groupName(t, group)}
     subtitle={members ? members.map(member => member.name).join(', ') || t('workflowConfig.noMembers') : '…'} />;
 }
 
-function FlowNode({ icon, title, subtitle, tone = 'primary' }: { icon: React.ReactNode; title: string; subtitle: string; tone?: 'primary' | 'success' }) {
-  return <Stack direction="row" spacing={1.5} sx={{ width: 240, height: 64, px: 1.5, alignItems: 'center', border: 1, borderRadius: 1.5,
-    borderColor: `${tone}.main`, bgcolor: theme => theme.palette.mode === 'dark' ? 'background.paper' : `color-mix(in srgb, ${theme.palette[tone].main} 6%, white)` }}>
-    <Box sx={{ display: 'flex', color: `${tone}.main`, '& svg': { fontSize: 28 } }}>{icon}</Box>
+type Tone = 'primary' | 'success' | 'neutral';
+const toneColor = (tone: Tone) => tone === 'neutral' ? 'grey.500' : `${tone}.main`;
+const toneFill = (tone: Tone) => (theme: Theme) => theme.palette.mode === 'dark' || tone === 'neutral' ? 'background.paper'
+  : `color-mix(in srgb, ${theme.palette[tone].main} 6%, white)`;
+
+function FlowNode({ icon, title, subtitle, tone = 'primary' }: { icon: React.ReactNode; title: string; subtitle: string; tone?: Tone }) {
+  return <Stack direction="row" spacing={1} sx={{ height: 64, px: 1.25, alignItems: 'center', border: 1, borderRadius: 1.5,
+    borderColor: toneColor(tone), bgcolor: toneFill(tone) }}>
+    <Box sx={{ display: 'flex', color: tone === 'neutral' ? 'text.secondary' : `${tone}.main`, '& svg': { fontSize: 28 } }}>{icon}</Box>
     <Box sx={{ minWidth: 0 }}>
       <Typography variant="subtitle2" noWrap title={title}>{title}</Typography>
       <Typography variant="body2" color="text.secondary" noWrap title={subtitle}>{subtitle}</Typography>
@@ -143,9 +225,9 @@ function FlowNode({ icon, title, subtitle, tone = 'primary' }: { icon: React.Rea
 }
 
 /** Actual roles/users configured (F20), not only counts: the admin sees which group is configured. */
-function MembersCell({ group }: { group: Group }) {
+function MembersCell({ group, branchId }: { group: Group; branchId: BranchId }) {
   const { t } = useTranslation();
-  const detail = useGroupDetail(group);
+  const detail = useGroupDetail(group, branchId);
   if (detail.error) return <Typography variant="body2" color="error">{t('common.loadFailed')}</Typography>;
   if (!detail.data) return <Typography variant="body2">…</Typography>;
   if (!detail.data.members.length) return <Typography variant="body2" color="warning.main">{t('workflowConfig.noMembers')}</Typography>;
@@ -154,9 +236,9 @@ function MembersCell({ group }: { group: Group }) {
       color={member.active === false ? 'text.disabled' : undefined}>{memberName(t, member)}</Typography>)}</Stack>;
 }
 
-function CandidatesLink({ group, onOpen }: { group: Group; onOpen: () => void }) {
+function CandidatesLink({ group, branchId, onOpen }: { group: Group; branchId: BranchId; onOpen: () => void }) {
   const { t } = useTranslation();
-  const count = useEligibleCount(group);
+  const count = useEligibleCount(group, branchId);
   if (count.error) return <Typography variant="body2" color="error">{t('common.loadFailed')}</Typography>;
   if (!count.data) return <Typography variant="body2">…</Typography>;
   return <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
@@ -165,17 +247,19 @@ function CandidatesLink({ group, onOpen }: { group: Group; onOpen: () => void })
   </Stack>;
 }
 
-function EditActions({ group, onEdit, onHistory }: { group: Group; onEdit: () => void; onHistory: () => void }) {
+function EditActions({ group, branchId, onEdit, onHistory }: { group: Group; branchId: BranchId; onEdit: () => void; onHistory: () => void }) {
   const { t } = useTranslation();
-  const detail = useGroupDetail(group);
+  const detail = useGroupDetail(group, branchId);
   return <Stack direction="row" spacing={1}>
     <ActionButton action="edit" size="small" disabled={!detail.data} onClick={onEdit}>{t('workflowConfig.edit')}</ActionButton>
     <Button size="small" onClick={onHistory}>{t('workflowConfig.history')}</Button>
   </Stack>;
 }
 
-function GroupEditorLoader({ group, onClose, onResult }: { group: Group; onClose: () => void; onResult: (value: ActionResult) => void }) {
-  const detail = useGroupDetail(group);
+function GroupEditorLoader({ group, branchId, onClose, onResult }: {
+  group: Group; branchId: BranchId; onClose: () => void; onResult: (value: ActionResult) => void;
+}) {
+  const detail = useGroupDetail(group, branchId);
   return detail.data ? <GroupEditor initial={detail.data} path={groupPath(group)} onClose={onClose} onResult={onResult} /> : null;
 }
 
@@ -192,19 +276,21 @@ function GroupEditor({ initial, path, onClose, onResult }: {
   const added = members.filter(member => !base.members.some(old => key(old) === key(member)));
   const removed = base.members.filter(member => !members.some(current => key(current) === key(member)));
   const dirty = Boolean(added.length || removed.length);
-  const payload: Payload = { version: base.version, roleIds: members.filter(m => m.kind === 'ROLE').map(m => m.id),
+  const branch = base.branch;
+  const locked = Boolean(branch && !branch.active);
+  const payload: Payload = { version: base.version, branchId: branch?.id, roleIds: members.filter(m => m.kind === 'ROLE').map(m => m.id),
     userIds: members.filter(m => m.kind === 'USER').map(m => m.id) };
   // Totals only; the list opens from the steps table (F20: no nested popup here).
-  const candidates = useCandidates(path, dirty ? payload : undefined, new URLSearchParams({ page: '1', pageSize: '1' }));
+  const candidates = useCandidates(path, dirty ? payload : undefined, new URLSearchParams({ page: '1', pageSize: '1' }), branch?.id);
   const save = useMutation({ mutationFn: () => api(path, { method: 'PUT', body: JSON.stringify(payload) }),
     onSettled: () => setConfirm(false),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['workflow-groups'], predicate: query => query.queryKey[2] !== 'preview' });
       void qc.invalidateQueries({ queryKey: ['people-picker'] });
       onClose();
-      onResult({ success: true, title: t('workflowConfig.saved'), message: groupName(t, base) });
+      onResult({ success: true, title: t('workflowConfig.saved'), message: [groupName(t, base), branch && branchLabel(t, branch)].filter(Boolean).join(' · ') });
     } });
-  const reload = useMutation({ mutationFn: () => api<GroupDetail>(path), onSuccess: value => {
+  const reload = useMutation({ mutationFn: () => api<GroupDetail>(withBranch(path, branch?.id)), onSuccess: value => {
     const removedKeys = new Set(removed.map(key));
     const merged = new Map(value.members.filter(member => !removedKeys.has(key(member))).map(member => [key(member), member]));
     for (const member of added) if (!merged.has(key(member))) merged.set(key(member), member);
@@ -217,16 +303,18 @@ function GroupEditor({ initial, path, onClose, onResult }: {
       onSubmit={() => setConfirm(true)}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
       <ReadOnlyField label={t('workflowConfig.groupName')} value={groupName(t, base)} />
+      {branch && <ReadOnlyField label={t('workflowConfig.branch')} value={branchLabel(t, branch)} />}
       <ReadOnlyField label={t('workflowConfig.requiredPermission')} value={permissionName(t, base.processPermission)} />
       </Stack>
+      {locked && <Alert severity="info">{t('workflowConfig.branchInactiveEdit')}</Alert>}
       {conflict && <ConflictAlert onReload={() => reload.mutate()} pending={reload.isPending} />}
       {reconciled && !conflict && <Alert severity="info">{t('workflowConfig.reconciled')}</Alert>}
       <Stack spacing={1} sx={{ minWidth: 0 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Typography variant="subtitle1">{t('workflowConfig.membersTabCount', { n: members.length })}</Typography>
         <Box sx={{ flex: 1 }} />
-        <ActionButton action="add" disabled={reload.isPending} onClick={() => setPicker('ROLE')}>{t('workflowConfig.addRole')}</ActionButton>
-        <ActionButton action="add" disabled={reload.isPending} onClick={() => setPicker('USER')}>{t('workflowConfig.addUser')}</ActionButton>
+        <ActionButton action="add" disabled={reload.isPending || locked} onClick={() => setPicker('ROLE')}>{t('workflowConfig.addRole')}</ActionButton>
+        <ActionButton action="add" disabled={reload.isPending || locked} onClick={() => setPicker('USER')}>{t('workflowConfig.addUser')}</ActionButton>
       </Stack>
       {members.length === 0 && <Alert severity="warning">{t('workflowConfig.emptyGroup')}</Alert>}
         <DataTable rows={members} getRowId={key} maxHeight="min(40dvh, 345px)" columns={[
@@ -247,11 +335,11 @@ function GroupEditor({ initial, path, onClose, onResult }: {
       </Stack>}
       </Stack>
     </FormDialog>
-    {picker && <PeoplePicker multiple kind={picker} title={t('workflowConfig.pickerTitle', { kind: kindName(t, picker).toLocaleLowerCase('vi') })} path={`${path}/member-options?kind=${picker}`}
+    {picker && <PeoplePicker multiple kind={picker} title={t('workflowConfig.pickerTitle', { kind: kindName(t, picker).toLocaleLowerCase('vi') })} path={withBranch(`${path}/member-options?kind=${picker}`, branch?.id)}
       map={row => row} selectedIds={members.filter(m => m.kind === picker).map(m => m.id)} onClose={() => setPicker(undefined)}
       onConfirm={items => { setMembers(current => [...current, ...items.map(item => ({ ...item, kind: picker }))]);
         setPicker(undefined); }} />}
-    {confirm && <FormDialog title={t('workflowConfig.confirmTitle')} description={groupName(t, base)} submitLabel={t('common.confirm')}
+    {confirm && <FormDialog title={t('workflowConfig.confirmTitle')} description={[groupName(t, base), branch && branchLabel(t, branch)].filter(Boolean).join(' · ')} submitLabel={t('common.confirm')}
       error={null} pending={save.isPending} canSubmit={!conflict && !candidates.isFetching} pageGuardsNavigation onClose={() => setConfirm(false)} onSubmit={() => save.mutate()}>
       <Typography>{t('workflowConfig.changeSummary', { added: added.length, removed: removed.length })}</Typography>
       {added.map(member => <Typography key={key(member)}>{t('workflowConfig.addedItem', { member: memberName(t, member) })}</Typography>)}
@@ -263,14 +351,15 @@ function GroupEditor({ initial, path, onClose, onResult }: {
 }
 
 /** Saved candidates, or the preview of unsaved members when `payload` is given. */
-function useCandidates(path: string, payload: Payload | undefined, params: URLSearchParams) {
+function useCandidates(path: string, payload: Payload | undefined, params: URLSearchParams, branchId: BranchId) {
+  if (branchId && !payload) params.set('branchId', String(branchId));
   return useQuery({ queryKey: ['workflow-groups', path, payload ? 'preview' : 'candidates', payload ?? null, params.toString()],
     queryFn: ({ signal }) => api<{ items: Candidate[]; total: number; eligibleTotal: number; ineligibleTotal: number }>(
       `${path}/${payload ? 'preview' : 'candidates'}?${params}`, payload ? { method: 'POST', body: JSON.stringify(payload), signal } : { signal }) });
 }
 
 /** Eligible candidates are derived from the configured members (F20): shown on demand, apart from the members list. */
-function CandidatesDialog({ group, path, onClose }: { group: Group; path: string; onClose: () => void }) {
+function CandidatesDialog({ group, branch, path, onClose }: { group: Group; branch?: Branch; path: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ELIGIBLE');
@@ -278,9 +367,9 @@ function CandidatesDialog({ group, path, onClose }: { group: Group; path: string
   const keyword = useDebouncedText(search);
   const params = new URLSearchParams({ q: keyword, page: String(page.page + 1), pageSize: String(page.pageSize) });
   if (status !== 'ALL') params.set('status', status);
-  const candidates = useCandidates(path, undefined, params);
+  const candidates = useCandidates(path, undefined, params, branch?.id);
   // Compact header: group, then the totals on one line.
-  return <FormDialog title={t('workflowConfig.candidatesTitle')} description={[groupName(t, group), candidates.data && t('workflowConfig.eligibleSummary',
+  return <FormDialog title={t('workflowConfig.candidatesTitle')} description={[groupName(t, group), branch && branchLabel(t, branch), candidates.data && t('workflowConfig.eligibleSummary',
       { eligible: candidates.data.eligibleTotal, ineligible: candidates.data.ineligibleTotal })].filter(Boolean).join(' · ')}
     width={960} closeLabel={t('common.close')} error={null} pending={false} canSubmit={false}
     pageGuardsNavigation onClose={onClose} onSubmit={() => undefined}>
@@ -319,15 +408,15 @@ function GroupHistory({ group, path, onClose }: { group: Group; path: string; on
   const history = useQuery({ queryKey: ['workflow-groups', path, 'history', cursor], queryFn: ({ signal }) =>
     api<{ items: ActivityEntry[]; nextCursor: number | null }>(`${path}/history${cursor ? `?before=${cursor}` : ''}`, { signal }) });
   const entries = [...previous, ...(history.data?.items ?? [])].map(entry => {
-    const { added, removed, before, after } = entry.metadata ?? {};
-    return { ...entry, metadata: { added, removed, before: { version: (before as { version?: number })?.version },
+    const { added, removed, before, after, branch } = entry.metadata ?? {};
+    return { ...entry, metadata: { added, removed, branch: branch ? branchLabel(t, { ...(branch as Branch), active: true }) : undefined, before: { version: (before as { version?: number })?.version },
       after: { version: (after as { version?: number })?.version } } };
   });
   return <FormDialog title={t('workflowConfig.historyTitle')} description={groupName(t, group)} width={920} closeLabel={t('common.close')}
     error={history.error} pending={false} canSubmit={false} onClose={onClose} onSubmit={() => undefined}>
     {history.isFetching && <CircularProgress size={24} />}
     <ActivityHistoryTable entries={entries} withSeconds actionLabel={() => t('workflowConfig.historyAction')}
-      fieldLabel={() => t('workflowConfig.version')} listLabel={field => t(field === 'added' ? 'workflowConfig.added' : 'workflowConfig.removed')}
+      scalarFields={['branch']} fieldLabel={field => t(field === 'branch' ? 'workflowConfig.branch' : 'workflowConfig.version')} listLabel={field => t(field === 'added' ? 'workflowConfig.added' : 'workflowConfig.removed')}
       formatItem={item => memberName(t, item as Member)} />
     {history.data?.nextCursor && <Button onClick={() => {
       setPrevious(current => [...current, ...history.data.items]); setCursor(history.data.nextCursor ?? undefined);

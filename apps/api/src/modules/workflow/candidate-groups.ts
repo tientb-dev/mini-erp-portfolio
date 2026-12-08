@@ -21,7 +21,12 @@ class GroupParams {
   @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) id!: number;
 }
 
-class PageQuery {
+class BranchQuery {
+  @ApiPropertyOptional({ description: 'Required for branch-scoped groups, rejected for global ones' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) branchId?: number;
+}
+
+class PageQuery extends BranchQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
   @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) direction?: 'asc' | 'desc';
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) page?: number;
@@ -47,6 +52,7 @@ class HistoryQuery {
 
 class UpdateGroup {
   @ApiProperty() @IsInt() @Min(1) @Max(MAX_ID) version!: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(MAX_ID) branchId?: number;
   @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true })
   @Min(1, { each: true }) @Max(MAX_ID, { each: true }) roleIds!: number[];
   @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true })
@@ -54,11 +60,13 @@ class UpdateGroup {
 }
 
 type Group = { id: number; code: CandidateGroupCode; version: number; name: string } & Pick<
-  typeof CANDIDATE_GROUPS[CandidateGroupCode], 'documentType' | 'processPermission' | 'configurePermission'>;
+  typeof CANDIDATE_GROUPS[CandidateGroupCode], 'documentType' | 'processPermission' | 'configurePermission' | 'branchScoped'>;
+type Branch = { id: number; code: string; name: string; active: boolean };
 type Member = { kind: Kind; id: number; code: string; name: string; active: boolean };
 
 const groupColumns = `id, code, document_type AS "documentType", process_permission AS "processPermission",
-  configure_permission AS "configurePermission", name, version`;
+  configure_permission AS "configurePermission", branch_scoped AS "branchScoped", name, version`;
+const branchColumns = 'id, code, name, is_active AS active';
 const refs = {
   ROLE: `SELECT 'ROLE' AS kind, id, code, name, is_active AS active FROM roles`,
   USER: `SELECT 'USER' AS kind, id, employee_code AS code, full_name AS name,
@@ -79,36 +87,52 @@ export class CandidateGroupsService {
     });
   }
 
-  detail(actor: Actor, id: number) {
+  /** Branch picker of the branch-scoped groups: Active branches, plus Inactive ones that still hold members to review or remove. */
+  branches(actor: Actor) {
+    return this.read(async m => {
+      const permissions = await this.permissions(m, actor);
+      const groups = Object.values(CANDIDATE_GROUPS).filter(group => group.branchScoped && permissions.includes(group.configurePermission));
+      if (!groups.length) throw new ForbiddenException();
+      return m.query(`SELECT ${branchColumns} FROM branches b WHERE is_active OR EXISTS (SELECT 1 FROM workflow_candidate_members member
+        JOIN workflow_candidate_groups g ON g.id = member.group_id WHERE member.branch_id = b.id AND g.configure_permission = ANY($1))
+        ORDER BY code, id`, [groups.map(group => group.configurePermission)]);
+    });
+  }
+
+  detail(actor: Actor, id: number, branchId?: number) {
     return this.read(async m => {
       const group = await this.group(m, actor, id);
-      return { ...group, members: await this.members(m, id) };
+      const branch = await this.branch(m, group, branchId);
+      return { ...group, branch, members: await this.members(m, id, branch) };
     });
   }
 
   memberOptions(actor: Actor, id: number, query: MemberOptionsQuery) {
     return this.read(async m => {
-      await this.group(m, actor, id);
+      const branch = await this.branch(m, await this.group(m, actor, id), query.branchId);
       const memberColumn = query.kind === 'ROLE' ? 'role_id' : 'user_id';
       const sort = memberOrder[query.sort ?? 'code'];
       const direction = query.direction === 'desc' ? 'DESC' : 'ASC';
       const limit = query.pageSize ?? 25;
       const [{ items, total }] = await m.query(`WITH filtered AS (
         SELECT option.*, EXISTS (SELECT 1 FROM workflow_candidate_members WHERE group_id = $1
-          AND ${memberColumn} = option.id) AS "isLocked"
+          AND branch_id IS NOT DISTINCT FROM $5::int AND ${memberColumn} = option.id) AS "isLocked"
         FROM (${refs[query.kind]}) option
         WHERE ($2::text IS NULL OR option.code ILIKE $2 OR option.name ILIKE $2)
       )
       SELECT (SELECT count(*)::int FROM filtered) AS total,
         coalesce((SELECT jsonb_agg(to_jsonb(page_row) ORDER BY ${sort} ${direction}, id) FROM
           (SELECT * FROM filtered ORDER BY ${sort} ${direction}, id LIMIT $3 OFFSET $4) page_row), '[]') AS items`,
-      [id, query.q?.trim() ? `%${query.q.trim()}%` : null, limit, ((query.page ?? 1) - 1) * limit]);
+      [id, query.q?.trim() ? `%${query.q.trim()}%` : null, limit, ((query.page ?? 1) - 1) * limit, branch?.id ?? null]);
       return { items, total };
     });
   }
 
   candidates(actor: Actor, id: number, query: CandidatesQuery) {
-    return this.read(async m => listGroupCandidates(m, (await this.group(m, actor, id)).code, query));
+    return this.read(async m => {
+      const group = await this.group(m, actor, id);
+      return listGroupCandidates(m, group.code, (await this.branch(m, group, query.branchId))?.id ?? null, query);
+    });
   }
 
   preview(actor: Actor, id: number, query: CandidatesQuery, input: UpdateGroup) {
@@ -117,8 +141,9 @@ export class CandidateGroupsService {
       if (input.version !== group.version) {
         throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
       }
+      const branch = await this.branch(m, group, input.branchId);
       await this.resolveMembers(m, input);
-      return listGroupCandidates(m, group.code, query, input);
+      return listGroupCandidates(m, group.code, branch?.id ?? null, query, input);
     });
   }
 
@@ -138,27 +163,33 @@ export class CandidateGroupsService {
       if (input.version !== group.version) {
         throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
       }
-      const before = await this.members(m, id);
+      const branch = await this.branch(m, group, input.branchId, true);
+      const before = await this.members(m, id, branch);
       const after = await this.resolveMembers(m, input);
       const key = (item: Member) => `${item.kind}:${item.id}`;
       const beforeKeys = new Set(before.map(key));
       const afterKeys = new Set(after.map(key));
       const added = after.filter(item => !beforeKeys.has(key(item)));
       const removed = before.filter(item => !afterKeys.has(key(item)));
-      if (!added.length && !removed.length) return { ...group, members: before };
+      if (!added.length && !removed.length) return { ...group, branch, members: before };
+      if (added.length && branch && !branch.active) {
+        throw new BusinessError('BRANCH_INACTIVE', 'The branch is inactive: members can only be removed');
+      }
 
-      await m.query(`DELETE FROM workflow_candidate_members WHERE group_id = $1
+      const branchId = branch?.id ?? null;
+      await m.query(`DELETE FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NOT DISTINCT FROM $4::int
         AND ((role_id IS NOT NULL AND NOT (role_id = ANY($2))) OR (user_id IS NOT NULL AND NOT (user_id = ANY($3))))`,
-      [id, input.roleIds, input.userIds]);
-      await m.query(`INSERT INTO workflow_candidate_members (group_id, role_id, user_id, created_by)
-        SELECT $1, x.role_id, x.user_id, $2 FROM unnest($3::int[], $4::int[]) x(role_id, user_id)`,
-      [id, actor.id, added.map(item => item.kind === 'ROLE' ? item.id : null), added.map(item => item.kind === 'USER' ? item.id : null)]);
+      [id, input.roleIds, input.userIds, branchId]);
+      await m.query(`INSERT INTO workflow_candidate_members (group_id, branch_id, role_id, user_id, created_by)
+        SELECT $1, $5::int, x.role_id, x.user_id, $2 FROM unnest($3::int[], $4::int[]) x(role_id, user_id)`,
+      [id, actor.id, added.map(item => item.kind === 'ROLE' ? item.id : null), added.map(item => item.kind === 'USER' ? item.id : null), branchId]);
       const version = group.version + 1;
       await m.query('UPDATE workflow_candidate_groups SET version = $2 WHERE id = $1', [id, version]);
       await appendActivity(m, target, id, 'MEMBERS_UPDATED', actor.id, undefined, {
-        metadata: { before: { version: group.version, members: before }, after: { version, members: after }, added, removed },
+        metadata: { ...(branch && { branch: { id: branch.id, code: branch.code, name: branch.name } }),
+          before: { version: group.version, members: before }, after: { version, members: after }, added, removed },
       });
-      return { ...group, version, members: after };
+      return { ...group, version, branch, members: after };
     });
   }
 
@@ -185,6 +216,21 @@ export class CandidateGroupsService {
     return group;
   }
 
+  /**
+   * Global groups take no branch; branch-scoped groups need one (ADR-0019 §4). Writes hold the branch FOR SHARE so its
+   * status cannot change before commit. Read-only callers just read it.
+   */
+  private async branch(m: EntityManager, group: Group, branchId: number | undefined, lock = false): Promise<Branch | null> {
+    if (!group.branchScoped) {
+      if (branchId !== undefined) throw new BusinessError('WORKFLOW_BRANCH_NOT_APPLICABLE', 'This candidate group is not configured per branch', HttpStatus.BAD_REQUEST);
+      return null;
+    }
+    if (branchId === undefined) throw new BusinessError('WORKFLOW_BRANCH_REQUIRED', 'Choose a branch for this candidate group', HttpStatus.BAD_REQUEST);
+    const [branch]: Branch[] = await m.query(`SELECT ${branchColumns} FROM branches WHERE id = $1${lock ? ' FOR SHARE' : ''}`, [branchId]);
+    if (!branch) throw new BusinessError('UNKNOWN_BRANCH', 'Choose an existing branch');
+    return branch;
+  }
+
   private async resolveMembers(m: EntityManager, input: UpdateGroup) {
     const members: Member[] = await m.query(`SELECT * FROM (${refs.ROLE}) role_ref WHERE id = ANY($1)
       UNION ALL SELECT * FROM (${refs.USER}) user_ref WHERE id = ANY($2) ORDER BY kind, id`, [input.roleIds, input.userIds]);
@@ -194,11 +240,11 @@ export class CandidateGroupsService {
     return members;
   }
 
-  private members(m: EntityManager, id: number): Promise<Member[]> {
+  private members(m: EntityManager, id: number, branch: Branch | null): Promise<Member[]> {
     return m.query(`SELECT role_ref.* FROM workflow_candidate_members member JOIN (${refs.ROLE}) role_ref ON role_ref.id = member.role_id
-      WHERE member.group_id = $1 UNION ALL
+      WHERE member.group_id = $1 AND member.branch_id IS NOT DISTINCT FROM $2::int UNION ALL
       SELECT user_ref.* FROM workflow_candidate_members member JOIN (${refs.USER}) user_ref ON user_ref.id = member.user_id
-      WHERE member.group_id = $1 ORDER BY kind, id`, [id]);
+      WHERE member.group_id = $1 AND member.branch_id IS NOT DISTINCT FROM $2::int ORDER BY kind, id`, [id, branch?.id ?? null]);
   }
 }
 
@@ -213,8 +259,13 @@ class CandidateGroupsController {
   @Get()
   list(@Req() req: AuthedRequest) { return this.groups.list(actorOf(req)); }
 
+  @Get('branches')
+  branches(@Req() req: AuthedRequest) { return this.groups.branches(actorOf(req)); }
+
   @Get(':id')
-  detail(@Req() req: AuthedRequest, @Param() { id }: GroupParams) { return this.groups.detail(actorOf(req), id); }
+  detail(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() { branchId }: BranchQuery) {
+    return this.groups.detail(actorOf(req), id, branchId);
+  }
 
   @Get(':id/member-options')
   memberOptions(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() query: MemberOptionsQuery) {

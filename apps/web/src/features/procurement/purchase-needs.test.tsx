@@ -38,12 +38,17 @@ describe('PO3 purchase needs', () => {
     for (const quantity of ['-1', 'abc', '1..2']) {
       expect(poLineIssue({ ...line, quantity }, false).quantity).toBe('po.quantityFormat');
     }
-    expect(poLineIssue({ ...line, quantity: '1234567890123456' }, false).quantity).toBe('po.quantityIntegerLimit');
-    expect(poLineIssue({ ...line, quantity: '1.0001' }, false).quantity).toBe('po.quantityPrecision');
+    expect(poLineIssue({ ...line, quantity: '1000000000' }, false).quantity).toBe('po.quantityIntegerLimit');
+    expect(poLineIssue({ ...line, quantity: '1.001' }, false).quantity).toBe('po.quantityPrecision');
     // The limit includes what the PO already holds (left 1 + held 1): the message says so.
-    expect(poLineIssue({ ...line, quantity: '2.001' }, false).quantity).toBe('po.quantityLimitHeld');
-    expect(poLineIssue({ ...line, remainingToOrder: '2', quantity: '2.001' }, false).quantity).toBe('po.quantityLimit');
+    expect(poLineIssue({ ...line, quantity: '2.01' }, false).quantity).toBe('po.quantityLimitHeld');
+    expect(poLineIssue({ ...line, remainingToOrder: '2', quantity: '2.01' }, false).quantity).toBe('po.quantityLimit');
     expect(poLineIssue({ ...line, quantity: '2' }, false).quantity).toBeUndefined();
+    // QTY-001: a pending serial-tracked target takes whole quantities only.
+    const serial = { fromProductId: null, productId: 9, reason: 'r', code: 'SN', name: 'SN', isSerialTracked: true };
+    expect(poLineIssue({ ...line, quantity: '1.5', pendingProduct: serial }, false).quantity).toBe('qty.serialWhole');
+    expect(poLineIssue({ ...line, quantity: '2', pendingProduct: serial }, false).quantity).toBeUndefined();
+    expect(poLineIssue({ ...line, quantity: '1.5', pendingProduct: { ...serial, isSerialTracked: false } }, false).quantity).toBeUndefined();
   });
 
   it('PO list "Tạo đơn đặt hàng" opens the needs page, not a popup', async () => {

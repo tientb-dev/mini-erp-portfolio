@@ -14,7 +14,7 @@ import { useDebouncedText, useServerList } from '../utils/server-list';
 
 export interface PickerProduct {
   id: number; code: string; name: string; description?: string; brandId?: number; brand?: string;
-  unitOfMeasureId?: number; uom?: string; source: 'main' | 'temporary';
+  unitOfMeasureId?: number; uom?: string; isSerialTracked?: boolean; source: 'main' | 'temporary';
 }
 type Source = PickerProduct['source'];
 interface Filters { q: string; brand: string; page: GridPaginationModel; sort: GridSortModel }

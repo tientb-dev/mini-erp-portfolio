@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { DOCUMENT_MONEY_PRECISION, nonNegativeDecimal } from '../../common/document-money';
+import { DOCUMENT_MONEY_PRECISION } from '../../common/document-money';
+import { assertSerialQuantities, isQuantity } from '../../common/quantity';
 import type { CurrentUser } from '../identity/auth';
 import { CatalogFacade } from '../master-data/catalog.facade';
 import { ProductUsage } from '../master-data/product-usage';
@@ -93,15 +94,19 @@ function assertPrLines(lines: PrLineInput[]) {
   wf.assertUniqueSourceLines(lines.flatMap(line => line.id == null ? [] : [line.id]));
   for (const line of lines) {
     const sources = [line.productId, line.temporaryProductId].filter(id => id != null);
-    const quantity = String(line.quantity);
-    if (sources.length !== 1 || !Number.isInteger(sources[0]) || (sources[0] ?? 0) <= 0
-      || !nonNegativeDecimal(quantity, DOCUMENT_MONEY_PRECISION.quantity) || !/[1-9]/.test(quantity)
-      || quantity.split('.')[0].replace(/^0+/, '').length > 15) {
-      throw new BusinessError('PR_INVALID_LINE', 'Choose exactly one catalog item and enter a positive quantity with up to three decimal places');
+    if (sources.length !== 1 || !Number.isInteger(sources[0]) || (sources[0] ?? 0) <= 0 || !isQuantity(line.quantity)) {
+      throw new BusinessError('PR_INVALID_LINE', 'Choose exactly one catalog item and enter a quantity from 0.01 to 999999999.99 with up to two decimal places');
     }
     if (line.unitPrice !== undefined) assertDecimal(line.unitPrice, DOCUMENT_MONEY_PRECISION.unitPrice, 'PR_INVALID_UNIT_PRICE');
   }
 }
+/** QTY-001: lines with a serial-tracked main product take whole quantities. */
+const assertPrSerialQuantities = (m: EntityManager, prId: number) => assertSerialQuantities(m,
+  'FROM purchase_requisition_lines l JOIN products p ON p.id = l.product_id WHERE l.purchase_requisition_id = $1', [prId]);
+/** QTY-001 on the effective product (PR product, temporary mapping or replacement), so mapping to an SN product is checked too. */
+const assertPoSerialQuantities = (m: EntityManager, poId: number) => assertSerialQuantities(m,
+  `FROM purchase_order_lines l JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id ${PO_LINE_PRODUCT_JOINS}
+    WHERE l.purchase_order_id = $1`, [poId]);
 const scLineIds = (lines: PrLineInput[]) => lines.flatMap((l) => (l.salesContractLineId ? [l.salesContractLineId] : []));
 
 export const PR_SORT = {
@@ -250,7 +255,7 @@ export class ProcurementFacade {
     if (!filter) return [];
     return m.query(
       `SELECT prl.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
-              actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom, prl.quantity,
+              actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked", u.code AS uom, prl.quantity,
               actual.received AS "receivedQuantity"
          FROM ${PR_SOURCE.from}
          JOIN purchase_requisition_lines prl ON prl.purchase_requisition_id = d.id
@@ -330,6 +335,7 @@ export class ProcurementService {
     );
     await savePrCommercialHeader(m, pr.id, selection);
     await this.writePrLines(m, pr.id, lines);
+    await assertPrSerialQuantities(m, pr.id);
     const template = await dossierTemplate(m, 'PR');
     if (dossier && dossier.revision !== template.revision) {
       throw new BusinessError('PR_DOSSIER_TEMPLATE_CHANGED', 'Cấu hình hồ sơ đã thay đổi. Dữ liệu đang nhập được giữ lại.', HttpStatus.CONFLICT);
@@ -475,6 +481,7 @@ export class ProcurementService {
     await wf.deleteOmittedLines(m, 'purchase_requisition_lines', 'purchase_requisition_id', id, lines.flatMap((l) => (l.id ? [l.id] : [])));
     await savePrCommercialHeader(m, id, selection);
     await this.writePrLines(m, id, lines);
+    await assertPrSerialQuantities(m, id);
     if (dossierChanged(selection.dossier)) {
       await this.writeDossier(m, 'PR', id, user.id, this.existingDossierContext(id, selection.dossier.sessionKey), selection.dossier);
     }
@@ -534,6 +541,7 @@ export class ProcurementService {
   private async submitSavedPr(m: EntityManager, user: CurrentUser, id: number) {
     const { doc } = await this.lockPr(m, user, id, CREATE);
     if (!doc.draft_approver_id || !doc.draft_receiver_id) throw new BusinessError('PR_CANDIDATE_NOT_ELIGIBLE', 'Select both workflow assignees');
+    await assertPrSerialQuantities(m, id);
     await prWorkflow.submit(m, doc, user, { version: doc.version, round: doc.approval_round, step: 'CREATE',
       approverId: doc.draft_approver_id, receiverId: doc.draft_receiver_id });
   }
@@ -565,6 +573,7 @@ export class ProcurementService {
       await savePoHeader(m, po.id, header);
       for (const l of lines) await writePoLine(m, po.id, l, sources.get(l.sourceLineId)!);
       await this.changePoProducts(m, po.id, user.id, lines);
+      await assertPoSerialQuantities(m, po.id);
       await assertPoPrices(m, po.id);
       await assertAllocation(m, ids);
       const dossier = header.dossier;
@@ -627,6 +636,7 @@ export class ProcurementService {
       await savePoHeader(m, id, header);
       for (const l of resolved) await writePoLine(m, id, l, sources.get(l.sourceLineId)!);
       await this.changePoProducts(m, id, user.id, resolved);
+      await assertPoSerialQuantities(m, id);
       await releaseUnusedMappings(m, affectedIds);
       await this.checkPoSources(m, id);
       await assertPoPrices(m, id);
@@ -692,6 +702,7 @@ export class ProcurementService {
     return poWorkflow.submit(m, doc, user, dto, async () => {
       await this.assertPoReady(m, doc.id);
       await this.checkPoSources(m, doc.id);
+      await assertPoSerialQuantities(m, doc.id);
       await assertPoPrices(m, doc.id);
       await this.checkPoLimits(m, doc.id);
     });
@@ -727,6 +738,7 @@ export class ProcurementService {
   submitPr(id: number, user: CurrentUser, dto: prWorkflow.PrSubmission) {
     return this.ds.transaction(async m => {
       const { doc } = await this.lockPr(m, user, id, CREATE);
+      await assertPrSerialQuantities(m, id);
       await prWorkflow.submit(m, doc, user, dto);
     });
   }
@@ -741,6 +753,7 @@ export class ProcurementService {
            JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
           WHERE prl.purchase_requisition_id = $1 AND po.approval_status <> 'CANCELED' LIMIT 1`, [id],
       )).length > 0;
+      if (action === 'approve') await assertPrSerialQuantities(m, id);
       await prWorkflow.decide(m, doc, user, action, reason, hasChildren, context);
     });
   }
@@ -792,7 +805,9 @@ export class ProcurementService {
     return this.ds.transaction(async m => {
       await this.assertCanActOnPo(m, user, id, action === 'approve' || action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
       const doc = await poWorkflow.lock(m, id);
-      if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') { await this.checkPoSources(m, id); await this.checkPoLimits(m, id); }
+      if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') {
+        await this.checkPoSources(m, id); await assertPoSerialQuantities(m, id); await this.checkPoLimits(m, id);
+      }
       const sourceIds = action === 'cancel' || action === 'confirm'
         ? (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [id]))
           .map((line: { id: number }) => line.id) : [];

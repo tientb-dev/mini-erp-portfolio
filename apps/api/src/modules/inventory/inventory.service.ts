@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { EntityManager, QueryFailedError } from 'typeorm';
 import { BusinessError } from '../workflow/workflow';
+import { quantityHundredths as h, sumHundredths } from '../../common/quantity';
 
 /** SN identity: trim both ends, case-insensitive (03 §2). */
 export const normalizeSerial = (sn: string) => sn.trim().toUpperCase();
@@ -169,7 +170,7 @@ export class InventoryFacade {
     );
     return new Map(ids.map((p) => {
       const r = rows.find((x) => x.product_id === p);
-      return [p, r ? Number(r.on_hand_quantity) - Number(r.reserved_quantity) : 0];
+      return [p, r ? (h(r.on_hand_quantity) - h(r.reserved_quantity)) / 100 : 0];
     }));
   }
 
@@ -190,7 +191,7 @@ export class InventoryFacade {
     const need = sumByProduct(items);
     const available = await this.lockBalances(m, warehouseId, [...need.keys()]);
     for (const [productId, qty] of need) {
-      if ((available.get(productId) ?? 0) < qty) {
+      if (h(available.get(productId) ?? 0) < h(qty)) {
         throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Available stock of product ${productId} is ${available.get(productId) ?? 0}, need ${qty}`, HttpStatus.CONFLICT);
       }
     }
@@ -235,7 +236,7 @@ export class InventoryFacade {
         continue;
       }
       const lots = i.lots ?? [];
-      if (!lots.length || lots.reduce((sum, l) => sum + l.quantity, 0) !== i.quantity) {
+      if (!lots.length || sumHundredths(lots.map((l) => l.quantity)) !== h(i.quantity)) {
         throw new BusinessError('GI_LOT_SELECTION_MISMATCH', `GI line ${i.sourceLineId}: the chosen lots must cover exactly ${i.quantity}`);
       }
       for (const l of lots) plan.push({ ...base, lotId: l.lotId, qty: l.quantity });
@@ -253,10 +254,10 @@ export class InventoryFacade {
       if (!lot || lot.warehouse_id !== warehouseId || lot.product_id !== x.productId || lot.purchase_requisition_line_id !== x.prLine) {
         throw new BusinessError('STOCK_OUT_OF_SCOPE', `GI line ${x.lineId}: lot #${x.lotId} was not bought for this PR line in this warehouse`, HttpStatus.CONFLICT);
       }
-      if (free.get(lot.id)! < x.qty) {
+      if (h(free.get(lot.id)!) < h(x.qty)) {
         throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Lot of ${lot.gr} has ${free.get(lot.id)} available, ${x.qty} chosen`, HttpStatus.CONFLICT);
       }
-      free.set(lot.id, free.get(lot.id)! - x.qty);
+      free.set(lot.id, (h(free.get(lot.id)!) - h(x.qty)) / 100);
     }
     for (const x of plan) {
       await m.query(`INSERT INTO goods_issue_line_allocations (goods_issue_line_id, inventory_lot_id, quantity) VALUES ($1, $2, $3)`, [x.lineId, x.lotId, x.qty]);
@@ -277,8 +278,8 @@ export class InventoryFacade {
       [lineIds],
     );
     for (const i of items) {
-      const allocated = rows.filter((r) => r.goods_issue_line_id === i.sourceLineId).reduce((s, r) => s + Number(r.quantity), 0);
-      if (allocated !== i.quantity) {
+      const allocated = sumHundredths(rows.filter((r) => r.goods_issue_line_id === i.sourceLineId).map((r) => r.quantity)) / 100;
+      if (h(allocated) !== h(i.quantity)) {
         throw new BusinessError('ALLOCATION_MISMATCH', `GI line ${i.sourceLineId}: allocated ${allocated}, expected ${i.quantity}`, HttpStatus.CONFLICT);
       }
     }
@@ -358,6 +359,6 @@ export interface IssueItem {
 
 function sumByProduct(items: IssueItem[]): Map<number, number> {
   const map = new Map<number, number>();
-  for (const i of items) map.set(i.productId, (map.get(i.productId) ?? 0) + i.quantity);
+  for (const i of items) map.set(i.productId, (h(map.get(i.productId) ?? 0) + h(i.quantity)) / 100);
   return map;
 }

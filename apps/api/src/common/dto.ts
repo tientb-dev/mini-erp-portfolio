@@ -1,3 +1,4 @@
+import { IsQuantity } from "./quantity";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, Matches, MaxLength, ValidateIf } from "class-validator";
 
@@ -14,7 +15,7 @@ export class ProductChangeDto {
 export class SourceLineDto {
   @ApiPropertyOptional({ description: "Existing line id when editing; omit for a new line" }) @IsOptional() @IsInt() id?: number;
   @ApiProperty() @IsInt() sourceLineId!: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+  @ApiProperty({ description: "QTY-001: positive, ≤ 2 decimals" }) @IsQuantity() quantity!: number;
 }
 
 export class SubmitDto {

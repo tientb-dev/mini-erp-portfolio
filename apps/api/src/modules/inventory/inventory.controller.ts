@@ -1,3 +1,4 @@
+import { quantityHundredths } from '../../common/quantity';
 import { Controller, Get, Req } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -70,7 +71,7 @@ export class InventoryController {
       product: { id: r.product.id, partNumber: r.product.partNumber, name: r.product.name, uom: r.product.unitOfMeasure.code },
       onHandQuantity: r.onHandQuantity,
       reservedQuantity: r.reservedQuantity,
-      availableQuantity: (Number(r.onHandQuantity) - Number(r.reservedQuantity)).toFixed(3),
+      availableQuantity: ((quantityHundredths(r.onHandQuantity) - quantityHundredths(r.reservedQuantity)) / 100).toFixed(2),
     }));
   }
 }

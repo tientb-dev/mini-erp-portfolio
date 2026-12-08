@@ -1,3 +1,4 @@
+import { IsQuantity } from "../../common/quantity";
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseEnumPipe, ParseFilePipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -194,7 +195,7 @@ class UpdatePoLineDto {
   @ApiPropertyOptional({ description: 'Required for a new PO line; optional on a retained line' })
   @ValidateIf((line: UpdatePoLineDto) => line.id === undefined || line.sourceLineId !== undefined)
   @IsInt() @IsPositive() sourceLineId?: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+  @ApiProperty({ description: "QTY-001: positive, ≤ 2 decimals" }) @IsQuantity() quantity!: number;
   @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() unitPrice?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() taxRateId?: number;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() orderDescription?: string | null;

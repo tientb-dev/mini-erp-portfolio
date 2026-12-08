@@ -211,7 +211,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
     await get(dossier(id) + '/files/' + file.id + '?session=' + sessionKey).expect(200);
     await patch(path, changes).expect(204);
     const saved = (await get(path).expect(200)).body;
-    expect(saved).toMatchObject({ approvalStatus: 'DRAFT', name: 'Edited fixture', lines: [{ quantity: '2.000' }] });
+    expect(saved).toMatchObject({ approvalStatus: 'DRAFT', name: 'Edited fixture', lines: [{ quantity: '2' }] });
     expect(saved.history.some((entry: { action: string }) => entry.action === 'DOSSIER_UPDATE')).toBe(true);
     expect((await get(dossier(id)).expect(200)).body.rows[0]).toMatchObject({ version: 2, hasPaper: true, issuer: 'Optional', file });
   });

@@ -339,12 +339,13 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 |---|---|---|
 | I-QT-01 | Nhập 1,5 cho hàng SN ở PR (mã chính), PO, ĐNNK, ĐNXK, PXK | Chặn với lỗi rõ ràng; không làm tròn |
 | I-QT-02 | Nhập 10,25 cho hàng không SN trên toàn chuỗi PR → PXK | Lưu, nhập kho, giữ chỗ và xuất đúng 10,25 |
-| I-QT-03 | Nhập 10,255 | Chặn ở frontend và backend; DB không nhận nếu gọi trực tiếp |
+| I-QT-03 | Nhập 10,255; SQL trực tiếp 1,255 / 0,001 / 2,999 (BA01) | Chặn ở frontend và backend; DB từ chối khi gọi trực tiếp, không làm tròn hay cắt |
 | I-QT-04 | Hiển thị 10,50 | Hiển thị 10,5 |
-| I-QT-05 | Migration gặp dữ liệu có 3 chữ số thập phân hoặc hàng SN có số lẻ | Dừng, liệt kê bản ghi; không sửa dữ liệu |
+| I-QT-05 | Migration gặp dữ liệu có 3 chữ số thập phân, dòng vượt 999.999.999,99 hoặc hàng SN có số lẻ | Dừng, liệt kê bản ghi; không sửa dữ liệu |
 | I-QT-06 | Dòng HĐ 1,255 | Chặn (tối đa 2 chữ số) |
 | I-QT-07 | Dòng mã tạm 2,5; xác định mã chính có SN tại PR/PO/ĐNNK | Chặn thao tác xác định mã, giải thích lý do; mã không SN → cho phép |
 | I-QT-08 | PXK hàng không SN 2,25 | Cho phép (bỏ giới hạn số nguyên cũ); workflow xuất kho không đổi |
+| I-QT-09 | Biên BA02 trên dòng chứng từ: 0,01; 999.999.999,99; SN 1 và 999.999.999; 1.000.000.000; 0; số âm; 999.999.999,999 | Biên hợp lệ lưu đúng; ngoài biên bị chặn ở frontend, backend và DB; số dư/tổng hợp không bị giới hạn tối đa |
 
 ### I.7 Tiến độ PO, tồn kho, truy vết
 | ID | Tình huống | Kết quả mong đợi |

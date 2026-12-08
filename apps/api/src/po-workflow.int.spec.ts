@@ -268,13 +268,13 @@ describe('PO4 workflow (PostgreSQL)', () => {
     const save = (changes: object = {}) => http().patch(url).set(as(admin)).send({ ...body, ...changes });
 
     await save({ submitApproverId: adminId }).expect(422);
-    expect(await detail(id)).toMatchObject({ version: before.version, approvalStatus: 'DRAFT', lines: [{ quantity: '2.000' }] });
+    expect(await detail(id)).toMatchObject({ version: before.version, approvalStatus: 'DRAFT', lines: [{ quantity: '2' }] });
     expect(Number(await remaining(line))).toBe(3);
     expect((await get(admin, `${url}/dossier`).expect(200)).body.supplements).toEqual([]);
     await get(admin, `${url}/dossier/files/${file.id}?session=${sessionKey}`).expect(200);
 
     await save().expect(204);
-    expect(await detail(id)).toMatchObject({ lines: [{ quantity: '3.000', remainingToOrder: '2.000', availableQuantity: '5.000' }] });
+    expect(await detail(id)).toMatchObject({ lines: [{ quantity: '3', remainingToOrder: '2', availableQuantity: '5' }] });
     expect((await get(admin, `${url}/dossier`).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
     await get(admin, `${url}/dossier/files/${file.id}`).expect(200);
   });

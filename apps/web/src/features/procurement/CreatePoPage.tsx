@@ -1,3 +1,4 @@
+import { QUANTITY_PRECISION } from '../../shared/utils/quantity';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, FormControlLabel, MenuItem, Stack, TextField } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -188,8 +189,8 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const invalidLine = invalidCells === 1 ? lines.find(line => issues.get(line.key)?.quantity) : undefined;
   const lineValidation = attempt && !lines.length ? t('po.lineRequired')
     : invalidLine ? t(issues.get(invalidLine.key)!.quantity!, {
-      max: displayDocumentNumber(String(invalidLine.availableQuantity ?? ''), i18n.language, 3, true),
-      remaining: displayDocumentNumber(String(invalidLine.remainingToOrder ?? ''), i18n.language, 3, true),
+      max: displayDocumentNumber(String(invalidLine.availableQuantity ?? ''), i18n.language, QUANTITY_PRECISION, true),
+      remaining: displayDocumentNumber(String(invalidLine.remainingToOrder ?? ''), i18n.language, QUANTITY_PRECISION, true),
     })
     : invalidCells ? t('scDoc.lineErrors', { count: invalidCells }) : undefined;
   const focus = (id: string) => requestAnimationFrame(() => {

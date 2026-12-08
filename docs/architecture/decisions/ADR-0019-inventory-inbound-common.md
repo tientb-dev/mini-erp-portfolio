@@ -74,12 +74,14 @@ ALTER TABLE workflow_candidate_members ADD COLUMN branch_id int NULL REFERENCES 
 - **[HT] INV2.2** ([runbook](../../runbooks/inv2.2-branch-workflow-candidates.md)): trigger bảo đảm `branch_scoped ⇔ branch_id NOT NULL`; `version` ở cấp nhóm; API `/admin/workflow-groups` nhận `branchId` (bắt buộc với nhóm theo Chi nhánh, bị từ chối với nhóm toàn cục); Chi nhánh Inactive chỉ gỡ thành viên; catalog thêm `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` (scope và role mặc định ở INV2.5).
 - UI Cấu hình quy trình: nhóm theo Chi nhánh có bộ chọn Chi nhánh, danh sách thành viên và xem trước ứng viên theo từng Chi nhánh; cảnh báo ứng viên thiếu permission/scope (B06, BA-AUTH-11).
 
-## 5. Số lượng (QTY-001) [ĐX kỹ thuật]
+## 5. Số lượng (QTY-001) [HT INV2.4, BA PASS — [runbook](../../runbooks/inv2.4-quantity-validation.md)]
 
-- Mọi cột số lượng nghiệp vụ và tổng hợp từ PR đến PXK, gồm `inventories`, `inventory_lots`, `received_quantity`, phân bổ: `numeric(18,2)`.
+- Mọi cột số lượng nghiệp vụ và tổng hợp từ HĐ đến PXK, gồm `inventories`, `inventory_lots`, `received_quantity`, phân bổ: `numeric` **không ép scale** + CHECK `q = round(q, 2)`; cột dòng chứng từ thêm `q <= 999999999.99` (BA02). Lý do (BA01): cột có scale cố định (`numeric(18,2)`) khiến PostgreSQL làm tròn giá trị **trước** khi CHECK chạy, nên không thể từ chối 1,255; không dùng trigger. Thay thế đề xuất `numeric(18,2)` ban đầu.
 - Hàng SN nguyên: kiểm ở service theo `products.is_serial_tracked` khi lưu/gửi/duyệt (CHECK DB không join được Product). Bỏ CHECK `quantity = trunc(quantity)` của `goods_issue_lines`/`goods_issue_line_allocations`, thay bằng kiểm service theo cờ SN, **cùng checkpoint** đổi scale để chuỗi không lệch.
-- Migration chạy precheck và **dừng** nếu có giá trị > 2 chữ số thập phân hoặc hàng SN có số lẻ; không làm tròn (PostgreSQL tự làm tròn khi giảm scale, nên precheck là bắt buộc). Down migration trả `numeric(18,3)` không mất dữ liệu.
+- Migration chạy precheck và **dừng** nếu có giá trị > 2 chữ số thập phân, dòng chứng từ > 999999999.99 hoặc hàng SN có số lẻ; không sửa dữ liệu. Đổi kiểu dùng `USING round(q, 2)` — chính xác vì precheck bảo đảm không có chữ số thứ ba, chỉ để dữ liệu cũ (scale 3) hiển thị thống nhất. Down migration bỏ CHECK, trả `numeric(18,3)` không mất dữ liệu; dừng nếu giá trị không vừa `numeric(18,3)` hoặc PXK đã có số lẻ.
+- Cột không ép scale giữ nguyên dạng văn bản lúc ghi (`2`, `2.5`, `2.00` cùng giá trị). Client đọc bằng giá trị số, không so chuỗi; nơi so chuỗi để ghi lịch sử (dòng HĐ) đọc `round(q, 2)`.
 - Frontend dùng một thành phần nhập/định dạng số lượng chung: SN nguyên, không SN tối đa 2 chữ số; không tự làm tròn; hiển thị bỏ số 0 dư (03 §1d).
+- **Hiện thực INV2.4:** `common/quantity.ts` (API) và `shared/utils/quantity.ts` (Web) cùng một biểu thức: dương, ≤ 2 chữ số thập phân, phần nguyên ≤ 9 chữ số (BA02). Kiểm SN theo `products.is_serial_tracked` bằng SQL trên sản phẩm hiệu lực của dòng (PO: thay thế → mã PR → mapping mã tạm) ở Lưu, Gửi duyệt, Duyệt của PR, PO, ĐNNK, ĐNXK, PXK; mapping/đổi mã bị từ chối trong cùng transaction nên không đổi gì. Cộng/trừ/so sánh số lượng trong JS (tồn, giữ chỗ, phân bổ lô, còn lại ĐNXK/PXK) qua số nguyên phần trăm (`quantityHundredths`); một dòng ≤ 1e11 phần trăm nên tổng ~90.000 dòng tối đa vẫn < 2^53; giá trị hoặc tổng (`sumHundredths`) ngoài vùng số nguyên an toàn bị từ chối (throw), không tính tiếp. SQL dùng `numeric` chính xác. M7 = `QuantityPrecision1735776000000`.
 
 ## 6. Hạn mức và tiến độ ĐNNK trên PO (cập nhật INV-Q12)
 

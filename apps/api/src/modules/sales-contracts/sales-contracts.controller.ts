@@ -18,7 +18,7 @@ class ScLineDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(4000) itemDescription?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(4000) note?: string | null;
   @ApiProperty({ description: 'units_of_measure.id' }) @IsInt() @Min(1) @Max(MaxInt) unitOfMeasureId!: number;
-  @ApiProperty({ description: 'Positive, up to 3 decimal places' }) @IsNumber() quantity!: number;
+  @ApiProperty({ description: 'QTY-001: 0.01 to 999999999.99, up to 2 decimal places' }) @IsNumber() quantity!: number;
 }
 /** Whole HĐ document from the Create/Edit page (Phase 5.2.3); intent ACTIVATE performs Chốt in the same transaction. */
 class ScDocumentDto {

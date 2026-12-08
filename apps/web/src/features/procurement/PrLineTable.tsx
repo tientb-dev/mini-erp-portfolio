@@ -1,3 +1,4 @@
+import { QUANTITY_PRECISION } from '../../shared/utils/quantity';
 import { Fragment, ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Box, Checkbox, Chip, Dialog, DialogActions, DialogContent, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
@@ -89,7 +90,7 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
             <TableCell>{field(line, 'brandId', line.brandName ?? '')}</TableCell>
             <TableCell>{field(line, 'supplierId', line.supplierName ?? '')}</TableCell>
             <TableCell>{field(line, 'unitOfMeasureId', line.uom)}</TableCell>
-            <TableCell align="right">{field(line, 'quantity', displayDocumentNumber(line.quantity, i18n.language, 3, true))}</TableCell>
+            <TableCell align="right">{field(line, 'quantity', displayDocumentNumber(line.quantity, i18n.language, QUANTITY_PRECISION, true))}</TableCell>
             <TableCell align="right">{field(line, 'unitPrice', displayDocumentNumber(line.unitPrice, i18n.language, 4, true))}</TableCell>
             <TableCell align="right"><GridText value={derived('net', line.subtotal)} /></TableCell>
             <TableCell align="right">{field(line, 'taxRateId', line.taxRate ? trimDecimal(line.taxRate) + '%' : '')}</TableCell>
@@ -166,7 +167,7 @@ export function PrLineEditor({ initial, contract, route, prId, contractLines, cu
           slotProps={{ htmlInput: { 'aria-label': t('prPhase.requirement') } }} />;
         break;
       case 'quantity': case 'unitPrice':
-        input = <DocumentNumericInput error={common.error} sx={common.sx} precision={key === 'quantity' ? 3 : 4}
+        input = <DocumentNumericInput error={common.error} sx={common.sx} precision={key === 'quantity' ? QUANTITY_PRECISION : 4}
           value={line[key]} inputLabel={t(`prPhase.${key}`)} alignRight onChange={value => patch(line, { [key]: value })} />;
         break;
       case 'brandId':

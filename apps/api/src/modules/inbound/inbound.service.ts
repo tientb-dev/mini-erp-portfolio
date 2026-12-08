@@ -11,6 +11,10 @@ import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
 import type { ProductChangeDto } from '../../common/dto';
+import { assertSerialQuantities } from '../../common/quantity';
+
+/** QTY-001 on the GRR line's main product (set from the PO or by the mapping on this GRR). */
+const GRR_SERIAL_LINES = 'FROM goods_receipt_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_receipt_request_id = $1';
 
 export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 
@@ -67,6 +71,7 @@ export class InboundService {
       const sources = await this.lockGrrProductSources(m, purchaseOrderId);
       for (const l of lines) await this.writeGrrLine(m, grr.id, sources, l, user.id);
       await this.checkGrrLimits(m, grr.id, true);
+      await assertSerialQuantities(m, GRR_SERIAL_LINES, [grr.id]);
       return { id: grr.id as number, documentNumber: number };
     });
   }
@@ -128,6 +133,7 @@ export class InboundService {
       for (const l of lines) await this.writeGrrLine(m, id, sources, l, user.id);
       await ProcurementFacade.releaseUnusedMappings(m, [...sources.values()].map(source => source.prLineId));
       await this.checkGrrLimits(m, id, true);
+      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
       await wf.markEdited(m, "GRR", id, user.id);
     });
   }
@@ -170,6 +176,7 @@ export class InboundService {
       wf.assertWarehouse(user, doc.warehouse_id!);
       await this.checkGrrSource(m, id);
       await this.checkGrrLimits(m, id, true);
+      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
       await this.checkGrrProducts(m, id);
       await wf.submit(m, 'GRR', doc, user, approverId);
     });
@@ -181,6 +188,7 @@ export class InboundService {
       wf.assertWarehouse(user, doc.warehouse_id!);
       await this.checkGrrSource(m, id);
       await this.checkGrrLimits(m, id, false);
+      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
       await this.checkGrrProducts(m, id);
       await wf.approve(m, 'GRR', doc, user);
     });

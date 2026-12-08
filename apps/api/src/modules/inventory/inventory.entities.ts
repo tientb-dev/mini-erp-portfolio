@@ -10,8 +10,8 @@ export class Inventory {
   @ManyToOne(() => Warehouse) @JoinColumn({ name: 'warehouse_id' }) warehouse!: Warehouse;
   @Column({ name: 'product_id' }) productId!: number;
   @ManyToOne(() => Product) @JoinColumn({ name: 'product_id' }) product!: Product;
-  @Column({ name: 'on_hand_quantity', type: 'numeric', precision: 18, scale: 3, default: 0 }) onHandQuantity!: string;
-  @Column({ name: 'reserved_quantity', type: 'numeric', precision: 18, scale: 3, default: 0 }) reservedQuantity!: string;
+  @Column({ name: 'on_hand_quantity', type: 'numeric', default: 0 }) onHandQuantity!: string;
+  @Column({ name: 'reserved_quantity', type: 'numeric', default: 0 }) reservedQuantity!: string;
 }
 
 @Entity('inventory_transactions')
@@ -20,7 +20,7 @@ export class InventoryTransaction {
   @Column({ name: 'warehouse_id' }) warehouseId!: number;
   @Column({ name: 'product_id' }) productId!: number;
   @Column({ name: 'movement_type' }) movementType!: 'IN' | 'OUT';
-  @Column({ type: 'numeric', precision: 18, scale: 3 }) quantity!: string;
+  @Column({ type: 'numeric' }) quantity!: string;
   @Column({ name: 'source_document_type' }) sourceDocumentType!: string;
   @Column({ name: 'source_line_id' }) sourceLineId!: number;
   @Column({ name: 'created_at', type: 'timestamptz', default: () => 'now()' }) createdAt!: Date;

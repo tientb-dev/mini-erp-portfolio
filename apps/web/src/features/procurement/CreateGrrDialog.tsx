@@ -35,7 +35,7 @@ export function CreateGrrDialog({ onClose, onCreated, edit }: CreateProps) {
   const approvedPos = (pos.data ?? []).filter((p) => p.approvalStatus === 'DONE'); // PO4: only DONE POs source a GRR
   return (
     <FormDialog title={edit ? t('doc.editTitle', { number: edit.documentNumber }) : t('grr.create')} submitLabel={t(edit ? 'doc.saveEdit' : 'grr.create')} submitAction={edit ? 'save' : 'add'} error={create.error ?? lines.error} pending={create.isPending}
-      canSubmit={Boolean(poId && warehouseId && picked.length && withinRemaining(available, qty))} onSubmit={() => create.mutate()} onClose={onClose}>
+      canSubmit={Boolean(poId && warehouseId && picked.length && withinRemaining(available, qty, changes))} onSubmit={() => create.mutate()} onClose={onClose}>
       <EditHint edit={edit} hint={t('grr.createHint')} />
       <TextField select disabled={Boolean(edit)} label={t('gr.po')} value={poId} onChange={(e) => { setPoId(e.target.value); setQty({}); setChanges({}); }} required
         helperText={pos.data && !approvedPos.length ? t('grr.noPo') : undefined}>

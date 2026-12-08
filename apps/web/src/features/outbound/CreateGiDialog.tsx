@@ -2,21 +2,23 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { SearchAutocompleteInput } from '../../shared/components/SearchInput';
-import { Autocomplete, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, Stack, Typography } from '@mui/material';
 import { api } from '../../services/api-client';
 import { FormDialog } from '../../shared/components';
 import { fmtDate, num } from '../../shared/utils/format';
+import { QuantityInput } from '../../shared/components/QuantityInput';
+import { formatQuantity, quantityHundredths, quantityIssue } from '../../shared/utils/quantity';
 import { AvailableLot, GirDetail } from './types';
 
 type LotPick = Record<number, string>; // inventory lot id → quantity typed for it
 
 export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; onClose: () => void; onCreated: (id: number) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [qty, setQty] = useState<Record<number, string>>({});
   const [serials, setSerials] = useState<Record<number, { goodsReceiptDetailId: number; serialNumber: string }[]>>({});
   const [picks, setPicks] = useState<Record<number, LotPick>>({});
   const [singleLot, setSingleLot] = useState<Record<number, number | null>>({}); // the only valid lot of a line, pre-filled (D11-N)
-  const lines = gir.lines.map((l) => ({ ...l, remaining: num(l.quantity) - num(l.committedQuantity) }));
+  const lines = gir.lines.map((l) => ({ ...l, remaining: (quantityHundredths(l.quantity) - quantityHundredths(l.committedQuantity)) / 100 }));
   const chosen = lines.filter((l) => num(qty[l.id] ?? 0) > 0);
   /** Lots sent for a bulk line: the single valid lot takes the whole quantity, otherwise the user's split. */
   const lotsOf = (lineId: number) => {
@@ -24,7 +26,7 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
     if (only) return [{ inventoryLotId: only, quantity: num(qty[lineId]) }];
     return Object.entries(picks[lineId] ?? {}).filter(([, q]) => num(q) > 0).map(([lot, q]) => ({ inventoryLotId: Number(lot), quantity: num(q) }));
   };
-  const lotsMatch = (lineId: number) => lotsOf(lineId).reduce((s, l) => s + l.quantity, 0) === num(qty[lineId] ?? 0);
+  const lotsMatch = (lineId: number) => lotsOf(lineId).reduce((s, l) => s + quantityHundredths(l.quantity), 0) === quantityHundredths(qty[lineId] || 0);
   const create = useMutation({
     mutationFn: () => api<{ id: number }>('/goods-issues', {
       method: 'POST',
@@ -39,14 +41,15 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
   });
   return (
     <FormDialog title={t('gi.create')} submitLabel={t('gi.create')} submitAction="add" error={create.error} pending={create.isPending}
-      canSubmit={chosen.length > 0 && chosen.every((l) => l.isSerialTracked || lotsMatch(l.id))} onSubmit={() => create.mutate()} onClose={onClose}>
+      canSubmit={chosen.length > 0 && chosen.every((l) => !quantityIssue(qty[l.id], l.isSerialTracked) && (l.isSerialTracked || lotsMatch(l.id)))} onSubmit={() => create.mutate()} onClose={onClose}>
       <Typography variant="body2" color="text.secondary">{t('gi.createHint')}</Typography>
       {lines.map((l) => (
         <Stack key={l.id} spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.partNumber}: {l.productName}</Typography>
-          <Typography variant="body2" color="text.secondary">{t('gi.remaining', { remaining: l.remaining, uom: l.uom })}</Typography>
-          <TextField label={t('gi.issueQuantity')} type="number" value={qty[l.id] ?? ''} sx={{ maxWidth: 200 }} disabled={l.remaining <= 0}
-            slotProps={{ htmlInput: { min: 0, max: l.remaining, step: 1 } }} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} />
+          <Typography variant="body2" color="text.secondary">{t('gi.remaining', { remaining: formatQuantity(l.remaining, i18n.language), uom: l.uom })}</Typography>
+          <QuantityInput label={t('gi.issueQuantity')} value={qty[l.id] ?? ''} sx={{ maxWidth: 200 }} disabled={l.remaining <= 0}
+            serialTracked={l.isSerialTracked} max={l.remaining} overText={t('gi.remaining', { remaining: formatQuantity(l.remaining, i18n.language), uom: l.uom })}
+            onChange={(v) => setQty({ ...qty, [l.id]: v })} />
           {l.isSerialTracked && num(qty[l.id] ?? 0) > 0 && (
             <SerialPicker girLineId={l.id} max={num(qty[l.id])} value={serials[l.id] ?? []} onChange={(v) => setSerials({ ...serials, [l.id]: v })} />
           )}
@@ -69,14 +72,14 @@ function LotPicker({ girLineId, quantity, uom, value, mismatch, onSingle, onChan
   girLineId: number; quantity: number; uom: string; value: LotPick; mismatch: boolean;
   onSingle: (lot: number | null) => void; onChange: (v: LotPick) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const lots = useQuery({ queryKey: ['gi-lots', girLineId], queryFn: () => api<AvailableLot[]>(`/goods-issue-request-lines/${girLineId}/available-lots`) });
   const data = lots.data;
   const only = data?.length === 1 ? data[0].inventoryLotId : null;
   useEffect(() => onSingle(only), [only, onSingle]);
   if (!data) return null;
   if (!data.length) return <Typography variant="body2" color="warning.main">{t('gi.noLot')}</Typography>;
-  const label = (lot: AvailableLot) => t('gi.lotLabel', { gr: lot.goodsReceiptNumber, date: fmtDate(lot.receivedAt), available: num(lot.availableQuantity), uom });
+  const label = (lot: AvailableLot) => t('gi.lotLabel', { gr: lot.goodsReceiptNumber, date: fmtDate(lot.receivedAt), available: formatQuantity(lot.availableQuantity, i18n.language), uom });
   if (data.length === 1) {
     return (
       <Typography variant="body2">
@@ -88,14 +91,14 @@ function LotPicker({ girLineId, quantity, uom, value, mismatch, onSingle, onChan
   return (
     <Stack spacing={1}>
       <Typography variant="body2" color={mismatch ? 'error' : 'text.secondary'} role={mismatch ? 'alert' : undefined}>
-        {t(mismatch ? 'gi.lotMismatch' : 'gi.lotHint', { quantity, uom })}
+        {t(mismatch ? 'gi.lotMismatch' : 'gi.lotHint', { quantity: formatQuantity(quantity, i18n.language), uom })}
       </Typography>
       {data.map((lot) => (
         <Stack key={lot.inventoryLotId} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
           <Typography variant="body2" sx={{ flex: 1 }}>{label(lot)}</Typography>
-          <TextField label={t('gi.lotQuantity')} type="number" size="small" value={value[lot.inventoryLotId] ?? ''} sx={{ maxWidth: { sm: 160 } }}
-            slotProps={{ htmlInput: { min: 0, max: num(lot.availableQuantity), step: 1, 'aria-label': `${t('gi.lotQuantity')} ${lot.goodsReceiptNumber}` } }}
-            onChange={(e) => onChange({ ...value, [lot.inventoryLotId]: e.target.value })} />
+          <QuantityInput label={t('gi.lotQuantity')} size="small" value={value[lot.inventoryLotId] ?? ''} sx={{ maxWidth: { sm: 160 } }}
+            inputLabel={`${t('gi.lotQuantity')} ${lot.goodsReceiptNumber}`} max={num(lot.availableQuantity)}
+            onChange={(v) => onChange({ ...value, [lot.inventoryLotId]: v })} />
         </Stack>
       ))}
     </Stack>

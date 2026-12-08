@@ -1,6 +1,7 @@
 import type { DocLine } from './types';
 import type { PickerProduct } from '../../shared/components/ProductPicker';
 import { trimDecimal } from '../../shared/utils/format';
+import { quantityIssue } from '../../shared/utils/quantity';
 
 export interface ContractLine {
   id: number; itemCode: string; itemName: string; itemDescription?: string; quantity: string;
@@ -9,7 +10,7 @@ export interface PrLine {
   key: string; id?: number; productId?: number | null; temporaryProductId?: number | null;
   partNumber: string; productName: string; requirementDescription: string;
   brandId?: number | null; brandName?: string; supplierId?: number | null; supplierName?: string;
-  unitOfMeasureId?: number | null; uom: string; quantity: string; unitPrice: string;
+  unitOfMeasureId?: number | null; uom: string; quantity: string; unitPrice: string; isSerialTracked?: boolean;
   taxRateId?: number | null; taxRate: string; salesContractLineId?: number | null; ref: string;
   subtotal?: string | null; taxAmount?: string | null; total?: string | null;
 }
@@ -25,7 +26,7 @@ export function fromSavedPrLine(line: DocLine): PrLine {
 export function fromPickedProduct(item: PickerProduct): PrLine {
   return { key: crypto.randomUUID(), [item.source === 'main' ? 'productId' : 'temporaryProductId']: item.id,
     partNumber: item.code, productName: item.name, requirementDescription: item.description ?? '',
-    brandId: item.brandId, brandName: item.brand, unitOfMeasureId: item.unitOfMeasureId, uom: item.uom ?? '',
+    brandId: item.brandId, brandName: item.brand, unitOfMeasureId: item.unitOfMeasureId, uom: item.uom ?? '', isSerialTracked: item.isSerialTracked,
     quantity: '1', unitPrice: '0', taxRate: '', salesContractLineId: null, ref: '' };
 }
 export const decimalInput = (value: string, places: number) => new RegExp(`^\\d+(?:\\.\\d{1,${places}})?$`).test(value);
@@ -34,7 +35,8 @@ export function prLineErrors(line: PrLine, submit: boolean, salesGoods: boolean,
   const values: Partial<Record<keyof PrLine, string>> = {};
   if (submit && !line.brandId) values.brandId = 'required';
   if (submit && !line.unitOfMeasureId) values.unitOfMeasureId = 'required';
-  if (!decimalInput(line.quantity, 3) || !positiveDecimal(line.quantity) || line.quantity.split('.')[0].replace(/^0+/, '').length > 15) values.quantity = 'badQuantity';
+  const quantity = quantityIssue(line.quantity, line.isSerialTracked);
+  if (quantity) values.quantity = quantity;
   if (!decimalInput(line.unitPrice, 4) || line.unitPrice.length > 1000 || (submit && !positiveDecimal(line.unitPrice))) values.unitPrice = submit ? 'positivePrice' : 'badPrice';
   if (submit && !line.taxRateId) values.taxRateId = 'required';
   if (submit && salesGoods && !line.salesContractLineId && !(sourceHidden && line.id)) values.salesContractLineId = 'required';

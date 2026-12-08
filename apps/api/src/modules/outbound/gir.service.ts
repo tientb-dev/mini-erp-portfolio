@@ -8,6 +8,9 @@ import { DataScope, hasPermission, loadDataScope } from '../identity/data-scope'
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
+import { assertSerialQuantities, quantityHundredths } from '../../common/quantity';
+
+const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
 
 /**
  * Every GIR is issued from the PR that bought the goods for this HĐ (A: sales goods, C: materials; "mua HĐ nào xuất HĐ đó").
@@ -49,6 +52,7 @@ export class GirService {
       );
       // A DRAFT holds no quota (CT2): it is checked at submit and at approval.
       await this.insertLines(m, gir.id, lines);
+      await assertSerialQuantities(m, GIR_SERIAL_LINES, [gir.id]);
       return { id: gir.id as number, documentNumber: number };
     });
   }
@@ -85,6 +89,7 @@ export class GirService {
       wf.assertVersion(doc, version);
       await m.query(`DELETE FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [id]);
       await this.insertLines(m, id, resolved.lines);
+      await assertSerialQuantities(m, GIR_SERIAL_LINES, [id]);
       const newPurpose = await this.resolvePurpose(m, resolved.category, purpose ?? doc.purpose ?? undefined, resolved.lines);
       await m.query(`UPDATE goods_issue_requests SET category = $2, purpose = $3, version = version + 1, updated_at = now() WHERE id = $1`, [
         id, resolved.category, newPurpose,
@@ -312,7 +317,7 @@ export class GirService {
       const lines = await ProcurementFacade.poDoneLines(m, scope, salesContractId);
       if (!lines.length) return [];
       const used = await this.prLineUsage(m, lines.map(line => line.id), excludeGirId ?? null);
-      return lines.map(line => ({ ...line, usedQuantity: used.get(line.id) ?? 0, remainingQuantity: Number(line.quantity) - (used.get(line.id) ?? 0) }));
+      return lines.map(line => ({ ...line, usedQuantity: used.get(line.id) ?? 0, remainingQuantity: (quantityHundredths(line.quantity) - quantityHundredths(used.get(line.id) ?? 0)) / 100 }));
     });
   }
 
@@ -433,6 +438,7 @@ export class GirService {
       throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
     }
     await this.checkQuota(m, doc.id);
+    await assertSerialQuantities(m, GIR_SERIAL_LINES, [doc.id]);
   }
 
   private async insertLines(m: EntityManager, girId: number, lines: ResolvedLine[]) {

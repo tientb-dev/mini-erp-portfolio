@@ -13,7 +13,7 @@ export class CatalogFacade {
     const main = source === 'main';
     const code = main ? 'p.part_number' : 'p.code';
     const table = main ? 'products p JOIN brands b ON b.id = p.brand_id JOIN units_of_measure u ON u.id = p.unit_of_measure_id' : 'temporary_products p';
-    const details = main ? ', b.id AS "brandId", b.name AS brand, u.id AS "unitOfMeasureId", u.code AS uom' : '';
+    const details = main ? ', b.id AS "brandId", b.name AS brand, u.id AS "unitOfMeasureId", u.code AS uom, p.is_serial_tracked AS "isSerialTracked"' : '';
     const columns = { code, name: 'p.name', description: 'p.description', ...(main && { brand: 'b.name', uom: 'u.code' }) };
     const sort = query.sort && Object.hasOwn(columns, query.sort) ? columns[query.sort as keyof typeof columns] : code;
     const where = `FROM ${table} WHERE p.is_active AND

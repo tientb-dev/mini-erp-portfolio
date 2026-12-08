@@ -9,7 +9,9 @@ import { InventoryFacade } from './modules/inventory/inventory.service';
 import { ProcurementFacade, ProcurementService } from './modules/procurement/procurement.service';
 import { SalesContractsService } from './modules/sales-contracts/sales-contracts.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
-import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
+import { AGGREGATE_QUANTITY_COLUMNS, LINE_QUANTITY_COLUMNS, qtyCheckName } from './database/migrations/1735776000000-QuantityPrecision';
+import { isQuantity, quantityHundredths, sumHundredths } from './common/quantity';
+import { bootTestApp, login, migrationNames, PCS_UOM_ID as pcs, revertTo } from './test-utils';
 import { completePoAs, poContext, prContext, prSubmission } from './test-utils';
 
 /** Product lock, HĐ line products, GIR, GI and completion against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
@@ -545,7 +547,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(lots).toHaveLength(2);
     const rows = await ds.query(`SELECT purchase_requisition_line_id AS pr, source_sales_contract_id AS sc, owner_user_id AS owner, received_quantity AS q
       FROM inventory_lots WHERE id = ANY($1) ORDER BY id`, [lots]);
-    expect(rows).toEqual([{ pr: prLine, sc: sc.id, owner: salesId, q: '3.000' }, { pr: prLine, sc: sc.id, owner: salesId, q: '5.000' }]);
+    expect(rows).toEqual([{ pr: prLine, sc: sc.id, owner: salesId, q: '3' }, { pr: prLine, sc: sc.id, owner: salesId, q: '5' }]);
     const via = await ds.query(`SELECT DISTINCT pol.purchase_requisition_line_id AS pr FROM inventory_lots l JOIN goods_receipt_lines grl ON grl.id = l.goods_receipt_line_id
       JOIN goods_receipt_request_lines rl ON rl.id = grl.goods_receipt_request_line_id JOIN purchase_order_lines pol ON pol.id = rl.purchase_order_line_id WHERE l.id = ANY($1)`, [lots]);
     expect(via).toEqual([{ pr: prLine }]);
@@ -1253,5 +1255,239 @@ describe('Outbound: GIR → GI (integration)', () => {
       `INSERT INTO inventory_transactions (warehouse_id, product_id, movement_type, quantity, source_document_type, source_line_id)
        SELECT warehouse_id, product_id, 'IN', 1, 'ADJUSTMENT', 1 FROM inventories WHERE id = $1`, [bulk.id])).toEqual(['MOVEMENT_SOURCE']);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]); // untouched after the rollbacks
+  });
+
+  // ---------- INV2.4 QTY-001 (03 §1e, 05 I-QT-*) ----------
+
+  it('INV2.4 I-QT-01/03/06: positive with ≤ 2 decimals at HĐ, PR, GIR and GI; serial-tracked lines take whole numbers', async () => {
+    const svc = app.get(SalesContractsService);
+    const proc = app.get(ProcurementService);
+    const [{ id: cust }] = await ds.query(`INSERT INTO customers (code, name) VALUES ('QTY-C', 'C') RETURNING id`);
+    for (const quantity of [1.255, 0, -1, 1000000000, 999999999.999]) {
+      await expect(svc.create(pmUser, { intent: 'DRAFT', name: 'QTY', contractDate: '2026-11-30', customerId: cust, responsibleSalesUserId: salesId, requestKey: crypto.randomUUID(),
+        lines: [{ itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity }] })).rejects.toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID' });
+    }
+    // BA02 bounds, stored exactly: min 0.01, max 999999999.99 (non-SN); SN 1 … 999999999 whole only.
+    const maxSc = await svc.create(pmUser, { intent: 'DRAFT', name: 'QTY', contractDate: '2026-11-30', customerId: cust, responsibleSalesUserId: salesId,
+      requestKey: crypto.randomUUID(), lines: [{ itemCode: 'C', itemName: 'Cable', unitOfMeasureId: pcs, quantity: 999999999.99 }] });
+    expect((await ds.query('SELECT quantity::text AS q FROM sales_contract_lines WHERE sales_contract_id = $1', [maxSc.id]))[0].q).toBe('999999999.99');
+    for (const ok of ['0.01', '1', '999999999', '999999999.99', 999999999.99]) expect(isQuantity(ok)).toBe(true);
+    for (const bad of ['0', '-0.01', '0.001', '2.999', '1000000000', '999999999.999', 1e9]) expect(isQuantity(bad)).toBe(false);
+    expect(quantityHundredths('999999999.99') * 90000).toBeLessThan(Number.MAX_SAFE_INTEGER); // 90k max lines summed stay exact
+    expect(() => quantityHundredths(1e17)).toThrow(/outside exact integer arithmetic/);
+    expect(sumHundredths(['0.1', 0.2, '999999999.99'])).toBe(100000000029);
+    expect(() => sumHundredths(Array(100000).fill('999999999.99'))).toThrow(/total is outside exact integer arithmetic/);
+    const sc = await contract(10, 10.25);
+    const prLine = (productId: number, quantity: number | string) =>
+      ({ ...prFixturePrice, salesContractLineId: productId === router ? sc.routerLine : sc.cableLine, productId, quantity });
+    const createPr = (line: object) => proc.createPurchaseRequisition(pmUser, sc.id, [line as never], undefined, undefined, undefined, prFixtureHeader);
+    for (const quantity of [1.5, 0.25]) await expect(createPr(prLine(router, quantity))).rejects.toMatchObject({ code: 'SERIAL_QUANTITY_NOT_INTEGER' });
+    for (const quantity of [10.255, '10.255', 0, '0.00', -1, '1e2', 1000000000, '999999999.999', 0.001]) await expect(createPr(prLine(cable, quantity))).rejects.toMatchObject({ code: 'PR_INVALID_LINE' });
+    const pr = await createPr(prLine(cable, '0.01'));
+    expect((await ds.query('SELECT quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1', [pr.id]))[0].quantity).toBe('0.01');
+
+    const source = await poDonePr(sc, 2, 2.75);
+    const gir = (lines: object[]) => post(pm, '/goods-issue-requests', { salesContractId: sc.id, warehouseId: hcm, lines });
+    expect((await gir([{ purchaseRequisitionLineId: source.routerLine, quantity: 1.5 }]).expect(422)).body.code).toBe('SERIAL_QUANTITY_NOT_INTEGER');
+    for (const quantity of [2.755, 0, -1, 1000000000]) await gir([{ purchaseRequisitionLineId: source.cableLine, quantity }]).expect(400);
+    const ok = (await gir([{ purchaseRequisitionLineId: source.routerLine, quantity: 2 }, { purchaseRequisitionLineId: source.cableLine, quantity: 2.75 }]).expect(201)).body.id;
+    expect((await get(pm, `/goods-issue-requests/${ok}`)).lines.map((l: { quantity: string }) => l.quantity).sort()).toEqual(['2', '2.75']);
+
+    await receive(hcm, 2, 0, sc);
+    const routerGir = await approvedGir(sc, 2, 0);
+    const res = await post(pm, '/goods-issues', { goodsIssueRequestId: routerGir.id, lines: [{ goodsIssueRequestLineId: routerGir.routerLine, quantity: 1.5 }] });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('SERIAL_QUANTITY_NOT_INTEGER');
+  });
+
+  it('INV2.4 I-QT-02/08: 10.25 non-SN flows PR → PO → GRR → GR → GIR → GI exactly; lots 0.1 + 0.2 issue 0.3 without float drift', async () => {
+    const wh = await isolatedWarehouse('QTY1');
+    const sc = await contract(50, 50);
+    const { prLine, lots: [lot1, lot2, lot3] } = await boughtLots(wh, sc, 10.25, [0.1, 0.2, 9.95], [[0, 0.1], [1, 0.2], [2, 9.95]]);
+    expect((await ds.query('SELECT received_quantity AS q FROM inventory_lots WHERE id = ANY($1) ORDER BY id', [[lot1, lot2, lot3]])).map((r: { q: string }) => r.q))
+      .toEqual(['0.1', '0.2', '9.95']);
+    const gir = await prGir(sc, prLine, 2.55, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const line = (await girLine(gir)).id;
+    const issue = async (quantity: number, lots: [number, number][]) => {
+      const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity,
+        lots: lots.map(([inventoryLotId, q]) => ({ inventoryLotId, quantity: q })) }] }).expect(201)).body.id;
+      await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
+      return gi as number;
+    };
+    // 2.26 > 2.55 − 0.3 remaining: refused at create, exact decimal comparison.
+    const first = await issue(0.3, [[lot1, 0.1], [lot2, 0.2]]);
+    expect((await post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity: 2.26,
+      lots: [{ inventoryLotId: lot3, quantity: 2.26 }] }] }).expect(422)).body.code).toBe('GIR_QUANTITY_EXCEEDED');
+    const second = await issue(2.25, [[lot3, 2.25]]);
+    expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
+      .toEqual([{ h: '10.25', r: '2.55' }]);
+    await post(sales, `/goods-issues/${first}/approve`).expect(204);
+    await post(sales, `/goods-issues/${second}/approve`).expect(204);
+    expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
+      .toEqual([{ h: '7.70', r: '0.00' }]);
+    expect((await ds.query('SELECT on_hand_quantity AS q FROM inventory_lots WHERE id = ANY($1) ORDER BY id', [[lot1, lot2, lot3]])).map((r: { q: string }) => r.q))
+      .toEqual(['0.0', '0.0', '7.70']);
+    expect((await ds.query(`SELECT x.quantity FROM goods_issue_line_lots x JOIN goods_issue_lines l ON l.id = x.goods_issue_line_id WHERE l.goods_issue_id = $1 ORDER BY x.id`, [first]))
+      .map((r: { quantity: string }) => r.quantity)).toEqual(['0.1', '0.2']);
+    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+  });
+
+  it('INV2.4 I-QT-07: mapping a temporary item checks the quantity against the target SN flag at PO and GRR; a refusal changes nothing', async () => {
+    const proc = app.get(ProcurementService);
+    const sc = await contract(10, 10);
+    const [{ id: temp }] = await ds.query(`INSERT INTO temporary_products (code, name) VALUES ('QTY-TMP', 'QTY temporary') RETURNING id`);
+    /** A DONE PR with one temporary line of `qty` and a DRAFT PO ordering it all. */
+    const tempPo = async (qty: number) => {
+      const pr = await proc.createPurchaseRequisition(pmUser, sc.id, [{ ...prFixturePrice, temporaryProductId: temp, brandId: 1, unitOfMeasureId: pcs, quantity: qty }],
+        'MATERIAL', undefined, undefined, prFixtureHeader);
+      await proc.submitPr(pr.id, pmUser, await prSubmission(ds, pr.id, 'PM'));
+      for (const username of ['pm-head', 'purchaser']) {
+        const [{ id }] = await ds.query('SELECT id FROM users WHERE username = $1', [username]);
+        await proc.actOnPr(pr.id, (await app.get(IdentityService).loadCurrentUser(id))!, username === 'pm-head' ? 'approve' : 'receive', await prContext(ds, pr.id));
+      }
+      const [{ id: prLine }] = await ds.query('SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1', [pr.id]);
+      const po = await proc.createPurchaseOrder(pmUser, prFixturePrice.supplierId, [{ sourceLineId: prLine, quantity: qty }]);
+      return { po: po.id as number, prLine: prLine as number };
+    };
+    const mapPo = async (po: number, productId: number) => {
+      const d = await get(pm, `/purchase-orders/${po}`);
+      return patch(pm, `/purchase-orders/${po}`, { version: d.version, lines: [{ id: d.lines[0].id, quantity: Number(d.lines[0].quantity),
+        productChange: { fromProductId: null, productId, reason: 'QTY-001' } }] });
+    };
+    for (const [qty, productId, status] of [[2, router, 204], [2.5, router, 422], [0.25, router, 422], [2.5, cable, 204], [2.75, cable, 204]] as const) {
+      const { po, prLine } = await tempPo(qty);
+      const before = await get(pm, `/purchase-orders/${po}`);
+      const res = await mapPo(po, productId);
+      expect([qty, productId === router ? 'SN' : 'non-SN', res.status]).toEqual([qty, productId === router ? 'SN' : 'non-SN', status]);
+      const after = await get(pm, `/purchase-orders/${po}`);
+      if (status === 422) {
+        expect(res.body.code).toBe('SERIAL_QUANTITY_NOT_INTEGER');
+        expect(after).toMatchObject({ version: before.version, lines: [{ productId: null, quantity: before.lines[0].quantity }] });
+        expect(await ds.query('SELECT 1 FROM purchase_requisition_line_products WHERE purchase_requisition_line_id = $1', [prLine])).toEqual([]);
+      } else {
+        expect(after.lines[0]).toMatchObject({ productId, quantity: String(qty) });
+      }
+    }
+    // GRR: the PO keeps the temporary item; the GRR line of 1.5 cannot be mapped to the SN router, but can to the cable.
+    const { po } = await tempPo(3);
+    await completePoAs(app, ds, po, pmUser, salesUser);
+    const [{ id: poLine }] = await ds.query('SELECT id FROM purchase_order_lines WHERE purchase_order_id = $1', [po]);
+    const grr = (await post(pm, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcm, lines: [{ sourceLineId: poLine, quantity: 1.5 }] }).expect(201)).body.id;
+    const mapGrr = async (productId: number) => {
+      const d = await get(pm, `/goods-receipt-requests/${grr}`);
+      return patch(pm, `/goods-receipt-requests/${grr}`, { version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: poLine, quantity: 1.5,
+        productChange: { fromProductId: null, productId, reason: 'QTY-001' } }] });
+    };
+    const refused = await mapGrr(router);
+    expect([refused.status, refused.body.code]).toEqual([422, 'SERIAL_QUANTITY_NOT_INTEGER']);
+    expect((await get(pm, `/goods-receipt-requests/${grr}`)).lines[0]).toMatchObject({ productId: null, quantity: '1.5' });
+    expect((await mapGrr(cable)).status).toBe(204);
+    // Backend re-check at Submit: the target turned serial tracked after the save (not stock-used yet) → refused, never rounded.
+    await ds.query('UPDATE products SET is_serial_tracked = true WHERE id = $1', [cable]);
+    try {
+      expect((await post(pm, `/goods-receipt-requests/${grr}/submit`, { approverId: salesId }).expect(422)).body.code).toBe('SERIAL_QUANTITY_NOT_INTEGER');
+    } finally {
+      await ds.query('UPDATE products SET is_serial_tracked = false WHERE id = $1', [cable]);
+    }
+  });
+
+  it('INV2.4 M7 I-QT-05: preflight stops on a third decimal or a fractional SN line, lists them and changes nothing; down/up keeps data', async () => {
+    const name = 'QuantityPrecision1735776000000';
+    const scale = async () => (await ds.query(`SELECT DISTINCT numeric_scale AS s FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ANY($1) AND column_name LIKE '%quantity'`,
+    [['purchase_requisition_lines', 'inventories', 'goods_issue_lines', 'inventory_lots']])).map((r: { s: number }) => r.s);
+    const fractional = ['goods_issue_lines', 'goods_issue_line_lots'];
+    const sc = await contract(5, 5);
+    const pr = await poDonePr(sc, 2, 0);
+    await receive(hcm, 0, 1, sc);
+    await cableGi(hcm, 1, sc); // at least one GI line exists
+    await ds.query('UPDATE goods_issue_lines SET quantity = quantity + 0.5 WHERE id = (SELECT max(id) FROM goods_issue_lines)');
+    const saved: Record<string, { id: number; quantity: string }[]> = {};
+    for (const t of fractional) saved[t] = await ds.query(`SELECT id, quantity FROM ${t} WHERE quantity <> trunc(quantity)`);
+    // Down widens back without loss but refuses to restore the whole-number GI CHECKs over a fractional issue.
+    await revertTo(ds, name);
+    await expect(ds.undoLastMigration()).rejects.toThrow(/Cannot restore goods_issue_lines_quantity_check: goods_issue_lines id=\d+ has quantity \d+\.\d+;/);
+    expect(await scale()).toEqual([null]);
+    for (const t of fractional) await ds.query(`UPDATE ${t} SET quantity = ceil(quantity) WHERE quantity <> trunc(quantity)`);
+    await ds.undoLastMigration();
+    expect(await scale()).toEqual([3]);
+
+    const [{ id: balance, on_hand_quantity: onHand }] = await ds.query('SELECT id, on_hand_quantity FROM inventories ORDER BY id LIMIT 1');
+    await ds.query('UPDATE purchase_requisition_lines SET quantity = 2.5 WHERE id = $1', [pr.routerLine]);
+    await ds.query('UPDATE inventories SET on_hand_quantity = on_hand_quantity + 0.005 WHERE id = $1', [balance]);
+    const [{ id: scLine, quantity: scQty }] = await ds.query('SELECT id, quantity FROM sales_contract_lines ORDER BY id LIMIT 1');
+    await ds.query('UPDATE sales_contract_lines SET quantity = 1000000000 WHERE id = $1', [scLine]);
+    const error = await ds.runMigrations().then(() => null, (e: Error) => e.message);
+    expect(error).toContain(`sales_contract_lines.quantity id=${scLine} value=1000000000.000 (above 999999999.99)`);
+    expect(error).toContain(`purchase_requisition_lines.quantity id=${pr.routerLine} value=2.500 product=RT-1 (serial tracked, not whole)`);
+    expect(error).toContain(`inventories.on_hand_quantity id=${balance} value=${(Number(onHand) + 0.005).toFixed(3)} (more than 2 decimals)`);
+    expect(await scale()).toEqual([3]); // rolled back, nothing rounded
+    expect((await ds.query('SELECT quantity FROM purchase_requisition_lines WHERE id = $1', [pr.routerLine]))[0].quantity).toBe('2.500');
+    // The business corrects the data; the migration then keeps every value.
+    await ds.query('UPDATE purchase_requisition_lines SET quantity = 2 WHERE id = $1', [pr.routerLine]);
+    await ds.query('UPDATE inventories SET on_hand_quantity = $2 WHERE id = $1', [balance, onHand]);
+    await ds.query('UPDATE sales_contract_lines SET quantity = $2 WHERE id = $1', [scLine, scQty]);
+    expect((await ds.runMigrations()).map(m => m.name)).toEqual([name, ...(await migrationNames(name)).after]);
+    expect(await scale()).toEqual([null]);
+    expect((await ds.query('SELECT on_hand_quantity FROM inventories WHERE id = $1', [balance]))[0].on_hand_quantity).toBe(Number(onHand).toFixed(2));
+    for (const t of fractional) for (const r of saved[t]) await ds.query(`UPDATE ${t} SET quantity = $2 WHERE id = $1`, [r.id, r.quantity]);
+    // Down never loses an aggregate the old numeric(18,3) cannot hold: it stops before any change.
+    await ds.query('UPDATE inventories SET on_hand_quantity = 1000000000000000 WHERE id = $1', [balance]);
+    await revertTo(ds, name);
+    await expect(ds.undoLastMigration()).rejects.toThrow(`Cannot narrow inventories.on_hand_quantity to numeric(18,3): id=${balance} has 1000000000000000; nothing was changed`);
+    expect(await scale()).toEqual([null]);
+    expect((await ds.query('SELECT on_hand_quantity::text AS q FROM inventories WHERE id = $1', [balance]))[0].q).toBe('1000000000000000');
+    await ds.runMigrations();
+    await ds.query('UPDATE inventories SET on_hand_quantity = $2 WHERE id = $1', [balance, onHand]);
+  });
+
+  it('INV2.4 I-QT-03 BA01/BA02: direct SQL with a third decimal or above the line maximum is rejected by the database, never rounded', async () => {
+    const qr = ds.createQueryRunner();
+    await qr.connect();
+    await qr.startTransaction();
+    try {
+      /** Runs one UPDATE in a savepoint: the CHECK it violated, or null when stored (then the stored text). */
+      const attempt = async (table: string, column: string, id: number, value: string) => {
+        await qr.query('SAVEPOINT qty');
+        try {
+          await qr.query(`UPDATE ${table} SET ${column} = $2::numeric WHERE id = $1`, [id, value]);
+          const [{ v }] = await qr.query(`SELECT ${column}::text AS v FROM ${table} WHERE id = $1`, [id]);
+          return { stored: v as string };
+        } catch (e) {
+          return { rejected: (e as { constraint?: string }).constraint };
+        } finally {
+          await qr.query('ROLLBACK TO SAVEPOINT qty');
+        }
+      };
+      const firstId = async (table: string) => {
+        const [row] = await qr.query(`SELECT id FROM ${table} ORDER BY id LIMIT 1`);
+        expect([table, row]).toEqual([table, expect.objectContaining({ id: expect.any(Number) })]);
+        return row.id as number;
+      };
+      for (const [table, column] of LINE_QUANTITY_COLUMNS) {
+        const id = await firstId(table);
+        for (const value of ['1.255', '0.001', '2.999', '1000000000', '999999999.991']) {
+          expect([table, value, await attempt(table, column, id, value)]).toEqual([table, value, { rejected: qtyCheckName(table, column) }]);
+        }
+      }
+      for (const [table, column] of AGGREGATE_QUANTITY_COLUMNS) {
+        const id = await firstId(table);
+        // Balances: no line maximum, but a third decimal is refused (reserved ≤ on hand may fire first; either way not stored).
+        await qr.query('SAVEPOINT agg');
+        await expect(qr.query(`UPDATE ${table} SET ${column} = ${column} + 0.001 WHERE id = $1`, [id])).rejects.toThrow(/violates check constraint/);
+        await qr.query('ROLLBACK TO SAVEPOINT agg');
+        expect(await attempt(table, column, id, '1000000000')).not.toEqual({ rejected: qtyCheckName(table, column) });
+      }
+      // Valid values are stored exactly as given (a non-SN line; the product rule lives in the API).
+      const line = await firstId('sales_contract_lines');
+      for (const value of ['1.25', '0.01', '999999999.99']) {
+        expect(await attempt('sales_contract_lines', 'quantity', line, value)).toEqual({ stored: value });
+      }
+    } finally {
+      await qr.rollbackTransaction();
+      await qr.release();
+    }
   });
 });

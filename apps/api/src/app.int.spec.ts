@@ -64,7 +64,7 @@ describe('API foundation (integration)', () => {
     ]);
     const res = await request(app.getHttpServer()).get('/inventories').set(auth()).expect(200);
     expect(res.body).toHaveLength(1);
-    expect(res.body[0]).toMatchObject({ warehouse: { code: 'HCM' }, onHandQuantity: '10.000', availableQuantity: '7.000' });
+    expect(res.body[0]).toMatchObject({ warehouse: { code: 'HCM' }, onHandQuantity: '10', availableQuantity: '7.00' });
   });
 
   it('database constraints block negative stock and over-reservation', async () => {

@@ -30,7 +30,7 @@ export function displayDocumentNumber(value: string, locale: string, precision: 
   return integer + (fraction === undefined ? '' : decimal + fraction);
 }
 
-type Props = Pick<TextFieldProps, 'id' | 'label' | 'sx' | 'error' | 'onBlur'> & {
+type Props = Pick<TextFieldProps, 'id' | 'label' | 'sx' | 'error' | 'onBlur' | 'helperText' | 'disabled' | 'size'> & {
   value: string; precision: number; onChange: (value: string) => void; readOnly?: boolean; inputLabel?: string; alignRight?: boolean;
 };
 

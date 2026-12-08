@@ -1,3 +1,4 @@
+import { QUANTITY_PRECISION } from '../../shared/utils/quantity';
 import { Link } from '@mui/material';
 import type { GridColDef } from '@mui/x-data-grid';
 import type { TFunction } from 'i18next';
@@ -26,7 +27,7 @@ export const matchesNeed = (row: PurchaseNeed, keyword: string) => !keyword
 
 /** Needs-list columns, shared by the full page and the PO "Thêm hàng" popup. */
 export function needColumns(t: TFunction, locale: string): GridColDef<PurchaseNeed>[] {
-  const qty = (value: string) => displayDocumentNumber(value, locale, 3, true);
+  const qty = (value: string) => displayDocumentNumber(value, locale, QUANTITY_PRECISION, true);
   return [
     { field: 'prNumber', headerName: t('needs.prNumber'), width: 170,
       renderCell: ({ row }) => row.prId ? <Link component={RouterLink} to={`/purchase-requisitions/${row.prId}`}>{row.prNumber}</Link> : row.prNumber },

@@ -48,7 +48,7 @@ BA nghiệm thu: **PASS**.
 | INV-Q05 | Role mặc định và bộ quyền nghiệp vụ | 04 §2, §Quyền ĐNNK và PNK (bảng mặc định); 05 I-AU-12/13 |
 | INV-Q06 | Scope A/C/G/W; VIEW mặc định; chưa có ORG_UNIT/BRANCH | 04 §Quyền ĐNNK và PNK; 05 I-AU-10/11/14 |
 | INV-Q07 | Truy vết gốc dòng PR; nút không có quyền chỉ hiện mã và trạng thái; backend giới hạn dữ liệu | 03 TRACE-01…06; 04; 02 §G; ADR-0019 §8; 05 I-TR-* |
-| INV-Q08 | QTY-001 từ HĐ đến PXK; mã tạm; chặn xác định mã chính có SN khi số lượng lẻ; INV2.4 chuẩn hóa validation xuất kho | 03 §1e, §9.2; 05 I-QT-01…08 |
+| INV-Q08 | QTY-001 từ HĐ đến PXK; mã tạm; chặn xác định mã chính có SN khi số lượng lẻ; INV2.4 chuẩn hóa validation xuất kho | 03 §1e, §9.2; 05 I-QT-01…09 |
 | INV-Q09 | Migration chỉ thêm grant thiếu; Public Demo được tải hồ sơ khi đủ quyền | 04 DOSSIER-PERM-001, §Quyền ĐNNK và PNK; 05 I-DP-* |
 | INV-Q10 | PROD chưa có ĐNNK/PNK; không chuyển đổi workflow cũ; preflight dừng nếu giả định sai | §7 M6; 05 I-MG-03 |
 | INV-Q11 | Dùng `INVENTORY.VIEW` + kho; không thêm `SN_HISTORY.VIEW` | 04 §5; 03 INV-LOOKUP-04; 05 I-INV-03/04 |
@@ -134,7 +134,7 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 | M4 Permission/role | Thêm mã quyền mới và grant ADMIN theo convention. Tạo role `WAREHOUSE_STAFF`, `CHIEF_ACCOUNTANT`, `COO` nếu chưa có. Grant mặc định (04) chỉ **thêm** khi chưa có; không sửa/xóa grant hiện có. Việc thu hẹp quyền của `WAREHOUSE_MANAGER` chỉ áp vào seed mới; trên hệ thống đã triển khai, Admin tự quyết định theo báo cáo M1 vì migration không thu hồi grant | I-AU-12, I-DP-03 |
 | M5 Quyền hồ sơ | Thêm `X.DOSSIER_MANAGE` C cho role mặc định đang có `X.CREATE` mà chưa có grant đó. Không áp cho role tùy chỉnh. Chấp nhận có thể cấp lại grant Admin từng thu hồi (Q09). *Đã triển khai INV2.3 (PR/PO):* `DefaultDossierPermissions1735689600000`; GRR/GR theo INV2.6/2.7 | I-DP-01…04 |
 | M6 Chứng từ trung gian | Q10: PROD không có ĐNNK/PNK. Không viết logic chuyển đổi. Nếu M1 tìm thấy ĐNNK/PNK → dừng, báo cáo BA. Dev/Test: reset | I-MG-03 |
-| M7 Số lượng | Migration đổi scale chạy preflight trong chính migration; có vi phạm thì raise lỗi và liệt kê, không làm tròn | I-QT-05 |
+| M7 Số lượng | Cột số lượng thành `numeric` không ép scale + CHECK ≤ 2 chữ số thập phân (dòng chứng từ thêm ≤ 999.999.999,99) để DB từ chối thay vì làm tròn (BA01, BA02); preflight trong chính migration, có vi phạm thì raise lỗi và liệt kê, không sửa dữ liệu | I-QT-03, I-QT-05, I-QT-09 |
 | M8 Xác minh | `RECONCILE_SQL`; đếm chứng từ/lô/SN trước và sau; kiểm quyền demo; smoke test theo role | I-MG-02, I-MG-04 |
 | M9 Rollback | Down migration: scale về 18,3 không mất dữ liệu; bỏ `branch_id` sau khi xuất file gán; bỏ nhóm/role mới khi chưa được dùng. Nếu đã có chứng từ dùng trạng thái mới hoặc grant mới → restore backup M0 | Diễn tập trên bản sao |
 
@@ -170,7 +170,7 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 | B04 | Quyền hồ sơ mặc định | Q09 | INV2.3 |
 | B05 | Lưu và tạo tiếp nhân viên | Backlog riêng | — |
 | B06 | Helper permission/scope cho ứng viên | Làm cùng Inventory | INV2.2 |
-| B07 | Tooltip/validation số lượng | Làm cùng Inventory | INV2.4 |
+| B07 | Tooltip/validation số lượng | **CLOSED** (INV2.4, BA nghiệm thu PASS) | INV2.4 |
 | B08 | DocumentTotals trên mobile | Hoãn | — |
 | B09 | Helper text, toolbar PR | Backlog riêng | — |
 | B10 | Picker PO (tìm/lọc, giới hạn số lượng khả dụng) | Làm cùng Inventory | INV2.6 |
@@ -194,7 +194,7 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | INV2.1 Chi nhánh và kho — *BA PASS DEV UAT 08/12/2026; M2d chờ PROD mapping* ([runbook](inv2.1-branch-warehouse.md)) | `branches`, `BRANCH.*`, danh mục UI, trường Chi nhánh trên kho, BRANCH-002, M2a (M2d ở bản sau) | — | I-BR-*, I-MG-01 |
 | INV2.2 Ứng viên theo Chi nhánh — *BA PASS 08/12/2026* ([runbook](inv2.2-branch-workflow-candidates.md)) | ADR-0019 §4, cấu hình UI theo Chi nhánh, helper ứng viên theo Chi nhánh của kho cho module chứng từ (endpoint picker trên chứng từ ở INV2.6/2.7), B06 | 2.1 | I-CD-*; regression OA4.5 |
 | INV2.3 Quyền hồ sơ mặc định — *BA PASS 08/12/2026* ([runbook](inv2.3-default-dossier-permissions.md)) | DOSSIER-PERM-001 cho PR/PO; seed; M5 (`DefaultDossierPermissions1735689600000`). GRR/GR chuyển INV2.6/2.7 | — | I-DP-01…05 |
-| INV2.4 Số lượng | QTY-001 từ HĐ đến PXK, mã tạm và xác định mã chính, thành phần số lượng dùng chung, B07, M7, validation xuất kho | — | I-QT-*; regression 05 §A–§E |
+| INV2.4 Số lượng — **BA Acceptance: PASS** ([runbook](inv2.4-quantity-validation.md)) | QTY-001 từ HĐ đến PXK, mã tạm và xác định mã chính, thành phần số lượng dùng chung, B07, M7, validation xuất kho; BA01 (DB từ chối, không làm tròn), BA02 (tối đa 999.999.999,99) | — | I-QT-*; regression 05 §A–§E |
 | INV2.5 Authorization và Data Scope | Permission/scope/role mới, bộ quyền mặc định, SG-01…05, bỏ đọc ngầm, M4 | 2.1 | I-AU-* |
 | INV2.6 ĐNNK | Common Document/Workflow, `GRR_APPROVE`, giữ số lượng Q12, tiến độ PO, picker PO (B10), breadcrumb (B03), fixture (B11) | 2.2, 2.4, 2.5 (2.3 nếu cần hồ sơ mặc định) | I-GRR-*, I-PG-* |
 | INV2.7 PNK hai bước | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight | 2.6 | I-GR-*; B03–B26 |

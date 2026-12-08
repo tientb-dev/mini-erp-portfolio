@@ -1,3 +1,4 @@
+import { isQuantity } from '../../common/quantity';
 import { createHash } from 'node:crypto';
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -415,8 +416,8 @@ export class SalesContractsService {
       const itemName = l.itemName.trim();
       if (!itemCode) throw new ScFieldError('SC_LINE_CODE_REQUIRED', 'Enter the item code', { index, field: 'itemCode' });
       if (!itemName) throw new ScFieldError('SC_LINE_NAME_REQUIRED', 'Enter the item name', { index, field: 'itemName' });
-      if (!/^\d{1,15}(\.\d{1,3})?$/.test(String(l.quantity)) || Number(l.quantity) <= 0) {
-        throw new ScFieldError('SC_LINE_QUANTITY_INVALID', 'Enter a positive quantity with up to 3 decimal places', { index, field: 'quantity' });
+      if (!isQuantity(l.quantity)) {
+        throw new ScFieldError('SC_LINE_QUANTITY_INVALID', 'Enter a quantity from 0.01 to 999999999.99 with up to 2 decimal places', { index, field: 'quantity' });
       }
       return { ...l, itemCode, itemName, itemDescription: l.itemDescription?.trim() || null, note: l.note?.trim() || null };
     });
@@ -557,7 +558,8 @@ export class SalesContractsService {
         WHERE s.id = $1`, [id]);
     const lines = await m.query(
       `SELECT l.id, l.item_code AS "itemCode", l.item_name AS "itemName", l.item_description AS "itemDescription", l.note,
-              l.unit_of_measure_id AS "unitOfMeasureId", uom.code AS "unitOfMeasureCode", l.quantity
+              l.unit_of_measure_id AS "unitOfMeasureId", uom.code AS "unitOfMeasureCode",
+              round(l.quantity, 2) AS quantity -- exact (CHECK ≤ 2 decimals); one text per value, so 2 and 2.00 never diff
          FROM sales_contract_lines l JOIN units_of_measure uom ON uom.id = l.unit_of_measure_id
         WHERE l.sales_contract_id = $1 ORDER BY l.id`, [id]);
     return { header, lines };

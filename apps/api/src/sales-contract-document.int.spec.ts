@@ -137,7 +137,7 @@ describe('Sales contract document OA6.5a (PostgreSQL)', () => {
 
     const id = (await create({ ...await ready(), lines: [line('A', 2), line('B')] }).expect(201)).body.id;
     expect(await detail(id)).toMatchObject({ status: 'ACTIVE', version: 1, responsiblePmUserId: pmId, responsiblePmName: 'Quản lý dự án (PM)',
-      contractFile: { name: 'contract.pdf' }, lines: [{ itemCode: 'A', quantity: '2.000' }, { itemCode: 'B' }] });
+      contractFile: { name: 'contract.pdf' }, lines: [{ itemCode: 'A', quantity: '2' }, { itemCode: 'B' }] });
     expect((await history(id)).map(h => h.action)).toEqual(['CREATE', 'ACTIVATE']);
     expect((await history(id))[0].metadata).toMatchObject({ after: { header: { name: 'HĐ fixture', contractDate: '2026-11-30', responsiblePmUserId: pmId } } });
 

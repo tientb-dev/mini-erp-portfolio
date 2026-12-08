@@ -1,5 +1,5 @@
-/** DEC-19-07 limits for new document values. */
-export const DOCUMENT_MONEY_PRECISION = { quantity: 3, unitPrice: 4, exchangeRate: 8, taxRate: 2 } as const;
+/** DEC-19-07 limits for new document values; quantities follow QTY-001 (common/quantity). */
+export const DOCUMENT_MONEY_PRECISION = { unitPrice: 4, exchangeRate: 8, taxRate: 2 } as const;
 
 export function nonNegativeDecimal(value: unknown, decimalPlaces: number): value is string {
   return typeof value === 'string' && value.length <= 1000

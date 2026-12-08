@@ -8,7 +8,7 @@ export interface GirRow {
 export interface PrLineOption {
   productId: number;
   id: number; purchaseRequisitionId: number; prNumber: string; category: string; partNumber: string; productName: string; uom: string;
-  quantity: string; receivedQuantity: string; remainingQuantity: number;
+  quantity: string; receivedQuantity: string; remainingQuantity: number; isSerialTracked: boolean;
 }
 export interface GirLine {
   /** Reference (03 §3a): first approved GR of the PR line and the quantity received for it. */

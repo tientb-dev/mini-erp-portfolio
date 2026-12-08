@@ -379,11 +379,11 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const [created, header, add, edit, del, activate, canceled] = entries;
       expect(created).toMatchObject({ nextStatus: 'DRAFT', metadata: { after: {
         header: { status: 'DRAFT', customerId, customerName: 'Scope customer' },
-        lines: [{ id: lineId, itemCode: 'X', itemName: 'Item', quantity: '1.000', unitOfMeasureId: pcs }] } } });
+        lines: [{ id: lineId, itemCode: 'X', itemName: 'Item', quantity: '1.00', unitOfMeasureId: pcs }] } } });
       expect(header.metadata).toEqual({ before: { customerId, customerName: 'Scope customer' }, after: { customerId: other, customerName: 'Second customer' } });
       expect(add.metadata).toMatchObject({ lineId: added, after: { id: added, itemCode: 'Y' } });
-      expect(edit.metadata).toEqual({ lineId, before: { quantity: '1.000' }, after: { quantity: '3.000' } });
-      expect(del.metadata).toMatchObject({ lineId: added, before: { id: added, itemCode: 'Y', quantity: '1.000' } });
+      expect(edit.metadata).toEqual({ lineId, before: { quantity: '1.00' }, after: { quantity: '3.00' } });
+      expect(del.metadata).toMatchObject({ lineId: added, before: { id: added, itemCode: 'Y', quantity: '1.00' } });
       expect(activate).toMatchObject({ previousStatus: 'DRAFT', nextStatus: 'ACTIVE' });
       expect(canceled).toEqual({ action: 'CANCEL', reason: 'Customer withdrew', previousStatus: 'ACTIVE', nextStatus: 'CANCELED',
         metadata: { before: { status: 'ACTIVE', version }, after: { status: 'CANCELED', version: version + 1 } } });

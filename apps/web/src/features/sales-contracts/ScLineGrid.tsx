@@ -1,3 +1,4 @@
+import { QUANTITY_PRECISION, quantityIssue } from '../../shared/utils/quantity';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
@@ -24,13 +25,13 @@ export const newLine = (): ScDraftLine => ({ key: crypto.randomUUID(), itemCode:
 export const cellId = (key: string, field: LineField) => `sc-line-${key}-${field}`;
 const FIELDS: LineField[] = ['itemCode', 'itemName', 'itemDescription', 'quantity', 'unitOfMeasureId', 'note'];
 
-/** 03 §9.2, checked for every entered line (also on a draft): code/name required, UoM from the catalog, quantity > 0 with ≤ 3 decimals. */
+/** 03 §9.2, checked for every entered line (also on a draft): code/name required, UoM from the catalog, quantity per QTY-001 (> 0, ≤ 2 decimals). */
 export function lineIssues(line: ScDraftLine): LineIssues {
   const issues: LineIssues = {};
   if (!line.itemCode.trim()) issues.itemCode = 'scDoc.required';
   if (!line.itemName.trim()) issues.itemName = 'scDoc.required';
   if (!line.unitOfMeasureId) issues.unitOfMeasureId = 'scDoc.required';
-  if (!/^\d{1,15}(\.\d{1,3})?$/.test(line.quantity) || !/[1-9]/.test(line.quantity)) issues.quantity = 'scDoc.badQuantity';
+  if (quantityIssue(line.quantity)) issues.quantity = 'scDoc.badQuantity';
   return issues;
 }
 /** First failing cell in row/column order (COMMON-EDITABLE-GRID-002). */
@@ -72,7 +73,8 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
 
   const cell = (line: ScDraftLine, index: number, field: LineField, input: (error: boolean) => React.ReactElement) => {
     const issue = issues.get(line.key)?.[field];
-    return issue ? <ValidationTooltip title={t(issue, { defaultValue: issue })}>{input(true)}</ValidationTooltip> : input(false);
+    // Always wrapped: dropping the tooltip when the error clears would remount the input mid-typing (B07).
+    return <ValidationTooltip title={issue ? t(issue, { defaultValue: issue }) : ''}>{input(Boolean(issue))}</ValidationTooltip>;
   };
   const text = (line: ScDraftLine, index: number, field: 'itemCode' | 'itemName' | 'itemDescription' | 'note', max: number, label: string) =>
     field !== 'itemCode' ? cell(line, index, field, error => <ExpandableGridTextInput id={cellId(line.key, field)} value={line[field]} max={max} error={error}
@@ -119,7 +121,7 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
             <TableCell>{text(line, index, 'itemCode', 100, t('scDoc.itemCode'))}</TableCell>
             <TableCell>{text(line, index, 'itemName', 300, t('scDoc.itemName'))}</TableCell>
             <TableCell>{text(line, index, 'itemDescription', 4000, t('scDoc.itemDescription'))}</TableCell>
-            <TableCell>{cell(line, index, 'quantity', error => <DocumentNumericInput id={cellId(line.key, 'quantity')} value={line.quantity} precision={3} alignRight
+            <TableCell>{cell(line, index, 'quantity', error => <DocumentNumericInput id={cellId(line.key, 'quantity')} value={line.quantity} precision={QUANTITY_PRECISION} alignRight
               error={error} inputLabel={`${t('scDoc.quantity')} ${index + 1}`} onChange={value => set(index, { quantity: value })} />)}</TableCell>
             <TableCell>{cell(line, index, 'unitOfMeasureId', error => <TextField id={cellId(line.key, 'unitOfMeasureId')} select size="small" fullWidth error={error}
               value={line.unitOfMeasureId ?? ''} slotProps={{ select: { SelectDisplayProps: { 'aria-label': `${t('scDoc.uom')} ${index + 1}` } } }}
@@ -138,7 +140,7 @@ export function ScLineGrid({ lines, editable, uoms, issues, onChange }: {
             <TableCell sx={{ fontWeight: 600 }}><GridText value={line.itemCode} trailing={<DuplicateCodeWarning rows={duplicates(line.itemCode, index)} />} /></TableCell>
             <TableCell><GridText value={line.itemName} /></TableCell>
             <TableCell><GridText value={line.itemDescription} /></TableCell>
-            <TableCell align="right">{displayDocumentNumber(line.quantity, i18n.language, 3, true)}</TableCell>
+            <TableCell align="right">{displayDocumentNumber(line.quantity, i18n.language, QUANTITY_PRECISION, true)}</TableCell>
             <TableCell><GridText value={line.uomName} /></TableCell>
             <TableCell><GridText value={line.note} /></TableCell>
           </TableRow>

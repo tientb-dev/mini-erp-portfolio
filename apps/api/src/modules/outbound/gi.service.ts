@@ -5,6 +5,9 @@ import { InventoryFacade, IssueItem } from '../inventory/inventory.service';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
+import { assertSerialQuantities, isQuantity, quantityHundredths, sumHundredths } from '../../common/quantity';
+
+const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1';
 
 /**
  * A GI line issues the goods bought for its GIR line's PR line ("mua cho nhu cầu nào xuất đúng nhu cầu đó", OA6.3c):
@@ -36,6 +39,7 @@ export class GiService {
       );
       await this.writeLines(m, gi.id, girId, gir.warehouse_id, lines);
       await this.checkGirRemaining(m, gi.id, true);
+      await assertSerialQuantities(m, GI_SERIAL_LINES, [gi.id]);
       return { id: gi.id as number, documentNumber: number };
     });
   }
@@ -55,6 +59,7 @@ export class GiService {
       await this.writeLines(m, id, head.goods_issue_request_id, gir.warehouse_id, lines);
       await m.query(`UPDATE goods_issues SET version = version + 1, updated_at = now() WHERE id = $1`, [id]);
       await this.checkGirRemaining(m, id, true);
+      await assertSerialQuantities(m, GI_SERIAL_LINES, [id]);
     });
   }
 
@@ -73,6 +78,7 @@ export class GiService {
       }
       await wf.submit(m, 'GI', doc, user, approverId); // creator, status and approver eligibility first
       await this.checkGirRemaining(m, id, false);
+      await assertSerialQuantities(m, GI_SERIAL_LINES, [id]);
       await InventoryFacade.reserve(m, doc.warehouse_id!, items);
     });
   }
@@ -231,7 +237,7 @@ export class GiService {
 
   private async writeLines(m: EntityManager, giId: number, girId: number, warehouseId: number, lines: GiLineInput[]) {
     for (const l of lines) {
-      if (!Number.isInteger(l.quantity) || l.quantity <= 0) throw new BusinessError('INVALID_QUANTITY', 'Issue quantity must be a positive whole number');
+      if (!isQuantity(l.quantity)) throw new BusinessError('INVALID_QUANTITY', 'Issue quantity must be from 0.01 to 999999999.99 with at most 2 decimal places');
       const [gl] = await m.query(
         `SELECT l.product_id, l.purchase_requisition_line_id, p.is_serial_tracked FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id
           WHERE l.id = $1 AND l.goods_issue_request_id = $2`,
@@ -284,8 +290,8 @@ export class GiService {
     const lots = l.lots ?? [];
     const ids = lots.map((x) => x.inventoryLotId);
     if (l.goodsReceiptDetailIds?.length) throw new BusinessError('SERIAL_NOT_TRACKED', 'This product is not serial tracked');
-    if (!lots.length || new Set(ids).size !== ids.length || lots.some((x) => !Number.isInteger(x.quantity) || x.quantity <= 0)
-      || lots.reduce((sum, x) => sum + x.quantity, 0) !== l.quantity) {
+    if (!lots.length || new Set(ids).size !== ids.length || lots.some((x) => !isQuantity(x.quantity))
+      || sumHundredths(lots.map((x) => x.quantity)) !== quantityHundredths(l.quantity)) {
       throw new BusinessError('GI_LOT_SELECTION_MISMATCH', `GIR line ${l.goodsIssueRequestLineId}: choose lots whose quantities add up to ${l.quantity}`);
     }
     const valid: { id: number }[] = await m.query(
@@ -321,7 +327,7 @@ export class GiService {
       lots: { lotId: number; quantity: number }[] | null }[] = await m.query(
       `SELECT l.id, l.product_id, l.quantity, p.is_serial_tracked, rl.purchase_requisition_line_id AS pr_line,
               (SELECT array_agg(s.goods_receipt_detail_id ORDER BY s.goods_receipt_detail_id) FROM goods_issue_serials s WHERE s.goods_issue_line_id = l.id) AS details,
-              (SELECT json_agg(json_build_object('lotId', x.inventory_lot_id, 'quantity', x.quantity::int) ORDER BY x.inventory_lot_id)
+              (SELECT json_agg(json_build_object('lotId', x.inventory_lot_id, 'quantity', x.quantity) ORDER BY x.inventory_lot_id)
                  FROM goods_issue_line_lots x WHERE x.goods_issue_line_id = l.id) AS lots
          FROM goods_issue_lines l JOIN products p ON p.id = l.product_id
          JOIN goods_issue_request_lines rl ON rl.id = l.goods_issue_request_line_id

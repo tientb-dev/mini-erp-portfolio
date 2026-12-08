@@ -1,3 +1,4 @@
+import { IsQuantity } from "../../common/quantity";
 import { Body, Controller, Get, HttpCode, Param, ParseBoolPipe, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -11,7 +12,7 @@ class GirLineDto {
   @ApiPropertyOptional({ description: 'The PR line; product, HĐ line and category come from it (required unless id retains a line)' })
   @IsOptional() @IsInt() purchaseRequisitionLineId?: number;
   @ApiPropertyOptional({ description: 'Actual product of the selected PR line' }) @IsOptional() @IsInt() @IsPositive() productId?: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+  @ApiProperty({ description: "QTY-001: positive, ≤ 2 decimals" }) @IsQuantity() quantity!: number;
 }
 /** GIR from PO-done PR lines of one HĐ (A sales goods / C materials). */
 class CreateGirDto {
@@ -37,11 +38,11 @@ class CompleteDto {
 }
 class GiLotDto {
   @ApiProperty() @IsInt() inventoryLotId!: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+  @ApiProperty({ description: "QTY-001: positive, ≤ 2 decimals" }) @IsQuantity() quantity!: number;
 }
 class GiLineDto {
   @ApiProperty() @IsInt() goodsIssueRequestLineId!: number;
-  @ApiProperty() @IsPositive() quantity!: number;
+  @ApiProperty({ description: "QTY-001: positive, ≤ 2 decimals" }) @IsQuantity() quantity!: number;
   @ApiPropertyOptional({ type: [Number], description: 'Serial-tracked lines: the chosen serials (their lots must be of the PR line)' })
   @IsOptional() @IsArray() @IsInt({ each: true }) goodsReceiptDetailIds?: number[];
   @ApiPropertyOptional({ type: [GiLotDto], description: 'Bulk lines: lots of the PR line and quantities, adding up to quantity (OA6.3c)' })

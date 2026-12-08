@@ -99,7 +99,17 @@ Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua
 - Hạn mức và tổng hợp giữa các chứng từ liên tiếp dùng cùng precision; không để chứng từ sau không nhận được số lượng hợp lệ của chứng từ trước.
 - Áp dụng cả dòng HĐ (§9.2) (INV-Q08). Mã tạm: số dương, tối đa 2 chữ số thập phân.
 - Khi chọn hoặc xác định mã chính (PR, PO, ĐNNK), kiểm ngay số lượng dòng với cờ SN của mã chính; mã có SN mà số lượng không nguyên → **chặn thao tác xác định mã chính** với lỗi rõ ràng. Backend kiểm lại ở mọi bước nghiệp vụ dùng số lượng đó (lưu, Gửi, Duyệt).
-- Phân biệt validation nghiệp vụ (từ chối) với hành vi làm tròn của PostgreSQL khi giảm scale: migration chỉ chạy sau preflight không có giá trị vượt 2 chữ số thập phân; có vi phạm → dừng, báo cáo, không sửa dữ liệu.
+- **Giới hạn số lượng trên dòng chứng từ (BA02, đã chốt):**
+
+  | Loại hàng | Tối thiểu | Tối đa | Thập phân |
+  |---|---:|---:|---|
+  | Có SN | 1 | 999.999.999 | Không |
+  | Không SN | 0,01 | 999.999.999,99 | Tối đa 2 |
+  | Mã tạm | 0,01 | 999.999.999,99 | Tối đa 2 |
+
+  Áp dụng cho số lượng từng dòng HĐ → PR → PO → ĐNNK → PNK → ĐNXK → PXK (gồm chi tiết PNK, lô và phân bổ của dòng PXK). Số dư tồn, giữ chỗ, đã nhận, còn lại và các số tổng hợp **không** chịu giới hạn tối đa này; chúng vẫn tối đa 2 chữ số thập phân và giữ quy tắc dấu hiện có (≥ 0).
+- **Toàn vẹn ở database (BA01, đã chốt):** database từ chối số lượng sai precision hoặc vượt tối đa, kể cả khi ghi bằng SQL trực tiếp; không bao giờ tự làm tròn hay cắt (1,255 không thành 1,26; 0,001 không thành 0; 2,999 không thành 3). Quy tắc SN (cần cờ của mã hàng) do backend bắt buộc.
+- Phân biệt validation nghiệp vụ (từ chối) với hành vi làm tròn của PostgreSQL khi ép scale: migration chỉ chạy sau preflight không có giá trị vượt 2 chữ số thập phân, vượt tối đa hoặc hàng SN có số lẻ; có vi phạm → dừng, báo cáo, không sửa dữ liệu.
 - INV2.4 chuẩn hóa validation số lượng của ĐNXK/PXK hiện có (PXK đang chỉ nhận số nguyên) theo QTY-001, **không** thay đổi workflow xuất kho.
 
 ## 1d. Active/Inactive của Master Data

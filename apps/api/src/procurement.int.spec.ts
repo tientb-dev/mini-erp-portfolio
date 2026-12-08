@@ -112,7 +112,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const { sc, lineId } = await activeContract();
     const [{ id: currencyId }] = await ds.query(
       "INSERT INTO currencies (code, name, exchange_rate, decimal_places) VALUES ('EUR', 'Euro fixture', 27000, 2) RETURNING id");
-    const row = { productId, salesContractLineId: lineId, quantity: '999999999999999.123' };
+    const row = { productId, salesContractLineId: lineId, quantity: '999999999.99' };
     const { id } = (await post(admin, '/purchase-requisitions', { salesContractId: sc, currencyId, lines: [row] }).expect(201)).body;
     const path = '/purchase-requisitions/' + id;
     const draft = (await get(admin, path).expect(200)).body;
@@ -360,7 +360,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await ds.query('DROP TRIGGER phase41_fail_task ON pr_notifications');
       await save().expect(204);
       const submitted = (await get(admin, `${path}/${draft.id}`).expect(200)).body;
-      expect(submitted).toMatchObject({ approvalStatus: 'WAITING_FOR_APPROVE', approvalRound: 1, lines: [{ quantity: '3.000' }] });
+      expect(submitted).toMatchObject({ approvalStatus: 'WAITING_FOR_APPROVE', approvalRound: 1, lines: [{ quantity: '3' }] });
     } finally {
       await ds.query('DROP TRIGGER IF EXISTS phase41_fail_task ON pr_notifications; DROP FUNCTION phase41_fail_task()');
     }
@@ -856,7 +856,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       }).expect(204);
       await readyPo(ds, po);
       await post(purchaser, path + '/submit', { ...await poContext(ds, po), approverId }).expect(204);
-      expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: null, remaining: '2.000' }));
+      expect((await get(purchaser, picker).expect(200)).body).toContainEqual(expect.objectContaining({ id: sourceLineId, prId: null, remaining: '2' }));
       await post(purchaser, '/purchase-orders', input).expect(201);
     } finally {
       await ds.query(`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [grant.role_id, grant.permission_id]);
@@ -1102,12 +1102,12 @@ describe('Sales contracts and procurement documents (integration)', () => {
       // Editing re-counts this PO's own allocation once: 6 → 6 is fine, 6 → 7 is not.
       await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 6 }] }).expect(204);
       po = await detail(first);
-      expect(po.lines[0]).toMatchObject({ availableQuantity: '6.000', remainingToOrder: '0.000' });
+      expect(po.lines[0]).toMatchObject({ availableQuantity: '6', remainingToOrder: '0' });
       expect((await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 7 }] })
         .expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
       await patch(admin, `/purchase-orders/${first}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 2 }] }).expect(204);
       expect(Number(await remaining(line))).toBe(4);
-      expect((await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].usedQuantity).toBe('6.000');
+      expect((await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body.lines[0].usedQuantity).toBe('6');
       await post(admin, `/purchase-orders/${second}/cancel`, { ...await poContext(ds, second), reason: 'x' }).expect(204);
       expect(Number(await remaining(line))).toBe(8);
       // A rejected PO keeps its allocation.
@@ -1183,7 +1183,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       await approved('purchase-requisitions', id);
       const line = (await get(admin, `/purchase-requisitions/${id}`).expect(200)).body.lines[0].id;
       expect((await get(admin, '/purchase-needs').expect(200)).body.find((row: { id: number }) => row.id === line))
-        .toMatchObject({ prId: id, supplierId: null, itemType: 'MAIN', partNumber: 'PN-P1', remaining: '4.000', currencyCode: 'VND' });
+        .toMatchObject({ prId: id, supplierId: null, itemType: 'MAIN', partNumber: 'PN-P1', remaining: '4', currencyCode: 'VND' });
       expect((await createPo([{ sourceLineId: line, quantity: 1 }]).expect(422)).body.code).toBe('PO_SUPPLIER_MISMATCH');
     });
 
@@ -1216,7 +1216,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
       expect(po).toMatchObject({ supplierId: prFixturePrice.supplierId });
       await patch(admin, `/purchase-orders/${id}`, { version: po.version, lines: [{ id: po.lines[0].id, quantity: 3 }] }).expect(204);
       po = await detail(id);
-      expect(po.lines[0]).toMatchObject({ quantity: '3.000' });
+      expect(po.lines[0]).toMatchObject({ quantity: '3' });
       const b = await donePrLine(5);
       await post(admin, '/purchase-needs/supplier', { lineIds: [b.line], supplierId: other }).expect(204);
       expect((await patch(admin, `/purchase-orders/${id}`, { version: po.version,

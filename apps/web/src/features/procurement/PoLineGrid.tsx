@@ -1,3 +1,4 @@
+import { QUANTITY_PRECISION, quantityIssue } from '../../shared/utils/quantity';
 import { useState } from 'react';
 import { Checkbox, Chip, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
@@ -44,9 +45,10 @@ export function poLineFromSaved(row: DocLine): PoLine {
 export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
   const issues: PoLineIssue = {};
   if (line.quantity && !/^\d*(\.\d*)?$/.test(line.quantity)) issues.quantity = 'po.quantityFormat';
-  else if (/^\d{16}/.test(line.quantity)) issues.quantity = 'po.quantityIntegerLimit';
-  else if (/\.\d{4}/.test(line.quantity)) issues.quantity = 'po.quantityPrecision';
-  else if (!/^\d+(\.\d+)?$/.test(line.quantity) || Number(line.quantity) <= 0) issues.quantity = 'po.invalidQuantity';
+  else if (/^\d{10}/.test(line.quantity)) issues.quantity = 'po.quantityIntegerLimit';
+  else if (/\.\d{3}/.test(line.quantity)) issues.quantity = 'po.quantityPrecision';
+  else if (quantityIssue(line.quantity)) issues.quantity = 'po.invalidQuantity';
+  else if (quantityIssue(line.quantity, line.pendingProduct?.isSerialTracked)) issues.quantity = 'qty.serialWhole';
   else if (Number(line.quantity) > Number(line.availableQuantity)) issues.quantity = line.remainingToOrder != null
     && Number(line.remainingToOrder) !== Number(line.availableQuantity) ? 'po.quantityLimitHeld' : 'po.quantityLimit';
   if (!/^\d{1,15}(\.\d{1,4})?$/.test(line.unitPrice) || Number(line.unitPrice) > Number(line.approvedUnitPrice)
@@ -80,7 +82,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
   const [selected, setSelected] = useState<string[]>([]);
   const live = selected.filter(key => lines.some(line => line.key === key));
   const update = (line: PoLine, fields: Partial<PoLine>) => onChange?.(lines.map(row => row.key === line.key ? { ...row, ...fields } : row));
-  const qty = (value?: string) => value == null ? '—' : displayDocumentNumber(trimDecimal(value), i18n.language, 3, true);
+  const qty = (value?: string) => value == null ? '—' : displayDocumentNumber(trimDecimal(value), i18n.language, QUANTITY_PRECISION, true);
   const money = (value?: string) => formatDocumentAmount(value, scale, i18n.language);
   // B3.1: the edit limit comes from the API (left to order + what this PO already holds); say so when they differ.
   const limitHint = (line: PoLine) => line.availableQuantity == null ? undefined
@@ -157,7 +159,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
             value={line.orderDescription} label={t('po.orderDescription')} max={4000} error={false}
             onChange={orderDescription => update(line, { orderDescription })} /></div> : <GridText value={line.orderDescription || '—'} />}</TableCell>
           <TableCell align="right">{qty(line.remainingToOrder)}</TableCell>
-          <TableCell align="right">{numeric('quantity', 'needs.orderQuantity', 3)}</TableCell>
+          <TableCell align="right">{numeric('quantity', 'needs.orderQuantity', QUANTITY_PRECISION)}</TableCell>
           <TableCell align="right">{displayDocumentNumber(trimDecimal(line.approvedUnitPrice ?? ''), i18n.language, 4, true)}</TableCell>
           <TableCell align="right">{numeric('unitPrice', 'po.orderPrice', 4)}</TableCell>
           <TableCell align="right">{onChange ? <ValidationTooltip title={issue?.taxRateId ? t(issue.taxRateId) : ''}><span>
@@ -176,7 +178,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           <TableCell align="right">{qty(line.receivedQuantity)}</TableCell>
           <TableCell align="right">{qty(line.remainingReceipt)}</TableCell>
           {onChange && <TableCell data-grid-actions><Stack direction="row" spacing={0.5}>
-            <ChangeProduct compact line={line} pending={line.pendingProduct} onChange={pendingProduct => update(line, { pendingProduct })} />
+            <ChangeProduct compact line={line} quantity={line.quantity} pending={line.pendingProduct} onChange={pendingProduct => update(line, { pendingProduct })} />
             <Tooltip title={t('needs.removeLine')}><IconButton size="small" color="error" aria-label={t('needs.removeLine')}
               onClick={() => onChange(lines.filter(row => row.key !== line.key))}><DeleteOutlined fontSize="small" /></IconButton></Tooltip>
           </Stack></TableCell>}

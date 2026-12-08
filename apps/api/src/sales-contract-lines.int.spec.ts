@@ -113,8 +113,8 @@ describe('Sales contract lines (integration)', () => {
     const { lines } = (await get(sales, `/sales-contracts/${sc}`).expect(200)).body;
     // Duplicate codes are allowed (soft warning in the UI); blank optional texts are stored as null.
     expect(lines).toEqual([
-      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: 'Spec', note: 'Deliver in Q1', unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1.000' },
-      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: null, note: null, unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1.000' },
+      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: 'Spec', note: 'Deliver in Q1', unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1' },
+      { id: expect.any(Number), itemCode: 'MIXED', itemName: 'Item MIXED', itemDescription: null, note: null, unitOfMeasureId: pcs, uomName: 'Cái', uomCode: 'PCS', quantity: '1' },
     ]);
     const columns = await ds.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'sales_contract_lines' AND column_name IN ('product_id', 'temporary_product_id')");
     expect(columns).toEqual([]);
@@ -259,13 +259,14 @@ describe('Sales contract lines (integration)', () => {
     expect(await issue([a, line('X', 1, 999999)])).toMatchObject({ code: 'UOM_NOT_FOUND', fieldIssue: { index: 1, field: 'unitOfMeasureId' } });
     expect(await issue([a, line('X', 0)])).toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID', fieldIssue: { index: 1, field: 'quantity' } });
     expect(await issue([line('X', 1.2345)])).toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID', fieldIssue: { index: 0, field: 'quantity' } });
+    expect(await issue([line('X', 1.255)])).toMatchObject({ code: 'SC_LINE_QUANTITY_INVALID', fieldIssue: { index: 0, field: 'quantity' } }); // I-QT-06
     expect(await issue([{ ...line('X'), itemCode: '   ' }])).toMatchObject({ code: 'SC_LINE_CODE_REQUIRED', fieldIssue: { index: 0, field: 'itemCode' } });
     expect(await issue([{ ...line('X'), itemName: '' }])).toMatchObject({ code: 'SC_LINE_NAME_REQUIRED', fieldIssue: { index: 0, field: 'itemName' } });
     await issue([{ itemCode: 'X', itemName: 'X', uomName: 'Cái', quantity: 1 }], 400); // free text UoM is rejected
     await create({ lines: [line('X', 0)] }).expect(422); // Create validates the same way
-    await (await save(sales, sc, { customerId: other, lines: [{ ...a, itemCode: '  A1  ', quantity: 0.125 }] })).expect(204);
+    await (await save(sales, sc, { customerId: other, lines: [{ ...a, itemCode: '  A1  ', quantity: 0.12 }] })).expect(204);
     const d = (await get(sales, `/sales-contracts/${sc}`)).body;
-    expect(d).toMatchObject({ customerId: other, responsibleSalesUserId: salesId, lines: [{ id: a.id, itemCode: 'A1', quantity: '0.125' }] });
+    expect(d).toMatchObject({ customerId: other, responsibleSalesUserId: salesId, lines: [{ id: a.id, itemCode: 'A1', quantity: '0.12' }] });
   });
 
   it('rejects document saves without permission or outside DRAFT', async () => {

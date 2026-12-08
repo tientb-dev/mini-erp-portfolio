@@ -13,7 +13,7 @@ import { useMe } from '../identity';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { CatalogEditor } from './CatalogEditor';
 import { ActionButton } from '../../shared/components/ActionButton';
-import { Catalog, displayDecimal, Entry, entryCode, label, statusLabel } from './catalogs';
+import { activationBlocker, branchLabel, Catalog, displayDecimal, Entry, entryCode, label, statusLabel } from './catalogs';
 
 export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialId?: number }) {
   const { t, i18n } = useTranslation();
@@ -38,7 +38,12 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
     queryFn: () => api<Entry[]>(selecting ? catalogSelectionPath('/brands', entry?.brandId) : '/brands'), enabled: isProduct });
   const uoms = useQuery({ queryKey: ['uoms', selecting ? 'selection' : 'list', entry?.unitOfMeasureId],
     queryFn: () => api<Entry[]>(selecting ? catalogSelectionPath('/units-of-measure', entry?.unitOfMeasureId) : '/units-of-measure'), enabled: isProduct });
+  // Warehouse form only: active branches plus the stored one. The list reads each warehouse's branch from /warehouses (WAREHOUSE.VIEW).
+  const branches = useQuery({ queryKey: ['branches', 'selection', entry?.branchId],
+    queryFn: () => api<Entry[]>(catalogSelectionPath('/branches', entry?.branchId)),
+    enabled: catalog.key === 'warehouses' && selecting && [catalog.create, catalog.update].some(code => permissions.includes(code)) });
   const [confirmation, setConfirmation] = useState<Entry>();
+  const [activationBlocked, setActivationBlocked] = useState<Entry>();
   const qc = useQueryClient();
   const [result, setResult] = useState<ActionResult | undefined>(() =>
     state?.catalogResult ?? qc.getQueryData<ActionResult>(['catalog-return-result', locationKey]));
@@ -66,19 +71,24 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
       setResult({ success: false, error: { message: reason },
         title: t('master.resultFailure', { action: t(isActive ? 'master.activate' : 'master.disable') }),
         message: t('master.resultTarget', { name: row.name, code: entryCode(row) }),
-        hint: error instanceof ApiError && error.code === 'CATALOG_HAS_ACTIVE_PRODUCTS' ? t('master.activeProductsHint') : undefined });
+        hint: error instanceof ApiError ? ({ CATALOG_HAS_ACTIVE_PRODUCTS: t('master.activeProductsHint'),
+          BRANCH_HAS_ACTIVE_WAREHOUSE: t('master.branchActiveWarehousesHint'),
+          BRANCH_INACTIVE: activationBlocker(t, { ...row, branchActive: false }) ?? '' } as Record<string, string>)[error.code] : undefined });
     },
     onSettled: () => setPending([]),
   });
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';
   const brand = params.get('brand') ?? '';
+  const branch = params.get('branch') ?? '';
   const size = Number(params.get('size'));
   const pageSize = [25, 50, 100].includes(size) ? size : 25;
   const normalized = q.trim().toLocaleLowerCase();
   const filtered = (catalogQuery.data ?? []).filter(row =>
     (!normalized || [entryCode(row), row.name].some(value => value.toLocaleLowerCase().includes(normalized)))
-    && (!status || String(row.isActive) === status) && (!brand || String(row.brandId) === brand));
+    && (!status || String(row.isActive) === status) && (!brand || String(row.brandId) === brand) && (!branch || String(row.branchId) === branch));
+  const branchOptions = [...new Map((catalogQuery.data ?? []).filter(row => row.branchId).map(row => [row.branchId, row])).values()]
+    .sort((a, b) => (a.branchCode ?? '').localeCompare(b.branchCode ?? ''));
   const page = Math.max(0, Math.min(Math.trunc(Number(params.get('page'))) || 0, Math.ceil(filtered.length / pageSize) - 1));
   const setFilter = (key: string, value: string) => setParams(previous => {
     const next = new URLSearchParams(previous);
@@ -96,10 +106,11 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
     { field: 'name', headerName: catalog.key === 'dossierTypes' ? t('dossier.typeName') : label(t, 'name'), flex: 1.5, minWidth: 200 },
     { field: 'description', headerName: label(t, 'description'), flex: 1.5, minWidth: 180 },
     ...(catalog.columns ?? []).map((field): GridColDef<Entry> => ({
-      field, headerName: label(t, field), minWidth: 135, flex: 1,
+      field, headerName: label(t, field), minWidth: field === 'branchId' ? 230 : 135, flex: field === 'branchId' ? 1.5 : 1,
       valueGetter: (_value, row) => {
         if (field === 'brandId') return brands.data?.find(item => item.id === row.brandId)?.name ?? '';
         if (field === 'unitOfMeasureId') return uoms.data?.find(item => item.id === row.unitOfMeasureId)?.code ?? '';
+        if (field === 'branchId') return branchLabel(t, row);
         return row[field];
       },
       valueFormatter: (value: string | number | boolean | null | undefined) => {
@@ -116,7 +127,8 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', height: '100%' }}>
         <Switch size="small" checked={Boolean(row.isActive)} disabled={!canEdit || pending.length > 0 || Boolean(result)}
           slotProps={{ input: { role: 'switch', 'aria-label': `${t('common.status')} ${entryCode(row)}`, tabIndex } }}
-          onChange={(_event, isActive) => isActive ? updateStatus.mutate({ row, isActive }) : setConfirmation(row)} />
+          onChange={(_event, isActive) => !isActive ? setConfirmation(row)
+            : catalog.key === 'warehouses' && activationBlocker(t, row) ? setActivationBlocked(row) : updateStatus.mutate({ row, isActive })} />
         {statusLabel(t, Boolean(row.isActive))}
       </Stack>
     ),
@@ -152,7 +164,7 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
   const editor = opened && (initialId === 0 && canCreate && (!copyId || copySource) || entry) && (
     <CatalogEditor catalog={catalog} key={`${initialId}:${params.get('mode')}:${copyId}`} entry={entry} copySource={copySource}
       initiallyEditing={canEdit && params.get('mode') === 'edit'} close={close} report={setResult} showingResult={Boolean(result)} permissions={permissions}
-      brands={brands} uoms={uoms} />
+      brands={brands} uoms={uoms} branches={branches} />
   );
   const missing = opened && !editor;
   if (catalog.fullPage && opened) return editor ? <>{editor}{resultDialog}</> : (
@@ -181,6 +193,12 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
             <MenuItem value="all">{t('common.all')}</MenuItem>
             {brands.data?.map(item => <MenuItem key={item.id} value={String(item.id)}>{item.name}</MenuItem>)}
           </TextField>}
+          {catalog.key === 'warehouses' && <TextField select size="small" label={label(t, 'branchId')}
+            value={branchOptions.some(row => String(row.branchId) === branch) ? branch : 'all'}
+            onChange={event => setFilter('branch', event.target.value === 'all' ? '' : event.target.value)} sx={{ width: { xs: '100%', sm: 220 } }}>
+            <MenuItem value="all">{t('common.all')}</MenuItem>
+            {branchOptions.map(row => <MenuItem key={row.branchId} value={String(row.branchId)}>{branchLabel(t, row)}</MenuItem>)}
+          </TextField>}
         </FilterToolbar>}>
         <DataTable tableId={`catalog.${catalog.key}`} rows={filtered} columns={columns} maxHeight="clamp(310px, calc(100dvh - 235px), 680px)" loading={catalogQuery.isPending} error={catalogQuery.error}
           sortModel={sortModel}
@@ -208,9 +226,17 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
         closeLabel={t('common.close')} error={catalogQuery.error} onSubmit={() => {}} onClose={() => close()}>{t('common.notFound')}</FormDialog>}
       {confirmation && <FormDialog title={t('master.disableTitle', { code: entryCode(confirmation) })}
         submitLabel={t('master.disable')} submitAction="confirm" pending={pending.includes(confirmation.id)}
-        canSubmit error={null} onClose={() => setConfirmation(undefined)}
+        canSubmit={!confirmation.activeWarehouses?.length} error={null} onClose={() => setConfirmation(undefined)}
         onSubmit={() => updateStatus.mutate({ row: confirmation, isActive: false })}>
-        {t('master.disableHint')}
+        {/* BRANCH-002: a branch with active warehouses cannot be deactivated; say which, before the user confirms. */}
+        {confirmation.activeWarehouses?.length
+          ? t('master.branchActiveWarehouses', { codes: confirmation.activeWarehouses.join(', ') })
+          : t(catalog.key === 'branches' ? 'master.branchDisableHint' : 'master.disableHint')}
+      </FormDialog>}
+      {activationBlocked && <FormDialog title={t('master.activateTitle', { code: entryCode(activationBlocked) })}
+        submitLabel={t('master.activate')} submitAction="confirm" pending={false} canSubmit={false} error={null}
+        onClose={() => setActivationBlocked(undefined)} onSubmit={() => {}}>
+        {activationBlocker(t, activationBlocked)}
       </FormDialog>}
       {resultDialog}
     </>

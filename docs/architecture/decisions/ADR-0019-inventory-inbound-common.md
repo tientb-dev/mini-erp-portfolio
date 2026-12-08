@@ -35,7 +35,7 @@ INV0 xác định ĐNNK (GRR) và PNK (GR) dùng engine workflow cũ: quyền + 
 | Reversal ledger tồn kho | BA-06 giữ cơ chế hiện hành |
 | Bảng lưu luồng truy vết | Dữ liệu đã có quan hệ dòng–dòng; read model tính khi đọc đủ (§8) |
 
-## 3. Chi nhánh [ĐX]
+## 3. Chi nhánh — **đã hiện thực ở INV2.1** ([runbook](../../runbooks/inv2.1-branch-warehouse.md))
 
 ```sql
 CREATE TABLE branches (
@@ -50,6 +50,7 @@ ALTER TABLE warehouses ADD COLUMN branch_id int NOT NULL REFERENCES branches(id)
 - Không xóa Chi nhánh (giống mọi Master Data); FK chặn ở mức DB.
 - Chi nhánh Inactive: không chọn khi tạo/sửa kho, không chọn khi thêm cấu hình ứng viên; kho, cấu hình và chứng từ đã lưu giữ nguyên và hiển thị.
 - Ngừng Chi nhánh: khóa hàng Chi nhánh, chặn nếu còn kho Active (`BRANCH_HAS_ACTIVE_WAREHOUSE`). Đổi Chi nhánh của kho: khóa hàng kho, chặn nếu kho đã có trong bất kỳ `goods_receipt_requests`, `goods_receipts`, `goods_issue_requests`, `goods_issues` (mọi trạng thái) (`WAREHOUSE_BRANCH_LOCKED`); API trả cờ `branch_locked` để UI hiện lý do (03 BRANCH-002).
+- **Khác biệt khi hiện thực (INV2.1):** `branches` không có cột `version` (danh mục Common Master Data hiện không dùng optimistic lock; tuần tự hóa bằng khóa hàng); `created_by`/`updated_by` nullable để seed chạy không cần người dùng. Kho chưa gán (giai đoạn M2a) được gán lần đầu dù đã có chứng từ, vì không có Chi nhánh cũ để giữ; từ khi có Chi nhánh thì áp khóa. Chọn Chi nhánh Inactive trả `BRANCH_INACTIVE`. NOT NULL tách thành migration riêng `WarehouseBranchRequired` (M2c+M2d), dừng và liệt kê kho chưa gán; theo BA R01 chưa đăng ký trong bản INV2.1, Admin gán kho qua UI rồi bản sau mới đăng ký. Kho chưa gán không dùng được cho nhập kho mới. Kho có Activity History Common (`WAREHOUSE`). Người có `WAREHOUSE.CREATE/UPDATE` đọc tra cứu Chi nhánh Active (chỉ trường tham chiếu).
 
 ## 4. Ứng viên workflow theo Chi nhánh [ĐX]
 

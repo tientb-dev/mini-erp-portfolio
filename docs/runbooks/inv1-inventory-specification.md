@@ -127,9 +127,9 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 | M0 Backup | Backup DB và storage hồ sơ theo [PROD2](prod2-production-deployment.md); ghi lại phiên bản | Diễn tập restore trên bản sao |
 | M1 Preflight (read-only) | Liệt kê kho; tìm giá trị số lượng quá 2 chữ số thập phân trên mọi cột số lượng (gồm dòng HĐ); hàng SN có số lẻ; **số ĐNNK/PNK hiện có** (giả định Q10 là 0 trên PROD); grant hiện tại của các role mặc định; danh sách role đã tồn tại có mã trùng `WAREHOUSE_STAFF`/`CHIEF_ACCOUNTANT`/`COO` | Bất kỳ giả định nào sai → dừng, báo cáo BA |
 | M2a Chi nhánh — schema | Migration tạo `branches` và `warehouses.branch_id` **nullable**, chưa có NOT NULL. Ứng dụng bắt buộc chọn Chi nhánh khi tạo/sửa kho. Kho chưa có Chi nhánh không có ứng viên nên không Gửi được (không fallback) | Không ảnh hưởng dữ liệu cũ |
-| M2b Gán Chi nhánh | BA cung cấp file đã xác nhận: Chi nhánh (mã, tên) và kho → Chi nhánh. Admin tạo Chi nhánh và gán kho qua UI/API thông thường (có Activity History), hoặc dùng script vận hành chạy trong transaction | Không suy từ tên kho hay đơn vị tổ chức. Kho thiếu trong file → không gán, báo cáo |
+| M2b Gán Chi nhánh | BA cung cấp file đã xác nhận: Chi nhánh (mã, tên) và kho → Chi nhánh. Admin tạo Chi nhánh và gán kho qua UI/API thông thường (có Activity History) | Không suy từ tên kho hay đơn vị tổ chức. Kho thiếu trong file → không gán, báo cáo |
 | M2c Kiểm tra | `SELECT … WHERE branch_id IS NULL` phải rỗng | Còn kho chưa gán → không chuyển sang M2d |
-| M2d NOT NULL | Migration riêng, phát hành ở **bản sau** khi M2c đạt trên môi trường đích. Đầu migration kiểm còn NULL thì raise lỗi và rollback toàn bộ, không đặt constraint | Dev/Test: Clean Reset + seed gán sẵn nên M2a–M2d có thể chạy cùng bản. PROD: hai bản phát hành |
+| M2d NOT NULL | Migration riêng, phát hành ở **bản sau** khi M2c đạt trên môi trường đích. Đầu migration kiểm còn NULL thì raise lỗi và rollback toàn bộ, không đặt constraint | Mọi môi trường (BA R01/R02): bản 1 chỉ M2a; Admin gán qua UI; bản 2 đăng ký M2d. Không script/file mapping, không Clean Reset DEV. Trạng thái: M2a + M2b/M2c đạt trên DEV (08/12/2026); M2d chưa đăng ký, chờ PROD mapping |
 | M3 Ứng viên | Thêm `branch_scoped`/`branch_id`; tạo nhóm mới rỗng. Admin cấu hình theo Chi nhánh trước khi mở cho người dùng. Nhóm PR/PO giữ nguyên | I-CD-07 |
 | M4 Permission/role | Thêm mã quyền mới và grant ADMIN theo convention. Tạo role `WAREHOUSE_STAFF`, `CHIEF_ACCOUNTANT`, `COO` nếu chưa có. Grant mặc định (04) chỉ **thêm** khi chưa có; không sửa/xóa grant hiện có. Việc thu hẹp quyền của `WAREHOUSE_MANAGER` chỉ áp vào seed mới; trên hệ thống đã triển khai, Admin tự quyết định theo báo cáo M1 vì migration không thu hồi grant | I-AU-12, I-DP-03 |
 | M5 Quyền hồ sơ | Thêm `X.DOSSIER_MANAGE` C cho role mặc định đang có `X.CREATE` mà chưa có grant đó. Không áp cho role tùy chỉnh. Chấp nhận có thể cấp lại grant Admin từng thu hồi (Q09) | I-DP-01…04 |
@@ -191,7 +191,7 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 
 | Checkpoint | Phạm vi | Phụ thuộc | Acceptance gate |
 |---|---|---|---|
-| INV2.1 Chi nhánh và kho | `branches`, `BRANCH.*`, danh mục UI, trường Chi nhánh trên kho, BRANCH-002, M2a–M2d | — | I-BR-*, I-MG-01 |
+| INV2.1 Chi nhánh và kho — *BA PASS DEV UAT 08/12/2026; M2d chờ PROD mapping* ([runbook](inv2.1-branch-warehouse.md)) | `branches`, `BRANCH.*`, danh mục UI, trường Chi nhánh trên kho, BRANCH-002, M2a (M2d ở bản sau) | — | I-BR-*, I-MG-01 |
 | INV2.2 Ứng viên theo Chi nhánh | ADR-0019 §4, cấu hình UI theo Chi nhánh, API ứng viên theo kho, B06 | 2.1 | I-CD-*; regression OA4.5 |
 | INV2.3 Quyền hồ sơ mặc định | DOSSIER-PERM-001 cho PR/PO; seed; M5 | — | I-DP-01…05 |
 | INV2.4 Số lượng | QTY-001 từ HĐ đến PXK, mã tạm và xác định mã chính, thành phần số lượng dùng chung, B07, M7, validation xuất kho | — | I-QT-*; regression 05 §A–§E |

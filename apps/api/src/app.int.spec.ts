@@ -58,7 +58,7 @@ describe('API foundation (integration)', () => {
   it('lists inventory only for the caller warehouses', async () => {
     const [product] = await ds.query(`SELECT id FROM products WHERE part_number = 'PN-001'`);
     const [hcm] = await ds.query(`SELECT id FROM warehouses WHERE code = 'HCM'`);
-    const [hn] = await ds.query(`INSERT INTO warehouses (code, name) VALUES ('HN', 'Kho HN') RETURNING id`);
+    const [hn] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HN', 'Kho HN', id FROM branches WHERE code = 'HCM' RETURNING id`);
     await ds.query(`INSERT INTO inventories (warehouse_id, product_id, on_hand_quantity, reserved_quantity) VALUES ($1, $3, 10, 3), ($2, $3, 5, 0)`, [
       hcm.id, hn.id, product.id,
     ]);

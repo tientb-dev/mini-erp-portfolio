@@ -1,4 +1,4 @@
-import { scBody, activateContract } from './test-utils';
+import { scBody, activateContract, hcmBranch } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -87,7 +87,7 @@ describe('Sales contract lines (integration)', () => {
     const basic = { code: 'F02', name: 'Description fixture' };
     const catalogs = [
       ['/brands', basic, 200], ['/temporary-products', basic, 200], ['/units-of-measure', basic, 204],
-      ['/warehouses', basic, 200], ['/customers', basic, 204], ['/suppliers', basic, 204],
+      ['/warehouses', { ...basic, branchId: await hcmBranch(ds) }, 200], ['/customers', basic, 204], ['/suppliers', basic, 204],
       ['/currencies', { ...basic, code: 'CAD', exchangeRate: '17000', decimalPlaces: 2 }, 200],
       ['/tax-rates', { ...basic, rate: '8' }, 200], ['/dossier-types', basic, 200],
       ['/products', { name: basic.name, partNumber: basic.code, brandId: 1, unitOfMeasureId: pcs }, 200],
@@ -143,7 +143,7 @@ describe('Sales contract lines (integration)', () => {
       const result = await patch(admin, `/products/${product.id}/status`, { isActive }).expect(200);
       expect(result.body).toMatchObject({ id: product.id, isActive, name: 'Product 11' });
     }
-    const warehouse = (await post(admin, '/warehouses', { code: 'W11', name: 'Warehouse 11' }).expect(201)).body;
+    const warehouse = (await post(admin, '/warehouses', { code: 'W11', name: 'Warehouse 11', branchId: await hcmBranch(ds) }).expect(201)).body;
     await patch(admin, `/warehouses/${warehouse.id}/status`, { isActive: false }).expect(204);
     expect((await get(admin, '/warehouses').expect(200)).body).toContainEqual(expect.objectContaining({ id: warehouse.id, isActive: false }));
   });
@@ -162,7 +162,7 @@ describe('Sales contract lines (integration)', () => {
     const supplier = await add('/suppliers', { code: 'STATUS-S', name: 'Supplier' });
     const rate = await add('/tax-rates', { code: 'STATUS-TAX', name: 'Tax', rate: '0' });
     const currency = await add('/currencies', { code: 'ZUA', name: 'Foreign', exchangeRate: '2', decimalPlaces: 2 });
-    const warehouse = await add('/warehouses', { code: 'STATUS-W', name: 'Warehouse' });
+    const warehouse = await add('/warehouses', { code: 'STATUS-W', name: 'Warehouse', branchId: await hcmBranch(ds) });
     const sc = (await create({ customerId: customer, lines: [line('STATUS-P', 1, uom), line('STATUS-T', 1, uom)] }).expect(201)).body.id;
     expect((await setStatus('/brands', brand, false, 422)).body.code).toBe('CATALOG_HAS_ACTIVE_PRODUCTS');
     expect((await setStatus('/units-of-measure', uom, false, 422)).body.code).toBe('CATALOG_HAS_ACTIVE_PRODUCTS');

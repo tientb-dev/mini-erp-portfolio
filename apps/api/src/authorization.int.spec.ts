@@ -351,7 +351,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // OA1.2 keeps every account as it was: hash, status, no forced change.
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
-      const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE'];
+      const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
+        'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE'];
       expect(diff(before.roles, after.roles)).toEqual({
         added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
       });

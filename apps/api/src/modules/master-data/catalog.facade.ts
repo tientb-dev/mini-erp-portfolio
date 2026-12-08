@@ -49,8 +49,10 @@ export class CatalogFacade {
   }
 
   static async assertActiveWarehouse(m: EntityManager, id: number) {
-    const [warehouse] = await m.query('SELECT id FROM warehouses WHERE id = $1 AND is_active FOR SHARE', [id]);
+    const [warehouse] = await m.query('SELECT branch_id FROM warehouses WHERE id = $1 AND is_active FOR SHARE', [id]);
     if (!warehouse) throw new BusinessError('WAREHOUSE_NOT_FOUND', 'Warehouse not found or inactive');
+    // INV2.1 R01: until M2d, a warehouse not yet mapped by the Admin cannot start a new inbound workflow (no fallback branch).
+    if (warehouse.branch_id === null) throw new BusinessError('WAREHOUSE_BRANCH_REQUIRED', 'Map the warehouse to a branch before using it');
   }
 
   static async contractItem(m: EntityManager, productId: number | null, temporaryProductId: number | null) {

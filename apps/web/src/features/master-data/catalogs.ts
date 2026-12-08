@@ -15,9 +15,18 @@ export interface Entry {
   exchangeRate?: string;
   decimalPlaces?: number;
   rate?: string;
+  address?: string | null;
+  branchId?: number | null;
+  /** Warehouse list (INV2.1): its branch, read with the warehouse; `branchLocked` once it is used on a warehouse document. */
+  branchCode?: string | null;
+  branchName?: string | null;
+  branchActive?: boolean | null;
+  branchLocked?: boolean;
+  /** Branch list: codes of its active warehouses, which block deactivation (BRANCH-002). */
+  activeWarehouses?: string[];
 }
 
-export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed'>;
+export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed' | 'branchCode' | 'branchName' | 'branchActive' | 'branchLocked' | 'activeWarehouses'>;
 export interface Catalog {
   key: string;
   path: string;
@@ -26,6 +35,8 @@ export interface Catalog {
   fullPage?: boolean;
   fields: FieldKey[];
   columns?: FieldKey[];
+  /** Activity History shown in View (API `<path>/:id/history`). */
+  history?: boolean;
 }
 
 const manage = 'PROCUREMENT_CATALOG.MANAGE';
@@ -37,8 +48,10 @@ export const catalogs = {
     fields: ['code', 'name', 'description'] },
   brands: { key: 'brands', path: 'brands', create: manage, update: manage, fields: ['code', 'name', 'description'] },
   unitsOfMeasure: { key: 'unitsOfMeasure', path: 'units-of-measure', create: 'UOM.MANAGE', update: 'UOM.MANAGE', fields: ['code', 'name', 'description'] },
+  branches: { key: 'branches', path: 'branches', create: 'BRANCH.CREATE', update: 'BRANCH.UPDATE', history: true,
+    fields: ['code', 'name', 'address', 'description'] },
   warehouses: { key: 'warehouses', path: 'warehouses', create: 'WAREHOUSE.CREATE', update: 'WAREHOUSE.UPDATE',
-    fields: ['code', 'name', 'description'] },
+    fields: ['code', 'name', 'branchId', 'description'], columns: ['branchId'], history: true },
   customers: { key: 'customers', path: 'customers', create: 'CUSTOMER.CREATE', update: 'CUSTOMER.UPDATE', fields: ['code', 'name', 'description'] },
   suppliers: { key: 'suppliers', path: 'suppliers', create: 'SUPPLIER.CREATE', update: 'SUPPLIER.UPDATE', fields: ['code', 'name', 'description'] },
   currencies: { key: 'currencies', path: 'currencies', create: manage, update: manage,
@@ -61,4 +74,18 @@ export function displayDecimal(value: string, locale: string) {
   const format = new Intl.NumberFormat(locale);
   const digits = fraction.replace(/0+$/, '');
   return format.format(Number(integer)) + (digits ? (format.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.') + digits : '');
+}
+
+/** Branch of a warehouse as one label; an inactive branch stays visible on its warehouses, marked (BRANCH-001, I-BR-03). */
+export const branchLabel = (t: TFunction, row: Pick<Entry, 'branchCode' | 'branchName' | 'branchActive'>) => row.branchCode
+  ? `${row.branchCode} · ${row.branchName}${row.branchActive === false ? ` (${t('master.inactive')})` : ''}` : '';
+
+/**
+ * R05: why a warehouse cannot be reactivated, known from the list row before any request (BRANCH-002). A locked branch is not
+ * offered as something to change. The API still decides (race), and its error reuses this explanation.
+ */
+export function activationBlocker(t: TFunction, row: Entry) {
+  if (!row.branchId) return t('master.warehouseNoBranch');
+  if (row.branchActive !== false) return undefined;
+  return t(row.branchLocked ? 'master.branchInactiveLocked' : 'master.branchInactiveChangeable', { branch: branchLabel(t, { ...row, branchActive: true }) });
 }

@@ -3,13 +3,14 @@
 - **Trạng thái:** Đã chấp nhận — 2026-11-12
 - **Thay thế:** đề xuất grant (permission, document type, warehouse) trong bản ban đầu
 - **Một phần được thay thế bởi:** [ADR-0018](ADR-0018-organization-authorization.md) (chấp nhận 2026-11-27): Data Scope cấu hình theo Role–Permission thay cho VIEW toàn cục; phạm vi theo đơn vị tổ chức thay cho "không phân quyền phòng ban". Mô hình Function–Action, `user_warehouses` và việc không xây authorization engine vẫn giữ.
+- **Một phần được thay thế bởi:** [ADR-0019](ADR-0019-inventory-inbound-common.md) (INV1): ĐNNK/PNK bỏ giới hạn cứng theo `user_warehouses` và đọc ngầm của người tạo; `user_warehouses` còn là scope WAREHOUSE và giới hạn xem tồn.
 
 ## Quyết định
 - **User → Role → Permission**, permission dạng `FUNCTION.ACTION` (vd. `PR.CREATE`, `PO.APPROVE`, `GR.DECLARE_DETAILS`, `GI.APPROVE`, `INVENTORY.VIEW`, `SN_HISTORY.VIEW`).
 - Bảng: `users`, `roles`, `permissions`, `user_roles`, `role_permissions`, `user_warehouses`.
 - Ba lớp tách biệt: permission (loại thao tác) → warehouse scope (kho) → business rules (trạng thái, người tạo không tự duyệt, hạn mức, tồn, SN).
 - Không xây authorization engine; một guard + một service kiểm tra quyền.
-- Giữ ngoại lệ nghiệp vụ: `GR.DECLARE_DETAILS`, người tạo luôn xem chứng từ của mình, lịch sử SN không tiết lộ ngoài phạm vi kho.
+- Giữ ngoại lệ nghiệp vụ: `GR.DECLARE_DETAILS`, người tạo luôn xem chứng từ của mình, lịch sử SN không tiết lộ ngoài phạm vi kho. *(INV1: "người tạo luôn xem" **Superseded** với ĐNNK/PNK bởi ADR-0019 — đọc theo VIEW + scope; `GR.DECLARE_DETAILS` giữ, INV-Q03.)*
 
 ## Bổ sung 2026-11-13 (đóng P1, U7, U8)
 - Giữ `user_warehouses`; **không** có role khác nhau theo từng kho, không phân quyền chi nhánh/phòng ban. Chấp nhận giới hạn "xem tồn kho A nhưng chỉ duyệt kho B" không diễn đạt được.

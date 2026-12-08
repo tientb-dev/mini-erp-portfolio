@@ -1,5 +1,5 @@
 # Mini ERP MVP — Luồng nghiệp vụ
-**Trạng thái:** MVP baseline (2026-11-13). Thay đổi tiếp theo phải ghi nhận qua ADR/OPEN-QUESTIONS.
+**Trạng thái:** MVP baseline (2026-11-13). Thay đổi tiếp theo phải ghi nhận qua ADR/OPEN-QUESTIONS. **INV1 (08/12/2026):** §A.5–A.9, §E, §F, §G theo BA-01…BA-07 ([ADR-0019](architecture/decisions/ADR-0019-inventory-inbound-common.md)); luồng B/D, FIFO và §D là lịch sử.
 
 ## 0. HĐ bán
 1. Theo thiết kế Phase 5.2.3 đã chốt, Sales nhập thông tin chung và hàng hóa trên trang Tạo HĐ. Lưu nháp cấp mã khi lưu lần đầu và cho phép chưa có dòng. Có thể Chốt HĐ trực tiếp nếu đủ thông tin và có ít nhất một dòng. Mỗi dòng có ID riêng và lưu thông tin hàng hóa khách hàng ký theo SC-LINE-INPUT-001, gồm cả khi dùng danh mục để nhập nhanh. Xem [quy tắc HĐ](03-BUSINESS-RULES.md#9-hđ-bán).
@@ -17,16 +17,24 @@
 2a. Dòng PR chọn **mã tạm** (`temporary_products`, kèm chọn UoM từ dropdown) hoặc **mã chính** (`products`, UoM lấy từ danh mục). Dòng PR lưu snapshot mã, tên, mô tả, UoM ban đầu.
 3. Danh sách hàng cần mua lấy dòng PR `DONE` còn số lượng được đặt. NCC trên PR là đề xuất và có thể bỏ trống. Nhóm theo NCC chỉ định hoặc NCC đề xuất nếu chưa chỉ định. Purchasing dùng `PO.CREATE` để chỉ định lại NCC, giữ nguyên PR và PO đã lưu. Một PO lấy dòng từ nhiều PR cùng nhóm NCC và tiền tệ. Mỗi ID dòng PR xuất hiện tối đa một lần trong một PO.
 4. Lưu PO giữ số lượng ngay, kể cả Nháp. PO có thể gửi duyệt và hoàn tất với mã tạm. Luồng chính: Nháp → Chờ duyệt → Chờ xác nhận → Hoàn tất. Người tạo xác nhận với `PO.CREATE` đúng scope. Xem [quy tắc workflow PO](03-BUSINESS-RULES.md#6-vòng-đời-chứng-từ--đã-chốt-chung).
-5. Từ PO Hoàn tất (`DONE`), lập nhiều GRR cho các đợt nhập, mỗi GRR một PO và một kho; dòng GRR kế thừa UoM dòng PO. Mỗi dòng PO được chọn tối đa một lần trong cùng GRR. Không vượt hạn mức số lượng PO. GRR kế thừa mã thực tế của dòng PO. GRR Nháp được giữ mã tạm; Gửi duyệt yêu cầu mọi dòng có mã chính và UoM dòng GRR trùng UoM mã chính. Điều chỉnh PO là nghiệp vụ ngoài MVP.
-6. Từ GRR Đã duyệt, tạo GR kế thừa nguyên dòng, PN, số lượng, kho. Người có quyền khai báo kho nhập chi tiết hàng.
+5. Từ PO Hoàn tất (`DONE`) mà người lập đọc được (`PO.VIEW` + scope), người có `GRR.CREATE` lập nhiều GRR cho các đợt nhập, mỗi GRR một PO và một kho bắt buộc chọn; người lập không cần thuộc kho/Chi nhánh và không cần được phân công. Người lập chọn người duyệt từ ứng viên `GRR_APPROVE` tại Chi nhánh của kho rồi Gửi duyệt (Nháp → Chờ duyệt → Đã duyệt; 03 §2a). Dòng GRR kế thừa UoM dòng PO. Mỗi dòng PO được chọn tối đa một lần trong cùng GRR. Lưu GRR (kể cả Nháp) giữ số lượng dòng PO ngay; mọi GRR chưa Hủy chiếm số lượng; chỉ giảm số lượng/Hủy giải phóng (03 GRR-LIMIT-01, INV-Q12). GRR kế thừa mã thực tế của dòng PO. GRR Nháp được giữ mã tạm; Gửi duyệt yêu cầu mọi dòng có mã chính và UoM dòng GRR trùng UoM mã chính. Điều chỉnh PO là nghiệp vụ ngoài MVP.
+6. Từ GRR Đã duyệt mà người lập đọc được (`GRR.VIEW` + scope), người có `GR.CREATE` tạo GR kế thừa nguyên dòng, PN, số lượng, kho; không thêm/xóa dòng, không sửa số lượng hay kho (03 §2b).
 7. Hàng quản lý SN: mỗi đơn vị một dòng chi tiết (`goods_receipt_details`, số lượng 1) và SN duy nhất; hàng không quản lý SN: một dòng chi tiết mang toàn bộ số lượng.
-8. GR Nháp có thể thiếu SN; Gửi duyệt yêu cầu đủ và hợp lệ; GR Chờ duyệt không giữ chỗ SN. Duyệt GR kiểm tra lại SN chưa từng nhập kho, rồi mới tăng tồn thực tế và tạo SN tồn kho.
+8. Người lập (hoặc nhân viên kho có `GR.DECLARE_DETAILS` tại kho, 03 GR-DET-01) khai báo chi tiết (có thể chưa đầy đủ, UI cảnh báo phần thiếu); người lập chọn **người xem xét** (`GR_REVIEW`) và **người duyệt** (`GR_APPROVE`) tại Chi nhánh của kho, rồi Gửi: Nháp → **Chờ xem xét**.
+8c. Người được giao xem xét bổ sung chi tiết hàng nhập và bấm **Xem xét** (không hoàn thiện được → Từ chối): lưu chi tiết + chuyển **Chờ duyệt** trong một transaction; thiếu/sai (SN đủ, không trùng, chưa từng nhập) → không lưu, không chuyển, giữ dữ liệu đang nhập. Không có nút Lưu riêng ở bước này.
+8d. Ở Chờ duyệt chi tiết bị khóa. Người duyệt cuối (có thể trùng người xem xét, INV-Q04, nhưng vẫn phải Duyệt riêng) Duyệt: kiểm lại toàn bộ rồi mới tăng tồn thực tế, tạo lô, SN tồn kho và tiến độ PO trong một transaction. GR chưa Đã duyệt không giữ chỗ SN.
+8e. Từ chối ở bước nào cũng về Bị từ chối; người tạo Thu hồi được từ Chờ xem xét/Chờ duyệt về Nháp; Gửi lại chạy đủ hai bước.
 8a. GR Nháp/Bị từ chối có thể Hủy; GRR khi đó được tạo GR mới.
-8b. GR Đã duyệt có thể được người tạo Thu hồi về Nháp nếu không SN nào còn được GI chưa Hủy tham chiếu và số lượng không-SN đủ hoàn tác (chi tiết 03 §2.2); tồn kho được hoàn tác, sau đó sửa và duyệt lại.
+8b. GR Đã duyệt có thể được người tạo Thu hồi về Nháp nếu không SN nào còn được GI chưa Hủy tham chiếu và lô không-SN chưa được GI chọn (chi tiết 03 §2.2); tồn kho được hoàn tác, sau đó sửa và đi lại đủ workflow.
+8f. Hàng thực nhận khác ĐNNK: Hủy PNK chưa duyệt (hoặc Thu hồi PNK Đã duyệt nếu đủ điều kiện), Thu hồi/sửa hoặc Hủy ĐNNK theo quy tắc hiện hành, lập lại (BA-03).
+9a. PO hiển thị theo từng dòng: Đặt mua, Đã nhập kho, Đang giữ chưa nhập bởi ĐNNK chưa Hủy, Còn được lập ĐNNK (03 §2c) và danh sách ĐNNK/PNK liên quan theo quyền. ĐNNK không tự hết hạn, không tự giải phóng hạn mức.
 9. PO `DONE` có tình trạng nhập kho (03 §1, CT12): **Chưa nhập kho** (chưa dòng nào được nhập) / **Nhập kho một phần** (đã nhập nhưng chưa đủ toàn bộ) / **Đã nhập kho** (mọi dòng PO nhập đủ). Chỉ tính GR `APPROVED` còn hiệu lực; được nhập kho từng phần qua nhiều GRR/GR. Trạng thái này độc lập trạng thái duyệt PO.
 
-## B. Bốn luồng GIR → GI (ADR-0012, ADR-0013)
-Hai luồng chính (cập nhật 2026-11-13, ADR-0013):
+## B. GIR → GI theo PR (ADR-0012, ADR-0013, OA6.3b/c)
+
+Chỉ luồng A (hàng bán) và C (vật tư) theo PR còn hiệu lực. Bảng và mô tả luồng B/D dưới đây là lịch sử, không áp dụng.
+
+Hai luồng chính trước OA6.3b (lịch sử, cập nhật 2026-11-13, ADR-0013):
 - **Mua HĐ nào xuất HĐ đó** (luồng A/C): chọn hàng từ các PR của chính HĐ đã `PO done`; khi thực xuất (GI) chỉ dùng tồn có HĐ nguồn là chính HĐ đó.
 - **Hàng có sẵn trong kho** (luồng B/D, `AVAILABLE_STOCK`): được dùng tồn thuộc HĐ/Sales khác; cần Sales quản lý nguồn đồng ý và Quản lý kho (Trưởng kho) duyệt. Hoàn bù (nếu có) là quyết định thủ công, không tự động.
 
@@ -71,17 +79,18 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 ### B.4 GI và hoàn thành xuất (mọi luồng)
 
 **OA6.3c (D01, D11-N):** mỗi lô ghi `purchase_requisition_line_id` khi Duyệt GR (chuỗi GR → GRR → PO → PR), cùng HĐ nguồn và Sales phụ trách như trước. GI chỉ xuất lô **của đúng dòng PR** của dòng GIR, cùng kho và Product; người dùng **chọn lô và số lượng** cho hàng không SN (một lô hợp lệ thì UI tự điền, người dùng xác nhận; nhiều lô thì chia số lượng), hàng SN chọn SN thuộc lô của dòng PR đó. **Không còn FIFO**, không tự lấy lô khác khi lô đã chọn thiếu. Giữ chỗ, giải phóng, khóa và đối soát dùng nguyên cơ chế `goods_issue_line_allocations`. Lô đang được GI chưa hủy chọn chặn Thu hồi GR (`GR_STOCK_IN_USE`) như SN. Migration `1734566400000-LotPurchaseRequisitionLine`.
-1. Quản lý kho lập GI: chọn dòng GIR cần xuất và số lượng; kiểm tra tồn khả dụng tại GI (03 §4). Luồng A/C chỉ xuất tồn có HĐ nguồn là HĐ của GIR; luồng B/D chỉ xuất tồn thuộc HĐ nguồn + Sales nguồn của GIR (03 §5). Hàng không SN phân bổ FIFO theo thời điểm Duyệt GR trong phạm vi nguồn được phép.
+1. Quản lý kho lập GI: chọn dòng GIR cần xuất và số lượng; kiểm tra tồn khả dụng tại GI (03 §4). Chỉ xuất lô của đúng dòng PR của dòng GIR, cùng kho và Product; hàng không SN người dùng chọn lô và số lượng (OA6.3c, không FIFO).
 2. Với PN quản lý SN, chọn đúng số SN khả dụng; Gửi duyệt GI giữ chỗ; Duyệt GI trừ tồn thực tế.
 3. Nhiều GI có thể xuất từng phần của một GIR. Quản lý kho "Xác nhận hoàn thành xuất" (từ màn hình GI, hiệu lực cho cả GIR) → GIR `COMPLETED`, giải phóng phần chưa xuất khỏi hạn mức (03 §10.3).
 
-## D. Dùng chung hàng tồn giữa các khách hàng
-Hàng nhập từ PR của HĐ khách A thuộc trách nhiệm Sales phụ trách HĐ A. GIR theo PR (A/C) của HĐ khách B **không** được xuất hàng đó; chỉ GIR `AVAILABLE_STOCK` (B/D) được dùng, khi Sales quản lý nguồn đồng ý và Quản lý kho duyệt (§B.2). Hoàn bù giữa HĐ/Sales là quyết định thủ công, không tự động. Lịch sử SN phải thể hiện nguồn nhập thực tế và nguồn xuất riêng biệt.
+## D. Dùng chung hàng tồn giữa các khách hàng (lịch sử)
+**OA6.3b:** xuất tồn cho HĐ khác ngoài MVP; hàng nhập theo dòng PR của HĐ A chỉ xuất cho GIR theo đúng dòng PR đó. Đoạn sau là lịch sử: Hàng nhập từ PR của HĐ khách A thuộc trách nhiệm Sales phụ trách HĐ A. GIR theo PR (A/C) của HĐ khách B **không** được xuất hàng đó; chỉ GIR `AVAILABLE_STOCK` (B/D) được dùng, khi Sales quản lý nguồn đồng ý và Quản lý kho duyệt (§B.2). Hoàn bù giữa HĐ/Sales là quyết định thủ công, không tự động. Lịch sử SN phải thể hiện nguồn nhập thực tế và nguồn xuất riêng biệt.
 
 ## E. Lịch sử SN
 - Tìm theo SN (không phân biệt hoa thường, bỏ khoảng trắng đầu/cuối); khi SN trùng giữa PN khác nhau phải phân biệt theo PN.
+- Trạng thái hiện tại: trong kho, đang giữ chỗ (GI Chờ duyệt) hoặc đã xuất (03 §5a).
 - Nguồn nhập: PR → PO → GRR → GR → SN; kèm kho, vị trí lịch sử, bảo hành nếu có.
-- Nguồn xuất: GIR → GI → HĐ (cả hai loại GIR đều gắn HĐ ở cấp chứng từ; dòng hàng bán thêm dòng HĐ).
+- Nguồn xuất: GIR → GI → HĐ (GIR gắn HĐ ở cấp chứng từ; dòng hàng bán thêm dòng HĐ).
 - Không còn mặc định 'PO yêu cầu xuất' ở hai loại GIR; PO nhập vẫn được truy xuất.
 - Chỉ hiển thị SN thuộc phạm vi kho được phép xem tồn kho.
 - MVP chỉ hiển thị lịch sử Inventory còn hiệu lực; lần nhập đã bị Thu hồi GR không xuất hiện ở lịch sử SN (lịch sử Duyệt/Thu hồi xem ở GR).
@@ -89,7 +98,12 @@ Hàng nhập từ PR của HĐ khách A thuộc trách nhiệm Sales phụ trác
 ## F. Giao diện chứng từ
 Mọi chứng từ dùng cùng cấu trúc tab: **Thông tin chung**, **Người phê duyệt**, **Hồ sơ đính kèm**, **Ghi chú**. GR có thêm tab **Chi tiết hàng nhập kho** (SN và thông tin nhập thực tế). MVP chỉ cần file đính kèm và ghi chú cơ bản.
 
-PR dùng thứ tự tab **Thông tin chung**, **Hồ sơ**, **Người phê duyệt**, **Ghi chú**, **Lịch sử** theo Common Document Page. PR mới chụp danh sách loại hồ sơ khi lưu lần đầu. Người có quyền quản lý chuẩn bị hồ sơ trong Create/Edit và lưu cùng PR, hoặc dùng **Lưu hồ sơ** trong View. Có bản giấy và file đính kèm độc lập. Người có quyền quản lý có thể nhập metadata chung của hồ sơ với cả hai giá trị của Có bản giấy. PR cũ giữ hồ sơ trống. Xem [DOSSIER-001 đến DOSSIER-009](03-BUSINESS-RULES.md#hồ-sơ-chứng-từ).
+PR, PO, ĐNNK và PNK (INV1) dùng thứ tự tab **Thông tin chung**, **Hồ sơ**, **Người phê duyệt**, **Ghi chú**, **Lịch sử** theo Common Document Page; PNK thêm **Chi tiết hàng nhập kho**. ĐNXK/PXK chuyển ở milestone xuất kho. PR mới chụp danh sách loại hồ sơ khi lưu lần đầu. Người có quyền quản lý chuẩn bị hồ sơ trong Create/Edit và lưu cùng PR, hoặc dùng **Lưu hồ sơ** trong View. Có bản giấy và file đính kèm độc lập. Người có quyền quản lý có thể nhập metadata chung của hồ sơ với cả hai giá trị của Có bản giấy. PR cũ giữ hồ sơ trống. Xem [DOSSIER-001 đến DOSSIER-009](03-BUSINESS-RULES.md#hồ-sơ-chứng-từ).
+
+## G. Truy vết luồng hàng hóa (INV1 BA-06)
+1. Gốc là dòng PR. Luồng: HĐ → dòng PR → dòng PO → dòng ĐNNK → dòng PNK → lô/SN → dòng ĐNXK → PXK; phân nhánh khi một dòng PR có nhiều PO hoặc nhiều đợt nhập/xuất (03 §5a TRACE-01…06).
+2. Mở từ dòng PR, dòng PO, PNK, lô tồn kho hoặc SN. Mỗi nút hiển thị mã, trạng thái, số lượng dự kiến/đang xử lý/thực tế, người tạo/xem xét/duyệt và thời điểm theo lịch sử thực tế; xem nhanh và mở chứng từ theo quyền; chứng từ không có quyền chỉ hiện mã + trạng thái (INV-Q07).
+3. INV3 làm phần nhập đến lô/SN; phần ĐNXK/PXK mở rộng ở milestone xuất kho.
 
 ## Quy ước thuật ngữ và tên bảng
 HĐ = Sales Contract (`sales_contracts`); PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purchase_orders`); GRR = Goods Receipt Request (`goods_receipt_requests`); GR = Goods Receipt (`goods_receipts`); GIR = Goods Issue Request (`goods_issue_requests`); GI = Goods Issue (`goods_issues`). Các bảng dòng dùng hậu tố `_lines`. Tham chiếu chi tiết xem `01-MVP-SCOPE.md`.

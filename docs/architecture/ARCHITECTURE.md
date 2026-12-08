@@ -84,17 +84,16 @@ Thứ tự khóa khi một thao tác cần nhiều điểm: dòng HĐ → dòng 
 
 ### 2.2 Procurement lấy tiến độ nhập từ Inbound — [ADR-0003](decisions/ADR-0003-procurement-inbound-progress.md)
 
-**Inbound gọi Procurement, không bao giờ ngược lại.** Dòng PO giữ các số lượng tổng hợp do Inbound cập nhật qua facade của Procurement, trong **cùng transaction** với thao tác GRR/GR:
+**Inbound gọi Procurement, không bao giờ ngược lại.** Cơ chế đã triển khai (INV1 chuẩn hóa theo code, thay bảng bộ đếm cam kết cũ — ADR-0019 §6):
 
-| Thời điểm (Inbound) | Gọi facade Procurement | Tác dụng |
+| Thời điểm (Inbound) | Cơ chế | Tác dụng |
 |---|---|---|
-| Gửi duyệt GRR | khóa dòng PO, kiểm tra và cộng lượng đã cam kết nhập | Kiểm soát Σ GRR Chờ duyệt + Đã duyệt ≤ PO Hoàn tất |
-| Từ chối / Thu hồi / Hủy GRR | trừ lượng đã cam kết | Giải phóng hạn mức |
-| Duyệt GR | cộng lượng thực nhập | Tình trạng nhập kho PO: Chưa nhập kho / Nhập kho một phần / Đã nhập kho |
-| Thu hồi GR Đã duyệt | trừ lượng thực nhập | Tiến độ nhập được tính lại |
-| Tạo / Hủy GRR | cập nhật số GRR chưa Hủy của PO | Điều kiện hủy PO Hoàn tất |
+| Tạo/Lưu/Gửi duyệt/Duyệt ĐNNK | Khóa `FOR UPDATE` dòng PO, tính `SUM` dòng ĐNNK chưa `CANCELED` | Σ ĐNNK chưa Hủy ≤ dòng PO; Nháp/Bị từ chối giữ số lượng (INV-Q12, 03 GRR-LIMIT-01). Code hiện tại chỉ tính Chờ duyệt + Đã duyệt + chính chứng từ: đổi ở INV2.6 |
+| Duyệt PNK | `ProcurementFacade.applyReceipt` cộng `purchase_order_lines.received_quantity` | Tình trạng nhập kho PO, tiến độ 03 §2c |
+| Thu hồi PNK Đã duyệt | Trừ `received_quantity` cùng transaction hoàn tác Inventory | Tiến độ tính lại |
+| Hủy PO Hoàn tất | Đọc ĐNNK chưa Hủy tham chiếu PO | Điều kiện hủy (đọc chéo có chủ đích, OPEN-QUESTIONS IM22) |
 
-Dòng PO vừa là nơi lưu tổng hợp vừa là dòng bị khóa để kiểm tra hạn mức. Tên cột cụ thể quyết định ở ERD. Phương án bị loại: `forwardRef` (vòng lặp), event bus (thừa), Procurement truy vấn bảng của Inbound (phá ranh giới).
+`received_quantity` là số tổng hợp duy nhất; "Đang giữ hạn mức" và "Còn được lập ĐNNK" tính khi đọc.
 
 ---
 
@@ -123,7 +122,7 @@ Nguyên tắc bắt buộc:
 ### 3.1 GR và Inventory (03 §2)
 - Dữ liệu chứng từ: `goods_receipt_request_lines` → `goods_receipt_lines` → `goods_receipt_details` (SN khai báo ở đây; không bao giờ bị xóa khi Thu hồi/Hủy).
 - **Duyệt GR:** khóa `inventories` liên quan → kiểm tra SN → tăng số dư, ghi `inventory_transactions`, tạo `inventory_serials` (unique PN + normalized SN) và `inventory_serial_transactions` → cập nhật lượng thực nhập trên dòng PO (ADR-0003).
-- **Gửi duyệt GR:** chặn SN trùng trong GR hoặc đã có trong `inventory_serials`; không kiểm tra GR Chờ duyệt khác.
+- **Xem xét PNK (INV1, 03 §2b):** lưu chi tiết + kiểm SN đủ, không trùng trong PNK, chưa có trong `inventory_serials` + chuyển Chờ duyệt trong một transaction; không kiểm PNK chưa duyệt khác. Gửi xem xét chỉ chặn SN đã khai báo bị trùng.
 - **Duyệt thất bại** (trùng SN do unique index): rollback toàn bộ transaction → GR giữ Chờ duyệt.
 - **Thu hồi GR Đã duyệt** (người tạo): khóa `inventories` + `inventory_serials` của GR → kiểm tra không SN nào còn được GI chưa Hủy tham chiếu, số dư không-SN đủ sau hoàn tác → xóa bản ghi Inventory hiện hành của lần duyệt đó, trừ số dư, giảm lượng thực nhập trên dòng PO → GR về Nháp. Không đạt một điểm → từ chối toàn bộ.
 - **Hủy GR:** chỉ Nháp/Bị từ chối; không tác động Inventory.
@@ -131,7 +130,7 @@ Nguyên tắc bắt buộc:
 - **Quan hệ SN (ADR-0004 §8):** `inventory_serials` và `goods_issue_serials` cùng tham chiếu `goods_receipt_details.id`. Khả dụng của SN luôn xác định qua `inventory_serials`; điều kiện Thu hồi GR kiểm tra `goods_issue_serials` của GI chưa Hủy.
 - Cơ chế SN duy nhất vĩnh viễn, chống ghi trùng, FK và truy vết: ADR-0004.
 
-Tồn theo HĐ nguồn/Sales phụ trách/GR: ADR-0013 (thiết kế lô chờ review). Ngoài MVP: duyệt điều phối nhiều cấp, tồn theo location (WMS). Location trên chi tiết GR chỉ là thông tin lịch sử.
+Tồn theo HĐ nguồn/Sales phụ trách/dòng PR/GR: ADR-0013 (đã triển khai). Tra cứu tồn, lô, giao dịch, SN và truy vết: 03 §5a, ADR-0019 §8. Ngoài MVP: duyệt điều phối nhiều cấp, tồn theo location (WMS). Location trên chi tiết GR chỉ là thông tin lịch sử.
 
 ---
 

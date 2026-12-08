@@ -6,6 +6,7 @@
 - **Thay thế:** [ADR-0014](ADR-0014-scoped-pr-read-for-responsible-sales.md) (đọc PR ngầm của Sales phụ trách)
 - **Sửa đổi:** [ADR-0015](ADR-0015-purchase-requisition-workflow.md), gồm pool Role + User và bỏ đọc PR ngầm theo quyền thao tác. Quy tắc workflow và Reassign giữ nguyên.
 - **Đặc tả:** [ORGANIZATION-AUTHORIZATION.md](../ORGANIZATION-AUTHORIZATION.md). Các mã BA-* ở §2 của đặc tả.
+- **Mở rộng bởi:** [ADR-0019](ADR-0019-inventory-inbound-common.md) (INV1): áp Common Authorization cho ĐNNK/PNK, nhóm ứng viên theo Chi nhánh (`branch_scoped`), chấm dứt ngoại lệ đọc kho của §7 với ĐNNK/PNK.
 
 ## Bối cảnh
 

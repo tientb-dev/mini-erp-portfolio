@@ -1,19 +1,19 @@
 # Mini ERP MVP — Phân quyền, duyệt và thông báo
-**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Quyền PO theo quyết định BA PO1–PO6. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
+**Trạng thái.** Toàn bộ OA3 đã được BA nghiệm thu. OA3.5 Final Closure áp dụng Clean Reset. Quyền PO theo quyết định BA PO1–PO6. **INV1 (BA-01, BA-02, BA-08):** ĐNNK/PNK dùng Common Authorization và nhóm ứng viên theo Chi nhánh ([§Quyền ĐNNK và PNK](#quyền-đnnk-và-pnk), [ADR-0019](architecture/decisions/ADR-0019-inventory-inbound-common.md)); người lập không cần được phân công.
 
 ## 1. Nguyên tắc
 > Hợp đồng bán (HĐ) và PR dùng Common Authorization Standard và ma trận grant OA3 §7.1. [ADR-0018](architecture/decisions/ADR-0018-organization-authorization.md) · [Đặc tả](architecture/ORGANIZATION-AUTHORIZATION.md)
 
 - Ưu tiên workflow thông suốt; không phân quyền chi nhánh/phòng ban phức tạp.
-- **User → Role → Permission** kết hợp danh sách kho được phép (`user_warehouses`). Không có role khác nhau theo từng kho.
+- **User → Role → Permission** + Data Scope (ADR-0018). `user_warehouses` là scope `WAREHOUSE` cấu hình được và giới hạn xem tồn kho; ĐNXK/PXK còn giới hạn theo kho cho đến milestone xuất kho. Không có role khác nhau theo từng kho.
 - **Một cấp phê duyệt** là mặc định. **Ngoại lệ:** PR có bước phê duyệt và tiếp nhận (ADR-0015). GIR `AVAILABLE_STOCK` có hai bước duyệt tuần tự (người phụ trách nguồn hàng → Quản lý kho). PR dùng phân công theo luồng Sales/PM và theo vòng.
 - Người tạo không được tự duyệt.
-- Quyền duyệt theo loại chứng từ (permission); chứng từ kho còn giới hạn theo `user_warehouses`.
+- Quyền duyệt theo loại chứng từ (permission) + scope + phân công + nhóm ứng viên. ĐNNK/PNK không còn giới hạn cứng theo `user_warehouses`; ĐNXK/PXK giữ giới hạn kho đến milestone xuất kho.
 - Người duyệt được phê duyệt/từ chối, không được sửa dữ liệu chứng từ.
 - Người tạo quản lý chứng từ của mình (tạo, sửa Nháp/Bị từ chối, Gửi duyệt, Thu hồi, Hủy khi đủ điều kiện).
-- Ngoại lệ: người được cấp quyền **khai báo chi tiết GR** tại kho có thể sửa chi tiết GR Nháp/Bị từ chối dù không phải người tạo; chỉ người tạo Gửi duyệt/Thu hồi/Hủy.
-- Thu hồi GR Đã duyệt và Hủy GR do người tạo thực hiện, trong phạm vi kho, khi thỏa điều kiện 03 §2.1–2.2; người duyệt trước đó nhận thông báo kèm lý do (mục 5); không có người nhận thông báo bổ sung.
-- HĐ/PR cần VIEW và ít nhất một scope khớp trong chính permission VIEW. Quyền xem chứng từ kho tiếp tục theo quy tắc kho hiện hành.
+- Ngoại lệ PNK (INV-Q03): nhân viên kho có `GR.DECLARE_DETAILS` sửa chi tiết hàng nhập ở Nháp/Bị từ chối; người được giao xem xét bổ sung chi tiết ở Chờ xem xét (03 GR-DET-01/02). Chỉ người tạo Gửi/Thu hồi/Hủy.
+- Thu hồi GR Đã duyệt và Hủy GR do người tạo thực hiện khi thỏa quyền, scope và điều kiện 03 §2.1–2.2; người duyệt trước đó nhận thông báo kèm lý do (mục 6).
+- HĐ, PR, PO, ĐNNK, PNK cần VIEW và ít nhất một scope khớp trong chính permission VIEW. ĐNXK/PXK tiếp tục theo quy tắc kho hiện hành đến milestone xuất kho.
 - Quyền xem tồn kho theo kho trong `user_warehouses`. Người xử lý GI không có quyền xem tồn đầy đủ vẫn có thể thấy số khả dụng và SN đủ điều kiện phục vụ phiếu.
 - HĐ/PR kiểm riêng quyền đọc, permission và scope thao tác, cùng điều kiện nghiệp vụ. ADMIN dùng grant canonical và đi qua các kiểm tra nghiệp vụ. Cây tổ chức và lịch sử phân công không cấp permission.
 
@@ -22,7 +22,9 @@
 |---|---|
 | Sales | Tạo, sửa, chốt (`ACTIVE`), hủy HĐ theo `SALES_CONTRACT.CREATE` và scope. Chỉ định/đổi **Sales phụ trách HĐ** khi HĐ `DRAFT`, khóa từ `ACTIVE` (CT17). Người được chỉ định phải đang hoạt động và có `SALES_CONTRACT.CREATE`. Xem HĐ theo VIEW và scope hiệu lực. Ma trận khởi tạo cấp `PR.VIEW` với CREATOR, RESPONSIBLE, ASSIGNED. Xác nhận/từ chối Product được phép giao theo quy tắc dòng HĐ. |
 | PM | Được chỉ định PM phụ trách HĐ khi thuộc nhóm `SC_RESPONSIBLE_PM`; người có `SALES_CONTRACT.ASSIGN_PM` chọn PM ngay trên form Create/Edit HĐ nháp (OA6.5a P4), API lưu HĐ không cho đổi PM khi thiếu quyền này. Tạo GIR từ dòng PR (Product kế thừa từ PR). Quyền đề xuất/xác nhận mã giao (`SALES_CONTRACT.PROPOSE_PRODUCT`/`CONFIRM_PRODUCT`) đã gỡ tại OA6.3a |
-| Quản lý kho | Phụ trách GI; duyệt GIR (một cấp); "Xác nhận hoàn thành xuất" GIR |
+| Thủ kho (`WAREHOUSE_MANAGER`) | Phụ trách GI; duyệt GIR (một cấp); "Xác nhận hoàn thành xuất" GIR. Duyệt ĐNNK và xem xét PNK khi là ứng viên `GRR_APPROVE`/`GR_REVIEW` tại Chi nhánh |
+| Nhân viên kho (`WAREHOUSE_STAFF`) | Lập PNK, khai báo chi tiết hàng nhập (`GR.DECLARE_DETAILS`) |
+| Kế toán trưởng (`CHIEF_ACCOUNTANT`), COO (`COO`) | Duyệt cuối PNK khi là ứng viên `GR_APPROVE` tại Chi nhánh (ví dụ: HCM cấu hình Kế toán trưởng, HN/ĐN cấu hình COO — là cấu hình, không hardcode) |
 Phân công duyệt các loại chứng từ khác giữ nguyên theo tài liệu này. GIR chỉ lập theo PR nguồn (A/C), một cấp duyệt; quyền tạo/sửa/duyệt PR, GIR và phạm vi kho áp dụng như nhau cho hàng bán và vật tư. **OA6.3b:** luồng `AVAILABLE_STOCK`, bước Sales nguồn và quyền `GIR.SALES_CONFIRM` đã gỡ.
 
 ### Scope HĐ và PR
@@ -51,7 +53,52 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 - `PO.CREATE` mở toàn bộ nhu cầu mua đủ điều kiện, độc lập Data Scope PR. Quyền xem PO hoặc nhu cầu mua không cấp quyền đọc PR/HĐ nguồn. Liên kết PR chỉ trả khi đọc được PR. Danh sách nhu cầu không trả HĐ/khách hàng.
 - Ứng viên duyệt thuộc nhóm `PO_APPROVE`, có tài khoản và nhân sự hoạt động, đủ quyền và scope và khác người tạo. Chỉ người tạo được xác nhận. Không có `PO.CONFIRM` hoặc cơ chế xác nhận thay.
 - Quyền đọc PO ngoài scope trả 404; thiếu VIEW hoặc đọc được nhưng thiếu quyền thao tác trả 403. Truy cập hồ sơ và tải file kiểm tra quyền đọc của PO sở hữu.
-- ĐNNK lấy nguồn PO `DONE` theo quyền hiện hành. Cấu hình `PO.VIEW` ALL cho role nghiệp vụ được giao lập ĐNNK. Không có `PO.VIEW_ALL`, không tự cấp VIEW từ `GRR.CREATE`. Phân công lập ĐNNK thuộc giai đoạn nhập kho.
+- ĐNNK lấy nguồn PO `DONE` theo `PO.VIEW` + scope khớp PO, ở picker, API dòng PO khả dụng và khi lưu nguồn (03 GRR-AUTH-01). Không có `PO.VIEW_ALL`, không tự cấp VIEW từ `GRR.CREATE`. Không có phân công lập ĐNNK (BA-01).
+
+### Quyền ĐNNK và PNK
+
+**INV1 BA-01, BA-02.** Common Authorization áp dụng như PO. Ký hiệu scope: A = ALL, C = CREATOR, G = ASSIGNED, W = WAREHOUSE (kho của chứng từ thuộc `user_warehouses` của người dùng; chỉ là một loại scope cấu hình được, không phải giới hạn cứng). Scope hỗ trợ đã chốt (INV-Q06): ALL, CREATOR, ASSIGNED, WAREHOUSE. Chưa có ORG_UNIT, ORG_UNIT_TREE hay BRANCH scope cho ĐNNK/PNK. ASSIGNED kế thừa định nghĩa PO4 Refinement (người được giao bước hiện tại + người đã thực sự xử lý ở bất kỳ vòng nào).
+
+| Permission | Scope hỗ trợ | Thao tác |
+|---|---|---|
+| `GRR.VIEW` | A, C, G, W | Danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử ĐNNK |
+| `GRR.CREATE` | A, C | Tạo ĐNNK từ PO đọc được; sửa/gửi/thu hồi/hủy ĐNNK của mình theo trạng thái |
+| `GRR.APPROVE` | A, G | Duyệt/Từ chối khi là người được giao hiện tại |
+| `GRR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ; người tạo có `GRR.CREATE` đúng scope cũng được chuyển giao |
+| `GRR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ trong phạm vi đọc ĐNNK, mọi trạng thái trừ Đã hủy |
+| `GRR.CONFIGURE` | Admin-only | Cấu hình nhóm `GRR_APPROVE` theo Chi nhánh |
+| `GR.VIEW` | A, C, G, W | Như `GRR.VIEW` cho PNK, gồm chi tiết hàng nhập |
+| `GR.CREATE` | A, C | Tạo PNK từ ĐNNK đọc được; khai báo chi tiết ở Nháp/Bị từ chối; gửi/thu hồi/hủy PNK của mình |
+| `GR.DECLARE_DETAILS` | Không scope; kết hợp `GR.VIEW` + scope và kho trong `user_warehouses` | Sửa chi tiết hàng nhập PNK Nháp/Bị từ chối của người khác (03 GR-DET-01) |
+| `GR.REVIEW` | A, G | Bổ sung chi tiết và Xem xét/Từ chối khi là người được giao xem xét hiện tại |
+| `GR.APPROVE` | A, G | Duyệt cuối/Từ chối khi là người được giao duyệt hiện tại |
+| `GR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ |
+| `GR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ PNK |
+| `GR.CONFIGURE` | Admin-only | Cấu hình nhóm `GR_REVIEW`, `GR_APPROVE` theo Chi nhánh |
+| `BRANCH.VIEW`, `BRANCH.CREATE`, `BRANCH.UPDATE` | – | Danh mục Chi nhánh theo Common Master Data |
+
+**Bộ quyền mặc định (INV-Q05, INV-Q06).** Chỉ mô tả quyền nghiệp vụ nhập kho; seed bổ sung VIEW, `*.DOSSIER_MANAGE` (DOSSIER-PERM-001) và quyền phụ thuộc cần để thao tác (ví dụ `PO.VIEW` CREATOR của Mua hàng để chọn PO nguồn, `GRR.VIEW` để Nhân viên kho chọn ĐNNK nguồn, `INVENTORY.VIEW`, `PRODUCT.VIEW`). Identifier role theo convention UPPER_SNAKE hiện có.
+
+| Role | `GRR.CREATE` | `GR.CREATE` | `GR.DECLARE_DETAILS` | `GRR.APPROVE` | `GR.REVIEW` | `GR.APPROVE` | `GRR.VIEW` | `GR.VIEW` |
+|---|---|---|---|---|---|---|---|---|
+| Mua hàng `PURCHASING` | C | C | – | – | – | – | C | C |
+| Nhân viên kho `WAREHOUSE_STAFF` (mới) | – | C | ✓ | – | – | – | W | W |
+| Thủ kho `WAREHOUSE_MANAGER` | – | – | – | G | G | – | W + G | W + G |
+| Kế toán trưởng `CHIEF_ACCOUNTANT` (mới) | – | – | – | – | – | G | – | G |
+| COO `COO` (mới) | – | – | – | – | – | G | – | G |
+| ADMIN | A | A | ✓ | A | A | A | A | A |
+
+- *Superseded:* WAREHOUSE_MANAGER giữ cả `GRR.CREATE`, `GR.CREATE`, `GR.DECLARE_DETAILS`, `GR.APPROVE` (seed baseline) bị thay bằng bảng trên ở INV2.5.
+- Admin cấp/thu hồi bất kỳ quyền nào cho role tùy chỉnh không cần sửa code; API/UI không kiểm tên role.
+- Nhân viên kho chọn ĐNNK nguồn theo `GRR.VIEW` W; Kế toán trưởng/COO chỉ đọc PNK được giao (không cần đọc ĐNNK nguồn để duyệt; nguồn hiển thị như tham chiếu mã theo TRACE-04).
+- Người lập không bắt buộc thuộc kho/Chi nhánh và không cần được phân công. Tạo cần CREATE + scope và quyền đọc chứng từ nguồn (`PO.VIEW` cho ĐNNK, `GRR.VIEW` cho PNK). Nguồn không đọc được trả 404; đọc được nhưng thiếu quyền thao tác trả 403.
+- Đọc không ngầm qua người tạo hay người được giao (BA-AUTH-03); ngoại lệ đọc kho tạm thời của ADR-0018 §7 chấm dứt với ĐNNK/PNK.
+- **Ứng viên trên chứng từ:** thành viên nhóm tại Chi nhánh của kho (trực tiếp hoặc qua Role Active), tài khoản và nhân sự Active, có process permission + scope khớp chứng từ (đánh giá trên trạng thái dự kiến), có VIEW + scope khớp chứng từ, khác người tạo. Cấu hình ứng viên không cấp permission. Không có ứng viên hợp lệ → không Gửi; không fallback toàn cục.
+- Đổi cấu hình ứng viên không đổi phân công đã lưu. Thao tác xử lý kiểm eligibility live; mất eligibility xử lý qua Thu hồi/Chuyển giao (như PR/PO).
+- Danh sách "Chờ tôi xử lý" theo phân công hiện tại của bước (duyệt ĐNNK; xem xét hoặc duyệt PNK).
+- Là ứng viên không tự cấp permission; Chi nhánh không cấp quyền xem chứng từ.
+- **Kiểm soát lộ dữ liệu khi truy vết (TRACE-04, INV-Q07):** mỗi nút do module sở hữu kiểm quyền đọc. Nút không đọc được chỉ trả mã + trạng thái; không ID điều hướng, số lượng, người xử lý, SN, hồ sơ, ghi chú.
+- Public Demo: các permission mới theo role demo. Tải hồ sơ lên khi đủ `*.DOSSIER_MANAGE` là **hành vi được chấp nhận** (INV-Q09), trong giới hạn bảo vệ hiện có.
 
 ## 3. Người duyệt mặc định
 
@@ -77,14 +124,15 @@ Danh mục hãng, mã tạm, tiền tệ và thuế dùng `PRODUCT.VIEW` để �
 - Dòng PO luôn hiện mã PR nguồn làm tham chiếu; liên kết mở PR chỉ có khi người xem đọc được PR (PROD UAT R02).
 
 ## 5. SN và GR
-- Người khai báo kho xem chi tiết GR trong kho ở mọi trạng thái, chỉ chỉnh chi tiết Nháp/Bị từ chối.
-- SN lịch sử chỉ tìm thấy khi SN thuộc phạm vi kho được cấp quyền xem tồn; không tiết lộ sự tồn tại của SN ngoài quyền.
+- Xem chi tiết PNK theo `GR.VIEW` + scope (§Quyền ĐNNK và PNK). Sửa chi tiết: người lập ở Nháp/Bị từ chối; người được giao xem xét ở Chờ xem xét; khóa từ Chờ duyệt (03 §2b).
+- Tồn kho, lô, lịch sử giao dịch và SN (03 §5a) đọc theo `INVENTORY.VIEW` + kho trong `user_warehouses`. SN chỉ tìm thấy khi thuộc kho được xem; không tiết lộ sự tồn tại của SN ngoài quyền. Không thêm `SN_HISTORY.VIEW` (INV-Q11); nếu khi triển khai thấy cơ chế này không đủ, báo BA trước khi mở rộng model.
 - Lịch sử có thể cho xem chuỗi tham chiếu chứng từ, nhưng mở toàn bộ chứng từ cần quyền tương ứng.
 - Ghi nhận người chỉnh sửa cuối và thời điểm trên chi tiết GR; không yêu cầu audit diff từng ô.
 
 ## 6. Thông báo trong ứng dụng
-- Gửi duyệt → người được giao duyệt của bước hiện tại (GIR: một người duyệt có `GIR.APPROVE` trong kho, OA6.3b).
-- Duyệt/Từ chối → người tạo (GIR: PM tạo GIR).
+- Gửi duyệt → người được giao duyệt của bước hiện tại (GIR: một người duyệt có `GIR.APPROVE` trong kho, OA6.3b). PNK: Gửi → người xem xét; Xem xét thành công → người duyệt cuối.
+- Duyệt/Từ chối → người tạo (GIR: PM tạo GIR). PNK: Từ chối ở bước xem xét hoặc duyệt → người tạo.
+- ĐNNK/PNK kế thừa quy tắc thông báo Common của PO cho Thu hồi khi đang chờ và Chuyển giao.
 - Thu hồi khi Chờ duyệt → không gửi thông báo mới, ngoại trừ PR. Thu hồi PR đóng task và thông báo người được phân công ở bước đang chờ (ADR-0015).
 - Phân công lại PR đóng task cũ, gửi sự kiện chuyển giao cho người cũ và giao task cho người mới. Quyền xem/ghi chú của người cũ được đánh giá theo phạm vi đọc hiện hành.
 - Thu hồi/Hủy chứng từ Đã duyệt → thông báo người duyệt trước đó kèm lý do.
@@ -101,3 +149,4 @@ PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purch
 - `DOSSIER_CONFIG.MANAGE` đọc và cập nhật cấu hình, kèm quyền đọc danh sách loại hồ sơ trong picker cấu hình.
 - `PR.DOSSIER_MANAGE` cho phép cập nhật Có bản giấy và metadata chung của hồ sơ, tải tạm, thay thế, gỡ liên kết và lưu hồ sơ trong phạm vi đọc của PR. Procurement kiểm tra lại quyền, phạm vi và trạng thái khác Đã hủy ở lần lưu. Quyền này độc lập với `PR.CREATE`. Tạo PR có upload tạm cần cả hai quyền. Người có quyền đọc PR xem hồ sơ và tải file đã lưu trong cùng phạm vi, kể cả khi PR đã hủy. File tạm chỉ truy cập được từ ngữ cảnh chỉnh sửa của người tải lên.
 - Migration và seed cấp bốn quyền trên cho Admin theo convention của hệ thống.
+- **DOSSIER-PERM-001 (INV1 BA-08).** Role mặc định có quyền CREATE của một loại chứng từ thì mặc định có `<loại>.DOSSIER_MANAGE` với scope CREATOR: SALES và PM với `PR.DOSSIER_MANAGE`, PURCHASING với `PO.DOSSIER_MANAGE`, role mặc định có `GRR.CREATE`/`GR.CREATE` với `GRR.DOSSIER_MANAGE`/`GR.DOSSIER_MANAGE`. CREATE và DOSSIER_MANAGE vẫn là hai permission độc lập; không tự cấp tại runtime; Admin tùy chỉnh được; không tự cấp cho role tùy chỉnh. Seed mới có bộ mặc định. Migration hệ thống hiện hữu (INV-Q09) chỉ **thêm** grant còn thiếu cho role mặc định đang có CREATE tương ứng, không ghi đè/thu hồi grant nào. BA chấp nhận migration có thể cấp lại grant Admin từng chủ động thu hồi (hệ thống không lưu nguồn gốc grant); không xây cơ chế provenance. Kế hoạch: [INV1 §9](runbooks/inv1-inventory-specification.md#9-migration-và-compatibility-plan).

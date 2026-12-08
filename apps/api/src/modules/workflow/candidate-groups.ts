@@ -69,7 +69,7 @@ const configurePermissions = [...new Set(Object.values(CANDIDATE_GROUPS).map(gro
 const target = 'WORKFLOW_CANDIDATE_GROUP';
 
 @Injectable()
-class CandidateGroupsService {
+export class CandidateGroupsService {
   constructor(private readonly ds: DataSource) {}
 
   list(actor: Actor) {

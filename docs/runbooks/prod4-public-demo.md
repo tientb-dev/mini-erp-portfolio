@@ -28,27 +28,63 @@ username/password giữ nguyên. Tính năng dùng PROD hiện tại, dữ liệ
 
 Bộ đếm rate limit và phần giữ chỗ upload đồng thời nằm trong bộ nhớ của một API instance (như rate limit đăng nhập hiện có), reset khi restart.
 
-## 2. Tạo tài khoản demo (Admin, trên giao diện)
+## 2. Tạo tài khoản demo (script PROD4.1)
 
-Vai trò demo mẫu (dùng vai trò nghiệp vụ có sẵn; Giám đốc là vai trò mới Admin tạo):
+| Mã NV | Username | Vai trò (role code) | Nhóm ứng viên | Việc trong luồng HĐ → PR → PO |
+|---|---|---|---|---|
+| DEMO001 | `demo.sales` | `SALES` | `SC_RESPONSIBLE_SALES` | Lập HĐ bán (kèm file hợp đồng), chốt HĐ, tạo và gửi duyệt PR |
+| DEMO002 | `demo.sales-head` | `SALES_HEAD` | `PR_APPROVE_SALES` | Duyệt PR do Sales gửi |
+| DEMO003 | `demo.pm` | `PM` | `SC_RESPONSIBLE_PM` | Theo dõi HĐ được phân công làm PM, lập PR cho dự án |
+| DEMO004 | `demo.pm-head` | `PM_HEAD` | `PR_APPROVE_PM` | Duyệt PR do PM gửi |
+| DEMO005 | `demo.purchaser` | `PURCHASING` | `PR_RECEIVE` | Tiếp nhận PR đã duyệt, lập PO, gửi duyệt, xác nhận đặt hàng |
+| DEMO006 | `demo.director` | `DIRECTOR` | `PO_APPROVE` | Duyệt PO |
 
-| Username | Vai trò (role) | Việc trong luồng HĐ → PR → PO |
-|---|---|---|
-| `demo.sales` | Sales | Lập HĐ bán (kèm file hợp đồng), chốt HĐ, tạo và gửi duyệt PR |
-| `demo.sales-head` | Trưởng bộ phận Sales | Duyệt PR do Sales gửi (nhóm `PR_APPROVE_SALES`) |
-| `demo.pm` | PM | Theo dõi HĐ được phân công làm PM, lập PR cho dự án |
-| `demo.pm-head` | Trưởng bộ phận PM | Duyệt PR do PM gửi (nhóm `PR_APPROVE_PM`) |
-| `demo.purchaser` | Mua hàng | Tiếp nhận PR đã duyệt (nhóm `PR_RECEIVE`), lập PO, gửi duyệt, xác nhận đặt hàng |
-| `demo.director` | Giám đốc | Duyệt PO (nhóm `PO_APPROVE`) |
+Script `dist/database/provision-demo.js` (có trong API image từ release PROD4.1) tạo các tài khoản trên bằng chính
+service Quản trị người dùng (`UserAdminService.create`, audit `EMPLOYEE_CREATED`/`ACCOUNT_CREATED` ghi tên người chạy)
+và service Nhóm ứng viên workflow. Toàn bộ chạy trong **một transaction**: lỗi ở bất kỳ bước nào → không ghi gì.
 
-1. Vai trò **Giám đốc** (Quản trị → Vai trò → Thêm): `PRODUCT.VIEW`, `WAREHOUSE.VIEW`, `INVENTORY.VIEW`,
-   `SALES_CONTRACT.VIEW` (ALL), `PR.VIEW` (ALL), `PO.VIEW` (ALL), `PO.APPROVE` (ASSIGNED). Không thêm quyền ở mục 1.
-2. Quản trị → Người dùng → Thêm người dùng cho từng dòng bảng trên, gán **một** vai trò, đơn vị như người dùng thật.
-3. Mật khẩu ban đầu: chuỗi ngẫu nhiên dài (`openssl rand -hex 24`), không lưu, không chia sẻ. Tài khoản mới phải đổi
-   mật khẩu lần đầu: đăng nhập một lần bằng mật khẩu đó, đổi sang một chuỗi ngẫu nhiên khác, rồi bỏ đi. Tài khoản còn
-   `must_change_password` không vào được qua demo.
-4. Quản trị → Nhóm ứng viên workflow: thêm tài khoản demo vào nhóm ghi trong bảng; thêm `demo.sales`/`demo.pm` vào
-   `SC_RESPONSIBLE_SALES`/`SC_RESPONSIBLE_PM` để chọn được làm người phụ trách HĐ.
+- Mật khẩu: ngẫu nhiên 256 bit, hash bằng cơ chế hiện có, **không in ra, không lưu**; tài khoản demo chỉ vào qua Public Demo.
+  `must_change_password = false` (không ai giữ mật khẩu để đổi lần đầu).
+- Tài khoản đã có (username **và** mã NV cùng một người) → giữ nguyên (không reset mật khẩu, không sửa); chỉ kiểm tra
+  còn hoạt động, đúng vai trò, đủ điều kiện Public Demo, và bổ sung vào nhóm ứng viên nếu chưa đủ điều kiện.
+- Username hoặc mã NV thuộc người khác / chỉ khớp một bên → dừng (`Conflict for …`).
+- Vai trò thiếu, không hoạt động hoặc có quyền quản trị (cùng quy tắc `isDemoDeniedPermission`) → dừng. Script không
+  sửa vai trò. Sau khi tạo, kiểm tra từng tài khoản bằng đúng `demoAllowed` của Public Demo và `loadCandidateAccess` của nhóm.
+- Không bật `PUBLIC_DEMO_ENABLED`; chỉ in giá trị `PUBLIC_DEMO_ACCOUNTS` để dùng ở mục 3.
+
+**Điều kiện trước:** vai trò **Giám đốc** đã có (Quản trị → Vai trò → Thêm, code `DIRECTOR`): `PRODUCT.VIEW`,
+`WAREHOUSE.VIEW`, `INVENTORY.VIEW`, `SALES_CONTRACT.VIEW` (ALL), `PR.VIEW` (ALL), `PO.VIEW` (ALL), `PO.APPROVE` (ASSIGNED).
+Đơn vị và chức danh cần dùng đã có (Quản trị → Tổ chức).
+
+**Cấu hình tổ chức** (bắt buộc, theo code; script không tự đoán). Tạo trên server `deploy/demo-accounts.json`
+(không chứa bí mật). `actor`: username admin còn hoạt động có `USER.MANAGE` và quyền cấu hình nhóm (`*.CONFIGURE`).
+Thứ tự khóa = thứ tự tạo: đặt người quản lý (`manager`, tùy chọn) **trước** người được quản lý.
+
+```json
+{
+  "actor": "<admin username>",
+  "organization": {
+    "demo.director":   { "orgUnit": "<mã đơn vị>", "jobTitle": "<mã chức danh>" },
+    "demo.sales-head": { "orgUnit": "<…>", "jobTitle": "<…>" },
+    "demo.pm-head":    { "orgUnit": "<…>", "jobTitle": "<…>" },
+    "demo.sales":      { "orgUnit": "<…>", "jobTitle": "<…>", "manager": "demo.sales-head" },
+    "demo.pm":         { "orgUnit": "<…>", "jobTitle": "<…>", "manager": "demo.pm-head" },
+    "demo.purchaser":  { "orgUnit": "<…>", "jobTitle": "<…>" }
+  }
+}
+```
+
+**Chạy** (thư mục `deploy/`, alias `erp` của PROD2; config đọc từ stdin, không cần mount):
+
+```sh
+# 1. Dry-run: chạy mọi kiểm tra và bước ghi rồi rollback. Kết quả mong đợi: các dòng CREATED/GROUP và "DRY RUN: …".
+erp run --rm --no-deps -T api node dist/database/provision-demo.js < demo-accounts.json
+# 2. Apply (sau khi dry-run sạch). Chạy lại bất cứ lúc nào: tài khoản có sẵn báo "EXISTS … (unchanged)".
+erp run --rm --no-deps -T api node dist/database/provision-demo.js --apply < demo-accounts.json
+```
+
+Lỗi in `FAILED (nothing written): <lý do>` và exit 1. Dòng cuối in `PUBLIC_DEMO_ACCOUNTS='…'` cho mục 3 (chỉ dùng sau
+khi BA nghiệm thu). Dry-run không ghi dữ liệu nhưng có thể làm tăng sequence id (bình thường với PostgreSQL).
 
 Người xem đi trọn luồng: Sales lập và chốt HĐ, tạo PR, gửi duyệt → đăng xuất, chọn Trưởng bộ phận Sales, duyệt → Mua hàng
 tiếp nhận PR, lập PO, gửi Giám đốc → Giám đốc duyệt → Mua hàng xác nhận đặt hàng (PO Hoàn tất). Đã kiểm chứng trên Test

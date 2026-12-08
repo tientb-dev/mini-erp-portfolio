@@ -598,7 +598,7 @@ describe('User management OA2.3b: memberships, roles, warehouses, atomic save (P
     });
 
     it('F04: no new grant on an inactive warehouse; kept grants stay and can be removed', async () => {
-      const [{ id: w }] = await ds.query(`INSERT INTO warehouses (code, name) VALUES ('W23B', 'Closure warehouse') RETURNING id`);
+      const [{ id: w }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'W23B', 'Closure warehouse', id FROM branches WHERE code = 'HCM' RETURNING id`);
       const e = await employee({ warehouseIds: [w] }, true);
       await ds.query('UPDATE warehouses SET is_active = false WHERE id = $1', [w]);
       await done(save(admin, e.id, { profile: { fullName: 'Kept warehouse' }, warehouseIds: [w] }));

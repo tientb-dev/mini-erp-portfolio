@@ -74,7 +74,9 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false, pr
       groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name)]);
     if (!production) {
       await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
-      await m.query(`INSERT INTO warehouses (code, name) VALUES ('HCM', 'Kho HCM') ON CONFLICT (code) DO NOTHING`);
+      await m.query(`INSERT INTO branches (code, name) VALUES ('HCM', 'Chi nhánh HCM') ON CONFLICT DO NOTHING`);
+      await m.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HCM', 'Kho HCM', id FROM branches WHERE lower(code) = 'hcm'
+        ON CONFLICT (code) DO NOTHING`);
     }
     await upsertUser(m, process.env.SEED_ADMIN_EMPLOYEE_CODE || 'ADMIN', env('SEED_ADMIN_USERNAME'), env('SEED_ADMIN_PASSWORD'), 'Administrator');
     for (const [code, role] of Object.entries(ROLES)) {

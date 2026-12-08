@@ -80,7 +80,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     pm = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     sales = await login(app, process.env.SEED_APPROVER_USERNAME!, process.env.SEED_APPROVER_PASSWORD!);
     [{ id: hcm }] = await ds.query(`SELECT id FROM warehouses WHERE code = 'HCM'`);
-    [{ id: kth }] = await ds.query(`INSERT INTO warehouses (code, name) VALUES ('KTH', 'Kho hàng thừa') RETURNING id`);
+    [{ id: kth }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'KTH', 'Kho hàng thừa', id FROM branches WHERE code = 'HCM' RETURNING id`);
     [{ id: managerId }] = await ds.query(`INSERT INTO users (employee_code, username, password_hash, full_name) VALUES ('manager', 'manager', $1, 'Quản lý KTH') RETURNING id`, [await hashPassword('pw-manager')]);
     await ds.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'ADMIN'`, [managerId]);
     await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT u.id, $1 FROM users u WHERE u.username IN ($2, $3, 'manager')`, [
@@ -503,7 +503,7 @@ describe('Outbound: GIR → GI (integration)', () => {
 
   /** A warehouse of its own so lot order is fully controlled by the test. */
   async function isolatedWarehouse(code: string) {
-    const [{ id }] = await ds.query(`INSERT INTO warehouses (code, name) VALUES ($1, $1) RETURNING id`, [code]);
+    const [{ id }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT $1, $1, id FROM branches WHERE code = 'HCM' RETURNING id`, [code]);
     await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT u.id, $1 FROM users u WHERE u.username IN ($2, $3)`, [
       id, process.env.SEED_ADMIN_USERNAME, process.env.SEED_APPROVER_USERNAME,
     ]);

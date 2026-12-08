@@ -22,6 +22,7 @@ Mã chính, Mã tạm, Hãng, Đơn vị tính, Chi nhánh, Kho, Khách hàng, N
 **Vòng đời Chi nhánh và kho (BRANCH-002, INV-Q02 đã chốt).**
 - Chặn ngừng hoạt động Chi nhánh khi còn kho Active thuộc Chi nhánh đó.
 - Đổi Chi nhánh của kho chỉ được khi kho **chưa từng** được dùng trên bất kỳ chứng từ nào (ĐNNK, PNK, ĐNXK, PXK), kể cả chứng từ Nháp, đã kết thúc hoặc Đã hủy. Từ lần dùng đầu tiên, Chi nhánh của kho bị khóa vĩnh viễn.
+- Kho chưa có Chi nhánh (giai đoạn M2a → M2d, BA R01) không được dùng cho quy trình nhập kho mới (`WAREHOUSE_BRANCH_REQUIRED`). Gán Chi nhánh **lần đầu** cho kho chưa có Chi nhánh được phép kể cả khi kho đã dùng; từ đó áp khóa ở trên.
 - Không xóa Chi nhánh đang được tham chiếu; Chi nhánh Inactive không dùng cho cấu hình/nghiệp vụ mới; dữ liệu và lịch sử giữ nguyên.
 - Backend bắt buộc kiểm các ràng buộc trên dưới khóa hàng phù hợp; UI hiển thị trường Chi nhánh bị khóa kèm lý do.
 - Chi nhánh của chứng từ nhập kho luôn suy ra từ kho; người dùng không chọn Chi nhánh độc lập trên chứng từ.

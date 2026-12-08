@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LinearProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { api, ApiError } from '../../services/api-client';
 import { DetailPageLayout, FormDialog, PageBreadcrumbs } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
@@ -12,16 +12,19 @@ import { trimDecimal } from '../../shared/utils/format';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { StatusChip } from '../../shared/components/StatusChip';
-import { Catalog, displayDecimal, Entry, entryCode, FieldKey, label, statusLabel } from './catalogs';
+import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
+import { ActivityHistoryTable, type ActivityEntry } from '../../shared/components/ActivityHistoryTable';
+import { ErrorAlert } from '../../shared/components/ErrorAlert';
+import { branchLabel, Catalog, displayDecimal, Entry, entryCode, FieldKey, label, statusLabel } from './catalogs';
 
 type Options = { data?: Entry[]; error: Error | null };
 const booleans = new Set<FieldKey>(['isSerialTracked']);
-const integers = new Set<FieldKey>(['brandId', 'unitOfMeasureId', 'decimalPlaces']);
+const integers = new Set<FieldKey>(['brandId', 'unitOfMeasureId', 'branchId', 'decimalPlaces']);
 const defaults: Partial<Record<FieldKey, string>> = { isSerialTracked: 'true', decimalPlaces: '0', rate: '0' };
 
-export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, close, report, showingResult, permissions, brands, uoms }: {
+export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, close, report, showingResult, permissions, brands, uoms, branches }: {
   catalog: Catalog; entry?: Entry; copySource?: Entry; initiallyEditing?: boolean; close: (result?: ActionResult) => void;
-  report: (result: ActionResult) => void; showingResult: boolean; permissions: string[]; brands: Options; uoms: Options;
+  report: (result: ActionResult) => void; showingResult: boolean; permissions: string[]; brands: Options; uoms: Options; branches: Options;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -52,6 +55,7 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const inlineField = (error: unknown) => error instanceof ApiError
     ? (({ INVALID_EXCHANGE_RATE: 'exchangeRate', INVALID_TAX_RATE: 'rate', PRODUCT_UOM_LOCKED: 'unitOfMeasureId',
         PRODUCT_IDENTITY_LOCKED: 'partNumber', SERIAL_TRACKING_LOCKED: 'isSerialTracked', INVALID_DOSSIER_CODE: 'code',
+        BRANCH_INACTIVE: 'branchId', WAREHOUSE_BRANCH_LOCKED: 'branchId', WAREHOUSE_BRANCH_REQUIRED: 'branchId',
         DUPLICATE_VALUE: catalog.key === 'products' ? 'partNumber' : 'code' }) as Record<string, FieldKey>)[error.code]
     : undefined;
   const saveAction = t(entry ? 'doc.saveEdit' : 'master.addAction');
@@ -96,38 +100,43 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const fieldErrors: Partial<Record<FieldKey, string>> = {};
   for (const field of catalog.fields) {
     const raw = value(field).trim();
-    if (field !== 'description' && !raw && !(field === 'exchangeRate' && vnd)) fieldErrors[field] = t('master.required');
+    if (field !== 'description' && field !== 'address' && !raw && !(field === 'exchangeRate' && vnd)) fieldErrors[field] = t('master.required');
     if (raw && field === 'code' && catalog.key === 'currencies' && !/^[A-Z]{3}$/.test(raw)) fieldErrors[field] = t('master.currencyCode');
     if (field === 'exchangeRate' && !vnd && raw && (!/^\d{1,12}(\.\d{1,8})?$/.test(raw) || Number(raw) === 0)) fieldErrors[field] = t('master.invalidRate');
     if (field === 'decimalPlaces' && raw && !/^[0-8]$/.test(raw)) fieldErrors[field] = t('master.invalidPlaces');
     if (field === 'rate' && raw && (!/^\d{1,3}(\.\d{1,2})?$/.test(raw) || Number(raw) > 100)) fieldErrors[field] = t('master.invalidTax');
-    const reference = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : undefined;
-    if ((field === 'brandId' || field === 'unitOfMeasureId') && raw &&
+    const reference = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : field === 'branchId' ? branches.data : undefined;
+    if ((field === 'brandId' || field === 'unitOfMeasureId' || field === 'branchId') && raw &&
       !reference?.some(item => String(item.id) === raw)) fieldErrors[field] = t('master.required');
     const maxLength = field === 'partNumber' ? 100 : field === 'code' ? catalog.key === 'unitsOfMeasure' ? 20 : catalog.key === 'temporaryProducts' ? 100 : 50
-      : field === 'name' ? catalog.key === 'unitsOfMeasure' ? 100 : catalog.key === 'warehouses' ? 200 : 300 : undefined;
+      : field === 'name' ? catalog.key === 'unitsOfMeasure' ? 100 : ['warehouses', 'branches'].includes(catalog.key) ? 200 : 300
+      : field === 'address' ? 500 : undefined;
     if (maxLength && raw.length > maxLength) fieldErrors[field] = t('master.tooLong', { count: maxLength });
   }
   const submitReady = Object.keys(fieldErrors).length === 0;
   const apiField = inlineField(save.error);
+  const apiMessage = save.error instanceof ApiError ? t(`errors.${save.error.code}`, { defaultValue: save.error.message }) : undefined;
   const renderField = (field: FieldKey, span: 4 | 8 | 12) => {
     const raw = value(field);
-    const options = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : undefined;
+    const options = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : field === 'branchId' ? branches.data : undefined;
     const select = Boolean(options) || integers.has(field) && field !== 'decimalPlaces' || booleans.has(field);
     const locked = !editing || (catalog.key === 'products' && entry?.isUsed && ['name', 'partNumber', 'unitOfMeasureId'].includes(field))
       || (field === 'isSerialTracked' && entry?.isStockUsed) || (field === 'exchangeRate' && vnd)
       || (field === 'code' && entry?.code === 'VND' && catalog.key === 'currencies');
-    const issue = editing ? (apiField === field ? save.error?.message : submitted || touched[field] ? fieldErrors[field] : undefined) : undefined;
+    // BRANCH-002: a warehouse used on any warehouse document keeps its branch; the field says why.
+    const branchLocked = field === 'branchId' && editing && Boolean(entry?.branchLocked && entry.branchId);
+    const issue = editing ? (apiField === field ? apiMessage : submitted || touched[field] ? fieldErrors[field] : undefined) : undefined;
     const fixed = field === 'exchangeRate' && vnd ? '1' : raw;
     const shown = !editing && (field === 'exchangeRate' || field === 'rate') && fixed ? displayDecimal(fixed, i18n.language) : fixed;
     const fieldLabel = catalog.key === 'dossierTypes' && (field === 'code' || field === 'name')
       ? t(field === 'code' ? 'dossier.typeCode' : 'dossier.typeName') : label(t, field);
     const readValue = booleans.has(field) ? t(raw === 'true' ? 'common.yes' : 'common.no')
-      : options ? options.find(item => String(item.id) === shown)?.name ?? '' : shown;
+      : field === 'branchId' && entry ? branchLabel(t, entry) : options ? options.find(item => String(item.id) === shown)?.name ?? '' : shown;
     return (
       <DocumentFormCell key={field} span={span}>
         {/* View, and immutable fields in Edit (used product, VND rate, stock-used serial flag): read-only, not disabled (AO3.2 F27). */}
-        {locked ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
+        {locked || branchLocked ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
+          helperText={branchLocked ? t('master.branchLocked') : undefined}
           minRows={field === 'description' ? 2 : undefined} /> : <TextField fullWidth size="small" label={fieldLabel}
           value={select && !booleans.has(field) && !options?.some(item => String(item.id) === shown) ? '' : shown}
           disabled={pending || Boolean(select && integers.has(field) && !options)}
@@ -139,13 +148,14 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
           }}>
           {select && (booleans.has(field)
             ? ['true', 'false'].map(flag => <MenuItem key={flag} value={flag}>{t(flag === 'true' ? 'common.yes' : 'common.no')}</MenuItem>)
-            : (options ?? []).map(item => <MenuItem key={item.id} value={String(item.id)}>{item.code} · {item.name}</MenuItem>))}
+            : (options ?? []).map(item => <MenuItem key={item.id} value={String(item.id)}>
+              {item.code} · {item.name}{item.isActive === false ? ` (${statusLabel(t, false)})` : ''}</MenuItem>))}
         </TextField>}
       </DocumentFormCell>
     );
   };
   const fieldsContent = <DocumentFormGrid>
-    {catalog.fields.map(field => renderField(field, field === 'description' ? 12 : field === 'name' ? 8 : 4))}
+    {catalog.fields.map(field => renderField(field, field === 'description' || field === 'address' ? 12 : field === 'name' || field === 'branchId' ? 8 : 4))}
     <DocumentFormCell span={4}>
       <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
         <Typography variant="caption">{t('common.status')}</Typography>
@@ -153,7 +163,7 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
       </Stack>
     </DocumentFormCell>
   </DocumentFormGrid>;
-  const error = brands.error ?? uoms.error;
+  const error = brands.error ?? uoms.error ?? branches.error;
   const action = editing ? t(entry ? 'doc.saveEdit' : 'prCatalog.save') : canEdit ? t('master.editAction') : undefined;
   const submit = () => {
     if (!editing) { if (canEdit) setEditing(true); return; }
@@ -163,10 +173,11 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   };
   const guard = router && <RouteDiscardGuard dirty={dirty} pending={pending} allowNavigation={() => allowNavigation.current} />;
   if (!catalog.fullPage) return <>
-    {!showingResult && <FormDialog pageGuardsNavigation title={editorTitle} submitLabel={action}
+    {!showingResult && <FormDialog pageGuardsNavigation title={editorTitle} submitLabel={action} width={catalog.history ? 820 : undefined}
       submitAction={editing ? 'save' : 'edit'} closeLabel={!editing ? t('common.close') : undefined}
       error={error} pending={pending} canSubmit onSubmit={submit} onClose={cancel} dirty={dirty}>
       {fieldsContent}
+      {catalog.history && entry && !editing && <CatalogHistory path={path} />}
     </FormDialog>}
     {guard}
   </>;
@@ -193,4 +204,19 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={cancel} />}
     {guard}
   </>;
+}
+
+/** COMMON-ACTIVITY-001 for a catalog record that keeps Activity History (Branch, INV2.1), below its fields in View. */
+function CatalogHistory({ path }: { path: string }) {
+  const { t } = useTranslation();
+  // Under the catalog key, so a save or status change (which invalidates the catalog) refreshes it.
+  const history = useQuery({ queryKey: [path.split('/')[1], 'history', path],
+    queryFn: () => api<{ items: ActivityEntry[]; nextCursor: number | null }>(`${path}/history`) });
+  return <Stack spacing={1} sx={{ mt: 2 }}>
+    <Typography variant="h2">{t('activity.title')}</Typography>
+    {history.data ? <DocumentRecordList path={`${path}/history`} items={history.data.items} nextCursor={history.data.nextCursor}
+      render={items => <ActivityHistoryTable entries={items} actionLabel={action => t(`master.history.${action}`, { defaultValue: action })}
+        fieldLabel={field => label(t, field as FieldKey)} listLabel={key => key} />} />
+      : history.error ? <ErrorAlert error={history.error} /> : <LinearProgress aria-label={t('common.loading')} />}
+  </Stack>;
 }

@@ -20,12 +20,13 @@ import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import WarehouseOutlined from '@mui/icons-material/WarehouseOutlined';
+import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import WorkOutline from '@mui/icons-material/WorkOutlined';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import { JobTitlesPage, OrgUnitsPage, RolesPage, UsersPage } from '../features/administration';
 import { GoodsReceiptsPage } from '../features/inbound';
 import { InventoryLotsPage, InventoryPage } from '../features/inventory';
-import { BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
+import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
 import { GoodsReceiptRequestsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
 import { DossierConfigurationsPage } from '../features/document-dossier';
@@ -57,6 +58,7 @@ export const PAGES = {
   taxRates: [TaxRatesPage, 'PRODUCT.VIEW', ReceiptLongOutlined],
   paymentTerms: [PaymentTermsPage, 'PRODUCT.VIEW', ReceiptLongOutlined],
   deliveryLocations: [DeliveryLocationsPage, 'PRODUCT.VIEW', LocalShippingOutlined],
+  branches: [BranchesPage, 'BRANCH.VIEW', ApartmentOutlined],
   warehouses: [WarehousesPage, 'WAREHOUSE.VIEW', WarehouseOutlined],
   customers: [CustomersPage, 'CUSTOMER.VIEW', GroupsOutlined],
   suppliers: [SuppliersPage, 'SUPPLIER.VIEW', LocalShippingOutlined],
@@ -70,7 +72,7 @@ export type PageKey = keyof typeof PAGES;
 
 export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
   salesContracts: 'SALES_CONTRACT.CREATE', purchaseRequisitions: 'PR.CREATE', purchaseOrders: 'PO.CREATE', products: 'PRODUCT.CREATE', temporaryProducts: 'PROCUREMENT_CATALOG.MANAGE',
-  brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', warehouses: 'WAREHOUSE.CREATE',
+  brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', branches: 'BRANCH.CREATE', warehouses: 'WAREHOUSE.CREATE',
   customers: 'CUSTOMER.CREATE', suppliers: 'SUPPLIER.CREATE', currencies: 'PROCUREMENT_CATALOG.MANAGE',
   taxRates: 'PROCUREMENT_CATALOG.MANAGE', paymentTerms: 'PROCUREMENT_CATALOG.MANAGE', deliveryLocations: 'PROCUREMENT_CATALOG.MANAGE', dossierTypes: 'DOSSIER_TYPE.MANAGE', roles: 'ROLE.MANAGE', jobTitles: 'ORGANIZATION.MANAGE', users: 'USER.MANAGE',
 };
@@ -81,6 +83,6 @@ export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; hea
   { group: 'nav.sales', icon: WorkOutline, items: ['salesContracts'] },
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues', 'inventory', 'inventoryLots'] },
-  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'warehouses', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
+  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouses', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
   { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

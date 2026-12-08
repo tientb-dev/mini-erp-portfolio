@@ -7,7 +7,7 @@ import { sortModules } from './scope-order';
  */
 export const OBJECT_ORDER = [
   'SALES_CONTRACT', 'PR', 'PO', 'GRR', 'GR', 'GIR', 'GI', 'INVENTORY',
-  'PRODUCT', 'PROCUREMENT_CATALOG', 'UOM', 'WAREHOUSE', 'CUSTOMER', 'SUPPLIER',
+  'PRODUCT', 'PROCUREMENT_CATALOG', 'UOM', 'BRANCH', 'WAREHOUSE', 'CUSTOMER', 'SUPPLIER',
   'DOSSIER_TYPE', 'DOSSIER_CONFIG', 'ORGANIZATION', 'USER', 'ROLE',
 ] as const;
 

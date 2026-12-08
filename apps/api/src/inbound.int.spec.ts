@@ -56,7 +56,7 @@ describe('Inbound chain and GR (integration)', () => {
   }
 
   /** Builds an APPROVED GRR for `qtySn` serial units + `qtyBulk` bulk units; returns its id. */
-  async function approvedGrr(qtySn: number, qtyBulk: number, afterPo?: (supplierId: number) => Promise<void>): Promise<number> {
+  async function approvedGrr(qtySn: number, qtyBulk: number, afterPo?: (supplierId: number) => Promise<void>, warehouseId = hcmId): Promise<number> {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
     const sup = prFixturePrice.supplierId;
@@ -85,7 +85,7 @@ describe('Inbound chain and GR (integration)', () => {
     const poLines = (await http().get(`/purchase-orders/${po}/lines`).set(as(creator))).body;
     const grr = (await post(creator, '/goods-receipt-requests', {
       purchaseOrderId: po,
-      warehouseId: hcmId,
+      warehouseId,
       lines: poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
     }).expect(201)).body.id;
     await approveDoc('goods-receipt-requests', grr);
@@ -122,6 +122,32 @@ describe('Inbound chain and GR (integration)', () => {
     const grr = await approvedGrr(1, 1);
     const [row] = await ds.query(`SELECT document_number FROM goods_receipt_requests WHERE id = $1`, [grr]);
     expect(row.document_number).toMatch(new RegExp(`^GRR-${new Date().getFullYear()}-\\d{6}$`));
+  });
+
+  it('locks the branch of a warehouse used only by a Canceled GRR, in API and list (I-BR-08, BRANCH-002)', async () => {
+    const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+    const hcmBranch = (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id;
+    const other = (await post(admin, '/branches', { code: 'BR-LOCK', name: 'Lock branch' }).expect(201)).body.id;
+    const warehouse = (await post(admin, '/warehouses', { code: 'W-LOCK', name: 'Lock warehouse', branchId: hcmBranch }).expect(201)).body.id;
+    await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT id, $1 FROM users WHERE id IN ($2, $3)`, [warehouse, approverId, salesUserId]);
+    const grr = await approvedGrr(1, 1, undefined, warehouse);
+    await post(admin, `/goods-receipt-requests/${grr}/cancel`, { reason: 'Nhầm kho' }).expect(204);
+    const locked = await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: other }).expect(422);
+    expect(locked.body.code).toBe('WAREHOUSE_BRANCH_LOCKED');
+    await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ name: 'Renamed', branchId: hcmBranch }).expect(200); // same branch: other edits stay open
+    const row = (await http().get('/warehouses').set(as(admin))).body.find((w: { id: number }) => w.id === warehouse);
+    expect(row).toMatchObject({ branchId: hcmBranch, branchCode: 'HCM', branchLocked: true, name: 'Renamed' });
+
+    // R01: an existing warehouse still unmapped before M2d (simulated) cannot start a new GRR; its first mapping is allowed even if used.
+    await ds.query('UPDATE warehouses SET branch_id = NULL WHERE id = $1', [warehouse]);
+    const poId = (await ds.query('SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1', [grr]))[0].purchase_order_id;
+    const poLines = (await http().get(`/purchase-orders/${poId}/lines`).set(as(admin))).body;
+    const blocked = await post(creator, '/goods-receipt-requests', { purchaseOrderId: poId, warehouseId: warehouse,
+      lines: poLines.map((l: { id: number }) => ({ sourceLineId: l.id, quantity: 1 })) }).expect(422);
+    expect(blocked.body.code).toBe('WAREHOUSE_BRANCH_REQUIRED');
+    await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: other }).expect(200);
+    expect((await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: hcmBranch }).expect(422)).body.code)
+      .toBe('WAREHOUSE_BRANCH_LOCKED');
   });
 
   it('protects a warehouse with unfinished GRRs even before stock arrives', async () => {
@@ -387,7 +413,7 @@ describe('Inbound chain and GR (integration)', () => {
   });
 
   it('lots are scoped to the caller warehouses (04 §1)', async () => {
-    const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name) VALUES ('HN-LOT', 'Hà Nội') RETURNING id`);
+    const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HN-LOT', 'Hà Nội', id FROM branches WHERE code = 'HCM' RETURNING id`);
     const [{ id: lotId }] = await ds.query(`SELECT id FROM inventory_lots LIMIT 1`);
     await ds.query(`UPDATE inventory_lots SET warehouse_id = $1 WHERE id = $2`, [hn, lotId]);
     try {

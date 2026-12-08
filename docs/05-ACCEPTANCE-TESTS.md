@@ -246,6 +246,10 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-BR-08 | Đổi Chi nhánh của kho đã có ĐNNK Đã hủy (hoặc bất kỳ chứng từ kho nào, mọi trạng thái) | Chặn ở backend; UI hiện trường bị khóa kèm lý do |
 | I-BR-09 | Ngừng Chi nhánh đồng thời với kích hoạt kho thuộc Chi nhánh | Tuần tự hóa; không để Chi nhánh Inactive có kho Active |
 | I-BR-10 | Chứng từ nhập kho: chọn Chi nhánh độc lập | Không có trường; Chi nhánh suy ra từ kho |
+| I-BR-11 | Người chỉ có `WAREHOUSE.CREATE`/`UPDATE` gọi API tra cứu Chi nhánh | Chỉ Chi nhánh Active với `id`, `code`, `name`; không `activeOnly` → 403; `includeId` chỉ trả Chi nhánh đang được kho tham chiếu |
+| I-BR-12 | Tạo, sửa, đổi/gán lần đầu Chi nhánh, ngừng, kích hoạt kho | Lịch sử hoạt động Kho ghi người, thời điểm, hành động, trước/sau (Chi nhánh cũ → mới); không đổi gì thì không ghi; xem cần `WAREHOUSE.VIEW` |
+| I-BR-13 | Tạo ĐNNK trên kho chưa gán Chi nhánh | Chặn `WAREHOUSE_BRANCH_REQUIRED` |
+| I-BR-14 | Kích hoạt kho thuộc Chi nhánh Inactive | UI chặn trước khi xác nhận, nêu nguyên nhân; kho đã khóa Chi nhánh không gợi ý đổi Chi nhánh; backend vẫn chặn |
 
 ### I.2 Ứng viên theo Chi nhánh
 | ID | Tình huống | Kết quả mong đợi |

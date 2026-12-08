@@ -76,6 +76,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 | `GR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ PNK |
 | `GR.CONFIGURE` | Admin-only | Cấu hình nhóm `GR_REVIEW`, `GR_APPROVE` theo Chi nhánh |
 | `BRANCH.VIEW`, `BRANCH.CREATE`, `BRANCH.UPDATE` | – | Danh mục Chi nhánh theo Common Master Data |
+| (tra cứu Chi nhánh) | – | Người có `WAREHOUSE.CREATE` hoặc `WAREHOUSE.UPDATE` đọc được danh sách Chi nhánh Active cho trường Chi nhánh trên form kho mà không cần `BRANCH.VIEW` (BA R03): chỉ `id`, `code`, `name`; không có kho Active, lịch sử hay thông tin quản trị. Chi nhánh đã lưu của kho hiển thị theo quyền `WAREHOUSE.VIEW`. Lịch sử Kho: `WAREHOUSE.VIEW` |
 
 **Bộ quyền mặc định (INV-Q05, INV-Q06).** Chỉ mô tả quyền nghiệp vụ nhập kho; seed bổ sung VIEW, `*.DOSSIER_MANAGE` (DOSSIER-PERM-001) và quyền phụ thuộc cần để thao tác (ví dụ `PO.VIEW` CREATOR của Mua hàng để chọn PO nguồn, `GRR.VIEW` để Nhân viên kho chọn ĐNNK nguồn, `INVENTORY.VIEW`, `PRODUCT.VIEW`). Identifier role theo convention UPPER_SNAKE hiện có.
 

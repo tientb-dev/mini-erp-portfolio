@@ -175,3 +175,8 @@ export async function completePoAs(app: INestApplication, ds: DataSource, id: nu
   await proc.actOnPo(id, approver, 'approve', await poContext(ds, id));
   await proc.actOnPo(id, creator, 'confirm', await poContext(ds, id));
 }
+
+/** INV2.1: the seeded HCM branch (Dev/Test seed maps the HCM warehouse to it); fixture warehouses join it too. */
+export async function hcmBranch(ds: DataSource): Promise<number> {
+  return (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id;
+}

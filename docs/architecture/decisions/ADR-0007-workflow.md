@@ -1,6 +1,7 @@
 # ADR-0007: Workflow phê duyệt một cấp
 
 - **Trạng thái:** Đã chấp nhận — 2026-11-12
+- **Sửa đổi bởi:** ADR-0015 (PR), PO0 (PO), [ADR-0019](ADR-0019-inventory-inbound-common.md) (PNK hai bước Xem xét → Duyệt; ĐNNK/PNK theo Common Workflow và ứng viên theo Chi nhánh).
 
 ## Workflow PO
 

@@ -1,6 +1,7 @@
 # ADR-0003: Procurement nhận tiến độ nhập từ Inbound
 
 - **Trạng thái:** Đã chấp nhận — 2026-11-12
+- **Một phần được thay thế bởi:** [ADR-0019](ADR-0019-inventory-inbound-common.md) §6 (INV1, 08/12/2026). Phụ thuộc một chiều Inbound → Procurement và `received_quantity` tổng hợp còn hiệu lực. Các dòng "cộng/trừ lượng cam kết" và "cập nhật số GRR chưa Hủy" **không được triển khai và không còn hiệu lực**: hạn mức Σ ĐNNK tính bằng `SUM` dưới khóa `FOR UPDATE` dòng PO; điều kiện Hủy PO đọc trực tiếp ĐNNK chưa Hủy (OPEN-QUESTIONS IM22).
 - **Thay thế:** phương án port interface trong bản đề xuất ban đầu
 
 ## Bối cảnh

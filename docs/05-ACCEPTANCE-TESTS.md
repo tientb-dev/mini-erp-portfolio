@@ -42,12 +42,12 @@
 |---|---|---|
 | B01 | Một PO được chia thành nhiều GRR | Cho phép trong hạn mức dòng PO |
 | B02 | Hai GRR Chờ duyệt cộng lại vượt số lượng dòng PO | Chặn thao tác làm vượt |
-| B03 | GR Nháp của PN có SN chưa nhập đủ SN | Lưu Nháp được, Gửi duyệt bị chặn |
+| B03 | GR Nháp của PN có SN chưa nhập đủ SN | Lưu Nháp được. *INV1: Gửi xem xét được kèm cảnh báo; Xem xét bị chặn (I-GR-05, I-GR-06).* |
 | B04 | GR 3 đơn vị có SN | Có 3 dòng chi tiết, mỗi dòng một SN duy nhất |
 | B05 | GR 3 đơn vị không quản lý SN | Có 1 dòng chi tiết số lượng 3 |
 | B06 | Nhập lại PN+SN từng được nhập và đã xuất | Bị chặn |
 | B07 | GR Đã duyệt | Tăng tồn, tạo SN tồn kho; không Hủy trực tiếp |
-| B08 | Người khai báo kho không phải người tạo sửa chi tiết GR Nháp | Cho phép nếu đúng quyền kho; không được Gửi duyệt thay người tạo |
+| B08 | Người khai báo kho không phải người tạo sửa chi tiết GR Nháp | Cho phép nếu có `GR.DECLARE_DETAILS` + `GR.VIEW` scope khớp + kho trong `user_warehouses`; không được Gửi thay người tạo (INV-Q03 giữ quyền; chi tiết I-GR-20). |
 | B09 | GR Chờ duyệt / Bị từ chối | Tồn không tăng, không có biến động nhập, không có SN tồn kho |
 | B10 | Hai GR Chờ duyệt khai báo cùng PN+SN | Gửi duyệt được cả hai; GR duyệt trước thành công, GR còn lại bị chặn Duyệt với lỗi trùng SN và giữ nguyên Chờ duyệt (người duyệt có thể Từ chối) |
 | B11 | Hai GR cùng PN+SN được Duyệt đồng thời | Chỉ một GR Đã duyệt; không có SN trùng trong tồn kho |
@@ -214,13 +214,13 @@
 |---|---|---|
 | E01 | Hai GR khác PR cùng PN vào một kho | Tồn báo cáo cộng chung theo Kho+PN |
 | E02 | GI xuất PN từ GR của HĐ khác | Cho phép nếu PN/SN khả dụng |
-| E03 | Tìm SN đã xuất (qua dòng hàng bán hoặc dòng vật tư) | Thấy GR, GRR, PO, PR nhập; GIR, GI xuất và HĐ của GIR (mọi GIR đều gắn HĐ ở cấp chứng từ) |
+| E03 | Tìm SN đã xuất (qua dòng hàng bán hoặc dòng vật tư) | Thấy trạng thái đã xuất; GR, GRR, PO, PR nhập; GIR, GI xuất và HĐ của GIR; liên kết chỉ mở chứng từ đọc được |
 | E04 | Người không có quyền kho tìm SN chỉ có ở kho đó | Không trả thông tin tiết lộ SN |
 | E05 | Người tạo Gửi duyệt chứng từ của mình và tự Duyệt | Tự Duyệt bị chặn |
 | E06 | Người có quyền duyệt nhưng không có quyền sửa | Duyệt/Từ chối được, sửa nội dung không được |
 | E07 | GR hoặc GI Đã duyệt có ghi chú bổ sung | Cho phép thêm ghi chú đúng quyền, không sửa dữ liệu chính |
-| E08 | Gửi duyệt: người duyệt được tự điền theo role/bước; người tạo đổi sang người khác đủ điều kiện | Cho phép |
-| E09 | Gửi duyệt chọn người duyệt không đủ quyền (hoặc không có kho tương ứng) | Backend chặn |
+| E08 | Gửi duyệt: người duyệt được tự điền theo role/bước; người tạo đổi sang người khác đủ điều kiện | Cho phép. *ĐNNK/PNK: ứng viên theo Chi nhánh (§I).* |
+| E09 | Gửi duyệt chọn người duyệt không đủ quyền (hoặc không có kho tương ứng) | Backend chặn. *ĐNNK/PNK: không thuộc nhóm tại Chi nhánh của kho (§I).* |
 | E10 | Không có người duyệt mặc định, có nhiều người hợp lệ | Bắt buộc người tạo chọn |
 | E11 | PM tự xác nhận Product cho dòng HĐ | ~~Chặn — chỉ Sales~~ Gỡ tại OA6.3a (D01) |
 | E12 | Người dùng mở chứng từ không đủ quyền thao tác | Thấy lý do rõ ràng trên UI |
@@ -228,6 +228,148 @@
 | E14 | Sửa tên dịch (`en`) của Product đã được dùng | Chặn |
 | E15 | Hủy PO Hoàn tất khi còn GRR chưa Hủy | Chặn |
 | E16 | Tải lên file đính kèm | Lưu file ở storage backend, metadata trong DB |
+
+## I. Nhập kho theo Common (INV1)
+
+Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; ADR-0019. Các ca B01–B26 giữ hiệu lực trừ ghi chú INV1. Mọi ca chạy trên PostgreSQL Test; ca đồng thời dùng hai kết nối thật.
+
+### I.1 Chi nhánh và kho
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-BR-01 | Tạo Chi nhánh mã trùng (khác hoa thường) | Chặn, lỗi theo trường |
+| I-BR-02 | Tạo/sửa kho không chọn Chi nhánh, hoặc chọn Chi nhánh Inactive | Chặn |
+| I-BR-03 | Ngừng Chi nhánh | Kho, cấu hình ứng viên và chứng từ cũ vẫn hiển thị tên Chi nhánh; Chi nhánh không còn trong picker kho và cấu hình ứng viên |
+| I-BR-04 | Xóa Chi nhánh | Không có thao tác xóa; API/DB chặn |
+| I-BR-05 | Người thiếu `BRANCH.*` mở danh mục hoặc gọi API | 403; UI ẩn thao tác |
+| I-BR-06 | Ngừng Chi nhánh còn kho Active (UI và API trực tiếp) | Chặn, lỗi nêu kho còn Active |
+| I-BR-07 | Đổi Chi nhánh của kho chưa từng dùng trên chứng từ | Cho phép |
+| I-BR-08 | Đổi Chi nhánh của kho đã có ĐNNK Đã hủy (hoặc bất kỳ chứng từ kho nào, mọi trạng thái) | Chặn ở backend; UI hiện trường bị khóa kèm lý do |
+| I-BR-09 | Ngừng Chi nhánh đồng thời với kích hoạt kho thuộc Chi nhánh | Tuần tự hóa; không để Chi nhánh Inactive có kho Active |
+| I-BR-10 | Chứng từ nhập kho: chọn Chi nhánh độc lập | Không có trường; Chi nhánh suy ra từ kho |
+
+### I.2 Ứng viên theo Chi nhánh
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-CD-01 | Cấu hình `GRR_APPROVE` cho Chi nhánh HCM gồm User A | ĐNNK kho thuộc HCM: A là ứng viên (nếu đủ quyền/scope); kho thuộc HN: A không là ứng viên |
+| I-CD-02 | Cùng User là thành viên tại hai Chi nhánh | Là ứng viên ở cả hai |
+| I-CD-03 | Chi nhánh chưa cấu hình hoặc mọi thành viên thiếu permission/scope/inactive | Không có ứng viên; Gửi bị chặn `WORKFLOW_NO_ELIGIBLE_CANDIDATE`; không fallback |
+| I-CD-04 | Thành viên là Role; User của Role bị ngừng tài khoản | User không còn là ứng viên; lý do loại hiển thị |
+| I-CD-05 | Thành viên nhóm nhưng thiếu `GRR.VIEW` scope khớp chứng từ | Không là ứng viên trên chứng từ đó |
+| I-CD-06 | Admin đổi cấu hình khi ĐNNK đang Chờ duyệt | Phân công giữ nguyên; người được giao mất eligibility không Duyệt được, xử lý qua Thu hồi/Chuyển giao |
+| I-CD-07 | Regression nhóm PR/PO sau migration | Danh sách, thành viên, ứng viên, phân công PR/PO không đổi |
+| I-CD-08 | Hai Admin lưu cùng nhóm với version cũ | Một thành công, một 409 |
+| I-CD-09 | HCM cấu hình `GR_APPROVE` = Kế toán trưởng, HN = COO | Ứng viên duyệt PNK theo Chi nhánh của kho; không có điều kiện role trong code |
+| I-CD-10 | Lưu Nháp ĐNNK/PNK khi Chi nhánh chưa có ứng viên | Lưu được; Gửi bị chặn |
+| I-CD-11 | Ứng viên là thành viên nhóm nhưng thiếu permission | Không là ứng viên; là thành viên nhóm không tự cấp quyền |
+
+### I.3 Authorization và nguồn
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-AU-01 | Có `GRR.CREATE`, không đọc được PO X; gọi API dòng PO khả dụng của X | 404, không lộ dòng PO |
+| I-AU-02 | Như I-AU-01 nhưng gọi tạo ĐNNK từ PO X | 404, không tạo |
+| I-AU-03 | Picker PO `DONE` khi tạo ĐNNK | Chỉ PO đọc được; có tìm kiếm/lọc và phân trang server |
+| I-AU-04 | Có `GR.CREATE`, không đọc được ĐNNK Y; tạo PNK từ Y | 404, không tạo |
+| I-AU-05 | Người lập không thuộc kho/Chi nhánh, đủ quyền và scope | Tạo, Gửi được |
+| I-AU-06 | Người tạo bị gỡ `GRR.VIEW` scope CREATOR | Không còn thấy ĐNNK của mình (không đọc ngầm) |
+| I-AU-07 | Người có `GRR.VIEW` scope W, chứng từ ở kho không được cấp | Không thấy trong danh sách; chi tiết 404 |
+| I-AU-08 | Danh sách, chi tiết, hồ sơ, ghi chú, lịch sử, file ĐNNK/PNK | Cùng kết quả quyền đọc |
+| I-AU-09 | Có VIEW nhưng không là người được giao; gọi Duyệt/Xem xét | 403 |
+| I-AU-10 | Scope ALL/CREATOR/ASSIGNED/WAREHOUSE riêng lẻ và kết hợp (W + G) trên danh sách và chi tiết ĐNNK/PNK | Đúng tập chứng từ theo từng scope; ngoài scope 404 |
+| I-AU-11 | ASSIGNED: người đã Xem xét PNK ở vòng trước (đã Thu hồi) | Vẫn đọc được theo PO4 Refinement; không thao tác được |
+| I-AU-12 | Bộ quyền mặc định 04 (Mua hàng, `WAREHOUSE_STAFF`, `WAREHOUSE_MANAGER`, `CHIEF_ACCOUNTANT`, `COO`, ADMIN) trên seed sạch | Mỗi role làm trọn nghiệp vụ của mình (lập ĐNNK/PNK, khai báo, duyệt, xem xét, duyệt cuối) và không hơn |
+| I-AU-13 | Role tùy chỉnh được Admin cấp `GR.APPROVE` + `GR.VIEW` G, thêm vào nhóm `GR_APPROVE` | Duyệt được; không sửa code |
+| I-AU-14 | Kế toán trưởng mở PNK được giao | Đọc được PNK; ĐNNK nguồn chỉ hiện mã + trạng thái nếu không có `GRR.VIEW` |
+| I-AU-15 | Gọi API tạo ĐNNK/PNK bỏ qua UI với nguồn ngoài scope; gọi API dòng nguồn | 404, không lộ dữ liệu, không tạo |
+
+### I.4 ĐNNK
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-GRR-01 | Tạo ĐNNK không chọn kho | Chặn |
+| I-GRR-02 | Gửi duyệt chưa chọn người duyệt | Chặn |
+| I-GRR-03 | Đổi kho sang Chi nhánh khác sau khi đã chọn người duyệt | Lựa chọn không hợp lệ bị loại khỏi form và bị backend từ chối khi lưu/Gửi |
+| I-GRR-04 | Happy path: Gửi → người duyệt nhận thông báo và task → Duyệt | Đã duyệt; người tạo nhận thông báo; lịch sử ghi đủ |
+| I-GRR-05 | Từ chối có lý do; sửa; Gửi lại | Vòng mới; lịch sử vòng cũ giữ nguyên |
+| I-GRR-06 | Thu hồi Chờ duyệt; Chuyển giao Chờ duyệt cho ứng viên hợp lệ khác | Theo Common Workflow của PO |
+| I-GRR-07 | Hai ĐNNK cùng dòng PO tạo/lưu/Gửi/Duyệt đồng thời, tổng vượt PO | Chỉ một thành công; không vượt PO (khóa dòng PO) |
+| I-GRR-10 | Dòng PO 10; lưu ĐNNK Nháp A = 6; tạo ĐNNK B = 5 | B bị chặn; khả dụng hiển thị 4 |
+| I-GRR-11 | A Nháp 6 → Gửi → Bị từ chối; tạo B = 5 | Vẫn chặn (Bị từ chối vẫn giữ) |
+| I-GRR-12 | A Chờ duyệt → Thu hồi về Nháp | Vẫn giữ 6 |
+| I-GRR-13 | Sửa A từ 6 xuống 2 | Giải phóng 4; khả dụng 8 |
+| I-GRR-14 | Hủy A | Giải phóng toàn bộ |
+| I-GRR-15 | Sửa A (đang giữ 6) lên 10 khi không ĐNNK khác | Cho phép (khả dụng 4 + 6 của chính A); không tính trùng |
+| I-GRR-16 | Picker dòng PO và API khả dụng | Hiển thị/giới hạn theo Còn được lập ĐNNK; PO chưa `DONE` không xuất hiện |
+| I-GRR-17 | ĐNNK giữ số lượng | Không phát sinh tồn kho |
+| I-GRR-08 | Hồ sơ theo cấu hình + bổ sung lưu cùng ĐNNK; lỗi bất kỳ | Rollback toàn bộ, không còn file tạm được liên kết |
+| I-GRR-09 | Người tạo tự chọn mình làm người duyệt | Không có trong danh sách; backend chặn |
+
+### I.5 PNK hai bước và khai báo chi tiết
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-GR-01 | Tạo PNK | Kế thừa đủ dòng, số lượng, kho; không thêm/xóa dòng, sửa số lượng hay kho (UI và API) |
+| I-GR-02 | Tạo PNK thứ hai cho ĐNNK đã có PNK chưa Hủy, kể cả đồng thời | Chặn; chỉ một PNK |
+| I-GR-03 | Gửi xem xét thiếu người xem xét hoặc người duyệt | Chặn |
+| I-GR-04 | Gửi xem xét khi chi tiết chưa đủ | Cho phép; UI cảnh báo và đánh dấu từng dòng thiếu |
+| I-GR-05 | Người xem xét bổ sung đủ chi tiết hợp lệ rồi bấm Xem xét | Chi tiết được lưu và trạng thái Chờ duyệt trong một transaction; lịch sử có trước/sau và hành động Xem xét; người duyệt nhận thông báo |
+| I-GR-06 | Xem xét khi còn thiếu SN, SN trùng trong PNK, hoặc SN đã nhập kho | Không lưu gì, giữ Chờ xem xét; lỗi theo dòng; UI giữ dữ liệu đang nhập |
+| I-GR-07 | Người không được giao xem xét (kể cả người tạo, người có `GR.DECLARE_DETAILS`) sửa chi tiết ở Chờ xem xét | 403 |
+| I-GR-20 | Nhân viên kho có `GR.DECLARE_DETAILS`, `GR.VIEW` W, kho được gán: sửa chi tiết PNK Nháp/Bị từ chối của người khác | Cho phép chỉ chi tiết; sửa thông tin chung/dòng/số lượng, Gửi/Thu hồi/Hủy → 403 |
+| I-GR-21 | Như I-GR-20 nhưng kho không thuộc `user_warehouses` hoặc thiếu `GR.VIEW` | 404/403; không sửa |
+| I-GR-22 | Cùng một người được chọn làm người xem xét và người duyệt | Cho phép; phải thực hiện cả Xem xét và Duyệt, không bỏ bước; eligibility kiểm ở từng bước |
+| I-GR-08 | Người xem xét gửi kèm thay đổi số lượng, dòng, mã hàng, kho, nguồn hoặc thông tin chung | Chặn; không thay đổi |
+| I-GR-09 | Xem xét với `version`/vòng cũ (người tạo vừa Thu hồi) | 409; không lưu, không chuyển |
+| I-GR-10 | Rời trang khi có thay đổi chưa lưu ở Nháp hoặc Chờ xem xét | Hộp xác nhận |
+| I-GR-11 | Ở Chờ duyệt sửa chi tiết | Chặn |
+| I-GR-12 | Duyệt cuối; SN đã được PNK khác nhập trong lúc chờ | Chặn Duyệt nguyên chứng từ, giữ Chờ duyệt, không ghi tồn |
+| I-GR-13 | Duyệt cuối hợp lệ | Tồn, lô (dòng PR, HĐ, Sales), SN, tiến độ PO ghi một lần trong một transaction |
+| I-GR-14 | Lỗi bất kỳ trong transaction Duyệt cuối | Không có tồn, lô, SN, tiến độ nào được ghi |
+| I-GR-15 | Từ chối ở bước Xem xét và ở bước Duyệt | Bị từ chối; người tạo nhận thông báo kèm lý do |
+| I-GR-16 | Thu hồi từ Chờ xem xét và từ Chờ duyệt; Gửi lại | Về Nháp; vòng mới chạy lại cả Xem xét và Duyệt |
+| I-GR-17 | Thu hồi PNK Đã duyệt | Theo B16–B26; lịch sử Duyệt/Thu hồi/Duyệt lại trên PNK |
+| I-GR-18 | Người tạo tự chọn mình làm người xem xét hoặc duyệt | Chặn |
+| I-GR-19 | Hai lần bấm Xem xét/Duyệt đồng thời | Chỉ một thành công; không ghi trùng |
+
+### I.6 Số lượng (QTY-001)
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-QT-01 | Nhập 1,5 cho hàng SN ở PR (mã chính), PO, ĐNNK, ĐNXK, PXK | Chặn với lỗi rõ ràng; không làm tròn |
+| I-QT-02 | Nhập 10,25 cho hàng không SN trên toàn chuỗi PR → PXK | Lưu, nhập kho, giữ chỗ và xuất đúng 10,25 |
+| I-QT-03 | Nhập 10,255 | Chặn ở frontend và backend; DB không nhận nếu gọi trực tiếp |
+| I-QT-04 | Hiển thị 10,50 | Hiển thị 10,5 |
+| I-QT-05 | Migration gặp dữ liệu có 3 chữ số thập phân hoặc hàng SN có số lẻ | Dừng, liệt kê bản ghi; không sửa dữ liệu |
+| I-QT-06 | Dòng HĐ 1,255 | Chặn (tối đa 2 chữ số) |
+| I-QT-07 | Dòng mã tạm 2,5; xác định mã chính có SN tại PR/PO/ĐNNK | Chặn thao tác xác định mã, giải thích lý do; mã không SN → cho phép |
+| I-QT-08 | PXK hàng không SN 2,25 | Cho phép (bỏ giới hạn số nguyên cũ); workflow xuất kho không đổi |
+
+### I.7 Tiến độ PO, tồn kho, truy vết
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-PG-01 | Dòng PO 10; ĐNNK A 4 Đã duyệt có PNK Đã duyệt; ĐNNK B 3 Chờ duyệt; ĐNNK C 2 Nháp | Đặt 10, Đã nhập 4, Đang giữ chưa nhập 5, Còn được lập 1 (không double-count) |
+| I-PG-02 | Thu hồi PNK của A | Đã nhập 0, Đang giữ chưa nhập 9, Còn được lập 1 |
+| I-PG-03 | Danh sách ĐNNK/PNK liên quan trên PO | Chỉ chứng từ người xem đọc được |
+| I-INV-01 | Tồn và lô có GI Chờ duyệt giữ chỗ | Hiển thị riêng thực tế, giữ chỗ, khả dụng |
+| I-INV-02 | Lịch sử giao dịch sau Thu hồi PNK | Không còn giao dịch của lần duyệt đã thu hồi; lịch sử PNK ghi Thu hồi |
+| I-INV-03 | Tra SN trong kho, đang giữ, đã xuất; SN ở kho không được xem | Đúng trạng thái; SN ngoài quyền không được tiết lộ |
+| I-INV-04 | Người thiếu `INVENTORY.VIEW` tra SN | 403; không có quyền `SN_HISTORY.VIEW` riêng |
+| I-TR-01 | Một dòng PR có 2 dòng PO, 3 ĐNNK, 2 PNK | Luồng phân nhánh đúng theo liên kết dòng; số dự kiến/đang xử lý/thực tế đúng |
+| I-TR-02 | Hai dòng PR cùng Product | Hai luồng độc lập, không trộn theo Product |
+| I-TR-03 | Người xử lý trên nút | Lấy từ lịch sử thực tế; đổi cấu hình ứng viên không đổi hiển thị |
+| I-TR-04 | Người xem không đọc được một PO trong luồng | Nút PO chỉ có mã + trạng thái; API không trả ID, số lượng, người xử lý, SN, hồ sơ, ghi chú; không mở được |
+| I-TR-06 | Người không đọc được dòng PR gốc gọi API truy vết trực tiếp | 404 |
+| I-TR-05 | Mở truy vết từ dòng PR, dòng PO, PNK, lô, SN | Cùng một luồng gốc dòng PR |
+
+### I.8 Hồ sơ mặc định và migration
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-DP-01 | Seed Dev/Test sạch | SALES, PM có `PR.DOSSIER_MANAGE` C; PURCHASING có `PO.DOSSIER_MANAGE` C; role mặc định tạo ĐNNK/PNK có `GRR/GR.DOSSIER_MANAGE` C |
+| I-DP-02 | Người tạo PR quản lý hồ sơ PR của mình; không quản lý PR người khác | Đúng |
+| I-DP-03 | Role đã được Admin tùy chỉnh trước khi chạy migration | Grant tùy chỉnh không bị ghi đè hay xóa; chỉ thêm grant CREATOR thiếu cho role mặc định có CREATE |
+| I-DP-04 | Role tùy chỉnh có `PR.CREATE` | Migration không tự cấp `PR.DOSSIER_MANAGE` |
+| I-DP-05 | Public Demo tải hồ sơ khi đủ quyền | Cho phép trong giới hạn bảo vệ hiện có |
+| I-MG-01 | Migration khi còn kho chưa có dữ liệu gán Chi nhánh | Dừng, liệt kê kho; không đoán theo tên |
+| I-MG-02 | Up → down → up trên bản sao dữ liệu | Không mất dữ liệu; số liệu đối soát tồn (`RECONCILE_SQL`) không đổi |
+| I-MG-03 | Preflight thấy có ĐNNK/PNK trên môi trường đích (trái giả định INV-Q10) | Dừng, báo cáo; không tự chuyển trạng thái/chọn người xử lý |
+| I-MG-04 | Sau migration | HĐ, PR, PO, tồn, lô, SN giữ nguyên số liệu |
+| I-RG-01 | Regression PR/PO/Common Document/Common Workflow/Public Demo sau INV2 | Bộ test hiện có pass; hành vi không đổi |
 
 ## G. HĐ bán
 | ID | Tình huống | Kết quả mong đợi |

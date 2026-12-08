@@ -8,7 +8,6 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 | # | Loại | Câu hỏi | Hiện trạng code |
 |---|---|---|---|
 | OA | Nghiệp vụ/Kỹ thuật | Organization & Authorization: Q-01…Q-16 và N-01…N-15 đã đóng; kiến trúc Accepted (ADR-0018). Việc kiểm chứng chuyển phase: [đặc tả §14](ORGANIZATION-AUTHORIZATION.md#14-câu-hỏi-đã-đóng-và-việc-chuyển-phase) | OA0–OA7 đã triển khai và BA nghiệm thu (OA7 CLOSED). Backlog còn lại: [OA7.3 §6](../runbooks/oa7.3-security-review-closure.md#6-backlog) |
-| CT4 | Kỹ thuật | Mô hình tồn có nguồn gốc: **đề xuất** lô theo dòng GR (`inventory_lots`) + `inventories` làm tổng + phân bổ GI theo lô — ADR-0013 §3, **chờ review**. | Không có chiều nguồn |
 
 ## 2. Ghi chú (không phải mâu thuẫn)
 | # | Nhận xét |
@@ -27,7 +26,7 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 | IM5 | Chưa dùng React Router, React Hook Form + Zod, Orval: slice có 3 màn hình và form 3–4 trường. Thêm khi làm màn hình chứng từ. | Tránh phụ thuộc chưa cần |
 | IM6 | Mỗi module nghiệp vụ một Nest module (Identity, MasterData, Inventory, SalesContracts, Procurement, Inbound, Outbound). Gọi chéo module qua facade tĩnh nhận `EntityManager` của caller (`InventoryFacade`, `SalesContractFacade`, `ProductUsage`) để chung một transaction. Inbound → Procurement vẫn đọc bảng PO/PR trực tiếp (một chiều). | ADR-0002 |
 | IM7 (đã chốt) | Khóa Product (03 §1b–1c) dùng cờ `products.is_used` / `is_stock_used` do module chứng từ ghi qua `ProductUsage.markUsed` (FOR SHARE) trong cùng transaction; sửa Product khóa FOR UPDATE. Chưa có bảng `product_translations` nên chưa có gì để khóa ở tên dịch. | ARCHITECTURE §2.1 |
-| IM8 | Số lượng `numeric(18,3)`. | Đủ cho hàng nguyên và hàng có số lẻ |
+| IM8 | Số lượng `numeric(18,3)`. **Bị thay bởi QTY-001** (03 §1e, INV1); đổi precision ở INV2. | Đủ cho hàng nguyên và hàng có số lẻ |
 | IM9 | Chưa có GitHub Actions CI, ESLint/Prettier config. | Ngoài slice tối thiểu chạy được |
 | IM10 | Phase 1 bổ sung mã tạm cho Master Data và HĐ. PR vẫn dùng mã chính cho đến Phase 2; PO/kho giữ luồng mã chính trong PR #19. | DEC-19-03 |
 | IM11 | Thu hồi GR Đã duyệt: đã có (IM31); tiến độ nhập PO đã có (IM25) nhưng hạn mức Σ GRR ≤ PO vẫn kiểm bằng SUM có khóa dòng PO; thông báo trong ứng dụng, đính kèm/ghi chú, vị trí/bảo hành trên chi tiết GR ở UI. | Ngoài phạm vi slice GR |
@@ -58,6 +57,28 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 | UX16-4 | HĐ chưa có audit trail (không ghi `approval_histories`); trang chi tiết không có tab Lịch sử, chỉ hiện người tạo/cập nhật lần cuối | PR #16 |
 
 ## 4. Đã đóng
+
+### INV-Q01…Q12 — đã chốt (INV1 Finalization, 08/12/2026)
+
+Thay các đề xuất INV1 bản đầu. Chi tiết canonical tại cột Tham chiếu.
+
+| # | Quyết định BA | Tham chiếu |
+|---|---|---|
+| INV-Q01 | Chi nhánh là Master Data riêng; một Chi nhánh nhiều kho, kho bắt buộc thuộc một Chi nhánh; không dùng đơn vị tổ chức; không cây, không Data Scope theo Chi nhánh | 03 BRANCH-001, ADR-0019 §2 |
+| INV-Q02 | Chặn ngừng Chi nhánh còn kho Active; Chi nhánh của kho khóa từ lần đầu kho được dùng trên chứng từ (kể cả đã kết thúc/hủy) | 03 BRANCH-002 |
+| INV-Q03 | **Giữ** `GR.DECLARE_DETAILS`; bảng quyền sửa chi tiết theo trạng thái | 03 GR-DET-01/02, 04 |
+| INV-Q04 | **Cho phép** cùng một người xem xét và duyệt cùng PNK; eligibility độc lập từng bước, không bỏ bước | 03 GR-WF-03 |
+| INV-Q05 | Role mặc định Mua hàng, `WAREHOUSE_STAFF`, `WAREHOUSE_MANAGER`, `CHIEF_ACCOUNTANT`, `COO` | 04 §Quyền ĐNNK và PNK |
+| INV-Q06 | Scope ALL/CREATOR/ASSIGNED/WAREHOUSE; bảng VIEW mặc định; chưa ORG_UNIT/BRANCH | 04 §Quyền ĐNNK và PNK |
+| INV-Q07 | Truy vết gốc dòng PR; nút không có quyền chỉ hiện mã + trạng thái | 03 TRACE-01…06 |
+| INV-Q08 | QTY-001 cả HĐ → PXK; mã tạm ≤ 2 chữ số; chặn xác định mã chính có SN khi số lượng lẻ; INV2.4 chuẩn hóa validation xuất kho, không đổi workflow | 03 §1e, §9.2 |
+| INV-Q09 | DOSSIER_MANAGE CREATOR cho role mặc định có CREATE; migration chỉ thêm grant thiếu (chấp nhận cấp lại grant từng bị thu hồi); Public Demo được tải hồ sơ khi đủ quyền | 04 DOSSIER-PERM-001 |
+| INV-Q10 | PROD chưa có ĐNNK/PNK (theo BA); không chuyển đổi workflow cũ; preflight dừng nếu giả định sai | INV1 §9 M6 |
+| INV-Q11 | Dùng `INVENTORY.VIEW` + kho cho SN; không thêm `SN_HISTORY.VIEW` | 04 §5 |
+| INV-Q12 | **Thay quyết định ban đầu:** ĐNNK giữ số lượng PO từ Nháp; chỉ Hủy (và giảm số lượng) giải phóng | 03 GRR-LIMIT-01, §2c |
+
+### Các quyết định khác
+
 | # | Quyết định | Ghi tại |
 |---|---|---|
 | Kiến trúc | Stack, module, Procurement ← Inbound, Inventory, phân quyền, workflow | ADR-0001…0007 |
@@ -99,6 +120,7 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 | CT17 | Sales phụ trách HĐ chỉnh khi `DRAFT` theo phân quyền, khóa từ `ACTIVE`; Sales trên lô ghi khi Duyệt GR, bất biến; Sales của lô đồng ý cho mượn B/D; không chuyển giao tồn giữa Sales (C83–C83b, C91) | 03 §5, §9.1, ADR-0013 |
 | CT18 | GIR B/D: HĐ nguồn ≠ HĐ đích; cùng HĐ dùng A/C (C89) | 03 §3 |
 | CT19 | HĐ nguồn B/D không bắt buộc `ACTIVE`, không được `CANCELED` (C90, C91) | 03 §3 |
+| CT4 | Lô theo dòng GR + `inventories` làm tổng + phân bổ GI theo lô đã triển khai (migration `1731974400000`, `1732060800000`, `1734566400000`) | ADR-0013 (cập nhật INV1) |
 | CT6 | Phân loại ở **cấp chứng từ**: `purchase_requisitions.category` và `goods_issue_requests.category` (`SALES_GOODS` / `MATERIAL`), không trộn trong một chứng từ; `sales_contract_line_id` nullable (dòng vật tư); `goods_issue_request_lines.purchase_requisition_line_id` + unique theo GIR. Cột mục đích sử dụng (D) để PR 7 | migration `1732147200000` |
 | CT8 | Outbound → Procurement qua `ProcurementFacade` (`peekLines`, `lockLinesForIssue`, `poDoneLines`); thứ tự khóa dòng HĐ → dòng PR → GIR; Procurement không phụ thuộc Outbound (không vòng) | ARCHITECTURE §2.1a |
 | CT10 | Phương án (b): giá trị mới `PURCHASE_REQUISITION` cho A/C; `SALES_CONTRACT` ngừng dùng, chỉ còn trên GIR `CANCELED` (CHECK); migration dừng nếu còn GIR `SALES_CONTRACT` chưa Hủy | migration `1732147200000` |
@@ -106,7 +128,7 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 
 ## Nội dung chuyển tiếp sau nghiệm thu PO0–PO7
 
-- **Nhập kho.** Rà soát câu hướng dẫn danh sách ĐNNK trống còn ghi “PO đã duyệt”. Nguồn ĐNNK là PO `DONE`. Phân công nghiệp vụ lập ĐNNK thuộc giai đoạn nhập kho, theo authorization hiện hành.
+- **Nhập kho.** Đã xử lý: câu hướng dẫn ghi “PO đã hoàn tất” (INV0 B14); không có phân công lập ĐNNK, người lập theo quyền và scope (INV1 BA-01, 03 GRR-AUTH-01).
 - **Kiểm thử.** Nhãn danh mục fixture UAT bị lỗi dấu khi nạp qua terminal. Theo dõi mã hóa đầu vào của fixture.
 - **Giới hạn đã được BA chấp nhận.** Cảnh báo chunk Vite và giới hạn picker/filter đã ghi tại PO6.2b, không chặn đóng PO.
 - **Căn cứ.** [BA Final Acceptance](../runbooks/po0-gap-analysis.md#quyết-định-ba-final-acceptance) tại `d47b1ac`.

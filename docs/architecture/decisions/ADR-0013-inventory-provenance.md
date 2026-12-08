@@ -4,7 +4,7 @@
 
 > **OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
 
-- **Trạng thái:** Nghiệp vụ **đã chốt** (2026-11-13/14; CT3, CT5, CT10–CT19). Thiết kế kỹ thuật §3–§6 **đề xuất, chờ review** — chưa có migration.
+- **Trạng thái:** Nghiệp vụ **đã chốt** (2026-11-13/14; CT5, CT10–CT19). Thiết kế kỹ thuật §3–§6 **đã triển khai**: migration `1731974400000-InventoryLots`, `1732060800000-LotAllocations`, `1734566400000-LotPurchaseRequisitionLine` (cập nhật INV1, 08/12/2026). CT3 (FIFO) và mọi nội dung B/D/`AVAILABLE_STOCK` trong ADR này đã bị OA6.3b/c thay thế, chỉ còn giá trị lịch sử.
 - **Sửa đổi:** ADR-0004 (phần "Ngoài phạm vi: phân bổ theo HĐ"), ADR-0012 (người phụ trách nguồn hàng), 03 §1, §2.2, §3, §4, §5.
 
 ## 1. Quyết định nghiệp vụ

@@ -443,6 +443,9 @@ CREATE UNIQUE INDEX ux_workflow_candidate_members_user ON workflow_candidate_mem
 | `PR_APPROVE_SALES` | `PR.APPROVE` | `PR.CONFIGURE` |
 | `PR_APPROVE_PM` | `PR.APPROVE` | `PR.CONFIGURE` |
 | `PR_RECEIVE` | `PR.RECEIVE` | `PR.CONFIGURE` |
+| `PO_APPROVE` | `PO.APPROVE` | `PO.CONFIGURE` |
+
+**INV1 (ADR-0019 §4; nghiệp vụ đã chốt, thiết kế [ĐX]):** thêm `GRR_APPROVE` (`GRR.APPROVE`/`GRR.CONFIGURE`), `GR_REVIEW` (`GR.REVIEW`/`GR.CONFIGURE`), `GR_APPROVE` (`GR.APPROVE`/`GR.CONFIGURE`) với `branch_scoped = true`: thành viên gắn Chi nhánh, ứng viên trên chứng từ lọc theo Chi nhánh của kho, không fallback. Các nhóm trên giữ nguyên hành vi.
 
 **Tách hai mức eligibility (BA-AUTH-10):**
 
@@ -636,7 +639,8 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | PR · `PR.REASSIGN` | Phân công lại (quản lý nghiệp vụ, không `admin_only`) | A C R G O T | ADMIN; Role nghiệp vụ theo BA-N-13 |
 | PR · `PR.DOSSIER_MANAGE` | Hồ sơ PR | A C R G O T | ADMIN |
 | PO · Grant lịch sử OA3 | | A (P1) | Grant hiệu lực theo [Permissions §Quyền PO](../04-PERMISSIONS.md#quyền-po) và ghi chú bên dưới |
-| Kho · `GRR/GR/GIR/GI.*`, `GIR.COMPLETE`, `GIR.SALES_CONFIRM`, `GR.DECLARE_DETAILS` | | W (P1) | Như baseline. Đọc ngầm qua người tạo hoặc người được giao **bị bỏ ở phase kho**, không bỏ ở OA |
+| Kho · `GRR.*`, `GR.*` | | Theo [04 §Quyền ĐNNK và PNK](../04-PERMISSIONS.md#quyền-đnnk-và-pnk) | INV1: Data Scope A/C/G/W, bỏ đọc ngầm; grant mặc định đã chốt (INV-Q05/Q06) |
+| Kho · `GIR/GI.*`, `GIR.COMPLETE` | | W (P1) | Như baseline đến milestone xuất kho. `GIR.SALES_CONFIRM` đã gỡ (OA6.3b) |
 | Tồn kho · `INVENTORY.VIEW` | | W | Như baseline |
 | `SN_HISTORY.VIEW` | | – | Phase kho (BA-SCOPE-05) |
 
@@ -647,7 +651,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | ADR-0014: Sales phụ trách đọc PR qua `SALES_CONTRACT.VIEW` | Bỏ. Cần `PR.VIEW` scope R |
 | PR: có `PR.CREATE`/`APPROVE`/`RECEIVE` thì đọc PR tạo, được giao, phụ trách | Bỏ. Cần `PR.VIEW` C/G/R |
 | PR: Notes, History, File theo quyền đọc PR | Giữ; chuyển sang `assertCanRead` chung |
-| Kho: người tạo, người được giao đọc chứng từ ngoài kho; `GR.DECLARE_DETAILS` | Giữ tạm đến phase kho. Ghi nhận là lệch với BA-AUTH-03 đã biết, có kế hoạch xử lý (§11) |
+| Kho: người tạo, người được giao đọc chứng từ ngoài kho; `GR.DECLARE_DETAILS` | ĐNNK/PNK: bỏ ở INV2 theo ADR-0019; `GR.DECLARE_DETAILS` giữ, kết hợp `GR.VIEW` + kho (INV-Q03). ĐNXK/PXK: giữ tạm đến milestone xuất kho |
 | Tab PR trên HĐ (H-13) | Hiển thị khi có `PR.VIEW` với bất kỳ scope nào; API lọc theo scope |
 | Picker HĐ nguồn khi tạo PR | Cần `SALES_CONTRACT.VIEW` scope khớp **và** invariant người phụ trách |
 

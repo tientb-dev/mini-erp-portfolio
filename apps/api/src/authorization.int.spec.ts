@@ -10,7 +10,7 @@ import { grantRole } from './modules/identity/authorization';
 import { hashPassword } from './modules/identity/password';
 import { eligibleGroupOptions } from './modules/workflow/candidate-eligibility';
 
-const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PO.CONFIGURE', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
+const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'GR.CONFIGURE', 'GRR.CONFIGURE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PO.CONFIGURE', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
 const NEW_KEYS = ['ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
 
 const roleGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT r.code || '>' || p.code AS g FROM role_permissions rp
@@ -18,7 +18,8 @@ const roleGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT r.cod
 const userGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT DISTINCT u.username || '>' || p.code AS g FROM users u
   JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
   JOIN permissions p ON p.id = rp.permission_id ORDER BY 1`).then(rows => rows.map((r: { g: string }) => r.g));
-const diff = (a: string[], b: string[]) => ({ added: b.filter(x => !a.includes(x)), removed: a.filter(x => !b.includes(x)) });
+// Sorted in JS: the database collation orders '.' and letters differently.
+const diff = (a: string[], b: string[]) => ({ added: b.filter(x => !a.includes(x)).sort(), removed: a.filter(x => !b.includes(x)).sort() });
 
 describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
   let app: INestApplication;
@@ -352,7 +353,7 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
-        'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE'];
+        'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE'];
       expect(diff(before.roles, after.roles)).toEqual({
         added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM'].sort(), removed: [],
       });

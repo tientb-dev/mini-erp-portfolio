@@ -68,10 +68,10 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false, pr
     }
     await lockGrantsExclusive(m);
     const groups = Object.entries(CANDIDATE_GROUPS);
-    await m.query(`INSERT INTO workflow_candidate_groups (code, document_type, process_permission, configure_permission, name)
-      SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[]) ON CONFLICT (code) DO NOTHING`,
+    await m.query(`INSERT INTO workflow_candidate_groups (code, document_type, process_permission, configure_permission, name, branch_scoped)
+      SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[]) ON CONFLICT (code) DO NOTHING`,
     [groups.map(([code]) => code), groups.map(([, group]) => group.documentType), groups.map(([, group]) => group.processPermission),
-      groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name)]);
+      groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name), groups.map(([, group]) => group.branchScoped)]);
     if (!production) {
       await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
       await m.query(`INSERT INTO branches (code, name) VALUES ('HCM', 'Chi nhánh HCM') ON CONFLICT DO NOTHING`);

@@ -108,7 +108,7 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
         if (!(await loadCandidateAccess(m, a.group, id!)).candidate?.eligible) {
           const group = await one('SELECT id, version FROM workflow_candidate_groups WHERE code = $1', [a.group]) ?? fail(`Workflow group ${a.group} not found`);
           const members: { role_id: number | null; user_id: number | null }[] = await m.query(
-            'SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1', [group.id]);
+            'SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NULL', [group.id]);
           await groups.update({ id: actor.id }, group.id, { version: group.version,
             roleIds: members.flatMap(r => r.role_id ?? []), userIds: [...members.flatMap(r => r.user_id ?? []), id!] });
           if (!(await loadCandidateAccess(m, a.group, id!)).candidate?.eligible) fail(`${a.username} is not eligible in ${a.group}`);

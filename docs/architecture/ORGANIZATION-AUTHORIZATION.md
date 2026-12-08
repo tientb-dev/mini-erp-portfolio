@@ -445,7 +445,7 @@ CREATE UNIQUE INDEX ux_workflow_candidate_members_user ON workflow_candidate_mem
 | `PR_RECEIVE` | `PR.RECEIVE` | `PR.CONFIGURE` |
 | `PO_APPROVE` | `PO.APPROVE` | `PO.CONFIGURE` |
 
-**INV1 (ADR-0019 §4; nghiệp vụ đã chốt, thiết kế [ĐX]):** thêm `GRR_APPROVE` (`GRR.APPROVE`/`GRR.CONFIGURE`), `GR_REVIEW` (`GR.REVIEW`/`GR.CONFIGURE`), `GR_APPROVE` (`GR.APPROVE`/`GR.CONFIGURE`) với `branch_scoped = true`: thành viên gắn Chi nhánh, ứng viên trên chứng từ lọc theo Chi nhánh của kho, không fallback. Các nhóm trên giữ nguyên hành vi.
+**INV1 (ADR-0019 §4; nghiệp vụ đã chốt, thiết kế [ĐX]):** thêm `GRR_APPROVE` (`GRR.APPROVE`/`GRR.CONFIGURE`), `GR_REVIEW` (`GR.REVIEW`/`GR.CONFIGURE`), `GR_APPROVE` (`GR.APPROVE`/`GR.CONFIGURE`) với `branch_scoped = true`: thành viên gắn Chi nhánh, ứng viên trên chứng từ lọc theo Chi nhánh của kho, không fallback. Các nhóm trên giữ nguyên hành vi. [HT] INV2.2: `workflow_candidate_members.branch_id`, unique `(group_id, branch_id, role_id|user_id) NULLS NOT DISTINCT` ([runbook](../runbooks/inv2.2-branch-workflow-candidates.md)).
 
 **Tách hai mức eligibility (BA-AUTH-10):**
 

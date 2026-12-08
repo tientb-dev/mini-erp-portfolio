@@ -65,7 +65,10 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
     groups = Object.fromEntries(body.map((group: { code: CandidateGroupCode; id: number }) => [group.code, group.id])) as typeof groups; // ids change after the rollback rehearsal
     for (const [code, group] of Object.entries(CANDIDATE_GROUPS)) {
       expect(body).toContainEqual({ id: groups[code as CandidateGroupCode], version: 1, code, ...group });
-      expect((await get(`${base}/${groups[code as CandidateGroupCode]}/candidates`).expect(200)).body).toMatchObject({ items: [], total: 0 });
+      // INV2.2: branch-scoped groups need a branch; covered in branch-workflow-candidates.int.spec.ts.
+      const path = `${base}/${groups[code as CandidateGroupCode]}/candidates`;
+      if (group.branchScoped) expect((await get(path).expect(400)).body.code).toBe('WORKFLOW_BRANCH_REQUIRED');
+      else expect((await get(path).expect(200)).body).toMatchObject({ items: [], total: 0 });
     }
     const id = await userId(process.env.SEED_ADMIN_USERNAME!);
     await ds.transaction('REPEATABLE READ', async m => {

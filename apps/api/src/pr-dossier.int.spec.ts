@@ -52,11 +52,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
     const actor = (await get('/auth/me').expect(200)).body.id;
     reader = await login(app, 'purchaser', 'role-users-test');
     scopedReader = await login(app, 'warehouse', 'role-users-test');
-    const sales = await login(app, 'sales', 'role-users-test');
-    const { id: salesId } = (await get('/auth/me', sales).expect(200)).body;
-    await ds.query(`INSERT INTO role_permissions (role_id, permission_id)
-      SELECT ur.role_id, p.id FROM user_roles ur CROSS JOIN permissions p
-      WHERE ur.user_id = $1 AND p.code = 'PR.DOSSIER_MANAGE' ON CONFLICT DO NOTHING`, [salesId]);
+    // INV2.3: SALES holds PR.DOSSIER_MANAGE CREATOR from the seed (DOSSIER-PERM-001), no fixture grant.
     manager = await login(app, 'sales', 'role-users-test');
     const { id: customerId } = (await post('/customers', { code: 'PD-CUSTOMER', name: 'Dossier fixture' }).expect(201)).body;
     productId = (await post('/products', { brandId: 1, partNumber: 'PD-PRODUCT', name: 'Dossier fixture',
@@ -278,6 +274,34 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
       .toBe(fingerprint);
     expect((await post(endpoint + '/save-new', { ...dto, dossier: { ...dto.dossier, added: [2_000_000] } }).expect(409)).body.code)
       .toBe('PR_REQUEST_REUSED');
+  });
+
+  it('INV2.3 I-DP-02: default SALES manages the dossier of its own PR only; PR.CREATE alone does not', async () => {
+    await configure([types[0]]);
+    const salesId = (await get('/auth/me', manager).expect(200)).body.id;
+    const { id: customerId } = (await post('/customers', { code: 'PD-DP-CUSTOMER', name: 'Dossier default' }).expect(201)).body;
+    const ownContract = (await post('/sales-contracts', scBody({ customerId, responsibleSalesUserId: salesId,
+      lines: [{ itemCode: 'PD-PRODUCT', itemName: 'Dossier fixture', unitOfMeasureId: 1, quantity: 5 }] })).expect(201)).body.id;
+    await attachContractFile(ds, ownContract);
+    await activateContract(app, ds, admin, ownContract);
+    const line = (await get(`/sales-contracts/${ownContract}`).expect(200)).body.lines[0].id;
+    const own = (await post(endpoint, pricedPr({ salesContractId: ownContract, lines: [{ productId, salesContractLineId: line, quantity: '1' }] }),
+      manager).expect(201)).body.id as number;
+    expect((await get(dossier(own), manager).expect(200)).body.canManage).toBe(true);
+    await put(dossier(own), { rows: [row(types[0], 1, { hasPaper: true })] }, manager).expect(200);
+    await put(dossier(await create()), { rows: [] }, manager).expect(404); // another user's PR: outside VIEW/CREATOR scope
+    const revoke = `DELETE FROM role_permissions rp USING roles r, permissions p
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id AND r.code = 'SALES' AND p.code = 'PR.DOSSIER_MANAGE'`;
+    await ds.query(revoke);
+    try {
+      expect((await get(dossier(own), manager).expect(200)).body.canManage).toBe(false);
+      await put(dossier(own), { rows: [row(types[0], 2, { note: 'Create only' })] }, manager).expect(403);
+    } finally {
+      await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p
+        WHERE r.code = 'SALES' AND p.code = 'PR.DOSSIER_MANAGE'`);
+      await ds.query(`INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) SELECT r.id, p.id, 'CREATOR'
+        FROM roles r, permissions p WHERE r.code = 'SALES' AND p.code = 'PR.DOSSIER_MANAGE'`);
+    }
   });
 
   it('serializes dossier saves with workflow changes and rechecks a revoked grant', async () => {

@@ -61,6 +61,7 @@ describe('PO1 foundation (PostgreSQL)', () => {
       FROM role_permission_scopes s JOIN roles r ON r.id = s.role_id JOIN permissions p ON p.id = s.permission_id
       WHERE p.module = 'PO' AND NOT r.is_system AND r.code IN ('PURCHASING', 'WAREHOUSE_MANAGER') GROUP BY 1, 2 ORDER BY 1, 2`)).toEqual([
       { role: 'PURCHASING', permission: 'PO.CREATE', scopes: ['CREATOR'] },
+      { role: 'PURCHASING', permission: 'PO.DOSSIER_MANAGE', scopes: ['CREATOR'] }, // INV2.3 DOSSIER-PERM-001
       { role: 'PURCHASING', permission: 'PO.VIEW', scopes: ['CREATOR', 'ORG_UNIT'] },
       { role: 'WAREHOUSE_MANAGER', permission: 'PO.VIEW', scopes: ['ALL'] },
     ]);

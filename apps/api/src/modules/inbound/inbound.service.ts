@@ -1,4 +1,4 @@
-import { loadDataScope } from '../identity/data-scope';
+import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, inScope, loadDataScope, scopeFilter } from '../identity/data-scope';
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
@@ -15,6 +15,27 @@ import { assertSerialQuantities } from '../../common/quantity';
 
 /** QTY-001 on the GRR line's main product (set from the PO or by the mapping on this GRR). */
 const GRR_SERIAL_LINES = 'FROM goods_receipt_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_receipt_request_id = $1';
+
+/**
+ * Data Scope of GRR/GR (04 §Quyền ĐNNK và PNK, INV2.5): A/C/W columns and ASSIGNED = current assignee of a pending step or
+ * anyone who approved/rejected it in any round (PO4 Refinement on the legacy one-level workflow).
+ */
+const inboundSource = (type: 'GRR' | 'GR', table: string, alias = 'd'): ScopeSource => ({
+  from: `${table} ${alias}`, id: `${alias}.id`,
+  cols: {
+    creator: `${alias}.created_by`, warehouse: `${alias}.warehouse_id`,
+    assigned: `(${alias}.approval_status = 'WAITING_FOR_APPROVE' AND ${alias}.assigned_approver_id = :uid) OR EXISTS (SELECT 1 FROM approval_histories h
+      WHERE h.document_type = '${type}' AND h.document_id = ${alias}.id AND h.actor_id = :uid AND h.action IN ('APPROVE', 'REJECT'))`,
+  },
+});
+const GRR_SOURCE = inboundSource('GRR', 'goods_receipt_requests');
+const GR_SOURCE = inboundSource('GR', 'goods_receipts');
+const GRR_VIEW = 'GRR.VIEW';
+const GR_VIEW = 'GR.VIEW';
+/** Source documents not readable are reported as missing (03 GRR-AUTH-01, GR-AUTH-01): 404, nothing leaked. */
+async function assertReadablePo(m: EntityManager, s: DataScope, poId: number) {
+  if (!(await ProcurementFacade.readablePoIds(m, s, [poId])).has(poId)) throw new NotFoundException('PO not found');
+}
 
 export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 
@@ -56,9 +77,12 @@ export class InboundService {
 
   /** GRR from one DONE PO (spec §8) and one warehouse; lines inherit PO line UoM (T7). */
   createGrr(user: CurrentUser, purchaseOrderId: number, warehouseId: number, lines: SourceLineInput[]) {
-    wf.assertWarehouse(user, warehouseId);
     wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
+      await assertReadablePo(m, s, purchaseOrderId);
+      // Creator need not belong to the warehouse (BA-01); the new GRR must be in their CREATE and VIEW scope.
+      if (!canAccessDraft(s, GRR_VIEW, 'GRR.CREATE', { creatorId: user.id, warehouseId })) throw new ForbiddenException('Missing permission: GRR.CREATE');
       await CatalogFacade.assertActiveWarehouse(m, warehouseId);
       const [po] = await m.query(`SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE`, [purchaseOrderId]);
       if (!po) throw new NotFoundException('PO not found');
@@ -122,11 +146,13 @@ export class InboundService {
    */
   updateGrr(user: CurrentUser, id: number, version: number, lines: SourceLineInput[]) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, "GRR", id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
       wf.assertEditable(doc, user, version);
       wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
       const [{ purchase_order_id: poId }] = await m.query(`SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1`, [id]);
+      await assertReadablePo(m, s, poId);
       await this.checkGrrSource(m, id);
       const sources = await this.lockGrrProductSources(m, poId);
       await wf.deleteOmittedLines(m, "goods_receipt_request_lines", "goods_receipt_request_id", id, lines.flatMap((l) => (l.id ? [l.id] : [])));
@@ -172,8 +198,9 @@ export class InboundService {
 
   submitGrr(id: number, user: CurrentUser, approverId: number) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GRR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
       await this.checkGrrSource(m, id);
       await this.checkGrrLimits(m, id, true);
       await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
@@ -184,8 +211,9 @@ export class InboundService {
 
   approveGrr(id: number, user: CurrentUser) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GRR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GRR_VIEW, 'GRR.APPROVE', GRR_SOURCE, id);
       await this.checkGrrSource(m, id);
       await this.checkGrrLimits(m, id, false);
       await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
@@ -194,18 +222,22 @@ export class InboundService {
     });
   }
 
-  /** APPROVED GRRs in the caller's warehouses that have no non-canceled GR yet. */
+  /** APPROVED GRRs readable in GRR.VIEW scope that have no non-canceled GR yet (03 GR-AUTH-01). */
   grrsAvailableForGr(user: CurrentUser) {
-    return this.ds.query(
-      `SELECT g.id, g.document_number AS "documentNumber", w.code AS "warehouseCode", po.document_number AS "poNumber"
-         FROM goods_receipt_requests g
-         JOIN warehouses w ON w.id = g.warehouse_id
-         JOIN purchase_orders po ON po.id = g.purchase_order_id
-        WHERE g.approval_status = 'APPROVED' AND g.warehouse_id = ANY($1)
-          AND NOT EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = g.id AND r.approval_status <> 'CANCELED')
-        ORDER BY g.id DESC`,
-      [user.warehouseIds],
-    );
+    return readSnapshot(this.ds, async m => {
+      const f = scopeFilter(await loadDataScope(m, user.id), GRR_VIEW, inboundSource('GRR', '', 'g').cols);
+      if (!f) return [];
+      return m.query(
+        `SELECT g.id, g.document_number AS "documentNumber", w.code AS "warehouseCode", po.document_number AS "poNumber"
+           FROM goods_receipt_requests g
+           JOIN warehouses w ON w.id = g.warehouse_id
+           JOIN purchase_orders po ON po.id = g.purchase_order_id
+          WHERE g.approval_status = 'APPROVED' AND ${f.sql}
+            AND NOT EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = g.id AND r.approval_status <> 'CANCELED')
+          ORDER BY g.id DESC`,
+        f.params,
+      );
+    });
   }
 
   // ---------- GR ----------
@@ -213,9 +245,10 @@ export class InboundService {
   /** GR inherits lines, product, quantity and warehouse from an APPROVED GRR; details are split per 03 §2. */
   createGr(user: CurrentUser, grrId: number) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const [grr] = await m.query(`SELECT approval_status, warehouse_id FROM goods_receipt_requests WHERE id = $1 FOR SHARE`, [grrId]);
-      if (!grr) throw new NotFoundException('GRR not found');
-      wf.assertWarehouse(user, grr.warehouse_id);
+      if (!grr || !(await inScope(m, s, GRR_VIEW, GRR_SOURCE, grrId))) throw new NotFoundException('GRR not found');
+      if (!canAccessDraft(s, GR_VIEW, 'GR.CREATE', { creatorId: user.id, warehouseId: grr.warehouse_id })) throw new ForbiddenException('Missing permission: GR.CREATE');
       if (grr.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'GR requires an APPROVED GRR');
       await this.checkGrrProducts(m, grrId);
       const [active] = await m.query(`SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1 AND approval_status <> 'CANCELED'`, [grrId]);
@@ -253,12 +286,17 @@ export class InboundService {
     });
   }
 
-  /** Creator or a GR.DECLARE_DETAILS user of the warehouse may edit details of DRAFT/REJECTED GRs (04 §1). */
+  /**
+   * Readable GR (GR.VIEW + scope); then the creator with GR.CREATE in scope, or GR.DECLARE_DETAILS with the GR warehouse in
+   * user_warehouses (04 bảng quyền), may edit details of DRAFT/REJECTED GRs. Per-status rules: INV2.7.
+   */
   updateGrDetails(id: number, user: CurrentUser, version: number, details: DetailInput[]) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
-      if (doc.created_by !== user.id && !user.permissions.includes('GR.DECLARE_DETAILS')) {
+      await assertCanRead(m, s, GR_VIEW, GR_SOURCE, id);
+      const declarer = 'GR.DECLARE_DETAILS' in s.grants && s.warehouseIds.includes(doc.warehouse_id!);
+      if (!(doc.created_by === user.id && await inScope(m, s, 'GR.CREATE', GR_SOURCE, id)) && !declarer) {
         throw new ForbiddenException('Only the creator or a GR detail declarer may edit details');
       }
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
@@ -304,8 +342,9 @@ export class InboundService {
 
   submitGr(id: number, user: CurrentUser, approverId: number) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GR_VIEW, 'GR.CREATE', GR_SOURCE, id);
       await this.checkGrSerials(m, id);
       await wf.submit(m, 'GR', doc, user, approverId);
     });
@@ -317,8 +356,9 @@ export class InboundService {
    */
   approveGr(id: number, user: CurrentUser) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GR_VIEW, 'GR.APPROVE', GR_SOURCE, id);
       // Validates WAITING_FOR_APPROVE + assigned approver first; approved_at (FIFO key, ADR-0013) is set in the same UPDATE.
       await wf.approve(m, 'GR', doc, user, ', approved_at = now()');
       await this.checkGrSerials(m, id);
@@ -358,8 +398,9 @@ export class InboundService {
 
   decideGr(action: 'reject' | 'recall' | 'cancel', id: number, user: CurrentUser, reason?: string) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GR_VIEW, action === 'reject' ? 'GR.APPROVE' : 'GR.CREATE', GR_SOURCE, id);
       if (action !== 'cancel' && !reason?.trim()) throw new BusinessError('REASON_REQUIRED', 'A reason is required');
       if (action === 'reject') await wf.reject(m, 'GR', doc, user, reason!);
       if (action === 'recall' && doc.approval_status === 'APPROVED') return this.recallApprovedGr(m, doc, user, reason!);
@@ -425,38 +466,40 @@ export class InboundService {
 
   grApprovers(id: number, user: CurrentUser) {
     return this.ds.transaction(async (m) => {
+      await assertCanAct(m, await loadDataScope(m, user.id), GR_VIEW, 'GR.CREATE', GR_SOURCE, id);
       const [doc] = await m.query(`SELECT created_by, warehouse_id FROM goods_receipts WHERE id = $1`, [id]);
-      if (!doc) throw new NotFoundException();
-      wf.assertWarehouse(user, doc.warehouse_id);
       return wf.eligibleApprovers(m, 'GR', doc.created_by, doc.warehouse_id);
     });
   }
 
   grrApprovers(id: number, user: CurrentUser) {
     return this.ds.transaction(async (m) => {
+      await assertCanAct(m, await loadDataScope(m, user.id), GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
       const [doc] = await m.query(`SELECT created_by, warehouse_id FROM goods_receipt_requests WHERE id = $1`, [id]);
-      if (!doc) throw new NotFoundException();
-      wf.assertWarehouse(user, doc.warehouse_id);
       return wf.eligibleApprovers(m, 'GRR', doc.created_by, doc.warehouse_id);
     });
   }
 
-  /** GRs in the caller's warehouses; `assignedToMe` = "Chờ tôi duyệt" (P3). */
+  /** GRs in GR.VIEW scope; `assignedToMe` = "Chờ tôi duyệt" (P3). */
   listGrs(user: CurrentUser, assignedToMe: boolean) {
-    return this.ds.query(
-      `SELECT r.id, r.document_number AS "documentNumber", r.approval_status AS "approvalStatus", r.version,
-              g.document_number AS "grrNumber", w.code AS "warehouseCode", c.full_name AS "createdByName",
-              a.full_name AS "assignedApproverName", r.created_at AS "createdAt"
-         FROM goods_receipts r
-         JOIN goods_receipt_requests g ON g.id = r.goods_receipt_request_id
-         JOIN warehouses w ON w.id = r.warehouse_id
-         JOIN users c ON c.id = r.created_by
-         LEFT JOIN users a ON a.id = r.assigned_approver_id
-        WHERE (r.warehouse_id = ANY($1) OR r.created_by = $2)
-          AND (NOT $3 OR (r.approval_status = 'WAITING_FOR_APPROVE' AND r.assigned_approver_id = $2))
-        ORDER BY r.id DESC`,
-      [user.warehouseIds, user.id, assignedToMe],
-    );
+    return readSnapshot(this.ds, async m => {
+      const f = scopeFilter(await loadDataScope(m, user.id), GR_VIEW, inboundSource('GR', '', 'r').cols, 3);
+      if (!f) return [];
+      return m.query(
+        `SELECT r.id, r.document_number AS "documentNumber", r.approval_status AS "approvalStatus", r.version,
+                g.document_number AS "grrNumber", w.code AS "warehouseCode", c.full_name AS "createdByName",
+                a.full_name AS "assignedApproverName", r.created_at AS "createdAt"
+           FROM goods_receipts r
+           JOIN goods_receipt_requests g ON g.id = r.goods_receipt_request_id
+           JOIN warehouses w ON w.id = r.warehouse_id
+           JOIN users c ON c.id = r.created_by
+           LEFT JOIN users a ON a.id = r.assigned_approver_id
+          WHERE ${f.sql}
+            AND (NOT $2 OR (r.approval_status = 'WAITING_FOR_APPROVE' AND r.assigned_approver_id = $1))
+          ORDER BY r.id DESC`,
+        [user.id, assignedToMe, ...f.params],
+      );
+    });
   }
 
   async getGr(id: number, user: CurrentUser) {
@@ -475,7 +518,7 @@ export class InboundService {
       [id],
     );
     if (!gr) throw new NotFoundException();
-    if (!user.warehouseIds.includes(gr.warehouseId) && gr.createdBy !== user.id) throw new ForbiddenException('Warehouse is outside your scope');
+    await assertCanRead(this.ds.manager, await loadDataScope(this.ds.manager, user.id), GR_VIEW, GR_SOURCE, id);
     const lines = await this.ds.query(
       `SELECT l.id, p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked",
               u.code AS "uom", l.quantity
@@ -507,8 +550,9 @@ export class InboundService {
   /** Reject / recall / cancel GRR; an APPROVED GRR needs no non-canceled GR (03 §6). */
   decideGrr(action: 'reject' | 'recall' | 'cancel', id: number, user: CurrentUser, reason?: string) {
     return this.ds.transaction(async (m) => {
+      const s = await loadDataScope(m, user.id, true);
       const doc = await wf.lockDocument(m, 'GRR', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await assertCanAct(m, s, GRR_VIEW, action === 'reject' ? 'GRR.APPROVE' : 'GRR.CREATE', GRR_SOURCE, id);
       const sourceIds = action === 'cancel' ? (await m.query(`
         SELECT pol.purchase_requisition_line_id AS id FROM goods_receipt_request_lines l
         JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id WHERE l.goods_receipt_request_id = $1`, [id]))
@@ -520,16 +564,20 @@ export class InboundService {
     });
   }
 
-  /** GRRs in the caller's warehouses (or created by / assigned to the caller). */
+  /** GRRs in GRR.VIEW scope, no implicit read as creator or assignee (03 GRR-AUTH-02). */
   listGrrs(user: CurrentUser, assignedToMe: boolean) {
-    return this.ds.query(
-      `SELECT ${wf.DOC_COLUMNS}, po.document_number AS "poNumber", w.code AS "warehouseCode"
-         FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id JOIN warehouses w ON w.id = d.warehouse_id
-        WHERE (d.warehouse_id = ANY($1) OR d.created_by = $2 OR d.assigned_approver_id = $2)
-          AND (NOT $3 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $2))
-        ORDER BY d.id DESC`,
-      [user.warehouseIds, user.id, assignedToMe],
-    );
+    return readSnapshot(this.ds, async m => {
+      const f = scopeFilter(await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE.cols, 3);
+      if (!f) return [];
+      return m.query(
+        `SELECT ${wf.DOC_COLUMNS}, po.document_number AS "poNumber", w.code AS "warehouseCode"
+           FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id JOIN warehouses w ON w.id = d.warehouse_id
+          WHERE ${f.sql}
+            AND (NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1))
+          ORDER BY d.id DESC`,
+        [user.id, assignedToMe, ...f.params],
+      );
+    });
   }
 
   getGrr(id: number, user: CurrentUser) {
@@ -542,9 +590,7 @@ export class InboundService {
         [id],
       );
       if (!grr) throw new NotFoundException();
-      if (!user.warehouseIds.includes(grr.warehouseId) && grr.createdBy !== user.id && grr.assignedApproverId !== user.id) {
-        throw new ForbiddenException('Warehouse is outside your scope');
-      }
+      await assertCanRead(m, await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE, id);
       const lines = await m.query(
         `SELECT l.id, l.purchase_order_line_id AS "sourceLineId", pr.document_number AS "ref", prl.id AS "prLineId",
                 l.product_id AS "productId", l.unit_of_measure_id AS "uomId", l.product_change_reason AS "productChangeReason",
@@ -569,6 +615,7 @@ export class InboundService {
   /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (DONE POs only). */
   poLinesAvailableForGrr(user: CurrentUser, purchaseOrderId: number) {
     return readSnapshot(this.ds, async m => {
+      await assertReadablePo(m, await loadDataScope(m, user.id), purchaseOrderId);
       const source = await ProcurementFacade.poProductsForReceipt(m, purchaseOrderId);
       const quantities: { id: number; remaining: string }[] = await m.query(`
         SELECT l.id, balance.remaining FROM purchase_order_lines l

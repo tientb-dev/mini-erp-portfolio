@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { INBOUND_DEFAULTS } from './database/migrations/1735862400000-InventoryAuthorization';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource, QueryRunner } from 'typeorm';
@@ -321,7 +322,11 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       await up.initialize();
       await up.runMigrations();
       // Baseline seed (OA0): catalog by seed, ADMIN with every key, business roles, one user per role.
-      const baselineKeys = [...new Set(Object.values(ROLES).flatMap(r => r.permissions).concat(
+      // OA0 roles as seeded then (INV2.5 changed the inbound defaults and added roles; M4 adds them on upgrade).
+      const INBOUND_OA0 = ['GRR.VIEW', 'GRR.CREATE', 'GRR.APPROVE', 'GR.VIEW', 'GR.CREATE', 'GR.DECLARE_DETAILS', 'GR.APPROVE'];
+      const OA0_ROLES = Object.fromEntries(Object.entries(ROLES).filter(([code]) => !['WAREHOUSE_STAFF', 'CHIEF_ACCOUNTANT', 'COO'].includes(code))
+        .map(([code, r]) => [code, { ...r, permissions: [...r.permissions.filter(p => !/^GRR?\./.test(p)), ...(code === 'WAREHOUSE_MANAGER' ? INBOUND_OA0 : [])] }]));
+      const baselineKeys = [...new Set(Object.values(OA0_ROLES).flatMap(r => r.permissions).concat(
         'DOSSIER_TYPE.VIEW', 'DOSSIER_TYPE.MANAGE', 'DOSSIER_CONFIG.MANAGE', 'PR.DOSSIER_MANAGE', 'PRODUCT.UPDATE', 'PROCUREMENT_CATALOG.MANAGE',
         'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))]
         .filter(key => key !== 'SALES_CONTRACT.ASSIGN_PM' && key !== 'PO.DOSSIER_MANAGE');
@@ -329,7 +334,7 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       const oa0 = (permissions: string[]) => permissions.filter(key => !key.endsWith('.DOSSIER_MANAGE'));
       await up.query(`INSERT INTO permissions (code) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, [baselineKeys]);
       await up.query(`INSERT INTO roles (code, name) VALUES ('ADMIN', 'Administrator')`);
-      for (const [code, r] of Object.entries(ROLES)) {
+      for (const [code, r] of Object.entries(OA0_ROLES)) {
         await up.query('INSERT INTO roles (code, name) VALUES ($1, $2)', [code, r.name]);
         await up.query(`INSERT INTO role_permissions SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = $1 AND p.code = ANY($2)`, [code, oa0(r.permissions)]);
       }
@@ -357,12 +362,15 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
         'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE'];
       const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE'];
+      const inbound = Object.entries(INBOUND_DEFAULTS).flatMap(([role, grants]) => Object.keys(grants).map(p => `${role}>${p}`))
+        .filter(g => !(OA0_ROLES.WAREHOUSE_MANAGER.permissions.includes(g.split('>')[1]) && g.startsWith('WAREHOUSE_MANAGER>')));
+      const inboundUsers = inbound.filter(g => /^(PURCHASING|WAREHOUSE_MANAGER)>/.test(g)); // the new roles have no user yet
       expect(diff(before.roles, after.roles)).toEqual({
-        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults].sort(), removed: [],
+        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults, ...inbound].sort(), removed: [],
       });
       expect(diff(before.users, after.users)).toEqual({
         added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM',
-          ...dossierDefaults.map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
+          ...[...dossierDefaults, ...inboundUsers].map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
       });
 
       await seed(up);
@@ -377,7 +385,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       await revertTo(up, (await migrationNames('AuthorizationFoundation1733443200000')).before.at(-1)!);
       // OA6.3a/OA6.3b down restore the retired keys in the catalog but not their business grants (no data migration).
       // INV2.3 M5 down is a no-op (no provenance): its PR dossier grants stay; rolling back grants means the M0 backup.
-      const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$|GIR\.SALES_CONFIRM$|^(SALES|PM)>PR\.DOSSIER_MANAGE$/.test(g));
+      // INV2.5 M4 down likewise keeps the inbound grants it added to existing roles.
+      const live = (grants: string[]) => grants.filter(g => !/SALES_CONTRACT\.(PROPOSE|CONFIRM)_PRODUCT$|GIR\.SALES_CONFIRM$|^(SALES|PM)>PR\.DOSSIER_MANAGE$|^PURCHASING>GRR?\./.test(g));
       expect(live(await roleGrants(up))).toEqual(live(before.roles));
       // The seed added the approver after the first upgrade: declared before upgrading again.
       process.env.EMPLOYEE_CODES = JSON.stringify(Object.fromEntries((await up.query(`SELECT username FROM users`) as { username: string }[])

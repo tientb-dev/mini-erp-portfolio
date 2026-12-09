@@ -16,7 +16,7 @@ interface GrListRow {
 interface GrLine { id: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string }
 interface GrDetailRow { id: number; lineId: number; quantity: string; serialNumber: string | null }
 interface GrDetail extends GrListRow {
-  version: number; createdBy: number; assignedApproverId: number | null; poNumber: string;
+  version: number; warehouseId: number; createdBy: number; assignedApproverId: number | null; poNumber: string;
   lines: GrLine[]; details: GrDetailRow[]; history: { action: string; reason: string | null; createdAt: string; actorName: string }[];
 }
 
@@ -102,7 +102,7 @@ function GoodsReceiptDetail({ id, onBack }: { id: number; onBack: () => void }) 
   if (!gr.data || !me.data) return <ErrorAlert error={gr.error ?? me.error} />;
   const d = gr.data;
   const editable = ['DRAFT', 'REJECTED'].includes(d.approvalStatus)
-    && (d.createdBy === me.data.id || me.data.permissions.includes('GR.DECLARE_DETAILS'));
+    && (d.createdBy === me.data.id || (me.data.permissions.includes('GR.DECLARE_DETAILS') && me.data.warehouseIds.includes(d.warehouseId)));
   const isCreator = d.createdBy === me.data.id;
   const isApprover = d.approvalStatus === 'WAITING_FOR_APPROVE' && d.assignedApproverId === me.data.id;
   const dirty = Object.keys(serials).length > 0;

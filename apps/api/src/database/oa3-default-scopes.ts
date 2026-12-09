@@ -1,4 +1,7 @@
-/** Scoped grants for seeded business roles (OA3 §7.1; INV2.3 DOSSIER-PERM-001: X.CREATE ⇒ X.DOSSIER_MANAGE CREATOR). ADMIN is maintained by catalog triggers. */
+/**
+ * Scoped grants for seeded business roles (OA3 §7.1; INV2.3 DOSSIER-PERM-001: X.CREATE ⇒ X.DOSSIER_MANAGE CREATOR; INV2.5 inbound
+ * defaults, 04 §Quyền ĐNNK và PNK). ADMIN is maintained by catalog triggers.
+ */
 export const OA3_DEFAULT_SCOPES: Record<string, Record<string, string[]>> = {
   SALES: {
     'SALES_CONTRACT.VIEW': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'],
@@ -11,8 +14,15 @@ export const OA3_DEFAULT_SCOPES: Record<string, Record<string, string[]>> = {
   },
   PURCHASING: {
     'PR.VIEW': ['ALL'], 'PR.RECEIVE': ['ASSIGNED'], 'PO.VIEW': ['CREATOR', 'ORG_UNIT'], 'PO.CREATE': ['CREATOR'], 'PO.DOSSIER_MANAGE': ['CREATOR'],
+    'GRR.VIEW': ['CREATOR'], 'GRR.CREATE': ['CREATOR'], 'GR.VIEW': ['CREATOR'], 'GR.CREATE': ['CREATOR'],
   },
   SALES_HEAD: { 'PR.VIEW': ['ASSIGNED'], 'PR.APPROVE': ['ASSIGNED'] },
   PM_HEAD: { 'PR.VIEW': ['ASSIGNED'], 'PR.APPROVE': ['ASSIGNED'] },
-  WAREHOUSE_MANAGER: { 'PO.VIEW': ['ALL'] },
+  WAREHOUSE_MANAGER: {
+    'PO.VIEW': ['ALL'], 'GRR.VIEW': ['WAREHOUSE', 'ASSIGNED'], 'GRR.APPROVE': ['ASSIGNED'], 'GR.VIEW': ['WAREHOUSE', 'ASSIGNED'],
+    'GR.REVIEW': ['ASSIGNED'],
+  },
+  WAREHOUSE_STAFF: { 'GRR.VIEW': ['WAREHOUSE'], 'GR.VIEW': ['WAREHOUSE'], 'GR.CREATE': ['CREATOR'] },
+  CHIEF_ACCOUNTANT: { 'GR.VIEW': ['ASSIGNED'], 'GR.APPROVE': ['ASSIGNED'] },
+  COO: { 'GR.VIEW': ['ASSIGNED'], 'GR.APPROVE': ['ASSIGNED'] },
 };

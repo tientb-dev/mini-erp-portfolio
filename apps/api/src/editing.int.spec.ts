@@ -294,10 +294,11 @@ describe('Document editing (integration)', () => {
     const body = (q: number) => ({ version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: poLine, quantity: q }] });
     expect((await patch(admin, `/goods-receipt-requests/${grr}`, body(11)).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
 
-    // Data scope: outside the warehouse → 403 even for the creator.
+    // INV2.5 (SG-05, I-AU-05): the creator need not belong to the warehouse; GRR.CREATE + GRR.VIEW scope decide.
     await ds.query(`DELETE FROM user_warehouses WHERE user_id = $1 AND warehouse_id = $2`, [adminId, hcmId]);
     try {
-      await patch(admin, `/goods-receipt-requests/${grr}`, body(5)).expect(403);
+      await patch(admin, `/goods-receipt-requests/${grr}`, body(5)).expect(204);
+      d = (await get(admin, `/goods-receipt-requests/${grr}`)).body;
     } finally {
       await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)`, [adminId, hcmId]);
     }
@@ -316,7 +317,7 @@ describe('Document editing (integration)', () => {
     const [inv] = await ds.query(`SELECT on_hand_quantity FROM inventories WHERE product_id = $1 AND warehouse_id = $2`, [p1, hcmId]);
     expect(Number(inv.on_hand_quantity)).toBeGreaterThanOrEqual(10);
     const history = (await get(admin, `/goods-receipt-requests/${grr}`)).body.history.map((h: { action: string }) => h.action);
-    expect(history).toEqual(['SUBMIT', 'REJECT', 'EDIT', 'SUBMIT', 'APPROVE']);
+    expect(history).toEqual(['EDIT', 'SUBMIT', 'REJECT', 'EDIT', 'SUBMIT', 'APPROVE']);
   });
 
   it('GRR line referenced by a canceled GR cannot be deleted after recall', async () => {

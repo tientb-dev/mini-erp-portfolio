@@ -1,6 +1,6 @@
-# INV2.5 — Inventory Authorization và Data Scope
+# INV2.5 — Inventory Authorization và Data Scope — CLOSED, BA ACCEPTED
 
-Trạng thái: **BA Acceptance: PASS** (09/12/2026). Baseline `main` `435335f`; branch `feat/inv2.5-inventory-authorization`. Deferred: B10 picker PO (I-AU-03) → INV2.6; REASSIGN/DOSSIER_MANAGE GRR/GR → INV2.6/2.7; `PO.VIEW` ALL của Thủ kho giữ nguyên.
+Trạng thái: **CLOSED — BA Acceptance: PASS** (09/12/2026). Baseline `main` `435335f`; PR #42, squash merge `4c2ce31`, CI main PASS. Deferred: B10 picker PO (I-AU-03) → INV2.6; REASSIGN/DOSSIER_MANAGE GRR/GR → INV2.6/2.7; `PO.VIEW` ALL của Thủ kho giữ nguyên.
 Nguồn nghiệp vụ: [03 GRR-AUTH-01/02, GR-AUTH-01/02](../03-BUSINESS-RULES.md), [04 §Quyền ĐNNK và PNK](../04-PERMISSIONS.md#quyền-đnnk-và-pnk), [05 §I I-AU-*](../05-ACCEPTANCE-TESTS.md), [ADR-0019](../architecture/decisions/ADR-0019-inventory-inbound-common.md), [INV1 spec](inv1-inventory-specification.md) (SG-01…09, M4, INV-Q05/Q06).
 
 ## 1. Phạm vi

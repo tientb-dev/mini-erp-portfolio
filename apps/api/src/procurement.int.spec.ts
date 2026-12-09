@@ -938,7 +938,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.history.map((h: { action: string }) => h.action)).toEqual(['CANCEL', 'RECEIVE', 'APPROVE', 'SUBMIT']);
   });
 
-  it('GRR list is warehouse-scoped; GRR approve/reject only by the assigned approver', async () => {
+  it('GRR list follows GRR.VIEW W scope; GRR approve/reject only by the assigned approver (INV2.5: APPROVE scope G)', async () => {
     const { sc, lineId } = await activeContract();
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 1 }] }).expect(201)).body.id;
     await approved('purchase-requisitions', pr);
@@ -949,7 +949,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     const grr = (await post(admin, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines: [{ sourceLineId: poLine, quantity: 1 }] }).expect(201)).body.id;
     await post(admin, `/goods-receipt-requests/${grr}/submit`, { approverId }).expect(204);
     const warehouse = await login(app, 'warehouse', 'role-users-test');
-    expect((await post(warehouse, `/goods-receipt-requests/${grr}/approve`).expect(403)).body.code).toBe('NOT_ASSIGNED_APPROVER');
+    await post(warehouse, `/goods-receipt-requests/${grr}/approve`).expect(403);
     expect((await get(warehouse, '/goods-receipt-requests').expect(200)).body.some((r: { id: number }) => r.id === grr)).toBe(true);
     await post(approver, `/goods-receipt-requests/${grr}/reject`, { reason: 'Thiếu chứng từ' }).expect(204);
     expect((await get(admin, `/goods-receipt-requests/${grr}`)).body.approvalStatus).toBe('REJECTED');

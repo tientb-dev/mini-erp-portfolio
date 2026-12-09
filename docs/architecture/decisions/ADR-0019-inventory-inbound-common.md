@@ -72,6 +72,7 @@ ALTER TABLE workflow_candidate_members ADD COLUMN branch_id int NULL REFERENCES 
 - **Ứng viên trên chứng từ** = quy tắc hai mức của [ORGANIZATION-AUTHORIZATION §4.5](../ORGANIZATION-AUTHORIZATION.md#45-nhóm-ứng-viên), với nhóm lọc theo `branch_id` = Chi nhánh của kho chứng từ. Không có thành viên hợp lệ → không có ứng viên, không gửi được (`WORKFLOW_NO_ELIGIBLE_CANDIDATE`). Không fallback.
 - Cấu hình thay đổi không đổi assignment đã lưu. Thao tác xử lý kiểm eligibility live như nhóm duyệt PR/PO; mất eligibility xử lý qua Thu hồi/Chuyển giao.
 - **[HT] INV2.2** ([runbook](../../runbooks/inv2.2-branch-workflow-candidates.md)): trigger bảo đảm `branch_scoped ⇔ branch_id NOT NULL`; `version` ở cấp nhóm; API `/admin/workflow-groups` nhận `branchId` (bắt buộc với nhóm theo Chi nhánh, bị từ chối với nhóm toàn cục); Chi nhánh Inactive chỉ gỡ thành viên; catalog thêm `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` (scope và role mặc định ở INV2.5).
+- **[HT] INV2.5** ([runbook](../../runbooks/inv2.5-inventory-authorization.md)): ĐNNK/PNK đọc và thao tác qua Data Scope A/C/G/W (ASSIGNED tạm dựa trên người được giao + lịch sử Duyệt/Từ chối đến khi có node workflow Common); kiểm quyền đọc PO/ĐNNK nguồn (404); bỏ ràng buộc người lập thuộc kho; M4 chỉ thêm grant.
 - UI Cấu hình quy trình: nhóm theo Chi nhánh có bộ chọn Chi nhánh, danh sách thành viên và xem trước ứng viên theo từng Chi nhánh; cảnh báo ứng viên thiếu permission/scope (B06, BA-AUTH-11).
 
 ## 5. Số lượng (QTY-001) [HT INV2.4, BA PASS — [runbook](../../runbooks/inv2.4-quantity-validation.md)]

@@ -49,7 +49,7 @@ describe('INV2.2 Branch workflow candidates (PostgreSQL)', () => {
     expect(await ds.query(`SELECT p.code, p.admin_only AS "adminOnly", array_agg(r.code ORDER BY r.code) AS roles FROM permissions p
       JOIN role_permissions rp ON rp.permission_id = p.id JOIN roles r ON r.id = rp.role_id
       WHERE p.code IN ('GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE') GROUP BY p.code, p.admin_only ORDER BY p.code COLLATE "C"`)).toEqual([
-      { code: 'GR.CONFIGURE', adminOnly: true, roles: ['ADMIN'] }, { code: 'GR.REVIEW', adminOnly: false, roles: ['ADMIN'] },
+      { code: 'GR.CONFIGURE', adminOnly: true, roles: ['ADMIN'] }, { code: 'GR.REVIEW', adminOnly: false, roles: ['ADMIN', 'WAREHOUSE_MANAGER'] },
       { code: 'GRR.CONFIGURE', adminOnly: true, roles: ['ADMIN'] }]);
     expect(await ds.query(`SELECT count(*)::int AS n FROM workflow_candidate_members m JOIN workflow_candidate_groups g ON g.id = m.group_id
       WHERE g.branch_scoped`)).toEqual([{ n: 0 }]);
@@ -111,15 +111,16 @@ describe('INV2.2 Branch workflow candidates (PostgreSQL)', () => {
   });
 
   it('I-CD-09/11: per-branch configuration by role or user, membership never grants the process permission', async () => {
-    const [{ id: managerRole }] = await ds.query("SELECT id FROM roles WHERE code = 'WAREHOUSE_MANAGER'");
+    const [{ id: managerRole }] = await ds.query("SELECT id FROM roles WHERE code = 'CHIEF_ACCOUNTANT'"); // INV2.5: GR.APPROVE G
+    const [{ id: chief }] = await ds.query("SELECT id FROM users WHERE username = 'chief-accountant'");
     expect((await put('GR_APPROVE', hcm, [managerRole], [])).status).toBe(200);
     expect((await put('GR_APPROVE', hn, [], [seller])).status).toBe(200);
-    expect(await eligible('GR_APPROVE', hcm)).toContain(keeper);
+    expect(await eligible('GR_APPROVE', hcm)).toContain(chief);
     expect(await eligible('GR_APPROVE', hn)).toEqual([]);
     const { body } = await get(`${path('GR_APPROVE')}/candidates?branchId=${hn}`).expect(200);
     expect(body).toMatchObject({ eligibleTotal: 0, ineligibleTotal: 1, items: [{ id: seller, reasonCodes: ['MISSING_PERMISSION'] }] });
-    // GR.REVIEW is a new key: nobody but ADMIN holds it until INV2.5 sets the role defaults.
-    expect((await put('GR_REVIEW', hcm, [], [keeper])).status).toBe(200);
+    // A member without GR.REVIEW is listed but not a candidate.
+    expect((await put('GR_REVIEW', hcm, [], [seller])).status).toBe(200);
     expect((await get(`${path('GR_REVIEW')}/candidates?branchId=${hcm}`).expect(200)).body.items[0].reasonCodes).toEqual(['MISSING_PERMISSION']);
     // Preview follows the same branch rules and writes nothing.
     const v = await version('GR_REVIEW');

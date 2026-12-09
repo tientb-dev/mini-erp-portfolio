@@ -195,8 +195,8 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | INV2.2 Ứng viên theo Chi nhánh — *BA PASS 08/12/2026* ([runbook](inv2.2-branch-workflow-candidates.md)) | ADR-0019 §4, cấu hình UI theo Chi nhánh, helper ứng viên theo Chi nhánh của kho cho module chứng từ (endpoint picker trên chứng từ ở INV2.6/2.7), B06 | 2.1 | I-CD-*; regression OA4.5 |
 | INV2.3 Quyền hồ sơ mặc định — *BA PASS 08/12/2026* ([runbook](inv2.3-default-dossier-permissions.md)) | DOSSIER-PERM-001 cho PR/PO; seed; M5 (`DefaultDossierPermissions1735689600000`). GRR/GR chuyển INV2.6/2.7 | — | I-DP-01…05 |
 | INV2.4 Số lượng — **BA Acceptance: PASS** ([runbook](inv2.4-quantity-validation.md)) | QTY-001 từ HĐ đến PXK, mã tạm và xác định mã chính, thành phần số lượng dùng chung, B07, M7, validation xuất kho; BA01 (DB từ chối, không làm tròn), BA02 (tối đa 999.999.999,99) | — | I-QT-*; regression 05 §A–§E |
-| INV2.5 Authorization và Data Scope | Permission/scope/role mới, bộ quyền mặc định, SG-01…05, bỏ đọc ngầm, M4 | 2.1 | I-AU-* |
-| INV2.6 ĐNNK | Common Document/Workflow, `GRR_APPROVE`, giữ số lượng Q12, tiến độ PO, picker PO (B10), breadcrumb (B03), fixture (B11) | 2.2, 2.4, 2.5 (2.3 nếu cần hồ sơ mặc định) | I-GRR-*, I-PG-* |
+| INV2.5 Authorization và Data Scope — **BA Acceptance: PASS** ([runbook](inv2.5-inventory-authorization.md)) | Permission/scope/role mới, bộ quyền mặc định, SG-01…05, bỏ đọc ngầm, M4 | 2.1 | I-AU-* |
+| INV2.6 ĐNNK | Common Document/Workflow, `GRR_APPROVE`, giữ số lượng Q12, tiến độ PO, luồng tạo: danh sách PO `DONE` đủ điều kiện → action dòng → màn Create riêng kế thừa dòng PO, kho nhập tại header, số lượng mặc định Còn được lập (giảm/bỏ dòng) (B10, thay popup legacy; BA 09/12/2026), breadcrumb (B03), fixture (B11) | 2.2, 2.4, 2.5 (2.3 nếu cần hồ sơ mặc định) | I-GRR-*, I-PG-* |
 | INV2.7 PNK hai bước | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight | 2.6 | I-GR-*; B03–B26 |
 | INV3.1 Tồn và lô | Thực tế / giữ chỗ / khả dụng | INV2 | I-INV-01 |
 | INV3.2 Lịch sử giao dịch | Giao dịch còn hiệu lực | 3.1 | I-INV-02 |
@@ -229,7 +229,7 @@ Phát hiện khi self-review, đã xử lý:
 Không còn quyết định nghiệp vụ nào mở. Các điểm sau là việc kỹ thuật hoặc vận hành, không cần BA quyết định lại:
 
 1. **Thu hẹp quyền `WAREHOUSE_MANAGER` trên hệ thống đã triển khai.** Migration không thu hồi grant theo Q09/M4, nên role này vẫn giữ `GRR.CREATE`/`GR.APPROVE` cũ cho đến khi Admin chỉnh. Báo cáo M1 sẽ liệt kê để Admin xử lý. Nếu BA muốn migration tự thu hồi thì cần một quyết định mới.
-2. **Danh sách quyền phụ thuộc chính xác của từng role mới** (ví dụ `PRODUCT.VIEW`, `WAREHOUSE.VIEW`) sẽ chốt khi viết seed ở INV2.5, theo nguyên tắc ở 04.
+2. **Danh sách quyền phụ thuộc chính xác của từng role mới:** đã chốt ở INV2.5 ([runbook §3](inv2.5-inventory-authorization.md#3-bộ-quyền-mặc-định-seed-sạch-và-m4)).
 3. **Trường người xử lý trong lịch sử ĐNNK/PNK cũ** cần xác minh từng cột ở INV3.4. Q10 cho biết PROD không có dữ liệu này.
 
 ## 13. Đề xuất

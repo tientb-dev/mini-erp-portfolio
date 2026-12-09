@@ -76,7 +76,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 | `GR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ PNK |
 | `GR.CONFIGURE` | Admin-only | Cấu hình nhóm `GR_REVIEW`, `GR_APPROVE` theo Chi nhánh |
 
-*INV2.2:* `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` đã có trong catalog (chỉ ADMIN). `supported_scopes` và bộ quyền mặc định của bảng dưới áp ở INV2.5.
+*INV2.2:* `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` đã có trong catalog. *INV2.5 (chờ BA):* `supported_scopes` của bảng trên và bộ quyền mặc định bên dưới đã áp ([runbook](runbooks/inv2.5-inventory-authorization.md)); `*.REASSIGN`, `*.DOSSIER_MANAGE` của ĐNNK/PNK thêm cùng INV2.6/2.7.
 | `BRANCH.VIEW`, `BRANCH.CREATE`, `BRANCH.UPDATE` | – | Danh mục Chi nhánh theo Common Master Data |
 | (tra cứu Chi nhánh) | – | Người có `WAREHOUSE.CREATE` hoặc `WAREHOUSE.UPDATE` đọc được danh sách Chi nhánh Active cho trường Chi nhánh trên form kho mà không cần `BRANCH.VIEW` (BA R03): chỉ `id`, `code`, `name`; không có kho Active, lịch sử hay thông tin quản trị. Chi nhánh đã lưu của kho hiển thị theo quyền `WAREHOUSE.VIEW`. Lịch sử Kho: `WAREHOUSE.VIEW` |
 

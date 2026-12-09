@@ -13,7 +13,8 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     WHERE p.code LIKE '%.DOSSIER_MANAGE' GROUP BY 1, 2 ORDER BY 1, 2`);
   const allGrants = async () => ds.query(`SELECT r.code AS role, p.code AS permission, s.scope_type AS scope FROM role_permissions rp
     JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
-    LEFT JOIN role_permission_scopes s ON s.role_id = rp.role_id AND s.permission_id = rp.permission_id ORDER BY 1, 2, 3`);
+    LEFT JOIN role_permission_scopes s ON s.role_id = rp.role_id AND s.permission_id = rp.permission_id
+    WHERE p.code !~ '^GRR?\\.' ORDER BY 1, 2, 3`); // inbound grants: INV2.5 M4 (re-run by runMigrations)
   const grant = async (role: string, permission: string, scopes: string[]) => {
     await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p
       WHERE r.code = $1 AND p.code = $2 ON CONFLICT DO NOTHING`, [role, permission]);
@@ -64,7 +65,7 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     expect(after).toEqual(expect.arrayContaining(before)); // nothing removed or narrowed
     expect(after).toHaveLength(before.length + 2); // SALES grant + CREATOR, PM CREATOR
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
-      .toEqual({ PM: versions.PM + 1, SALES: versions.SALES + 1, PURCHASING: versions.PURCHASING });
+      .toEqual({ PM: versions.PM + 1, SALES: versions.SALES + 1, PURCHASING: versions.PURCHASING + 1 }); // PURCHASING: INV2.5 M4 re-adds its inbound scopes, not M5
 
     // Re-run: nothing to add, no duplicate grant, no version change.
     await revertTo(ds, name);

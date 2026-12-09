@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MenuItem, TextField, Typography } from '@mui/material';
 import { api, catalogSelectionPath } from '../../services/api-client';
 import { FormDialog } from '../../shared/components';
-import { useMe } from '../identity';
 import { CreateProps, DocRow } from './types';
 import { saveDoc } from './api';
 import { editQty, EditHint, editableSourceInput, editableSourceLines, SourceLine, SourceLinesPicker, withinRemaining } from './SourceLines';
@@ -14,7 +13,6 @@ import { NEEDS_KEY } from './purchase-needs';
 export function CreateGrrDialog({ onClose, onCreated, edit }: CreateProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const me = useMe();
   const [poId, setPoId] = useState(edit ? String(edit.purchaseOrderId) : '');
   const [warehouseId, setWarehouseId] = useState(edit ? String(edit.warehouseId) : '');
   const [qty, setQty] = useState<Record<number, string>>(() => editQty(edit));
@@ -42,7 +40,7 @@ export function CreateGrrDialog({ onClose, onCreated, edit }: CreateProps) {
         {approvedPos.map((p) => <MenuItem key={p.id} value={p.id}>{p.documentNumber}: {String(p.supplierName)}</MenuItem>)}
       </TextField>
       <TextField select disabled={Boolean(edit)} label={t('inventory.warehouse')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required>
-        {(warehouses.data ?? []).filter((w) => me.data?.warehouseIds.includes(w.id) && (w.isActive !== false || w.id === edit?.warehouseId)).map((w) => <MenuItem key={w.id} value={w.id}>{w.code}: {w.name}</MenuItem>)}
+        {(warehouses.data ?? []).filter((w) => w.isActive !== false || w.id === edit?.warehouseId).map((w) => <MenuItem key={w.id} value={w.id}>{w.code}: {w.name}</MenuItem>)}
       </TextField>
       {poId && lines.data?.length === 0 && <Typography variant="body2" color="text.secondary">{t('grr.noLines')}</Typography>}
       <SourceLinesPicker lines={available} qty={qty} setQty={setQty} changes={changes} temporaryOnly

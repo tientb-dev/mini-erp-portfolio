@@ -146,6 +146,8 @@ export class ProcurementFacade {
   static lockProductSources = lockProductSources;
   static releaseUnusedMappings = releaseUnusedMappings;
   static saveProductChange = saveProductChange;
+  /** PO ids readable in PO.VIEW scope (GRR source, 03 GRR-AUTH-01). */
+  static readablePoIds = readablePoIds;
 
   static async poProductsForReceipt(m: EntityManager, poId: number, lock = false): Promise<PoReceiptProduct[]> {
     if (lock) {

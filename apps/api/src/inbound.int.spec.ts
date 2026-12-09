@@ -1,3 +1,4 @@
+import { INBOUND_SCOPES, M4_ROLE_CODE_CONFLICT_SQL, M4_UNSCOPED_GRANTS_SQL, NEW_ROLES } from './database/migrations/1735862400000-InventoryAuthorization';
 import { scBody, activateContract } from './test-utils';
 import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
@@ -6,7 +7,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { ProcurementFacade } from './modules/procurement/procurement.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
-import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, revertTo } from './test-utils';
 import { prContext, prSubmission, prFixturePrice } from './test-utils';
 
 /** HĐ → PR → PO → GRR → GR → Inventory, against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
@@ -55,8 +56,8 @@ describe('Inbound chain and GR (integration)', () => {
     await post(approver, `/${path}/${id}/approve`).expect(204);
   }
 
-  /** Builds an APPROVED GRR for `qtySn` serial units + `qtyBulk` bulk units; returns its id. */
-  async function approvedGrr(qtySn: number, qtyBulk: number, afterPo?: (supplierId: number) => Promise<void>, warehouseId = hcmId): Promise<number> {
+  /** Builds a DONE PO for `qtySn` serial units + `qtyBulk` bulk units, created by the admin; returns its id and lines. */
+  async function donePo(qtySn: number, qtyBulk: number) {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
     const sup = prFixturePrice.supplierId;
@@ -81,8 +82,14 @@ describe('Inbound chain and GR (integration)', () => {
       lines: prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
     }).expect(201)).body.id;
     await approveDoc('purchase-orders', po);
+    const poLines: { id: number; quantity: string }[] = (await http().get(`/purchase-orders/${po}/lines`).set(as(creator))).body;
+    return { po, sup, poLines };
+  }
+
+  /** Builds an APPROVED GRR for `qtySn` serial units + `qtyBulk` bulk units; returns its id. */
+  async function approvedGrr(qtySn: number, qtyBulk: number, afterPo?: (supplierId: number) => Promise<void>, warehouseId = hcmId): Promise<number> {
+    const { po, sup, poLines } = await donePo(qtySn, qtyBulk);
     await afterPo?.(sup);
-    const poLines = (await http().get(`/purchase-orders/${po}/lines`).set(as(creator))).body;
     const grr = (await post(creator, '/goods-receipt-requests', {
       purchaseOrderId: po,
       warehouseId,
@@ -484,4 +491,148 @@ describe('Inbound chain and GR (integration)', () => {
     }
   });
 
+  describe('INV2.5 inventory authorization (05 §I I-AU)', () => {
+    const role = (username: string) => login(app, username, 'role-users-test');
+    const get = (token: string, url: string) => http().get(url).set(as(token));
+    const userId = async (username: string) => (await ds.query('SELECT id FROM users WHERE username = $1', [username]))[0].id as number;
+    let other: number; // warehouse outside every role user's user_warehouses
+    beforeAll(async () => {
+      const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+      other = (await post(admin, '/warehouses', { code: 'W-AU', name: 'Kho ngoài phạm vi', branchId: (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id }).expect(201)).body.id;
+      await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)', [approverId, other]); // approver candidate only
+    });
+
+    it('GRR source PO read (I-AU-01/02/15), creator outside the warehouse (I-AU-05), no implicit read (I-AU-06), W scope (I-AU-07)', async () => {
+      const purchaser = await role('purchaser');
+      const { po, poLines } = await donePo(1, 2);
+      const body = { purchaseOrderId: po, warehouseId: other, lines: poLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) };
+      // PO created by admin, outside purchaser's PO.VIEW (CREATOR/ORG_UNIT): treated as missing, nothing created.
+      await get(purchaser, `/purchase-orders/${po}/lines-available-for-grr`).expect(404);
+      await post(purchaser, '/goods-receipt-requests', body).expect(404);
+      expect(await ds.query('SELECT 1 FROM goods_receipt_requests WHERE purchase_order_id = $1', [po])).toEqual([]);
+
+      await ds.query('UPDATE purchase_orders SET created_by = $2 WHERE id = $1', [po, await userId('purchaser')]); // now readable (CREATOR)
+      await get(purchaser, `/purchase-orders/${po}/lines-available-for-grr`).expect(200);
+      const grr = (await post(purchaser, '/goods-receipt-requests', body).expect(201)).body.id;
+      await post(purchaser, `/goods-receipt-requests/${grr}/submit`, { approverId }).expect(204);
+      expect((await get(purchaser, '/goods-receipt-requests').expect(200)).body.map((d: { id: number }) => d.id)).toContain(grr);
+
+      // Warehouse manager: GRR.VIEW W (HCM) + G; W-AU is not granted → hidden, 404.
+      const keeper = await role('warehouse');
+      expect((await get(keeper, '/goods-receipt-requests').expect(200)).body.map((d: { id: number }) => d.id)).not.toContain(grr);
+      await get(keeper, `/goods-receipt-requests/${grr}`).expect(404);
+
+      // Creator loses GRR.VIEW CREATOR: no implicit read as creator.
+      const scopeRow = `(SELECT r.id FROM roles r WHERE r.code = 'PURCHASING'), (SELECT id FROM permissions WHERE code = 'GRR.VIEW')`;
+      await ds.query(`DELETE FROM role_permission_scopes WHERE (role_id, permission_id) = (${scopeRow})`);
+      try {
+        await get(purchaser, `/goods-receipt-requests/${grr}`).expect(404);
+        expect((await get(purchaser, '/goods-receipt-requests').expect(200)).body).toEqual([]);
+      } finally {
+        await ds.query(`INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) VALUES (${scopeRow}, 'CREATOR')`);
+      }
+      await post(approver, `/goods-receipt-requests/${grr}/approve`).expect(204);
+
+      // GR source read (I-AU-04): warehouse staff reads GRRs of HCM only.
+      const staff = await role('warehouse-staff');
+      expect((await get(staff, '/goods-receipt-requests/available-for-gr').expect(200)).body.map((d: { id: number }) => d.id)).not.toContain(grr);
+      await post(staff, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(404);
+      expect(await ds.query('SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1', [grr])).toEqual([]);
+    });
+
+    it('default roles act end to end: staff creates and declares, chief accountant approves as assignee (I-AU-09/11/12/14)', async () => {
+      const [staff, keeper, chief] = [await role('warehouse-staff'), await role('warehouse'), await role('chief-accountant')];
+      const grr = await approvedGrr(1, 1);
+      await post(keeper, `/goods-receipt-requests/${grr}/approve`).expect(403); // readable (W), not the assignee
+      expect((await get(staff, '/goods-receipt-requests/available-for-gr').expect(200)).body.map((d: { id: number }) => d.id)).toContain(grr);
+      const gr = (await post(staff, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+      const detail = (await get(staff, `/goods-receipts/${gr}`).expect(200)).body;
+      const sn = detail.details.find((d: { lineId: number }) => d.lineId === detail.lines.find((l: { isSerialTracked: boolean }) => l.isSerialTracked).id);
+      await http().patch(`/goods-receipts/${gr}/details`).set(as(staff)).send({ version: detail.version, details: [{ id: sn.id, serialNumber: `AU-${gr}` }] }).expect(204);
+      await get(chief, `/goods-receipts/${gr}`).expect(404); // not assigned yet
+      await post(staff, `/goods-receipts/${gr}/submit`, { approverId: await userId('chief-accountant') }).expect(204);
+      expect((await get(chief, '/goods-receipts?assignedToMe=true').expect(200)).body.map((d: { id: number }) => d.id)).toEqual([gr]);
+      await get(chief, `/goods-receipt-requests/${grr}`).expect(403); // no GRR.VIEW (SG-09: source shown as reference only)
+      await post(chief, `/goods-receipts/${gr}/approve`).expect(204);
+      await get(chief, `/goods-receipts/${gr}`).expect(200); // ASSIGNED keeps the actor who approved (PO4 Refinement)
+      await post(staff, '/goods-receipt-requests', {}).expect(403); // no GRR.CREATE
+    });
+
+    it('catalog scopes and default grants match 04 (I-AU-12): ADMIN ALL, no legacy create/approve on the warehouse manager', async () => {
+      const rows: { role: string; permission: string; scopes: string[] }[] = await ds.query(`SELECT r.code AS role, p.code AS permission,
+          coalesce(array_agg(s.scope_type ORDER BY s.scope_type) FILTER (WHERE s.scope_type IS NOT NULL), '{}') AS scopes
+        FROM roles r JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
+        LEFT JOIN role_permission_scopes s ON s.role_id = r.id AND s.permission_id = p.id
+        WHERE p.code ~ '^GRR?\\.' AND p.code NOT LIKE '%.CONFIGURE' GROUP BY r.code, p.code ORDER BY r.code, p.code`);
+      const by = (code: string) => Object.fromEntries(rows.filter(r => r.role === code).map(r => [r.permission, r.scopes]));
+      expect(by('ADMIN')).toEqual({ 'GR.APPROVE': ['ALL'], 'GR.CREATE': ['ALL'], 'GR.DECLARE_DETAILS': [], 'GR.REVIEW': ['ALL'], 'GR.VIEW': ['ALL'],
+        'GRR.APPROVE': ['ALL'], 'GRR.CREATE': ['ALL'], 'GRR.VIEW': ['ALL'] });
+      expect(by('PURCHASING')).toEqual({ 'GR.CREATE': ['CREATOR'], 'GR.VIEW': ['CREATOR'], 'GRR.CREATE': ['CREATOR'], 'GRR.VIEW': ['CREATOR'] });
+      expect(by('WAREHOUSE_STAFF')).toEqual({ 'GR.CREATE': ['CREATOR'], 'GR.DECLARE_DETAILS': [], 'GR.VIEW': ['WAREHOUSE'], 'GRR.VIEW': ['WAREHOUSE'] });
+      expect(by('WAREHOUSE_MANAGER')).toEqual({ 'GR.REVIEW': ['ASSIGNED'], 'GR.VIEW': ['ASSIGNED', 'WAREHOUSE'], 'GRR.APPROVE': ['ASSIGNED'],
+        'GRR.VIEW': ['ASSIGNED', 'WAREHOUSE'] });
+      for (const code of ['CHIEF_ACCOUNTANT', 'COO']) expect(by(code)).toEqual({ 'GR.APPROVE': ['ASSIGNED'], 'GR.VIEW': ['ASSIGNED'] });
+    });
+
+    it('a custom role granted GR.APPROVE + GR.VIEW G approves without code change (I-AU-13)', async () => {
+      const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+      const [staff, pm] = [await role('warehouse-staff'), await role('pm')];
+      const pmId = await userId('pm');
+      await post(admin, '/admin/roles', { code: 'AU13_APPROVER', name: 'Duyệt PNK tùy chỉnh', permissions: ['GR.APPROVE', 'GR.VIEW'],
+        scopes: { 'GR.APPROVE': ['ASSIGNED'], 'GR.VIEW': ['ASSIGNED'] }, userIds: [pmId] }).expect(201);
+      const grr = await approvedGrr(1, 1);
+      const gr = (await post(staff, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+      const detail = (await get(staff, `/goods-receipts/${gr}`).expect(200)).body;
+      const sn = detail.details.find((d: { lineId: number }) => d.lineId === detail.lines.find((l: { isSerialTracked: boolean }) => l.isSerialTracked).id);
+      await http().patch(`/goods-receipts/${gr}/details`).set(as(staff)).send({ version: detail.version, details: [{ id: sn.id, serialNumber: `AU13-${gr}` }] }).expect(204);
+      expect((await get(staff, `/goods-receipts/${gr}/approvers`).expect(200)).body.map((u: { id: number }) => u.id)).toContain(pmId);
+      await post(staff, `/goods-receipts/${gr}/submit`, { approverId: pmId }).expect(204);
+      await post(pm, `/goods-receipts/${gr}/approve`).expect(204);
+      expect(await status(gr)).toBe('APPROVED');
+    });
+
+    it('M4 is additive: legacy and custom grants are kept (fail-closed without scope), defaults added, down/up (I-DP-03, M9)', async () => {
+      const name = 'InventoryAuthorization1735862400000';
+      const grant = (roleCode: string, permission: string) => ds.query(`INSERT INTO role_permissions (role_id, permission_id)
+        SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = $1 AND p.code = $2 ON CONFLICT DO NOTHING`, [roleCode, permission]);
+      const scopes = async (roleCode: string, permission: string) => (await ds.query(`SELECT coalesce(array_agg(s.scope_type ORDER BY s.scope_type), '{}') AS s
+        FROM role_permission_scopes s JOIN roles r ON r.id = s.role_id JOIN permissions p ON p.id = s.permission_id
+        WHERE r.code = $1 AND p.code = $2`, [roleCode, permission]))[0].s;
+      const version = async (code: string) => (await ds.query('SELECT version FROM roles WHERE code = $1', [code]))[0].version;
+      await revertTo(ds, name);
+      // Rollback safety: a scope administered after M4 (I-AU-13 role) blocks down instead of being lost.
+      await expect(ds.undoLastMigration()).rejects.toThrow(/M4 down stopped: administered scope AU13_APPROVER>GR\.APPROVE>ASSIGNED/);
+      await ds.query(`DELETE FROM role_permission_scopes WHERE role_id = (SELECT id FROM roles WHERE code = 'AU13_APPROVER')`);
+      await ds.query(`DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE code = 'AU13_APPROVER')`);
+      await ds.undoLastMigration();
+      expect((await ds.query(`SELECT supported_scopes FROM permissions WHERE code = 'GRR.VIEW'`))[0].supported_scopes).toEqual([]);
+      expect((await ds.query(`SELECT code FROM roles WHERE code IN ('WAREHOUSE_STAFF', 'CHIEF_ACCOUNTANT', 'COO') ORDER BY code`)).length).toBe(3); // in use: kept
+      // A deployed system before M4: legacy warehouse grants, a custom role.
+      await ds.query(`INSERT INTO roles (code, name) VALUES ('AU_CUSTOM', 'Tùy chỉnh')`);
+      for (const p of ['GRR.CREATE', 'GR.APPROVE']) await grant('WAREHOUSE_MANAGER', p);
+      await grant('AU_CUSTOM', 'GRR.VIEW');
+      const [before, custom] = [await version('WAREHOUSE_MANAGER'), await version('AU_CUSTOM')];
+      expect((await ds.runMigrations()).map(m => m.name)).toEqual([name]);
+      expect(await scopes('WAREHOUSE_MANAGER', 'GRR.CREATE')).toEqual([]); // kept, fail-closed until an Admin configures it
+      expect(await scopes('AU_CUSTOM', 'GRR.VIEW')).toEqual([]);
+      expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
+      expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
+      expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 1);
+      expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
+      // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
+      expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([
+        { role: 'AU_CUSTOM', roleActive: true, permission: 'GRR.VIEW', users: 0 },
+        { role: 'WAREHOUSE_MANAGER', roleActive: true, permission: 'GR.APPROVE', users: 1 },
+        { role: 'WAREHOUSE_MANAGER', roleActive: true, permission: 'GRR.CREATE', users: 1 },
+      ]);
+      expect((await ds.query(M4_ROLE_CODE_CONFLICT_SQL, [NEW_ROLES.map(r => r[0])])).map((r: { code: string }) => r.code))
+        .toEqual(['CHIEF_ACCOUNTANT', 'COO', 'WAREHOUSE_STAFF']);
+      // Admin-configured scopes survive a down/up of M4 only through the backup (down drops business scopes, as PO1): re-run adds defaults only.
+      await ds.query(`INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) SELECT r.id, p.id, 'CREATOR'
+        FROM roles r, permissions p WHERE r.code = 'WAREHOUSE_MANAGER' AND p.code = 'GRR.CREATE'`);
+      expect((await ds.runMigrations()).length).toBe(0);
+      expect(await scopes('WAREHOUSE_MANAGER', 'GRR.CREATE')).toEqual(['CREATOR']);
+    });
+  });
 });

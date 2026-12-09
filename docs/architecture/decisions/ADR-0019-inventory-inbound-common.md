@@ -110,3 +110,4 @@ Kế hoạch chi tiết: [báo cáo INV1 §9](../../runbooks/inv1-inventory-spec
 - Một mô hình authorization/workflow cho HĐ, PR, PO, ĐNNK, PNK. ĐNXK/PXK áp cùng mẫu ở INV5+; trong thời gian chuyển tiếp outbound còn dùng `user_warehouses`.
 - `user_warehouses` còn dùng cho `INVENTORY.VIEW`, scope tùy chọn `WAREHOUSE` và outbound cũ.
 - Phải cấu hình ứng viên theo Chi nhánh trước khi người dùng gửi được ĐNNK/PNK sau cutover.
+- *INV2.6a (chờ BA Review):* loại mua hàng, tài chính và hồ sơ nhập khẩu ĐNNK, quyền xem giá bổ sung ở [ADR-0020](ADR-0020-price-authorization-and-purchase-type.md); không đổi các quyết định trên.

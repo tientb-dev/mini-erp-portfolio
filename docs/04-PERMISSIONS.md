@@ -9,7 +9,8 @@
 - **Một cấp phê duyệt** là mặc định. **Ngoại lệ:** PR có bước phê duyệt và tiếp nhận (ADR-0015). GIR `AVAILABLE_STOCK` có hai bước duyệt tuần tự (người phụ trách nguồn hàng → Quản lý kho). PR dùng phân công theo luồng Sales/PM và theo vòng.
 - Người tạo không được tự duyệt.
 - Quyền duyệt theo loại chứng từ (permission) + scope + phân công + nhóm ứng viên. ĐNNK/PNK không còn giới hạn cứng theo `user_warehouses`; ĐNXK/PXK giữ giới hạn kho đến milestone xuất kho.
-- Người duyệt được phê duyệt/từ chối, không được sửa dữ liệu chứng từ.
+- Người duyệt được phê duyệt/từ chối, không được sửa dữ liệu chứng từ. *Ngoại lệ (BA chốt INV2.6a):* người duyệt được giao ĐNNK có `GRR.VIEW_PRICE` bổ sung/chỉnh sửa trường tài chính cho phép trong thao tác Duyệt (03 GRR-FIN-07).
+- Xem và ghi dữ liệu giá theo `<LOẠI>.VIEW_PRICE` ([§Quyền xem giá](#quyền-xem-giá-view_price)).
 - Người tạo quản lý chứng từ của mình (tạo, sửa Nháp/Bị từ chối, Gửi duyệt, Thu hồi, Hủy khi đủ điều kiện).
 - Ngoại lệ PNK (INV-Q03): nhân viên kho có `GR.DECLARE_DETAILS` sửa chi tiết hàng nhập ở Nháp/Bị từ chối; người được giao xem xét bổ sung chi tiết ở Chờ xem xét (03 GR-DET-01/02). Chỉ người tạo Gửi/Thu hồi/Hủy.
 - Thu hồi GR Đã duyệt và Hủy GR do người tạo thực hiện khi thỏa quyền, scope và điều kiện 03 §2.1–2.2; người duyệt trước đó nhận thông báo kèm lý do (mục 6).
@@ -102,6 +103,40 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 - Là ứng viên không tự cấp permission; Chi nhánh không cấp quyền xem chứng từ.
 - **Kiểm soát lộ dữ liệu khi truy vết (TRACE-04, INV-Q07):** mỗi nút do module sở hữu kiểm quyền đọc. Nút không đọc được chỉ trả mã + trạng thái; không ID điều hướng, số lượng, người xử lý, SN, hồ sơ, ghi chú.
 - Public Demo: các permission mới theo role demo. Tải hồ sơ lên khi đủ `*.DOSSIER_MANAGE` là **hành vi được chấp nhận** (INV-Q09), trong giới hạn bảo vệ hiện có.
+
+### Quyền xem giá (VIEW_PRICE)
+
+**BA-IMP-03…07, BA-IMP-12, PQ01–PQ14 (BA chốt INV2.6a Finalization).** Quy tắc: [03 §1g](03-BUSINESS-RULES.md). Thiết kế: [ADR-0020](architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md).
+
+| Permission | Scope | Ý nghĩa |
+|---|---|---|
+| `PR.VIEW_PRICE` | Không scope; hiệu lực trong `PR.VIEW` + scope | Đơn giá hạn mức, thuế suất, tỷ giá, thành tiền, tổng của PR |
+| `PO.VIEW_PRICE` | Không scope; hiệu lực trong `PO.VIEW` + scope | Đơn giá, thuế, tỷ giá, tổng của PO, kể cả đơn giá PR đã duyệt hiển thị trên PO (PRICE-AUTH-03) |
+| `GRR.VIEW_PRICE` | Không scope; hiệu lực trong `GRR.VIEW` + scope | Tài chính ĐNNK (03 §2d), kể cả dữ liệu kế thừa từ PO |
+| `GR.VIEW_PRICE` | Không scope; hiệu lực trong `GR.VIEW` + scope | Tài chính PNK kế thừa (chỉ đọc) |
+| `INVENTORY.VIEW_PRICE` | Không scope; hiệu lực trong `INVENTORY.VIEW` (kho được xem) | Đơn giá nhập kho, giá trị tồn tham khảo (03 INV-FIN) |
+
+- Không tạo `SALES_CONTRACT.VIEW_PRICE` (PQ01: HĐ không có dữ liệu giá).
+- Không scope riêng, cùng convention `GR.DECLARE_DETAILS` (`supported_scopes = '{}'`). Không cấp quyền VIEW chứng từ; không có `EDIT_PRICE`. ADMIN có toàn bộ theo convention catalog.
+- **Phụ thuộc quyền (PRICE-AUTH-09).** `PR.CREATE` cần `PR.VIEW_PRICE`; `PO.CREATE` cần `PO.VIEW_PRICE`. `GRR.CREATE`, `GR.CREATE` không cần `VIEW_PRICE`. Thực thi bằng **validation dùng chung**, không dependency engine hay bảng cấu hình ([runbook §3.2](runbooks/inv2.6a-price-and-import-specification.md#32-permission-dependency)): INV2.6b thêm kiểm tra khi lưu role tại Role Management (cùng chỗ kiểm `SCOPE_REQUIRED`), từ chối role nắm CREATE thiếu VIEW_PRICE; backend thao tác PR/PO kiểm lại cả hai quyền (role tạo trước khi có kiểm tra). Không tự cấp tại runtime.
+- Bộ mặc định (BA-IMP-12, IF-Q3), đối chiếu role code thực tế:
+
+  | Role | `PR` | `PO` | `GRR` | `GR` | `INVENTORY` |
+  |---|---|---|---|---|---|
+  | `ADMIN` | ✓ | ✓ | ✓ | ✓ | ✓ |
+  | `SALES_HEAD` | ✓ | – | – | – | – |
+  | `SALES` | ✓ | – | – | – | – |
+  | `PM_HEAD` | ✓ | – | – | – | – |
+  | `PM` | ✓ | – | – | – | – |
+  | `PURCHASING` | ✓ | ✓ | ✓ | ✓ | ✓ |
+  | `WAREHOUSE_STAFF` | – | – | – | – | – |
+  | `WAREHOUSE_MANAGER` (Thủ kho) | – | – | ✓ | ✓ | ✓ |
+  | `CHIEF_ACCOUNTANT` | ✓ | ✓ | ✓ | ✓ | ✓ |
+  | `COO` | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+- **`DIRECTOR` (PQ02)** là role tùy chỉnh (PROD4), không thuộc seed/migration. Checklist phát hành: Admin cấp thủ công `PR/PO/GRR/GR.VIEW_PRICE` qua Role Management (INV2.6b–2.7) và `INVENTORY.VIEW_PRICE` (INV3).
+- Migration chỉ **thêm** grant cho role mặc định còn thiếu (như M4/M5); không thu hồi grant hiện hữu. **Ngoại lệ có chủ đích (PQ15, BA chốt):** để giữ khả năng nghiệp vụ hiện tại và thỏa phụ thuộc, mọi role (kể cả tùy chỉnh) đang nắm `PR.CREATE`/`PO.CREATE` được cấp `PR.VIEW_PRICE`/`PO.VIEW_PRICE` (hôm nay họ đã thấy giá). Migration additive, idempotent (`ON CONFLICT DO NOTHING`), không đổi Data Scope, xuất báo cáo các role được bổ sung. Có thể có role nắm `VIEW_PRICE` mà thiếu VIEW (ví dụ `CHIEF_ACCOUNTANT` với PR): không có tác dụng đến khi có VIEW + scope.
+- Public Demo hiển thị giá theo grant của role demo; không có xử lý riêng.
 
 ## 3. Người duyệt mặc định
 

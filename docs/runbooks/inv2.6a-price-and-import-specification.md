@@ -1,6 +1,6 @@
-# INV2.6a — Quyền xem giá, loại mua hàng, tài chính ĐNNK và Inventory: BA Specification & Impact Analysis
+# INV2.6a — Quyền xem giá, loại mua hàng, tài chính ĐNNK và Inventory: BA Specification & Impact Analysis — CLOSED, BA ACCEPTED
 
-**Trạng thái:** **BA Acceptance: PASS** (10/12/2026). PQ01–PQ16 và IF-Q1–IF-Q6 đã chốt; không còn câu hỏi nghiệp vụ mở. Chỉ tài liệu; không đổi application code, migration, test hay môi trường.
+**Trạng thái:** **CLOSED — BA Acceptance: PASS** (10/12/2026). PR #44, squash merge `0cd04f7`, CI main PASS. PQ01–PQ16 và IF-Q1–IF-Q6 đã chốt; không còn câu hỏi nghiệp vụ mở. Chỉ tài liệu; không đổi application code, migration, test hay môi trường.
 **Baseline:** `main` `27bb429` (INV2.5 CLOSED, CI PASS). **Tiếp nối:** [INV1](inv1-inventory-specification.md), [INV2.5](inv2.5-inventory-authorization.md). **Thiết kế:** [ADR-0020](../architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md).
 **Thuật ngữ:** ĐNNK = GRR, PNK = GR.
 

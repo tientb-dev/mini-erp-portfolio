@@ -381,6 +381,75 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-MG-04 | Sau migration | HĐ, PR, PO, tồn, lô, SN giữ nguyên số liệu |
 | I-RG-01 | Regression PR/PO/Common Document/Common Workflow/Public Demo sau INV2 | Bộ test hiện có pass; hành vi không đổi |
 
+### I.9 Quyền xem giá và loại mua hàng (BA chốt INV2.6a)
+Nguồn: 03 §1f, §1g; 04 §Quyền xem giá; ADR-0020. Checkpoint: INV2.6b (PR, PO), INV2.6d (ĐNNK), INV2.7 (PNK), INV3 (Inventory).
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-PRC-01 | Người có `PO.VIEW` + scope, không `PO.VIEW_PRICE`: List, View PO, API trực tiếp | Không có cột/trường đơn giá, thuế suất, tỷ giá, thành tiền, tổng trong response (không chỉ ẩn UI); số lượng, NCC, tiền tệ, loại mua hàng vẫn hiển thị |
+| I-PRC-02 | Như I-PRC-01: gọi List với `sort`/`filter`/`q` theo trường giá | Bị từ chối; kết quả không cho suy ra giá |
+| I-PRC-03 | Có `PO.VIEW_PRICE` nhưng PO ngoài scope `PO.VIEW` | 404 như hiện hành; `VIEW_PRICE` không mở quyền đọc |
+| I-PRC-04 | Có `PO.VIEW_PRICE`, không `PR.VIEW_PRICE`/`PR.VIEW`: mở PO | Thấy giá PO và đơn giá PR đã duyệt trên dòng PO (PQ04); không mở được PR nguồn, không thấy dữ liệu PR khác |
+| I-PRC-05 | Role Management: lưu role có `PR.CREATE` thiếu `PR.VIEW_PRICE` (tương tự `PO.CREATE`/`PO.VIEW_PRICE`) | Từ chối `PERMISSION_DEPENDENCY_MISSING`, không lưu; `GRR.CREATE`/`GR.CREATE` không cần `VIEW_PRICE` |
+| I-PRC-06 | Role nắm `PO.CREATE` thiếu `PO.VIEW_PRICE` (dữ liệu trước kiểm tra) tạo/sửa/gửi PO | 403; không ghi gì |
+| I-PRC-07 | Người lập PO sửa số lượng, request không có trường giá | Giá đã lưu giữ nguyên; thành tiền/thuế/tổng tính lại |
+| I-PRC-08 | Người duyệt PO không có `PO.VIEW_PRICE` | Xem PO không có giá; Duyệt/Từ chối như hiện hành |
+| I-PRC-09 | Activity History PR/PO mọi `action` (SUBMIT, APPROVE, REJECT, RECALL, CANCEL, EDIT, REASSIGN, CHANGE_PRODUCT, CONFIRM_ORDER) | Giữ mức ghi nhận hiện tại; metadata không chứa khóa giá (regression theo audit runbook §3.1) |
+| I-PRC-10 | Dữ liệu kế thừa: nhu cầu mua, picker dòng PO khi lập ĐNNK, giá PO trên ĐNNK, tài chính ĐNNK trên PNK | Trường giá theo `VIEW_PRICE` của chứng từ đích; không mở chứng từ nguồn |
+| I-PRC-11 | Seed sạch và migration INV2.6b | Role mặc định có `VIEW_PRICE` theo 04; ADMIN có toàn bộ; không có `SALES_CONTRACT.VIEW_PRICE`; mọi role (kể cả tùy chỉnh) đang nắm `PR.CREATE`/`PO.CREATE` có `PR.VIEW_PRICE`/`PO.VIEW_PRICE`; chạy lại migration không đổi gì (idempotent); Data Scope không đổi; có báo cáo role được bổ sung; không thu hồi grant |
+| I-PRC-12 | Admin cấp `PO.VIEW_PRICE` cho role tùy chỉnh (ví dụ `DIRECTOR`) qua Role Management | Có hiệu lực không cần sửa code; hiển thị "Không yêu cầu phạm vi dữ liệu" |
+| I-PRC-13 | `VIEW_PRICE` cấp nhưng thiếu VIEW tương ứng (ví dụ Kế toán trưởng với PR) | Không đọc được chứng từ; không lỗi |
+| I-PRC-14 | Public Demo theo từng role demo | Giá hiển thị đúng grant role; không lỗi trang khi thiếu giá |
+| I-PRC-15 | In/Export (khi có) và Traceability (INV3) | Áp cùng quy tắc; không có đường phụ lộ giá |
+| I-PRC-16 | Có `VIEW_PRICE` nhưng gửi trường tài chính không được sửa ở trạng thái/bước đó (ví dụ đơn giá trên ĐNNK, thuế NK trên PNK) | Từ chối 400, không ghi gì; không bỏ qua âm thầm |
+| I-PRC-17 | UI chi tiết/List khi không có `VIEW_PRICE` | Không có vùng tài chính, cột, label, tổng, filter/sort giá; layout cân lại, không khoảng trống (COMMON-PRICE-001) |
+| I-PT-01 | Tạo PO mới | Loại mua hàng mặc định Trong nước |
+| I-PT-02 | Đổi loại mua hàng PO Nháp/Bị từ chối; PO Chờ duyệt/Chờ xác nhận/Hoàn tất | Nháp/Bị từ chối: được, ghi lịch sử. Trạng thái khác: không sửa được |
+| I-PT-03 | Một PR phân bổ sang PO Trong nước và PO Nhập khẩu | Cho phép; hạn mức PR không đổi |
+| I-PT-04 | ĐNNK/PNK từ PO Nhập khẩu; request cố đổi loại mua hàng | Kế thừa Nhập khẩu; trường không được nhận |
+| I-PT-05 | Migration trên dữ liệu PO hiện hữu | Mọi PO = Trong nước; số liệu tài chính, version, lịch sử không đổi; preflight/rollback theo runbook INV2.6a §7 |
+
+### I.10 Tài chính và hồ sơ nhập khẩu ĐNNK (BA chốt INV2.6a)
+Nguồn: 03 §2d. Checkpoint: INV2.6d (ĐNNK), INV2.7 (PNK kế thừa).
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-GRF-01 | ĐNNK từ PO Trong nước | Đơn giá, tiền tệ, tỷ giá kế thừa PO, không sửa; thuế suất dòng mặc định = PO, người có quyền sửa được; PO không đổi |
+| I-GRF-02 | ĐNNK Nhập khẩu mới | Tỷ giá mặc định = tỷ giá PO; thuế NK dòng và thuế GTGT NK header = chưa khai báo (null), không tự điền 0 |
+| I-GRF-03 | Người lập có `GRR.VIEW_PRICE` nhập tỷ giá, thuế NK 0 cho một dòng, thuế GTGT NK | Lưu; 0 hiển thị "0", khác "chưa khai báo"; quy đổi VND làm tròn theo dòng rồi cộng; giá trị nhập hàng tham khảo = quy đổi + thuế NK; tổng gồm thuế = + thuế GTGT NK |
+| I-GRF-04 | Người lập không có `GRR.VIEW_PRICE` lập, sửa số lượng, Gửi duyệt ĐNNK | Được; không thấy giá; dữ liệu PO được kế thừa; request chứa trường tài chính → 403 |
+| I-GRF-05 | Người duyệt có `GRR.VIEW_PRICE` Duyệt ĐNNK chưa đủ tài chính, kèm trường cho phép | Lưu tài chính và Đã duyệt trong một transaction; lịch sử ghi hành động Duyệt, không ghi giá trị trước/sau |
+| I-GRF-06 | Như I-GRF-05 nhưng dữ liệu không hợp lệ (âm, quá precision) hoặc version cũ | Không lưu gì, không đổi trạng thái; giữ dữ liệu đang nhập |
+| I-GRF-07 | Người duyệt không có `GRR.VIEW_PRICE`, tài chính đầy đủ | Duyệt được; không thấy giá |
+| I-GRF-08 | Người duyệt không có `GRR.VIEW_PRICE`, tài chính chưa đầy đủ | Duyệt bị chặn với lỗi không lộ giá trị/trường thiếu; Từ chối được |
+| I-GRF-09 | Từ chối khi người duyệt đã nhập tài chính trên form | Tài chính đang nhập không được lưu |
+| I-GRF-10 | ĐNNK Đã duyệt | Luôn đầy đủ tài chính (`DOMESTIC`: mọi dòng có thuế suất; `IMPORT`: GRR-FIN-06) |
+| I-GRF-11 | Sai tài chính sau duyệt, chưa có PNK chưa Hủy | Thu hồi → sửa → Gửi lại; có PNK chưa Hủy → chặn (GRR-WF-04) |
+| I-GRF-12 | Gửi duyệt ĐNNK Trong nước thiếu số/ký hiệu/ngày hóa đơn VAT | Chặn, lỗi theo trường; lưu Nháp vẫn được |
+| I-GRF-13 | Gửi duyệt ĐNNK Nhập khẩu thiếu hóa đơn thương mại; có tờ khai thiếu số/ngày/mã loại hình; không có tờ khai thiếu lý do | Chặn tương ứng; mặc định Có tờ khai |
+| I-GRF-14 | Hai hóa đơn cho một PO | Lập hai ĐNNK trong phạm vi Còn được lập; mỗi ĐNNK một hóa đơn |
+| I-GRF-15 | PNK từ ĐNNK Đã duyệt | Kế thừa loại, tỷ giá, thuế, giá trị, hóa đơn, tờ khai; chỉ đọc mọi bước; giá theo `GR.VIEW_PRICE` |
+| I-GRF-16 | ĐNNK Nhập khẩu đã khai thuế: đổi số lượng dòng A | Thuế NK dòng A = null, dòng khác giữ; thuế GTGT NK header = null |
+| I-GRF-17 | Regression ĐNNK INV2.6c (luồng tạo, giữ số lượng, ứng viên Chi nhánh, Common Document) | Không đổi |
+| I-GRF-18 | ĐNNK Nhập khẩu đã khai thuế: thêm hoặc bỏ dòng | Thuế GTGT NK header = null; thuế NK các dòng còn lại giữ |
+| I-GRF-19 | ĐNNK Nhập khẩu đã khai thuế: đổi tỷ giá | Mọi thuế NK dòng và thuế GTGT NK header = null |
+| I-GRF-20 | I-GRF-16/18 do người không có `GRR.VIEW_PRICE` thực hiện | Backend vẫn reset; người đó không thấy giá trị; UI cảnh báo chung trước khi lưu |
+| I-GRF-21 | Người đọc ĐNNK không có `GRR.VIEW_PRICE` | Thấy trạng thái Tài chính đầy đủ/chưa đầy đủ; không thấy giá trị hay trường thiếu; không có cột lưu trạng thái trong DB |
+| I-GRF-22 | Người duyệt được giao có `GRR.VIEW_PRICE` sửa thuế suất GTGT dòng ĐNNK Trong nước khi Duyệt (BA xác nhận) | Lưu cùng Đã duyệt trong một transaction; PO không đổi |
+| I-GRF-23 | Người có `GRR.VIEW` không có `GRR.VIEW_PRICE` xem hóa đơn, tờ khai, loại mua hàng, lý do không có tờ khai | Hiển thị đầy đủ (dữ liệu nghiệp vụ, PQ05) |
+
+### I.11 Giá trị tồn kho tham khảo (BA chốt INV2.6a, triển khai INV3)
+Nguồn: 03 §5a INV-FIN. Không phải giá vốn kế toán.
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| I-IVF-01 | Lô từ dòng ĐNNK Nhập khẩu (USD, tỷ giá, thuế NK) | Đơn giá nhập kho tham khảo = (quy đổi VND + thuế NK dòng) / số lượng dòng ĐNNK (= số lượng dòng PNK, GR-01); không gồm VAT; không làm tròn sớm |
+| I-IVF-02 | Cùng Product, hai lô từ hai ĐNNK khác giá/tỷ giá | Mỗi lô giá riêng; giá trị tồn = Σ (tồn lô × đơn giá lô) |
+| I-IVF-03 | Chi tiết lô có `INVENTORY.VIEW_PRICE` | Đơn giá nguyên tệ, tỷ giá, đơn giá nhập kho VND; tổng hợp bằng VND |
+| I-IVF-04 | Người có `INVENTORY.VIEW` không có `INVENTORY.VIEW_PRICE`; hoặc kho ngoài `INVENTORY.VIEW` | Không có trường giá / không thấy lô |
+| I-IVF-05 | Thu hồi PNK đã tạo lô | Lô và giá trị biến mất khỏi tồn; lịch sử thu hồi ở Activity History chứng từ; không có bản ghi đảo |
+| I-IVF-06 | Grant mặc định `INVENTORY.VIEW_PRICE` | ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; không cấp `WAREHOUSE_STAFF` |
+
 ## G. HĐ bán
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|

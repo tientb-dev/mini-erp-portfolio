@@ -9,6 +9,8 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 |---|---|---|---|
 | OA | Nghiệp vụ/Kỹ thuật | Organization & Authorization: Q-01…Q-16 và N-01…N-15 đã đóng; kiến trúc Accepted (ADR-0018). Việc kiểm chứng chuyển phase: [đặc tả §14](ORGANIZATION-AUTHORIZATION.md#14-câu-hỏi-đã-đóng-và-việc-chuyển-phase) | OA0–OA7 đã triển khai và BA nghiệm thu (OA7 CLOSED). Backlog còn lại: [OA7.3 §6](../runbooks/oa7.3-security-review-closure.md#6-backlog) |
 
+**INV2.6a — Quyền xem giá, loại mua hàng, tài chính ĐNNK/Inventory** ([runbook](../runbooks/inv2.6a-price-and-import-specification.md)). PQ01–PQ16 và IF-Q1–IF-Q6 **BA đã chốt** (INV2.6a Final BA Closure); không còn câu hỏi nghiệp vụ mở. Quyết định ghi tại [03 §1g, §2d, §5a INV-FIN](../03-BUSINESS-RULES.md) và [runbook §2](../runbooks/inv2.6a-price-and-import-specification.md#2-quyết-định-ba-đã-chốt).
+
 ## 2. Ghi chú (không phải mâu thuẫn)
 | # | Nhận xét |
 |---|---|

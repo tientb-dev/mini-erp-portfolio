@@ -112,6 +112,32 @@ Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua
 - Phân biệt validation nghiệp vụ (từ chối) với hành vi làm tròn của PostgreSQL khi ép scale: migration chỉ chạy sau preflight không có giá trị vượt 2 chữ số thập phân, vượt tối đa hoặc hàng SN có số lẻ; có vi phạm → dừng, báo cáo, không sửa dữ liệu.
 - INV2.4 chuẩn hóa validation số lượng của ĐNXK/PXK hiện có (PXK đang chỉ nhận số nguyên) theo QTY-001, **không** thay đổi workflow xuất kho.
 
+## 1f. Loại mua hàng (PURCHASE-TYPE) — BA-IMP-01, BA-IMP-13 (BA chốt INV2.6a)
+
+- **PURCHASE-TYPE-01.** Loại mua hàng là thuộc tính header PO: `DOMESTIC` (Trong nước) hoặc `IMPORT` (Nhập khẩu). Một PO chỉ có một loại. PO mới mặc định `DOMESTIC`.
+- **PURCHASE-TYPE-02.** Không suy ra loại mua hàng từ Product, Hãng hay quốc gia nhà cung cấp. Loại mua hàng độc lập với tiền tệ: PO `DOMESTIC` có thể dùng ngoại tệ và ngược lại.
+- **PURCHASE-TYPE-03.** Một PR có thể được phân bổ sang nhiều PO khác loại; PR không có loại mua hàng. Hạn mức Σ PO ≤ PR (§1) không đổi.
+- **PURCHASE-TYPE-04.** Chỉ đổi được loại mua hàng khi PO còn sửa được theo Common Workflow (Nháp, Bị từ chối). Vì ĐNNK chỉ lập từ PO `DONE` và PO `DONE` không sửa được, ràng buộc chứng từ phía sau được bảo đảm; muốn đổi loại của PO đã có ĐNNK phải xử lý ĐNNK trước theo quy tắc Hủy PO hiện hành.
+- **PURCHASE-TYPE-05.** ĐNNK và PNK kế thừa loại mua hàng từ PO nguồn, không được thay đổi; backend không nhận trường này trong request ĐNNK/PNK.
+- **PURCHASE-TYPE-06 (BA-IMP-13).** Migration chuyển toàn bộ PO hiện hữu sang `DOMESTIC`; không tính lại hay thay đổi bất kỳ số liệu tài chính nào đã lưu.
+
+## 1g. Quyền xem giá (PRICE-AUTH) — BA-IMP-03…07, BA-IMP-12 (BA chốt INV2.6a Finalization)
+
+Thiết kế: [ADR-0020](architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md). Quyền: [04 §Quyền xem giá](04-PERMISSIONS.md#quyền-xem-giá-view_price). Common Price Authorization áp dụng xuyên suốt PR, PO, ĐNNK, PNK, Inventory và outbound sau này. Không kế thừa hạn chế phân quyền giá của hệ thống cũ.
+
+- **PRICE-AUTH-01.** Mỗi loại chứng từ có quyền xem giá riêng `<LOẠI>.VIEW_PRICE`: `PR.VIEW_PRICE`, `PO.VIEW_PRICE`, `GRR.VIEW_PRICE`, `GR.VIEW_PRICE`, `INVENTORY.VIEW_PRICE` (§5a INV-FIN); ĐNXK/PXK bổ sung ở milestone outbound. **Không tạo `SALES_CONTRACT.VIEW_PRICE`** vì HĐ không có dữ liệu giá (PQ01); khi HĐ có trường giá thì bổ sung theo cùng cơ chế. Không có quyền xem giá chung toàn hệ thống; không kiểm theo tên role.
+- **PRICE-AUTH-02 (BA-IMP-04) — Không Data Scope riêng.** `VIEW_PRICE` chỉ có hiệu lực trên dữ liệu người dùng đã đọc được theo `<LOẠI>.VIEW` + scope; thiếu VIEW thì không có tác dụng. Đánh giá theo **chứng từ đang xem**.
+- **PRICE-AUTH-03 — Dữ liệu tài chính kế thừa tại chứng từ đích (PQ04).** Dữ liệu tài chính của chứng từ nguồn cần cho nghiệp vụ của chứng từ đích (ví dụ đơn giá PR đã duyệt trên PO để lập và kiểm PO ≤ PR; đơn giá PO trên ĐNNK; tài chính ĐNNK trên PNK) hiển thị theo `VIEW_PRICE` **của chứng từ đích**. Quyền này không cấp quyền mở chứng từ nguồn hay xem các dữ liệu khác của nó.
+- **PRICE-AUTH-04 — Dữ liệu được bảo vệ.** Đơn giá, thành tiền, tiền thuế, thuế suất, tỷ giá, tổng tiền, giá trị quy đổi, thuế nhập khẩu, thuế GTGT nhập khẩu, đơn giá nhập kho và giá trị tồn tham khảo, và mọi giá trị dẫn xuất từ chúng. **Không** là dữ liệu giá (PQ05): tiền tệ, loại mua hàng, thông tin hóa đơn, thông tin tờ khai và lý do không có tờ khai; các trường này hiển thị theo quyền đọc chứng từ.
+- **PRICE-AUTH-05 (BA-IMP-06) — Phạm vi áp dụng.** List, Create, Edit, View, Picker; API response và request; Search, Filter, Sort; Activity History; in chứng từ và Export (khi có); dữ liệu dẫn xuất và Traceability. Không có `VIEW_PRICE`: backend **không trả** trường giá (không trả rồi ẩn ở frontend), không cho tìm kiếm/lọc/sắp xếp theo trường giá; thông báo lỗi validation không tiết lộ giá trị giá.
+- **PRICE-AUTH-06 (PQ12) — Activity History.** Giữ mức ghi nhận hiện tại (hành động, trạng thái, vòng, lý do, metadata hiện có); không mở rộng field-level audit cho dữ liệu tài chính. Audit INV2.6a: metadata lịch sử PR/PO hiện không chứa dữ liệu giá ([runbook §3.1](runbooks/inv2.6a-price-and-import-specification.md#31-audit-activity-history-prpo)). Quy tắc cho mọi thay đổi sau: không ghi dữ liệu giá vào metadata lịch sử; nếu buộc phải ghi thì metadata đó chỉ được trả cho người có `VIEW_PRICE` của chứng từ.
+- **PRICE-AUTH-07.** Không đổi quyền hồ sơ đính kèm và ghi chú; BA chấp nhận nội dung file/ghi chú có thể chứa giá. Không phân loại hồ sơ tài chính.
+- **PRICE-AUTH-08 (BA-IMP-05) — Ghi dữ liệu tài chính.** Không có `EDIT_PRICE`. Sửa trường tài chính cần đồng thời: `<LOẠI>.VIEW_PRICE`, quyền thao tác (CREATE hoặc APPROVE theo bước), Data Scope, trạng thái, phân công workflow và trường đó được phép sửa ở trạng thái/bước đó. Request chứa trường tài chính mà người gửi không được sửa ở ngữ cảnh đó bị **từ chối** (không ghi gì), không bỏ qua âm thầm; thiếu trường tài chính nghĩa là giữ nguyên/kế thừa, không phải xóa.
+- **PRICE-AUTH-09 (PQ03, PQ13) — Phụ thuộc quyền.** `PR.CREATE` phụ thuộc `PR.VIEW_PRICE`; `PO.CREATE` phụ thuộc `PO.VIEW_PRICE`: role không được nắm CREATE mà thiếu VIEW_PRICE tương ứng. `GRR.CREATE` và `GR.CREATE` **không** phụ thuộc `VIEW_PRICE`. Không tự cấp `VIEW_PRICE` tại runtime. Thực thi bằng validation dùng chung (Role Management khi lưu role + kiểm khi thao tác PR/PO); không xây dependency engine hay bảng cấu hình riêng. Migration INV2.6b bổ sung `VIEW_PRICE` cho **mọi** role đang nắm CREATE tương ứng, kể cả role tùy chỉnh (PQ15, ngoại lệ có chủ đích để giữ khả năng nghiệp vụ hiện tại). Cơ chế: [04 §Quyền xem giá](04-PERMISSIONS.md#quyền-xem-giá-view_price).
+- **PRICE-AUTH-10 — Không làm mất giá.** Người không có `VIEW_PRICE` (chỉ còn xảy ra ở ĐNNK/PNK) vẫn tạo/sửa/gửi khi có quyền thao tác. Backend tự kế thừa và tính dữ liệu tài chính từ nguồn, giữ nguyên giá trị đã lưu và thực thi các quy tắc reset (GRR-FIN-08) bất kể người thao tác có xem giá hay không.
+- **PRICE-AUTH-11 (PQ10) — Trạng thái hoàn thiện tài chính.** Người đọc được chứng từ nhưng không có `VIEW_PRICE` được thấy trạng thái Đầy đủ/Chưa đầy đủ, không thấy giá trị và không thấy trường nào còn thiếu. Trạng thái tính từ dữ liệu khi đọc, không lưu DB.
+- **PRICE-AUTH-12 — Triển khai theo giai đoạn (BA-IMP-07).** PR, PO tại INV2.6b; ĐNNK tại INV2.6d; PNK tại INV2.7; Inventory và Traceability tại INV3; outbound tại milestone outbound. Không đổi workflow chứng từ đã nghiệm thu ngoài phạm vi trên.
+
 ## 1d. Active/Inactive của Master Data
 
 - Tất cả Master Data mới mặc định Active. Ngừng sử dụng giữ nguyên ID, lịch sử và liên kết. Không áp bộ lọc Active toàn cục lên danh sách quản trị hay dữ liệu lịch sử.
@@ -213,6 +239,7 @@ Các quy tắc số lượng/nguồn ở §1 và §1a giữ nguyên. Mục này 
 - **GR-REVIEW-02.** UI cảnh báo khi rời trang còn thay đổi chưa lưu (cả ở Nháp và Chờ xem xét).
 - **GR-APPROVE-01.** Ở Chờ duyệt khóa chi tiết hàng nhập. Duyệt cuối kiểm lại toàn bộ điều kiện nghiệp vụ và toàn vẹn (§2, HĐ nguồn có Sales phụ trách, SN chưa nhập) và chỉ khi thành công mới ghi tồn kho, lô, SN, tiến độ PO trong một transaction.
 - **GR-DOC-01.** Áp dụng đầy đủ Common Document như GRR-DOC-01 với `GR.DOSSIER_MANAGE`.
+- **GR-FIN-01 (BA-IMP-02, 08, 10, 11; INV2.7).** PNK kế thừa loại mua hàng, tỷ giá, thuế, giá trị và hồ sơ hóa đơn/nhập khẩu từ ĐNNK Đã duyệt; không sửa ở bất kỳ bước nào. Hiển thị giá theo `GR.VIEW_PRICE` (§1g). Workflow hai bước của PNK giữ nguyên.
 
 ## 2c. Tiến độ nhập trên PO — đã chốt INV1 BA-04
 
@@ -225,6 +252,52 @@ Theo từng dòng PO `DONE` (cùng UoM), hiển thị bốn đại lượng khô
 Hình thức hiển thị (cột, tooltip, thanh tiến độ) do UI chọn; không bắt buộc thêm cột lưu hoặc trạng thái.
 
 Đặt mua = Đã nhập kho + Đang giữ hạn mức + Còn được lập ĐNNK. Không thêm trạng thái/cột lưu mới; tính khi đọc. Chứng từ liên quan (ĐNNK, PNK) tra cứu được từ PO theo quyền đọc của từng chứng từ.
+
+## 2d. Thông tin tài chính và hồ sơ nhập khẩu của ĐNNK — BA-IMP-02, 08…11 (BA chốt INV2.6a Finalization)
+
+Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Scope đã chốt. Quyền xem/sửa theo §1g. Đây là giá trị tham khảo quản lý hàng hóa, không phải giá vốn kế toán; không có landed cost, kế toán hay tax engine.
+
+- **GRR-FIN-01 (BA-IMP-02) — Trách nhiệm.** PO quản lý giao dịch mua (NCC, tiền tệ, đơn giá nguyên tệ, thuế suất, tỷ giá PO). ĐNNK quản lý hóa đơn, nhập khẩu, tỷ giá nhập kho và thuế thực tế. PNK kế thừa tài chính từ ĐNNK, chỉ đọc (GR-FIN-01). Hàng thực nhập và SN vẫn ghi nhận tại PNK.
+- **GRR-FIN-02 (BA-IMP-08) — Tiền tệ, đơn giá.** Tiền tệ và đơn giá nguyên tệ của dòng ĐNNK cố định theo dòng PO nguồn, không sửa trên ĐNNK. Tỷ giá lưu trên ĐNNK, không tự cập nhật theo danh mục tiền tệ.
+- **GRR-FIN-03 (PQ09) — Trong nước (`DOMESTIC`).** Đơn giá, tiền tệ và tỷ giá kế thừa PO, cố định. Thuế suất GTGT từng dòng mặc định kế thừa dòng PO, **sửa được tại ĐNNK** theo GRR-FIN-07; không cập nhật ngược PO. Thành tiền, tiền thuế, tổng theo §1d trên số lượng ĐNNK.
+- **GRR-FIN-04 — Nhập khẩu (`IMPORT`).**
+  - Tỷ giá nhập kho mặc định tỷ giá PO; sửa được theo GRR-FIN-07 (> 0, tối đa 8 chữ số thập phân, §1d). VND luôn bằng 1.
+  - Mỗi dòng: **tiền thuế nhập khẩu (VND)** do người dùng nhập, ≥ 0.
+  - Header: **tổng tiền thuế GTGT nhập khẩu (VND)** do người dùng nhập, ≥ 0. Không phân bổ xuống dòng. Thuế suất GTGT của PO không dùng để tính thuế GTGT nhập khẩu.
+  - **Null ≠ 0:** null = chưa khai báo; 0 = xác nhận không phát sinh thuế. Không tự điền 0.
+- **GRR-FIN-05 (PQ06, PQ07) — Công thức.** Dùng lại Common Document Money (§1d, `documentLineMoneySql`):
+  - Tiền hàng nguyên tệ dòng = ROUND(số lượng × đơn giá, precision tiền tệ).
+  - **Tiền hàng quy đổi VND dòng** = ROUND(số lượng × đơn giá × tỷ giá, precision VND), làm tròn **theo dòng**; tổng = Σ dòng. Không làm tròn sớm đơn giá.
+  - **Giá trị nhập hàng tham khảo** = tiền hàng quy đổi + thuế nhập khẩu (theo dòng và tổng). `DOMESTIC`: thuế nhập khẩu = 0.
+  - **Tổng tiền bao gồm thuế** = giá trị nhập hàng tham khảo + thuế GTGT (`IMPORT`: thuế GTGT nhập khẩu header; `DOMESTIC`: thuế GTGT theo thuế suất dòng, §1d).
+- **GRR-FIN-06 (PQ11) — Đầy đủ tài chính.** `DOMESTIC`: mọi dòng có thuế suất. `IMPORT`: tỷ giá > 0, mọi dòng có thuế nhập khẩu khác null và header có thuế GTGT nhập khẩu khác null. Lưu Nháp và Gửi duyệt **không** yêu cầu đầy đủ; **Duyệt bắt buộc đầy đủ**. Hóa đơn/tờ khai bắt buộc khi Gửi duyệt (GRR-DOCINFO-01).
+- **GRR-FIN-07 (BA-IMP-10, PQ11) — Ai sửa tài chính.** Trường tài chính cho phép (người lập và người duyệt được giao, BA xác nhận): `DOMESTIC` — thuế suất GTGT dòng; `IMPORT` — tỷ giá nhập kho, thuế nhập khẩu dòng, thuế GTGT nhập khẩu header.
+
+  | Người | Điều kiện | Được làm |
+  |---|---|---|
+  | Người lập có `GRR.VIEW_PRICE` | `GRR.CREATE` + scope, Nháp/Bị từ chối | Sửa trường tài chính cho phép khi Lưu/Gửi |
+  | Người lập không có `GRR.VIEW_PRICE` | như trên | Lập, sửa số lượng/kho/hồ sơ, Gửi duyệt; không gửi được trường tài chính (PRICE-AUTH-08, PRICE-AUTH-10) |
+  | Người duyệt được giao có `GRR.VIEW_PRICE` | `GRR.APPROVE` + scope, Chờ duyệt, đúng phân công/version | Bổ sung/chỉnh sửa trường tài chính cho phép trong chính thao tác **Duyệt**; lưu tài chính và chuyển Đã duyệt trong **một transaction** (lỗi → không lưu, không đổi trạng thái) |
+  | Người duyệt được giao không có `GRR.VIEW_PRICE` | như trên | Duyệt khi tài chính đã đầy đủ; chưa đầy đủ → Duyệt bị chặn với lỗi không lộ giá trị, chỉ được Từ chối |
+
+  Đây là **ngoại lệ có chủ đích** của nguyên tắc "người duyệt không sửa nội dung" (§6, 04 §1), chỉ cho trường tài chính cho phép ở bước Duyệt ĐNNK. Từ chối không lưu dữ liệu tài chính đang nhập. Lịch sử ghi hành động Duyệt theo mức hiện tại, không ghi giá trị trước/sau (PRICE-AUTH-06).
+- **GRR-FIN-08 (PQ08) — Reset khi dữ liệu nguồn đổi.** Backend thực thi ở mọi lần ghi, kể cả khi người thao tác không có `GRR.VIEW_PRICE`; reset về **null** (chưa khai báo), không về 0:
+  - Đổi số lượng một dòng → thuế nhập khẩu **dòng đó** = null.
+  - Thêm/bỏ dòng hoặc đổi số lượng bất kỳ dòng → thuế GTGT nhập khẩu header = null.
+  - Đổi tỷ giá → toàn bộ thuế nhập khẩu dòng và thuế GTGT nhập khẩu header = null.
+  - Thuế suất `DOMESTIC` đã sửa không bị reset khi đổi số lượng. UI cảnh báo trước khi thao tác gây reset (người không có quyền xem giá chỉ thấy cảnh báo chung, không thấy giá trị).
+- **GRR-FIN-09 — Sai sót sau duyệt.** Xử lý bằng Common Thu hồi/Sửa/Gửi lại và ràng buộc phía sau (GRR-WF-04: không Thu hồi/Hủy khi còn PNK chưa Hủy). Không có sửa tài chính sau duyệt.
+- **GRR-DOCINFO-01 (BA-IMP-11) — Hồ sơ hóa đơn/nhập khẩu.** Mỗi ĐNNK tối đa một hóa đơn và một tờ khai; nhiều hóa đơn/tờ khai tách thành nhiều ĐNNK trong phạm vi Còn được lập.
+
+  | Loại | Trường | Bắt buộc khi Gửi duyệt |
+  |---|---|---|
+  | `DOMESTIC` | Số hóa đơn VAT, ký hiệu hóa đơn, ngày hóa đơn | Cả ba |
+  | `IMPORT` | Số và ngày hóa đơn thương mại | Cả hai |
+  | `IMPORT` | Có tờ khai hải quan (mặc định **Có**) | Luôn có giá trị |
+  | `IMPORT`, có tờ khai | Số tờ khai, ngày tờ khai, mã loại hình | Cả ba |
+  | `IMPORT`, không có tờ khai | Lý do không có tờ khai | Có |
+
+  Là dữ liệu nghiệp vụ, không thuộc `VIEW_PRICE` (PQ05): ai đọc được ĐNNK thì thấy. Lưu Nháp không chặn khi thiếu; Gửi duyệt bắt buộc; kiểm lại khi Duyệt. PNK kế thừa, chỉ đọc. Không thêm lựa chọn Hardware/Software; hệ thống không tự xác định nghĩa vụ hải quan. Đây là phạm vi Mini ERP, không phải giải pháp hải quan chuyên ngành; không có Tax Engine, tra cứu thuế suất, mã HS hay phân bổ chi phí nhập khẩu.
 
 ## 3. GIR theo PR (luồng A, C) — đã chốt (cập nhật 2026-11-13, ADR-0012; OA6.3b)
 
@@ -308,13 +381,20 @@ Hình thức hiển thị (cột, tooltip, thanh tiến độ) do UI chọn; kh�
 - **TRACE-04 (INV-Q07).** Người có đủ quyền xem toàn bộ luồng. Với chứng từ người xem không có quyền đọc, nút chỉ hiển thị **mã và trạng thái**; không mở được chi tiết, backend không trả số lượng chi tiết, người xử lý, SN, hồ sơ, ghi chú hay ID điều hướng. Mở truy vết cần quyền đọc đối tượng gốc (dòng PR) hoặc điểm truy cập tương ứng (PO, PNK, lô, SN theo quyền của chúng). Backend giới hạn dữ liệu, không chỉ ẩn ở frontend. Ưu tiên read model suy ra từ dữ liệu hiện có.
 - **TRACE-05.** Truy cập từ các màn hình phù hợp (dòng PR, dòng PO, PNK, lô tồn kho, SN). Tính từ quan hệ dữ liệu hiện có; không tạo bảng lưu luồng trùng lặp.
 - **TRACE-06.** INV3 hoàn thiện phần nhập (đến lô/SN); phần ĐNXK/PXK mở rộng ở milestone xuất kho.
+- **INV-FIN (PQ14, BA chốt INV2.6a; triển khai INV3).** Giá trị tham khảo quản lý hàng hóa, không phải giá vốn kế toán; không landed cost, kế toán, tax engine.
+  - **INV-FIN-01 (IF-Q1).** Đơn giá nhập kho tham khảo của lô = (tiền hàng quy đổi VND + thuế nhập khẩu của dòng ĐNNK nguồn) / số lượng dòng ĐNNK đó (PQ16). Số lượng này luôn bằng số lượng dòng PNK tương ứng: một ĐNNK tối đa một PNK không bị Hủy, PNK kế thừa toàn bộ dòng và số lượng (GR-01); không nhập từng phần trên cùng ĐNNK. Không gồm VAT. Không làm tròn sớm; làm tròn khi hiển thị/tổng hợp theo Common Document Money.
+  - **INV-FIN-02 (IF-Q2).** Giá trị tồn tham khảo = số lượng tồn × đơn giá nhập kho tham khảo của lô; tổng hợp (theo Product, kho…) bằng tổng các lô thực tế. Cùng Product, các lô khác nguồn có giá khác nhau.
+  - **INV-FIN-03 (IF-Q3).** `INVENTORY.VIEW_PRICE` không scope riêng, có hiệu lực trong phạm vi `INVENTORY.VIEW` (kho được xem). Mặc định: ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; `DIRECTOR` do Admin cấp thủ công.
+  - **INV-FIN-04 (IF-Q4).** Giá trị xuất kho tính theo lô thực tế xuất; triển khai ở milestone outbound.
+  - **INV-FIN-05 (IF-Q5).** Chi tiết lô hiển thị đơn giá nguyên tệ, tỷ giá và đơn giá nhập kho tham khảo VND; mọi tổng hợp giá trị bằng VND.
+  - **INV-FIN-06 (IF-Q6).** Chỉ tính trên lô/giao dịch có hiệu lực. Lô của PNK bị thu hồi bị xóa (§2.2) và không còn giá trị; lịch sử thu hồi theo Common Activity History. Không thêm reversal ledger hay snapshot tài chính cho lô đã thu hồi. Giá lô đọc qua chuỗi lô → dòng PNK → dòng ĐNNK → dòng PO, không snapshot ([ADR-0020](architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md)).
 
 ## 6. Vòng đời chứng từ — đã chốt chung
 - Nháp → Chờ duyệt → Đã duyệt; Chờ duyệt có thể Bị từ chối hoặc được người tạo Thu hồi về Nháp. Thu hồi luôn đưa chứng từ về `DRAFT`; muốn tiếp tục phải Gửi duyệt và duyệt lại.
 - Một cấp duyệt là mặc định; ngoại lệ: PR (Phê duyệt → Tiếp nhận), PO (Duyệt → Xác nhận) và PNK (Xem xét → Duyệt, §2b). GIR `AVAILABLE_STOCK` hai bước là lịch sử (OA6.3b).
 - HĐ không áp dụng vòng đời phê duyệt này (§9.1).
 - Mã `approval_status`: `DRAFT` (Nháp), `WAITING_FOR_APPROVE` (Chờ duyệt; không dùng `PENDING`), `APPROVED` (Đã duyệt), `REJECTED` (Bị từ chối), `CANCELED` (Đã hủy; không dùng `CANCELLED`). PNK thêm `WAITING_FOR_REVIEW` (Chờ xem xét).
-- Người tạo không tự duyệt; người duyệt không sửa nội dung.
+- Người tạo không tự duyệt; người duyệt không sửa nội dung. *Ngoại lệ (BA chốt INV2.6a):* người duyệt được giao ĐNNK có `GRR.VIEW_PRICE` bổ sung/chỉnh sửa trường tài chính cho phép trong thao tác Duyệt (§2d GRR-FIN-07).
 - Từ chối và Thu hồi cần lý do; Nháp/Bị từ chối có thể Hủy; Chờ duyệt phải Thu hồi trước khi Hủy.
 - PR Hoàn tất chỉ được Hủy khi không có PO chưa Hủy tham chiếu, bắt buộc có lý do. PR kiểm tra PO trực tiếp. Các chứng từ từ PO trở đi kiểm tra chứng từ phụ thuộc theo quy tắc nghiệp vụ của chính chúng. GIR/GI không phải điều kiện chặn trực tiếp khi Hủy PR. Thu hồi PR chỉ được thực hiện khi Chờ duyệt hoặc Chờ tiếp nhận (ADR-0015, quyết định Final Fix Phase 4.1).
 - Một người đủ điều kiện có thể thực hiện cả Phê duyệt và Tiếp nhận; creator không tự xử lý PR của mình. Phân công lại chỉ áp dụng bước đang chờ và giữ nguyên trạng thái/vòng. Action phải chỉ rõ version, vòng, bước và hành động, được xác thực trong transaction (ADR-0015).

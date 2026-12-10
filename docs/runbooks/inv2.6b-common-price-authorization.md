@@ -1,6 +1,6 @@
-# INV2.6b — Common Price Authorization PR/PO — BA ACCEPTED
+# INV2.6b — Common Price Authorization PR/PO — CLOSED, BA ACCEPTED
 
-Trạng thái: **BA Acceptance: PASS** (10/12/2026), gồm Final Follow-up (BA01, BA02, R05) và bản sửa chọn ngoại tệ `PrPageEditor.tsx`. Baseline `main` `1d470e5` (INV2.6a CLOSED); branch `feat/inv2.6b-common-price-authorization`.
+Trạng thái: **CLOSED — BA Acceptance: PASS** (10/12/2026), gồm Final Follow-up (BA01, BA02, R05) và bản sửa chọn ngoại tệ `PrPageEditor.tsx`. Baseline `main` `1d470e5` (INV2.6a CLOSED); PR #46, squash merge `e9361fd`, CI main PASS.
 Nguồn nghiệp vụ: [03 §1g PRICE-AUTH-01…12](../03-BUSINESS-RULES.md), [04 §Quyền xem giá](../04-PERMISSIONS.md#quyền-xem-giá-view_price), [05 §I.9 I-PRC-*](../05-ACCEPTANCE-TESTS.md), [ADR-0020](../architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md), [FRONTEND COMMON-PRICE-001](../architecture/FRONTEND.md#common-price-001), [spec INV2.6a](inv2.6a-price-and-import-specification.md) §7 P2, §8.
 
 ## 1. Phạm vi

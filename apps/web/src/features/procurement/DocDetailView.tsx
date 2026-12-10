@@ -25,6 +25,7 @@ import { PrPageEditor, PrReadonlyField, type PrEditorModel } from './PrPageEdito
 import { formatDocumentDate } from '../../shared/utils/document-date';
 import { displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { PrLineTable } from './PrLineTable';
+import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
 import { fromSavedPrLine } from './pr-lines';
 import { usePrDossier } from './pr-dossier';
 import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
@@ -100,6 +101,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
     && me.data.permissions.includes(actionPermission);
   const createPermission = cfg.perm + '.CREATE';
   const canManage = isCreator && me.data.permissions.includes(createPermission) && (!flow || d.actionPermissions?.includes(createPermission));
+  const price = d.canViewPrice !== false;
   const completed = status === (flow ? 'DONE' : 'APPROVED');
   const openAction = (action: DocAction) => {
     if (flow && (dossier.dirty || dossier.pending || dossierSave.isPending)) { setWorkflowWarning(true); return; }
@@ -195,29 +197,29 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         {flow && <DocumentWorkflowStepper compact={isPo} steps={steps} />}
         <DetailTabs compact={isPo} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
           below={isPo ? editor?.grid ?? <PoLineGrid lines={d.lines.map(poLineFromSaved)} currency={String(d.currencyCode ?? '')}
-            scale={Number(d.currencyDecimalPlaces ?? 0)} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />
+            scale={Number(d.currencyDecimalPlaces ?? 0)} price={price} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />
           : isPr ? editor?.grid ?? <PrLineTable lines={d.lines.map(fromSavedPrLine)} currency={String(d.currencyCode ?? '')}
-            scale={Number(d.currencyDecimalPlaces ?? 0)} official={[d.subtotal, d.taxTotal, d.total].map(value => value == null ? null : String(value)) as [string | null, string | null, string | null]} /> : undefined} tabs={[
+            scale={Number(d.currencyDecimalPlaces ?? 0)} price={price} official={[d.subtotal, d.taxTotal, d.total].map(value => value == null ? null : String(value)) as [string | null, string | null, string | null]} /> : undefined} tabs={[
           {
             key: 'general', label: t('gr.tabGeneral'), invalid: editor?.invalidTab === 'general', content: editor?.general ?? (isPo ? <PoReadonlyGeneral detail={d} /> : (
               <>
                 {!isPr && <Field label={t('common.status')}><ApprovalStatusChip status={status} /></Field>}
-                {isPr ? <DocumentFormGrid compact>
-                  <DocumentFormCell span={8}><PrReadonlyField label={t('prPhase.name')} value={String(d.name ?? '')} /></DocumentFormCell>
-                  <DocumentFormCell span={4}><PrReadonlyField label={t('pr.requester')} value={String(d.requesterName ?? d.createdByName ?? '')} /></DocumentFormCell>
-                  <DocumentFormCell span={3}><PrReadonlyField label={t('pr.category')} value={t(`category.${d.category}`)} /></DocumentFormCell>
-                  <DocumentFormCell span={5}><PrReadonlyField label={t('gir.salesContract')} value={[d.salesContractNumber, d.customerName].filter(Boolean).join(' · ')} /></DocumentFormCell>
-                  <DocumentFormCell span={2}><PrReadonlyField label={t('prPhase.requisitionDate')} value={formatDocumentDate(String(d.requisitionDate ?? ''), i18n.language)} /></DocumentFormCell>
-                  <DocumentFormCell span={2}><PrReadonlyField label={t('prPhase.requiredDate')} value={formatDocumentDate(String(d.requiredDate ?? ''), i18n.language)} /></DocumentFormCell>
-                  <DocumentFormCell span={8}><Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: 'wrap', '& > *': { width: 168 } }}>
+                {isPr ? <DocumentFinanceLayout finance={price && <>
                   <PrReadonlyField label={t('prPhase.currency')} value={String(d.currencyCode ?? '')} />
                   <PrReadonlyField label={t('prPhase.rateSource')} value={d.exchangeRateSource ? t(d.exchangeRateSource === 'MANUAL' ? 'prPhase.manual' : 'prPhase.catalogRate') : ''} />
                   <PrReadonlyField label={t('prPhase.rate')} value={displayDocumentNumber(String(d.exchangeRate ?? ''), i18n.language, 8, true)} />
-                  </Stack></DocumentFormCell>
-                  <DocumentFormCell span={4}><PrReadonlyField label={t('scope.owner')} value={d.ownerOrgUnitName ?? t('scope.noOwner')} /></DocumentFormCell>
+                </>} business={<DocumentFormGrid compact>
+                  <DocumentFormCell span={8}><PrReadonlyField label={t('prPhase.name')} value={String(d.name ?? '')} /></DocumentFormCell>
+                  <DocumentFormCell span={4}><PrReadonlyField label={t('pr.requester')} value={String(d.requesterName ?? d.createdByName ?? '')} /></DocumentFormCell>
+                  <DocumentFormCell span={4}><PrReadonlyField label={t('pr.category')} value={t(`category.${d.category}`)} /></DocumentFormCell>
+                  <DocumentFormCell span={8}><PrReadonlyField label={t('gir.salesContract')} value={[d.salesContractNumber, d.customerName].filter(Boolean).join(' · ')} /></DocumentFormCell>
+                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requisitionDate')} value={formatDocumentDate(String(d.requisitionDate ?? ''), i18n.language)} /></DocumentFormCell>
+                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requiredDate')} value={formatDocumentDate(String(d.requiredDate ?? ''), i18n.language)} /></DocumentFormCell>
+                  <DocumentFormCell span={6}><PrReadonlyField label={t('scope.owner')} value={d.ownerOrgUnitName ?? t('scope.noOwner')} /></DocumentFormCell>
+                </DocumentFormGrid>} footer={<DocumentFormGrid compact>
                   <DocumentFormCell span={6}><PrReadonlyField label={t('prPhase.purpose')} value={String(d.purpose ?? '')} multiline /></DocumentFormCell>
                   <DocumentFormCell span={6}><PrReadonlyField label={t('prPhase.description')} value={String(d.description ?? '')} multiline /></DocumentFormCell>
-                </DocumentFormGrid> : <>
+                </DocumentFormGrid>} /> : <>
                   {cfg.fields(d, t).map(([label, value]) => <Field key={label} label={label}>{value}</Field>)}
                   <Field label={t('gr.createdBy')}>{d.createdByName}, {fmtDate(d.createdAt)}</Field>
                 </>}

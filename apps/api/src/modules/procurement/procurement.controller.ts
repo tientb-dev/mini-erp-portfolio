@@ -230,7 +230,7 @@ export class ProcurementController {
   }
 
   @Get('purchase-requisitions/assignment-candidates')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   creatorCandidates(@Req() req: AuthedRequest, @Query() query: CreatorCandidateQuery) {
     return this.svc.listCreatorCandidates(req.user, query.salesContractId, query.route, query.ownerOrgUnitId, query);
   }
@@ -302,21 +302,21 @@ export class ProcurementController {
   }
 
   @Get('purchase-needs')
-  @RequirePermissions('PO.CREATE')
+  @RequirePermissions('PO.CREATE', 'PO.VIEW_PRICE')
   purchaseNeeds(@Req() req: AuthedRequest,
     @Query('excludePurchaseOrderId', new ParseIntPipe({ optional: true })) excludePurchaseOrderId?: number) {
     return this.svc.purchaseNeeds(req.user, excludePurchaseOrderId);
   }
 
   @Post('purchase-needs/supplier')
-  @RequirePermissions('PO.CREATE')
+  @RequirePermissions('PO.CREATE', 'PO.VIEW_PRICE')
   @HttpCode(204)
   assignNeedSupplier(@Req() req: AuthedRequest, @Body() dto: AssignNeedSupplierDto) {
     return this.svc.assignNeedSupplier(req.user, dto.lineIds, dto.supplierId);
   }
 
   @Get('purchase-requisitions/catalog/contracts')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   prContracts(@Req() req: AuthedRequest, @Query() query: PickerQuery) {
     return this.svc.listPrContracts(req.user, query.q ?? '', query.page ?? 1);
   }
@@ -329,14 +329,14 @@ export class ProcurementController {
   }
 
   @Get('purchase-requisitions/catalog/suppliers')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   prSuppliers(@Req() req: AuthedRequest, @Query('salesContractId', ParseIntPipe) contractId: number,
     @Query('route', new ParseEnumPipe({ SALES: 'SALES', PM: 'PM' }, { optional: true })) route?: PrRoute) {
     return this.svc.listPrSuppliers(req.user, contractId, route);
   }
 
   @Get('purchase-requisitions/:id/catalog/suppliers')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   prEditSuppliers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.svc.listPrEditSuppliers(req.user, id);
   }
@@ -360,7 +360,7 @@ export class ProcurementController {
   }
 
   @Get('purchase-orders/new/candidates')
-  @RequirePermissions('PO.CREATE')
+  @RequirePermissions('PO.CREATE', 'PO.VIEW_PRICE')
   newPoCandidates(@Req() req: AuthedRequest, @Query() query: NewPoCandidateQuery) {
     return this.svc.newPoCandidates(req.user, query.ownerOrgUnitId, query);
   }
@@ -424,27 +424,27 @@ export class ProcurementController {
   }
 
   @Post('purchase-requisitions')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   createPr(@Req() req: AuthedRequest, @Body() dto: CreatePrDto) {
     return this.svc.createPurchaseRequisition(req.user, dto.salesContractId, dto.lines, dto.category, dto.purpose, dto.route, dto);
   }
 
   @Post('purchase-requisitions/save-new')
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   saveNewPr(@Req() req: AuthedRequest, @Body() dto: SaveNewPrDto) {
     return this.svc.saveNewPr(req.user, dto);
   }
 
   @Patch('purchase-requisitions/:id')
   @HttpCode(204)
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   updatePr(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePrDto) {
     return this.svc.updatePurchaseRequisition(req.user, id, dto.version, dto.lines, dto);
   }
 
   @Patch('purchase-requisitions/:id/submit-edited')
   @HttpCode(204)
-  @RequirePermissions('PR.CREATE')
+  @RequirePermissions('PR.CREATE', 'PR.VIEW_PRICE')
   submitEdited(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitEditedPrDto) {
     return this.svc.submitEditedPr(req.user, id, dto);
   }
@@ -456,7 +456,7 @@ export class ProcurementController {
   }
 
   @Post('purchase-orders')
-  @RequirePermissions('PO.CREATE')
+  @RequirePermissions('PO.CREATE', 'PO.VIEW_PRICE')
   createPo(@Req() req: AuthedRequest, @Body() dto: CreatePoDto) {
     const { supplierId, lines, ...header } = dto;
     return this.svc.createPurchaseOrder(req.user, supplierId, lines, header);
@@ -464,7 +464,7 @@ export class ProcurementController {
 
   @Patch('purchase-orders/:id')
   @HttpCode(204)
-  @RequirePermissions('PO.CREATE')
+  @RequirePermissions('PO.CREATE', 'PO.VIEW_PRICE')
   updatePo(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePoDto) {
     const { supplierId, lines, version, ...header } = dto;
     return this.svc.updatePurchaseOrder(req.user, id, version, supplierId, lines, header);

@@ -83,3 +83,13 @@ export async function activeAdminCount(m: EntityManager): Promise<number> {
     WHERE u.is_active`);
   return admins;
 }
+
+/** PRICE-AUTH-09 (ADR-0020 §6): a role holding the key must also hold its VIEW_PRICE. Checked on role save and on PR/PO actions. */
+export const PRICE_DEPENDENCIES: Record<string, string> = { 'PR.CREATE': 'PR.VIEW_PRICE', 'PO.CREATE': 'PO.VIEW_PRICE' };
+
+/**
+ * ADR-0020 §2: `<type>.VIEW_PRICE` held through an active role (`permissions` come from `v_user_grants`). Call only after the
+ * owning module confirmed the read (VIEW + scope); it never grants a read.
+ */
+export const canViewPrice = (user: { permissions: string[] }, type: 'PR' | 'PO' | 'GRR' | 'GR') =>
+  user.permissions.includes(`${type}.VIEW_PRICE`);

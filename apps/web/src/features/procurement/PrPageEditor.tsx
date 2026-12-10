@@ -10,6 +10,7 @@ import { FormDialog } from '../../shared/components';
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ErrorAlert } from '../../shared/components/ErrorAlert';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
+import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
 import { trimDecimal } from '../../shared/utils/format';
 import { PrLineEditor, PrLineTable } from './PrLineTable';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
@@ -237,19 +238,37 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
   const dateField = (field: 'requisitionDate' | 'requiredDate', value: string, set: (value: string) => void, index: number) =>
     <DocumentDatePicker id={'pr-' + field} label={t(`prPhase.${field}`)} value={value} onChange={value => change(() => set(value))}
       onValidityChange={valid => { change(() => setValidDates(previous => previous.map((v, i) => i === index ? valid : v))); }} />;
-  const general = <DocumentFormGrid compact>
+  // COMMON-PRICE-001 (BA G3/R02): currency and rate in the finance panel; the PR author always holds PR.VIEW_PRICE.
+  const general = <DocumentFinanceLayout finance={<>
+      <Tooltip title={locked ? lockHint : ''}><span><TextField size="small" select fullWidth disabled={locked}
+      label={t('prPhase.currency')} value={currency?.id ?? ''} onChange={e => change(() => {
+        const chosen = currencyOptions.data?.find(item => item.id === Number(e.target.value));
+        setCurrencyId(String(e.target.value)); setManual(false); setRate(trimDecimal(chosen?.exchangeRate ?? '1')); setCurrencyTouched(true); setRefreshRate(false); // MUI select yields the numeric MenuItem value
+      })}>
+      {!currencyOptions.data?.length && <MenuItem value="">{currencyCode}</MenuItem>}
+      {currencyOptions.data?.map(item => <MenuItem value={item.id} key={item.id}>
+        {sameSavedCurrency && item.id === detail.currencyId ? currencyCode : item.code}
+      </MenuItem>)}
+    </TextField></span></Tooltip>
+    <FormControlLabel sx={{ m: 0, height: 36 }} control={<Checkbox checked={manual} disabled={currencyCode === 'VND'}
+      onChange={e => change(() => { setManual(e.target.checked); setCurrencyTouched(true); setRefreshRate(!e.target.checked);
+        if (!e.target.checked) setRate(trimDecimal(currency?.exchangeRate ?? '1')); })} />} label={t('prPhase.manual')} />
+    <DocumentNumericInput id="pr-rate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!manual}
+      error={manual && invalid === 'general' && (!decimalInput(rate, 8) || !positiveDecimal(rate))}
+      onChange={value => change(() => { setRate(value); setCurrencyTouched(true); })} />
+  </>} business={<DocumentFormGrid compact>
     {invalid === 'general' && !editing && save.error instanceof ApiError && [400, 422].includes(save.error.status) && save.error.code !== 'PR_CANDIDATE_NOT_ELIGIBLE'
         && <DocumentFormCell><ErrorAlert error={save.error} /></DocumentFormCell>}
     <DocumentFormCell span={8}><TextField id="pr-name" label={t('prPhase.name')} value={name}
       error={nameRequired && !name.trim()} onChange={e => change(() => setName(e.target.value))} /></DocumentFormCell>
     <DocumentFormCell span={4}><PrReadonlyField label={t('pr.requester')} value={String(detail?.requesterName ?? detail?.createdByName ?? user.fullName ?? '')} /></DocumentFormCell>
-    <DocumentFormCell span={3}>{detail ? <PrReadonlyField label={t('pr.category')} value={t(`category.${category}`)} /> :
+    <DocumentFormCell span={4}>{detail ? <PrReadonlyField label={t('pr.category')} value={t(`category.${category}`)} /> :
       <Tooltip title={locked ? lockHint : ''}><span><TextField id="pr-category" select required disabled={locked} label={t('pr.category')}
         value={category} error={invalid === 'general' && !category} onChange={e => change(() => setCategory(e.target.value))}>
         <MenuItem value="">{t('pr.noSelection')}</MenuItem>
         {['SALES_GOODS', 'MATERIAL'].map(value => <MenuItem key={value} value={value}>{t(`category.${value}`)}</MenuItem>)}
       </TextField></span></Tooltip>}</DocumentFormCell>
-    <DocumentFormCell span={5}>{detail ? <PrReadonlyField label={t('gir.salesContract')} value={[detail.salesContractNumber, detail.customerName].filter(Boolean).join(' · ')} /> :
+    <DocumentFormCell span={8}>{detail ? <PrReadonlyField label={t('gir.salesContract')} value={[detail.salesContractNumber, detail.customerName].filter(Boolean).join(' · ')} /> :
       <Tooltip title={locked ? lockHint : ''}><span><Autocomplete id="pr-contract" noOptionsText={t('scope.noSource')} disabled={locked || Boolean(presetId && selected)} value={selected} inputValue={contractInput} clearText={t('common.clearSearch')}
         options={selected && !contracts.data?.some(item => item.id === selected.id) ? [selected, ...(contracts.data ?? [])] : contracts.data ?? []}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionLabel={contractLabel}
@@ -263,36 +282,19 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           keyword={selected && contractInput === contractLabel(selected) ? '' : contractInput}
           onClear={() => { setContractInput(selected ? contractLabel(selected) : ''); setContractText(''); }}
           error={invalid === 'general' && !contract} />} /></span></Tooltip>}</DocumentFormCell>
-    <DocumentFormCell span={2}>{dateField('requisitionDate', requisitionDate, setRequisitionDate, 0)}</DocumentFormCell>
-    <DocumentFormCell span={2}>{dateField('requiredDate', requiredDate, setRequiredDate, 1)}</DocumentFormCell>
-    <DocumentFormCell span={8}><Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
-      <Tooltip title={locked ? lockHint : ''}><span style={{ width: 168 }}><TextField size="small" select disabled={locked}
-      label={t('prPhase.currency')} value={currency?.id ?? ''} onChange={e => change(() => {
-        const chosen = currencyOptions.data?.find(item => item.id === Number(e.target.value));
-        setCurrencyId(e.target.value); setManual(false); setRate(trimDecimal(chosen?.exchangeRate ?? '1')); setCurrencyTouched(true); setRefreshRate(false);
-      })}>
-      {!currencyOptions.data?.length && <MenuItem value="">{currencyCode}</MenuItem>}
-      {currencyOptions.data?.map(item => <MenuItem value={item.id} key={item.id}>
-        {sameSavedCurrency && item.id === detail.currencyId ? currencyCode : item.code}
-      </MenuItem>)}
-    </TextField></span></Tooltip>
-    <FormControlLabel sx={{ m: 0, height: 36 }} control={<Checkbox checked={manual} disabled={currencyCode === 'VND'}
-      onChange={e => change(() => { setManual(e.target.checked); setCurrencyTouched(true); setRefreshRate(!e.target.checked);
-        if (!e.target.checked) setRate(trimDecimal(currency?.exchangeRate ?? '1')); })} />} label={t('prPhase.manual')} />
-    <DocumentNumericInput id="pr-rate" sx={{ width: 180 }} label={t('prPhase.rate')} value={rate} precision={8} readOnly={!manual}
-      error={manual && invalid === 'general' && (!decimalInput(rate, 8) || !positiveDecimal(rate))}
-      onChange={value => change(() => { setRate(value); setCurrencyTouched(true); })} />
-    </Stack></DocumentFormCell>
-    <DocumentFormCell span={4}><OwnerOrgUnitField invalid={save.error instanceof ApiError && save.error.code === 'OWNER_ORG_UNIT_INVALID'} name={detail?.ownerOrgUnitName} units={detail ? [] : units} value={ownerOrgUnitId}
+    <DocumentFormCell span={3}>{dateField('requisitionDate', requisitionDate, setRequisitionDate, 0)}</DocumentFormCell>
+    <DocumentFormCell span={3}>{dateField('requiredDate', requiredDate, setRequiredDate, 1)}</DocumentFormCell>
+    <DocumentFormCell span={dual ? 3 : 6}><OwnerOrgUnitField invalid={save.error instanceof ApiError && save.error.code === 'OWNER_ORG_UNIT_INVALID'} name={detail?.ownerOrgUnitName} units={detail ? [] : units} value={ownerOrgUnitId}
       onChange={detail ? undefined : value => change(() => setOwner(value))} /></DocumentFormCell>
     {/* UAT R14: the route is only asked when the user is both Sales and PM of the HĐ; the workflow card shows it otherwise. */}
     {dual && <DocumentFormCell span={3}><TextField id="pr-route" select required label={t('pr.route')} value={route} error={invalid === 'general' && !route}
       onChange={e => change(() => { setRoute(e.target.value); })}>
       <MenuItem value="">{t('pr.noSelection')}</MenuItem><MenuItem value="SALES">Sales</MenuItem><MenuItem value="PM">PM</MenuItem>
     </TextField></DocumentFormCell>}
+  </DocumentFormGrid>} footer={<DocumentFormGrid compact>
     <DocumentFormCell span={6}><TextField label={t('prPhase.purpose')} multiline minRows={2} value={purpose} onChange={e => change(() => setPurpose(e.target.value))} /></DocumentFormCell>
     <DocumentFormCell span={6}><TextField label={t('prPhase.description')} multiline minRows={2} value={description} onChange={e => change(() => setDescription(e.target.value))} /></DocumentFormCell>
-  </DocumentFormGrid>;
+  </DocumentFormGrid>} />;
   const rejectedSlots = save.error instanceof ApiError ? save.error.candidateSlots : undefined;
   const assignmentNotice = (
     <>

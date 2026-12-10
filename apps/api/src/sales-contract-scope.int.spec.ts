@@ -1,4 +1,4 @@
-import { scBody, activateContract } from './test-utils';
+import { scBody, activateContract, withPriceDependencies } from './test-utils';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -38,7 +38,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
   };
   const role = async (permissions: string[], scopes: Record<string, string[]>) => {
     const i = ++seq;
-    return (await post(admin, '/admin/roles', { code: `R33_${i}`, name: `Role ${i}`, permissions, scopes, userIds: [] }).expect(201)).body.id as number;
+    return (await post(admin, '/admin/roles', { code: `R33_${i}`, name: `Role ${i}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] }).expect(201)).body.id as number;
   };
   /** Employee with an account; first unit is primary. Returns id and token. */
   const employee = async (roleIds: number[], units: number[] = []) => {

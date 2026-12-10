@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, pmAssignment, includeAssignmentCandidate, attachContractFile, scBody, activateContract } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, pricedPr, pmAssignment, includeAssignmentCandidate, attachContractFile, scBody, activateContract, withPriceDependencies } from './test-utils';
 
 jest.setTimeout(60_000);
 const PW = 'initial passphrase 1';
@@ -19,7 +19,7 @@ describe('AO2 operational authorization (PostgreSQL, HTTP)', () => {
   const put = (t: string, url: string, body: object) => http().put(url).set(as(t)).send(body);
   const unit = async (parentId?: number) => (await post(admin, '/admin/org-units', { code: `AO2-${++seq}`, name: `AO2 unit ${seq}`, parentId }).expect(201)).body.id as number;
   const role = async (permissions: string[], scopes: Record<string, string[]>) =>
-    (await post(admin, '/admin/roles', { code: `AO2_${++seq}`, name: `AO2 role ${seq}`, permissions, scopes, userIds: [] }).expect(201)).body.id as number;
+    (await post(admin, '/admin/roles', { code: `AO2_${++seq}`, name: `AO2 role ${seq}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] }).expect(201)).body.id as number;
   const employee = async (roleIds: number[], units: number[] = []) => {
     const i = ++seq;
     const res = await post(admin, '/admin/users', { profile: { employeeCode: `AO2-${i}`, fullName: `AO2 employee ${i}` },

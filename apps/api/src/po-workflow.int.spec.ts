@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { activateContract, attachContractFile, bootTestApp, login, PCS_UOM_ID as pcs, poContext, prContext, prFixturePrice, prSubmission,
-  poFixtureHeader, readyPo, scBody } from './test-utils';
+  poFixtureHeader, readyPo, scBody, withPriceDependencies } from './test-utils';
 
 jest.setTimeout(30_000);
 const PW = 'initial passphrase 1';
@@ -32,7 +32,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     (await get(admin, '/purchase-needs').expect(200)).body.find((l: { id: number }) => l.id === line)?.remaining ?? '0';
 
   const role = async (permissions: string[], scopes: Record<string, string[]>) =>
-    (await post(admin, '/admin/roles', { code: `PO4_${++seq}`, name: `PO4 role ${seq}`, permissions, scopes, userIds: [] }).expect(201)).body.id as number;
+    (await post(admin, '/admin/roles', { code: `PO4_${++seq}`, name: `PO4 role ${seq}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] }).expect(201)).body.id as number;
   const employee = async (roleIds: number[], inGroup = true) => {
     const i = ++seq;
     const res = await post(admin, '/admin/users', { profile: { employeeCode: `PO4-${i}`, fullName: `PO4 employee ${i}` },

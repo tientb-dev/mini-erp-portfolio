@@ -345,6 +345,8 @@ Nghiệp vụ: 03 §1g, §2d, §5a INV-FIN. Backend quyết định: API không 
 
 - **Một nguồn quyết định:** API trả cờ năng lực theo chứng từ (`canViewPrice`, `canEditFinance`, `financeComplete`) cùng dữ liệu; frontend không tự suy ra từ role.
 - **Bố cục chi tiết/form:** tách thông tin nghiệp vụ (trái) và tài chính (phải), tỷ lệ **khoảng 70:30**. Đây là định hướng, không phải kích thước cứng; co giãn theo màn hình và xếp dọc ở màn hẹp theo Common.
+- **PR/PO (BA chốt INV2.6b, G3):** Common `DocumentFinanceLayout` — vùng "Tài chính" compact bên phải (264px, ngăn bằng đường kẻ) trong Thông tin chung cho Create/Edit/View; dưới `md` xếp xuống dưới vùng nghiệp vụ. Create/Edit: Tiền tệ, Nhập tỷ giá thủ công, Tỷ giá. View: Tiền tệ, Nguồn tỷ giá, Tỷ giá. `DocumentTotals` giữ dưới grid. Thiếu `VIEW_PRICE`: không render vùng (kể cả Tiền tệ — PRICE-AUTH-04, BA01), ẩn cột Tiền tệ ở List; các ô nghiệp vụ reflow.
+- **Role Management:** dòng `PR/PO.CREATE` thiếu `VIEW_PRICE` tương ứng hiển thị cảnh báo và nút cấp quyền ngay trên dòng (cùng mẫu D03 thiếu VIEW), trước khi lưu.
 - **Thiếu quyền:** ẩn **toàn bộ** vùng tài chính; vùng nghiệp vụ chiếm hết chiều ngang. Ẩn cả cột, label, totals, filter/sort giá ở List, grid dòng, Picker. Không để khoảng trống, ô "—" hay biểu tượng khóa từng ô. **Một** component cho cả hai trường hợp (render có điều kiện), không tạo hai phiên bản UI.
 - **Create/Edit khi thiếu quyền:** không render ô nhập giá; request không chứa trường giá (backend từ chối nếu có, PRICE-AUTH-08).
 - **Activity History:** giữ hiển thị hiện tại; không có trường giá để che (PRICE-AUTH-06).

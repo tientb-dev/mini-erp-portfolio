@@ -10,7 +10,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { appendActivity, documentPage } from '../document-records/document-records';
 import { BusinessError } from '../workflow/workflow';
 import { Actor, assertAdminRemains, lockActor } from './account-security';
-import { lockAdminGuard, lockGrantsExclusive } from './authorization';
+import { lockAdminGuard, lockGrantsExclusive, PRICE_DEPENDENCIES } from './authorization';
 import { AuthedRequest, RequirePermissions } from './auth';
 import { SCOPE_TYPES } from '../../database/migrations/1734048000000-DataScope';
 
@@ -280,6 +280,10 @@ export class RoleAdminService {
     });
     const missing = grants.filter(g => g.scoped && !g.scopes.length).map(g => g.code).sort();
     if (missing.length) throw new BusinessError('SCOPE_REQUIRED', `Select a data scope for: ${missing.join(', ')}`);
+    const dependent = unique.filter(code => PRICE_DEPENDENCIES[code] && !unique.includes(PRICE_DEPENDENCIES[code])).sort();
+    if (dependent.length) {
+      throw new BusinessError('PERMISSION_DEPENDENCY_MISSING', `Also select: ${dependent.map(code => `${PRICE_DEPENDENCIES[code]} (for ${code})`).join(', ')}`);
+    }
     return grants.map(({ id, code, scopes: s }) => ({ id, code, scopes: s }));
   }
 

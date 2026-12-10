@@ -386,12 +386,12 @@ Nguồn: 03 §1f, §1g; 04 §Quyền xem giá; ADR-0020. Checkpoint: INV2.6b (PR
 
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
-| I-PRC-01 | Người có `PO.VIEW` + scope, không `PO.VIEW_PRICE`: List, View PO, API trực tiếp | Không có cột/trường đơn giá, thuế suất, tỷ giá, thành tiền, tổng trong response (không chỉ ẩn UI); số lượng, NCC, tiền tệ, loại mua hàng vẫn hiển thị |
-| I-PRC-02 | Như I-PRC-01: gọi List với `sort`/`filter`/`q` theo trường giá | Bị từ chối; kết quả không cho suy ra giá |
+| I-PRC-01 | Người có `PO.VIEW` + scope, không `PO.VIEW_PRICE`: List, View PO, API trực tiếp | Không có cột/trường đơn giá, thuế suất, tỷ giá, thành tiền, tổng trong response (không chỉ ẩn UI); số lượng, NCC, loại mua hàng vẫn hiển thị; **tiền tệ không có** trong response và UI (PRICE-AUTH-04, BA01) |
+| I-PRC-02 | Như I-PRC-01: gọi List với `sort`/`filter`/`q` theo trường giá (gồm `sort=currencyCode` của List PR) | Bị từ chối (400); kết quả không cho suy ra giá |
 | I-PRC-03 | Có `PO.VIEW_PRICE` nhưng PO ngoài scope `PO.VIEW` | 404 như hiện hành; `VIEW_PRICE` không mở quyền đọc |
 | I-PRC-04 | Có `PO.VIEW_PRICE`, không `PR.VIEW_PRICE`/`PR.VIEW`: mở PO | Thấy giá PO và đơn giá PR đã duyệt trên dòng PO (PQ04); không mở được PR nguồn, không thấy dữ liệu PR khác |
 | I-PRC-05 | Role Management: lưu role có `PR.CREATE` thiếu `PR.VIEW_PRICE` (tương tự `PO.CREATE`/`PO.VIEW_PRICE`) | Từ chối `PERMISSION_DEPENDENCY_MISSING`, không lưu; `GRR.CREATE`/`GR.CREATE` không cần `VIEW_PRICE` |
-| I-PRC-06 | Role nắm `PO.CREATE` thiếu `PO.VIEW_PRICE` (dữ liệu trước kiểm tra) tạo/sửa/gửi PO | 403; không ghi gì |
+| I-PRC-06 | Role nắm `PO.CREATE` thiếu `PO.VIEW_PRICE` (dữ liệu trước kiểm tra) tạo/sửa PO; Gửi duyệt/Thu hồi/ghi chú/hồ sơ (PRICE-AUTH-09a) | Tạo/sửa: 403, không ghi gì. Workflow, ghi chú, hồ sơ: thành công, response không có trường giá |
 | I-PRC-07 | Người lập PO sửa số lượng, request không có trường giá | Giá đã lưu giữ nguyên; thành tiền/thuế/tổng tính lại |
 | I-PRC-08 | Người duyệt PO không có `PO.VIEW_PRICE` | Xem PO không có giá; Duyệt/Từ chối như hiện hành |
 | I-PRC-09 | Activity History PR/PO mọi `action` (SUBMIT, APPROVE, REJECT, RECALL, CANCEL, EDIT, REASSIGN, CHANGE_PRODUCT, CONFIRM_ORDER) | Giữ mức ghi nhận hiện tại; metadata không chứa khóa giá (regression theo audit runbook §3.1) |

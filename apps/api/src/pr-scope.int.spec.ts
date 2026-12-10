@@ -1,4 +1,4 @@
-import { scBody, activateContract } from './test-utils';
+import { scBody, activateContract, withPriceDependencies } from './test-utils';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -40,7 +40,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
   };
   const role = async (permissions: string[], scopes: Record<string, string[]>) => {
     const i = ++seq;
-    return (await post(admin, '/admin/roles', { code: `P33_${i}`, name: `PR role ${i}`, permissions, scopes, userIds: [] }).expect(201)).body.id as number;
+    return (await post(admin, '/admin/roles', { code: `P33_${i}`, name: `PR role ${i}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] }).expect(201)).body.id as number;
   };
   const employee = async (roleIds: number[], units: number[] = []) => {
     const i = ++seq;
@@ -496,7 +496,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     const roleVersion = async (id: number) => (await ds.query('SELECT version FROM roles WHERE id = $1', [id]))[0].version as number;
     /** Real role writer (role-admin.update: gate exclusive before lockActor). VIEW ASSIGNED revokes: the actor is never assigned. */
     const setScope = async (roleId: number, userId: number, view: string) => put(admin, `/admin/roles/${roleId}`, {
-      name: 'Scoped', permissions: ['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE], userIds: [userId], version: await roleVersion(roleId),
+      name: 'Scoped', permissions: withPriceDependencies(['SALES_CONTRACT.CREATE', 'SALES_CONTRACT.VIEW', VIEW, CREATE]), userIds: [userId], version: await roleVersion(roleId),
       scopes: { 'SALES_CONTRACT.CREATE': ['CREATOR', 'RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'], [VIEW]: [view], [CREATE]: ['ORG_UNIT'] } });
     const version = async (id: number) => (await prContext(ds, id)).version;
     let original: Record<string, number[]>;

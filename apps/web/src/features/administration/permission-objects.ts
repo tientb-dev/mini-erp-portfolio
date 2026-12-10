@@ -13,7 +13,7 @@ export const OBJECT_ORDER = [
 
 /** Actions in the order the business performs them: read, create/edit, document steps, decisions, administration. */
 export const ACTION_ORDER = [
-  'VIEW', 'CREATE', 'UPDATE', 'ASSIGN_PM', 'DECLARE_DETAILS', 'DOSSIER_MANAGE',
+  'VIEW', 'VIEW_PRICE', 'CREATE', 'UPDATE', 'ASSIGN_PM', 'DECLARE_DETAILS', 'DOSSIER_MANAGE',
   'REVIEW', 'APPROVE', 'RECEIVE', 'COMPLETE', 'REASSIGN', 'MANAGE', 'CONFIGURE',
 ] as const;
 
@@ -21,6 +21,9 @@ export const objectOf = (code: string) => code.slice(0, code.lastIndexOf('.'));
 export const actionOf = (code: string) => code.slice(code.lastIndexOf('.') + 1);
 /** The VIEW permission of the same object (D03). */
 export const viewOf = (code: string) => objectOf(code) + '.VIEW';
+// Mirrors API PRICE_DEPENDENCIES (ADR-0020): creating/editing PR/PO needs the price view.
+export const PRICE_DEPENDENCIES: Record<string, string> = { 'PR.CREATE': 'PR.VIEW_PRICE', 'PO.CREATE': 'PO.VIEW_PRICE' };
+export const requiredOf = (code: string) => [viewOf(code), PRICE_DEPENDENCIES[code]].filter((d): d is string => Boolean(d) && d !== code);
 
 // Unknown values go last, alphabetically: a new permission is always listed, never dropped.
 const rank = (order: readonly string[], key: string) => { const i = order.indexOf(key); return i < 0 ? order.length : i; };

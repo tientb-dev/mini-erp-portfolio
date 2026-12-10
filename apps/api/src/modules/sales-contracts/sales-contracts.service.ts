@@ -707,7 +707,7 @@ export class SalesContractsService {
       const actionPermissions = this.actionPermissions(access, sc);
       const cancelBlockedReason = await this.cancelBlock(m, id, sc.status, actionPermissions);
       // Same rule as the PR source picker (prOptions): ACTIVE, the viewer is its responsible Sales/PM and may create PRs.
-      const canCreatePr = sc.status === 'ACTIVE' && hasPermission(access, 'PR.CREATE') && hasPermission(access, 'PR.VIEW')
+      const canCreatePr = sc.status === 'ACTIVE' && hasPermission(access, 'PR.CREATE') && hasPermission(access, 'PR.VIEW') && hasPermission(access, 'PR.VIEW_PRICE')
         && [sc.responsibleSalesUserId, sc.responsiblePmUserId].includes(user.id);
       return { ...sc, responsibleSalesEligible, responsiblePmEligible, actionPermissions,
         canCancel: cancelBlockedReason === null, cancelBlockedReason, canCreatePr, lines: await this.linesIn(m, id) };

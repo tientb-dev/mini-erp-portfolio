@@ -23,12 +23,16 @@ type Field = keyof PrLine;
 type RowErrors = ReturnType<typeof prLineErrors>;
 const widths = [48, 105, 154, 200, 205, 145, 180, 108, 115, 135, 140, 115, 140, 150, 265];
 
-export function PrLineTable({ lines, scale = 0, currency = 'VND', official, selected, onSelection, onEdit, onDelete, toolbar, inputs }: {
+/** Price columns (unit price … line total), hidden without PR.VIEW_PRICE (COMMON-PRICE-001). */
+const priceColumns = new Set([9, 10, 11, 12, 13]);
+
+export function PrLineTable({ lines, scale = 0, currency = 'VND', official, selected, onSelection, onEdit, onDelete, toolbar, inputs, price = true }: {
   lines: PrLine[]; scale?: number; currency?: string; official?: [string | null, string | null, string | null];
   selected?: Set<string>; onSelection?: (keys: Set<string>) => void; onEdit?: (index: number) => void;
   onDelete?: (index: number) => void; toolbar?: ReactNode;
-  inputs?: (line: PrLine, field: Field, fallback: string) => ReactNode;
+  inputs?: (line: PrLine, field: Field, fallback: string) => ReactNode; price?: boolean;
 }) {
+  const shown = (index: number) => price || !priceColumns.has(index);
   const { t, i18n } = useTranslation();
   const editable = Boolean(onEdit || onDelete);
   const labels = ['row','source','itemCode','itemName','requirement','brand','supplier','uom','quantity','unitPrice','lineNet','taxRate','tax','total','mapping'];
@@ -52,7 +56,7 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
     {toolbar ?? (!inputs && <Typography sx={{ fontWeight: 700, py: 0.5 }}>{t('prPhase.lines')}</Typography>)}
     <ScrollTable label={t('prPhase.lines')} maxHeight={inputs ? 'min(55dvh, 600px)' : 'clamp(118px, 35dvh, 440px)'}
       stickyLeftWidth={firstLeft + widths[0] + widths[1] + widths[2]}
-      columnWidths={[...(onSelection ? [46] : []), ...widths, ...(editable ? [95] : [])]}>
+      columnWidths={[...(onSelection ? [46] : []), ...widths.filter((_, i) => shown(i)), ...(editable ? [95] : [])]}>
       <TableHead><TableRow>
         {onSelection && <TableCell data-grid-left style={{ left: 0 }}>
           <Checkbox size="small" checked={!!lines.length && selected?.size === lines.length}
@@ -60,7 +64,7 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
             slotProps={{ input: { 'aria-label': t('prPhase.selectPage') } }}
             onChange={e => onSelection(new Set(e.target.checked ? lines.map(l => l.key) : []))} />
         </TableCell>}
-        {labels.map((label, i) => <TableCell key={label} data-grid-left={i < 3 ? '' : undefined}
+        {labels.map((label, i) => shown(i) && <TableCell key={label} data-grid-left={i < 3 ? '' : undefined}
           style={i < 3 ? { left: firstLeft + widths.slice(0, i).reduce((a,b) => a + b, 0) } : undefined}
           align={numeric.has(i) ? 'right' : 'left'}>{t(`prPhase.${label}`)}</TableCell>)}
         {editable && <TableCell data-grid-actions>{t('prPhase.actions')}</TableCell>}
@@ -91,11 +95,13 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
             <TableCell>{field(line, 'supplierId', line.supplierName ?? '')}</TableCell>
             <TableCell>{field(line, 'unitOfMeasureId', line.uom)}</TableCell>
             <TableCell align="right">{field(line, 'quantity', displayDocumentNumber(line.quantity, i18n.language, QUANTITY_PRECISION, true))}</TableCell>
+            {price && <>
             <TableCell align="right">{field(line, 'unitPrice', displayDocumentNumber(line.unitPrice, i18n.language, 4, true))}</TableCell>
             <TableCell align="right"><GridText value={derived('net', line.subtotal)} /></TableCell>
             <TableCell align="right">{field(line, 'taxRateId', line.taxRate ? trimDecimal(line.taxRate) + '%' : '')}</TableCell>
             <TableCell align="right"><GridText value={derived('tax', line.taxAmount)} /></TableCell>
             <TableCell align="right"><GridText value={derived('total', line.total)} /></TableCell>
+            </>}
             <TableCell>{field(line, 'salesContractLineId', line.ref)}</TableCell>
             {editable && <TableCell data-grid-actions><Stack direction="row">
               {onEdit && <Tooltip title={t('pr.editGoods')}><IconButton size="small" aria-label={t('pr.editGoods')} onClick={() => onEdit(index)}><Edit fontSize="small" /></IconButton></Tooltip>}
@@ -105,7 +111,7 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
         })}
       </TableBody>
     </ScrollTable>
-    <DocumentTotals count={lines.length} currency={currency} scale={scale} values={amounts} />
+    <DocumentTotals count={lines.length} currency={currency} scale={scale} values={price ? amounts : undefined} />
   </Stack>;
 }
 

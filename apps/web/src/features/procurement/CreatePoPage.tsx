@@ -31,17 +31,16 @@ type Header = ReturnType<typeof poHeader>;
 /** COMMON-PRICE-001 (BA G3/R02): business fields left, currency + `finance` in the finance panel; no `finance` = no PO.VIEW_PRICE. */
 function PoGeneralLayout({ fields, finance }: { fields: Record<
   'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'contract' |
-  'payment' | 'location' | 'contact' | 'description', ReactNode> & { receipt?: ReactNode }; finance?: ReactNode }) {
+  'payment' | 'location' | 'contact' | 'description' | 'purchaseType', ReactNode> & { receipt?: ReactNode }; finance?: ReactNode }) {
   const cell = (name: keyof typeof fields, span: number) => <DocumentFormCell span={span}>{fields[name]}</DocumentFormCell>;
   return <DocumentFinanceLayout finance={finance && <>{fields.currency}{finance}</>} business={<Stack spacing={2}>
     <DocumentFormGrid compact>
       {cell('supplier', 5)}{cell('owner', 4)}{cell('buyer', 3)}
     </DocumentFormGrid>
     <DocumentFormGrid>
-      {cell('orderDate', 3)}{cell('deliveryDate', 3)}
-      {/* PRICE-AUTH-04: the currency is not price data and stays visible without the finance panel. */}
-      {cell('contract', fields.receipt ? 3 : 6)}{fields.receipt && cell('receipt', 3)}
-      {cell('payment', 5)}{cell('location', 4)}{cell('contact', 3)}
+      {/* PURCHASE-TYPE-01: business data (PQ05), visible without PO.VIEW_PRICE. */}
+      {cell('orderDate', 3)}{cell('deliveryDate', 3)}{cell('purchaseType', 3)}{cell('contract', 3)}
+      {cell('payment', fields.receipt ? 3 : 5)}{cell('location', fields.receipt ? 3 : 4)}{cell('contact', 3)}{fields.receipt && cell('receipt', 3)}
     </DocumentFormGrid>
   </Stack>} footer={<DocumentFormGrid><DocumentFormCell>{fields.description}</DocumentFormCell></DocumentFormGrid>} />;
 }
@@ -57,6 +56,7 @@ function poHeader(detail?: DocDetail) {
     description: String(detail?.description ?? ''), paymentTermId: String(detail?.paymentTermId ?? ''),
     deliveryLocationId: String(detail?.deliveryLocationId ?? ''), exchangeRate: trimDecimal(String(detail?.exchangeRate ?? '')),
     manual: detail?.exchangeRateSource === 'MANUAL', rateTouched: false,
+    purchaseType: String(detail?.purchaseType ?? 'DOMESTIC'), // PURCHASE-TYPE-01: a new PO is DOMESTIC
   };
 }
 
@@ -70,6 +70,7 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
     deliveryDate: <ReadOnlyField label={t('needs.expectedDate')} value={formatDocumentDate(String(detail.expectedDeliveryDate ?? ''), i18n.language)} />,
     currency: field('needs.currency', 'currencyCode'),
     contract: field('po.supplierContractNumber', 'supplierContractNumber'),
+    purchaseType: <ReadOnlyField label={t('po.purchaseType')} value={detail.purchaseType ? t(`purchaseType.${String(detail.purchaseType)}`) : ''} />,
     payment: field('po.paymentTerm', 'paymentTermName'), location: field('po.deliveryLocation', 'deliveryLocationName'),
     contact: field('po.supplierContact', 'supplierContact'),
     description: <ReadOnlyField label={t('needs.description')} multiline rows={2} value={String(detail.description ?? '')} />,
@@ -135,7 +136,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         ...(detail ? { version } : { supplierId, ownerOrgUnitId: ownerId }),
         orderDate: header.orderDate, expectedDeliveryDate: header.expectedDeliveryDate || null,
         supplierContractNumber: header.supplierContractNumber || null, supplierContact: header.supplierContact || null,
-        description: header.description || null,
+        description: header.description || null, purchaseType: header.purchaseType,
         ...(!detail || String(detail.paymentTermId ?? '') !== header.paymentTermId ? { paymentTermId: Number(header.paymentTermId) || null } : {}),
         ...(!detail || String(detail.deliveryLocationId ?? '') !== header.deliveryLocationId ? { deliveryLocationId: Number(header.deliveryLocationId) || null } : {}),
         ...(header.rateTouched && { exchangeRateSource: header.manual ? 'MANUAL' : 'CATALOG',
@@ -246,6 +247,10 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
         currency: <ReadOnlyField label={t('needs.currency')} value={currency} />,
         contract: text('supplierContractNumber', 'po.supplierContractNumber', 100),
+        purchaseType: <TextField select fullWidth size="small" id="po-purchaseType" label={t('po.purchaseType')} required value={header.purchaseType}
+          helperText={t('po.purchaseTypeHint')} onChange={e => set('purchaseType', e.target.value)}>
+          {['DOMESTIC', 'IMPORT'].map(value => <MenuItem key={value} value={value}>{t(`purchaseType.${value}`)}</MenuItem>)}
+        </TextField>,
         payment: select('paymentTermId', 'po.paymentTerm', terms.data, detail?.paymentTermName),
         location: select('deliveryLocationId', 'po.deliveryLocation', locations.data, detail?.deliveryLocationName),
         contact: text('supplierContact', 'po.supplierContact', 300),

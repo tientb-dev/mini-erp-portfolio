@@ -209,3 +209,9 @@ export async function approveGrrAs(app: INestApplication, ds: DataSource, id: nu
   await grr.submit(id, creator, { ...await grrContext(ds, id), approverId: approver.id });
   await grr.act(id, approver, 'approve', await grrContext(ds, id));
 }
+
+/** INV2.6d test fixture: a new DOMESTIC GRR carries its VAT invoice (GRR-DOCINFO-01: required on submit) unless the body sets one. */
+export const GRR_TEST_INVOICE = { invoiceNumber: '0000123', invoiceSeries: '1C26TAA', invoiceDate: '2026-12-01' };
+export function grrInvoiced(url: string, body: object): object {
+  return url === '/goods-receipt-requests' && 'purchaseOrderId' in body && !('invoiceNumber' in body) ? { ...GRR_TEST_INVOICE, ...body } : body;
+}

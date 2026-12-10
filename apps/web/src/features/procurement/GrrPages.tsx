@@ -26,6 +26,10 @@ import { useMe } from '../identity';
 import { ChangeProduct, productChangeInput, type PendingProductChange } from './ChangeProduct';
 import type { PrEditorModel } from './PrPageEditor';
 import type { DocDetail, DocRow } from './types';
+import { Alert } from '@mui/material';
+import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
+import { FinanceStatus, GrrDocInfoSection, GrrFinancePanel, docInfoBody, docInfoFrom, missingDocInfo, previewGrrFinance, useMoney,
+  type GrrDocInfo, type GrrHeaderFinance, type GrrLineFinance, type PurchaseType } from './GrrFinance';
 
 const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED'];
 const SOURCES_PATH = '/goods-receipt-request-sources';
@@ -166,37 +170,67 @@ export interface GrrLine {
   sourceLineId: number; savedId?: number; ref: string | null; prId?: number | null; partNumber: string; productName: string; uom: string;
   productId?: number | null; uomId?: number; productChangeReason?: string | null;
   ordered?: string; max?: string; quantity: string; pendingProduct?: PendingProductChange;
+  /** GRR.VIEW_PRICE only (from the API); `taxRate`/`importDuty` are the editable values, '' = chưa khai báo. */
+  finance?: GrrLineFinance; taxRate?: string; importDuty?: string; savedQuantity?: string;
 }
 type SourceRow = { id: number; prNumber?: string | null; prId?: number | null; partNumber: string; productName: string; uom: string;
-  productId?: number | null; uomId?: number; productChangeReason?: string | null; remaining: string; ordered?: string };
-type Source = { purchaseOrder: { id: number; documentNumber: string; supplierName: string; supplierContractNumber?: string | null }; lines: SourceRow[]; creatorRole?: string | null };
+  productId?: number | null; uomId?: number; productChangeReason?: string | null; remaining: string; ordered?: string; finance?: GrrLineFinance };
+type Source = { purchaseOrder: { id: number; documentNumber: string; supplierName: string; supplierContractNumber?: string | null; purchaseType: PurchaseType;
+  finance: { currencyCode: string; currencyDecimalPlaces: number; exchangeRate: string } | null }; lines: SourceRow[]; creatorRole?: string | null;
+  canViewPrice: boolean; canEditFinance: boolean };
 
 const fromSource = (row: SourceRow): GrrLine => ({ sourceLineId: row.id, ref: row.prNumber ?? null, prId: row.prId, partNumber: row.partNumber,
   productName: row.productName, uom: row.uom, productId: row.productId, uomId: row.uomId, productChangeReason: row.productChangeReason,
-  ordered: row.ordered, max: row.remaining, quantity: trimDecimal(row.remaining) });
+  ordered: row.ordered, max: row.remaining, quantity: trimDecimal(row.remaining),
+  // GRR-FIN-03/04: a new DOMESTIC line starts with the PO VAT rate; IMPORT duty starts undeclared.
+  finance: row.finance, taxRate: row.finance?.taxRate ?? '', importDuty: '' });
 export const grrLineFromSaved = (line: DocDetail['lines'][number]): GrrLine => ({ sourceLineId: line.sourceLineId!, savedId: line.id, ref: line.ref, prId: line.prId,
   partNumber: line.partNumber, productName: line.productName, uom: line.uom, productId: line.productId, uomId: line.uomId,
-  productChangeReason: line.productChangeReason, ordered: line.orderedQuantity, max: line.availableQuantity, quantity: trimDecimal(line.quantity) });
+  productChangeReason: line.productChangeReason, ordered: line.orderedQuantity, max: line.availableQuantity, quantity: trimDecimal(line.quantity),
+  savedQuantity: trimDecimal(line.quantity), finance: (line as { finance?: GrrLineFinance }).finance,
+  taxRate: (line as { finance?: GrrLineFinance }).finance?.taxRate ?? '', importDuty: (line as { finance?: GrrLineFinance }).finance?.importDutyAmount ?? '' });
 const lineIssue = (line: GrrLine) => {
   const issue = quantityIssue(line.quantity, line.pendingProduct?.isSerialTracked);
   return issue ? `qty.${issue}` : line.max != null && Number(line.quantity) > Number(line.max) ? 'grr.overRemaining' : undefined;
 };
 
-export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validation }: {
+export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validation, price, notice, importValues }: {
   lines: GrrLine[]; onChange?: (lines: GrrLine[]) => void; removed?: GrrLine[]; onRestore?: () => void; validation?: string;
+  /** Finance columns (GRR.VIEW_PRICE); `editable` = canEditFinance in the editor. */ price?: { type: PurchaseType; decimals: number; editable: boolean };
+  /** GRR-FIN-08 reset warning shown above the lines. */ notice?: string;
+  /** Editor: value previewed from the data being typed, by source line (null = not computable yet). */ importValues?: Map<number, string | null>;
 }) {
   const { t, i18n } = useTranslation();
+  const money = useMoney();
   const qty = (value?: string) => value == null ? '—' : displayDocumentNumber(trimDecimal(value), i18n.language, QUANTITY_PRECISION, true);
   const update = (line: GrrLine, fields: Partial<GrrLine>) => onChange?.(lines.map(row => row.sourceLineId === line.sourceLineId ? { ...row, ...fields } : row));
   // Name takes the remaining width (undefined = flexible, at least 156px), as PoLineGrid.
   const columns: [string, number | undefined, boolean?][] = [['needs.prNumber', 160], ['needs.partNumber', 136], ['needs.productName', undefined], ['needs.uom', 64],
-    ['grr.ordered', 80, true], ...(onChange ? [['grr.remaining', 116, true] as [string, number, boolean]] : []), ['grr.quantity', 132, true]];
+    ['grr.ordered', 80, true], ...(onChange ? [['grr.remaining', 116, true] as [string, number, boolean]] : []), ['grr.quantity', 132, true],
+    ...(price ? [['grrFin.unitPrice', 120, true], [price.type === 'IMPORT' ? 'grrFin.importDuty' : 'grrFin.taxRate', price.type === 'IMPORT' ? 140 : 124, true],
+      ['grrFin.importValueShort', 164, true]] as [string, number, boolean][] : [])];
+  const financeCells = (line: GrrLine) => {
+    if (!price) return null;
+    const imported = price.type === 'IMPORT';
+    const value = imported ? line.importDuty ?? '' : line.taxRate ?? '';
+    const editable = price.editable && onChange;
+    return <>
+      <TableCell align="right">{line.finance ? displayDocumentNumber(line.finance.unitPrice, i18n.language, 4, true) : '—'}</TableCell>
+      <TableCell align="right">{editable
+        ? <DocumentNumericInput id={`grr-${imported ? 'duty' : 'tax'}-${line.sourceLineId}`} value={value} precision={imported ? 0 : 2} alignRight
+          inputLabel={t(imported ? 'grrFin.importDuty' : 'grrFin.taxRate')}
+          onChange={next => update(line, imported ? { importDuty: next } : { taxRate: next })} />
+        : imported ? money(line.finance?.importDutyAmount) : line.finance?.taxRate == null ? t('grrFin.undeclared') : `${trimDecimal(line.finance.taxRate)}%`}</TableCell>
+      <TableCell align="right">{money(importValues ? importValues.get(line.sourceLineId) : line.finance?.importValue)}</TableCell>
+    </>;
+  };
   return <Stack spacing={1} sx={{ px: 2, pb: 1.5, minWidth: 0 }}>
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 36 }}>
       <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>{t('po.items')}</Typography>
       {onChange && <Stack sx={{ flex: 1, minWidth: 0 }}><ValidationMessage warning={Boolean(validation)}>{validation}</ValidationMessage></Stack>}
       {onChange && removed.length > 0 && <ActionButton action="add" variant="outlined" onClick={onRestore}>{t('grr.restoreLines', { count: removed.length })}</ActionButton>}
     </Stack>
+    {notice && <Alert severity="warning" variant="outlined">{notice}</Alert>}
     <ScrollTable label={t('po.items')} maxHeight="50dvh" visibleScrollbar minWidth={columns.reduce((sum, [, width]) => sum + (width ?? 156), 0) + (onChange ? 96 : 0)}
       columnWidths={[...columns.map(([, width]) => width), ...(onChange ? [96] : [])]} stickyRightWidth={onChange ? 96 : 0}>
       <TableHead><TableRow>
@@ -223,6 +257,7 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
                   precision={QUANTITY_PRECISION} alignRight error={Boolean(issue)} onChange={quantity => update(line, { quantity })} />
               </span></ValidationTooltip>
               : qty(line.quantity)}</TableCell>
+            {financeCells(line)}
             {onChange && <TableCell data-grid-actions><Stack direction="row" spacing={0.5} sx={{ justifyContent: 'center' }}>
               {line.productId === null && <ChangeProduct compact line={line} quantity={line.quantity} pending={line.pendingProduct}
                 onChange={pendingProduct => update(line, { pendingProduct })} />}
@@ -238,26 +273,37 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
 }
 
 /** Thông tin chung: PO source fixed; Kho nhập chosen in the header (BA 09/12/2026); business fields only (finance: INV2.6d). */
-export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt }: {
+export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt, purchaseType, docInfo, finance, complete }: {
   po: ReactNode; supplier: string; contract?: string | null; warehouse: ReactNode; creator: string; createdAt?: string;
   /** Saved GRR: the current (non-canceled) PNK reference (COMMON-DOC-REF-001); omitted on Create. */ receipt?: { id: number; documentNumber: string } | null;
+  /** INV2.6d: inherited from the PO, read only (PURCHASE-TYPE-05). */ purchaseType: PurchaseType;
+  docInfo: ReactNode; /** Finance panel (GRR.VIEW_PRICE) or nothing. */ finance?: ReactNode; /** Shown when there is no panel (PRICE-AUTH-11). */ complete?: boolean;
 }) {
   const { t } = useTranslation();
-  return <DocumentFormGrid compact>
-    <DocumentFormCell span={3}>{po}</DocumentFormCell>
-    <DocumentFormCell span={6}><ReadOnlyField label={t('po.supplier')} value={supplier} /></DocumentFormCell>
-    <DocumentFormCell span={3}><ReadOnlyField label={t('po.supplierContractNumber')} value={contract ?? ''} /></DocumentFormCell>
-    <DocumentFormCell span={6}>{warehouse}</DocumentFormCell>
-    <DocumentFormCell span={3}><ReadOnlyField label={t('gr.createdBy')} value={creator} /></DocumentFormCell>
-    <DocumentFormCell span={3}><ReadOnlyField label={t('pr.createdAt')} value={createdAt ? fmtDate(createdAt) : ''} /></DocumentFormCell>
-    {receipt !== undefined && <DocumentFormCell span={3}><ReadOnlyField label={t('grr.receipt')} value={receipt?.documentNumber}
+  // With the ~60:40 finance panel the business area is narrower: short fields take 4 of 12 columns, long ones 8.
+  const [s, l] = finance ? [4, 8] : [3, 6];
+  return <DocumentFinanceLayout rows finance={finance} status={finance && complete !== undefined ? <FinanceStatus chip complete={complete} /> : undefined}
+    business={<Stack spacing={2}><DocumentFormGrid compact>
+    <DocumentFormCell span={s}>{po}</DocumentFormCell>
+    <DocumentFormCell span={l}><ReadOnlyField label={t('po.supplier')} value={supplier} /></DocumentFormCell>
+    <DocumentFormCell span={s}><ReadOnlyField label={t('po.supplierContractNumber')} value={contract ?? ''} /></DocumentFormCell>
+    <DocumentFormCell span={finance && receipt !== undefined ? s : l}>{warehouse}</DocumentFormCell>
+    {receipt !== undefined && <DocumentFormCell span={s}><ReadOnlyField label={t('grr.receipt')} value={receipt?.documentNumber}
       to={receipt ? `/goods-receipts/${receipt.id}` : undefined} /></DocumentFormCell>}
-  </DocumentFormGrid>;
+    <DocumentFormCell span={s}><ReadOnlyField label={t('gr.createdBy')} value={creator} /></DocumentFormCell>
+    <DocumentFormCell span={s}><ReadOnlyField label={t('pr.createdAt')} value={createdAt ? fmtDate(createdAt) : ''} /></DocumentFormCell>
+    <DocumentFormCell span={s}><ReadOnlyField label={t('po.purchaseType')} value={t(`purchaseType.${purchaseType}`)} /></DocumentFormCell>
+    {!finance && complete !== undefined && <DocumentFormCell span={receipt !== undefined ? 6 : 9}><FinanceStatus complete={complete} /></DocumentFormCell>}
+  </DocumentFormGrid>{docInfo}</Stack>} />;
 }
 
 export function GrrReadonlyGeneral({ detail }: { detail: DocDetail }) {
   const { t } = useTranslation();
-  return <GrrGeneral po={<ReadOnlyField label={t('gr.po')} value={String(detail.poNumber ?? '')} to={`/purchase-orders/${detail.purchaseOrderId}`} />}
+  const type = detail.purchaseType as PurchaseType;
+  const finance = detail.finance as GrrHeaderFinance | null | undefined;
+  return <GrrGeneral purchaseType={type} complete={Boolean(detail.financeComplete)}
+    docInfo={<GrrDocInfoSection type={type} info={docInfoFrom(detail)} span={finance ? 4 : 3} />}
+    finance={finance && <GrrFinancePanel type={type} finance={finance} />} po={<ReadOnlyField label={t('gr.po')} value={String(detail.poNumber ?? '')} to={`/purchase-orders/${detail.purchaseOrderId}`} />}
     receipt={(detail.receipt as { id: number; documentNumber: string } | null | undefined) ?? null} supplier={String(detail.supplierName ?? '')}
     contract={detail.supplierContractNumber as string | null} creator={detail.createdByName} createdAt={detail.createdAt}
     warehouse={<ReadOnlyField label={t('grr.warehouse')} value={warehouseLabel(detail)} />} />;
@@ -280,7 +326,12 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   const warehouses = useQuery({ queryKey: ['warehouses', 'selection', detail?.warehouseId],
     queryFn: () => api<(Option & { isActive?: boolean; branchName?: string })[]>(catalogSelectionPath('/warehouses', Number(detail?.warehouseId) || undefined)) });
   const [warehouseId, setWarehouseId] = useState(String(detail?.warehouseId ?? ''));
-  const [lines, setLines] = useState<GrrLine[] | null>(() => detail ? detail.lines.map(grrLineFromSaved) : null);
+  const [lines, setLinesState] = useState<GrrLine[] | null>(() => detail ? detail.lines.map(grrLineFromSaved) : null);
+  const [docInfo, setDocInfo] = useState<GrrDocInfo>(() => docInfoFrom(detail ?? {}));
+  const savedFinance = detail?.finance as GrrHeaderFinance | null | undefined;
+  const [rate, setRate] = useState(savedFinance?.exchangeRate ?? '');
+  const [vat, setVat] = useState(savedFinance?.importVatAmount ?? '');
+  const [resetNotice, setResetNotice] = useState(false);
   const [all, setAll] = useState<GrrLine[]>([]);
   const [version] = useState(detail?.version);
   const [approver, setApprover] = useState({ id: '', name: '' });
@@ -296,9 +347,39 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
     // Edit: saved lines first (their max includes what this GRR holds); PO lines not on the GRR can be added back.
     const saved = detail ? detail.lines.map(grrLineFromSaved) : [];
     setAll([...saved, ...listed.filter(line => !saved.some(row => row.sourceLineId === line.sourceLineId))]);
-    setLines(previous => previous ?? listed);
+    setLinesState(previous => previous ?? listed);
+    if (!detail && source.data.purchaseOrder.finance) setRate(previous => previous || source.data.purchaseOrder.finance!.exchangeRate);
   }, [source.data, detail]);
-  const editorState = JSON.stringify([warehouseId, lines, approver]);
+  const type = (detail?.purchaseType ?? source.data?.purchaseOrder.purchaseType ?? 'DOMESTIC') as PurchaseType;
+  const imported = type === 'IMPORT';
+  // COMMON-PRICE-001: the API decides (canEditFinance on the GRR, canViewPrice on the Create source).
+  const canEditFinance = Boolean(detail ? detail.canEditFinance : source.data?.canEditFinance);
+  /**
+   * GRR-FIN-08 mirrored on the page so what is shown matches what the backend will store: a quantity change clears that
+   * line's import duty and the header import VAT; adding/removing a line clears the VAT. The backend enforces it anyway.
+   */
+  const setLines = (next: GrrLine[]) => {
+    const before = lines ?? [];
+    const structural = next.length !== before.length || next.some(line => before.find(row => row.sourceLineId === line.sourceLineId)?.quantity !== line.quantity);
+    if (imported && structural) {
+      setResetNotice(true);
+      setVat('');
+      next = next.map(line => before.find(row => row.sourceLineId === line.sourceLineId)?.quantity !== line.quantity ? { ...line, importDuty: '' } : line);
+    }
+    setLinesState(next);
+  };
+  const changeRate = (value: string) => {
+    setRate(value);
+    if (value === rate) return;
+    setResetNotice(true);
+    setVat('');
+    setLinesState(current => current && current.map(line => ({ ...line, importDuty: '' })));
+  };
+  const decimals = savedFinance?.currencyDecimalPlaces ?? source.data?.purchaseOrder.finance?.currencyDecimalPlaces ?? 0;
+  // G2: totals follow the data being typed (same formulas as the backend, which recomputes on save).
+  const preview = previewGrrFinance(type, decimals, rate, vat, (lines ?? []).map(line => ({ quantity: line.quantity, unitPrice: line.finance?.unitPrice,
+    taxRate: line.taxRate, importDuty: line.importDuty })));
+  const editorState = JSON.stringify([warehouseId, lines, approver, docInfo, rate, vat]);
   const initialState = useRef<string | undefined>(undefined);
   if (lines && initialState.current === undefined) initialState.current = editorState;
   const dirty = initialState.current !== undefined && editorState !== initialState.current;
@@ -309,9 +390,13 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
     mutationFn: (submit: boolean) => api<{ id: number; documentNumber: string } | undefined>(
       detail ? `/goods-receipt-requests/${detail.id}` : '/goods-receipt-requests',
       { method: detail ? 'PATCH' : 'POST', body: JSON.stringify({
-        ...(detail ? { version } : { purchaseOrderId }), warehouseId: Number(warehouseId),
+        ...(detail ? { version } : { purchaseOrderId }), warehouseId: Number(warehouseId), ...docInfoBody(docInfo),
+        // PRICE-AUTH-08: finance keys only when the API allows editing them; absent = kept by the backend.
+        ...(canEditFinance && imported && { importVatAmount: vat || null,
+          ...(rate && rate !== (savedFinance?.exchangeRate ?? source.data?.purchaseOrder.finance?.exchangeRate) && { exchangeRate: rate }) }),
         lines: current.map(line => ({ id: line.savedId, sourceLineId: line.sourceLineId, quantity: Number(line.quantity),
-          productChange: productChangeInput(line.pendingProduct) })),
+          productChange: productChangeInput(line.pendingProduct),
+          ...(canEditFinance && (imported ? { importDutyAmount: line.importDuty || null } : { taxRate: line.taxRate || null })) })),
         ...(submit && { submitApproverId: Number(approver.id) }),
         ...(dossier?.dirty && dossier.payload ? { dossier: dossier.payload } : {}),
       }) }),
@@ -344,9 +429,15 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
     input?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
     input?.focus({ preventScroll: true });
   });
+  const missing = attempt === 'submit' ? missingDocInfo(type, docInfo) : [];
+  const badRate = canEditFinance && imported && (!rate || Number(rate) <= 0);
   function validate(submit: boolean) {
     setAttempt(submit ? 'submit' : 'save');
     if (!warehouseId) { setTab('general'); focus('grr-warehouse'); return; }
+    if (badRate) { setTab('general'); focus('grr-exchangeRate'); return; }
+    // GRR-DOCINFO-01: invoice/customs required to submit, not to save a draft.
+    const [firstMissing] = submit ? missingDocInfo(type, docInfo) : [];
+    if (firstMissing) { setTab('general'); focus(`grr-${firstMissing}`); return; }
     if (dossier?.invalid) { setTab('dossier'); return; }
     if (!current.length) return;
     if (invalidLines.length) { setTab('general'); focus(`grr-qty-${invalidLines[0].sourceLineId}`); return; }
@@ -362,12 +453,20 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
         creator={detail?.createdByName ?? me?.fullName ?? ''} createdAt={detail?.createdAt}
         po={<ReadOnlyField label={t('gr.po')} value={header?.documentNumber ?? String(detail?.poNumber ?? '')} to={`/purchase-orders/${purchaseOrderId}`} />}
         receipt={detail ? (detail.receipt as { id: number; documentNumber: string } | null | undefined) ?? null : undefined}
+        purchaseType={type} complete={canEditFinance ? preview.complete : detail ? Boolean(detail.financeComplete) : undefined}
+        docInfo={<GrrDocInfoSection type={type} info={docInfo} onChange={setDocInfo} errors={missing} span={canEditFinance ? 4 : 3} />}
+        finance={canEditFinance && (savedFinance ?? source.data?.purchaseOrder.finance) && <GrrFinancePanel type={type}
+          finance={{ ...(savedFinance ?? { ...source.data!.purchaseOrder.finance!, poExchangeRate: source.data!.purchaseOrder.finance!.exchangeRate, importVatAmount: null }), ...preview.totals }}
+          edit={{ rate, onRate: changeRate, vat, onVat: setVat, rateError: Boolean(attempt) && badRate }} />}
         warehouse={<TextField select fullWidth size="small" id="grr-warehouse" label={t('grr.warehouse')} required value={warehouseId}
           error={Boolean(attempt) && !warehouseId} helperText={attempt && !warehouseId ? t('grr.warehouseRequired') : t('grr.warehouseHint')}
           onChange={e => { setWarehouseId(e.target.value); setApprover({ id: '', name: '' }); }}>
           {choices.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
         </TextField>} />,
       grid: <GrrLineGrid lines={current} onChange={setLines} removed={removed} validation={validation}
+        price={canEditFinance ? { type, decimals, editable: true } : undefined}
+        importValues={new Map(current.map((line, index) => [line.sourceLineId, preview.lines[index].importValue]))}
+        notice={resetNotice ? t(canEditFinance ? 'grrFin.resetNotice' : 'grrFin.resetNoticeGeneric') : imported && !canEditFinance && detail ? t('grrFin.resetNoticeGeneric') : undefined}
         onRestore={() => setLines([...current, ...removed])} />,
       footer: <>
         <ActionButton action="save" variant="outlined" disabled={save.isPending || dossier?.pending || !lines} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
@@ -379,7 +478,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
           error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined} onChange={(id, name) => setApprover({ id, name })} />
         : <Typography variant="body2" color="text.secondary">{t('grr.chooseWarehouseFirst')}</Typography> },
       receiver: { control: null },
-      tab, setTab, invalidTab: attempt && !warehouseId ? 'general' : attempt && dossier?.invalid ? 'dossier' : attempt === 'submit' && !approver.id ? 'approvers' : '',
+      tab, setTab, invalidTab: attempt && (!warehouseId || missing.length || badRate) ? 'general' : attempt && dossier?.invalid ? 'dossier' : attempt === 'submit' && !approver.id ? 'approvers' : '',
       assignmentNotice: null, onBack: () => dirty || dossier?.dirty ? setDiscard(true) : onBack(),
       saving: save.isPending, templateConflict, onTemplateResolved: () => setTemplateConflict(false), creatorRole: detail ? undefined : source.data?.creatorRole,
     }, header)}

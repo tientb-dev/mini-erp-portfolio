@@ -1,4 +1,5 @@
 import { prFixtureHeader, prFixturePrice, pmAssignment, attachContractFile } from './test-utils';
+import { grrInvoiced, GRR_TEST_INVOICE } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -70,7 +71,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect: (code: number) => p.then((r) => { if (r.status !== code) throw new Error(`expected ${code}, got ${r.status} ${JSON.stringify(r.body)}`); return r; }),
   }) as unknown as request.Test;
   const isGiWrite = (url: string) => url === '/goods-issues' || /^\/goods-issues\/\d+$/.test(url);
-  const post = (t: string, url: string, body: object = {}) => (isGiWrite(url)
+  const post = (t: string, url: string, raw: object = {}, body: object = grrInvoiced(url, raw)) => (isGiWrite(url)
     ? deferred(withLots(body).then(async (b) => http().post(url).set(as(t)).send(b)))
     : http().post(url).set(as(t)).send(body));
   const patch = (t: string, url: string, body: object) => (isGiWrite(url)
@@ -152,7 +153,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const po = await proc.createPurchaseOrder(pmUser, sup, prl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
     await completePoAs(app, ds, po.id, pmUser, salesUser);
     const pol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1`, [po.id]);
-    const grr = await app.get(GrrService).create(pmUser, po.id, { warehouseId: warehouseId, lines: pol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
+    const grr = await app.get(GrrService).create(pmUser, po.id, { ...GRR_TEST_INVOICE, warehouseId: warehouseId, lines: pol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
     await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
     const gr = await inbound.createGr(pmUser, grr.id);
     const details: { id: number }[] = await ds.query(
@@ -830,7 +831,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const serials: number[] = [];
     for (const [po, product, quantity] of [[plain, cable, 4], [mapped, cable, 3], [replaced, router, 3]] as const) {
       const [{ id }] = await ds.query('SELECT id FROM purchase_order_lines WHERE purchase_order_id = $1', [po.id]);
-      const grr = await app.get(GrrService).create(pmUser, po.id, { warehouseId: hcm, lines: [{ sourceLineId: id, quantity }] });
+      const grr = await app.get(GrrService).create(pmUser, po.id, { ...GRR_TEST_INVOICE, warehouseId: hcm, lines: [{ sourceLineId: id, quantity }] });
       expect((await get(pm, `/goods-receipt-requests/${grr.id}`)).lines[0].productId).toBe(product);
       await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
       const gr = await inbound.createGr(pmUser, grr.id);
@@ -896,7 +897,7 @@ describe('Outbound: GIR → GI (integration)', () => {
   /** GRR + GR for `qty` of one PO line into `warehouseId`; approved unless `approve` is false. Returns the GR id. */
   async function grFrom(poId: number, poLineId: number, qty: number, warehouseId: number, approve = true) {
     const inbound = app.get(InboundService);
-    const grr = await app.get(GrrService).create(pmUser, poId, { warehouseId: warehouseId, lines: [{ sourceLineId: poLineId, quantity: qty }] });
+    const grr = await app.get(GrrService).create(pmUser, poId, { ...GRR_TEST_INVOICE, warehouseId: warehouseId, lines: [{ sourceLineId: poLineId, quantity: qty }] });
     await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
     const gr = await inbound.createGr(pmUser, grr.id);
     await inbound.submitGr(gr.id, pmUser, salesId);
@@ -1405,7 +1406,8 @@ describe('Outbound: GIR → GI (integration)', () => {
     const saved: Record<string, { id: number; quantity: string }[]> = {};
     for (const t of fractional) saved[t] = await ds.query(`SELECT id, quantity FROM ${t} WHERE quantity <> trunc(quantity)`);
     // Down widens back without loss but refuses to restore the whole-number GI CHECKs over a fractional issue.
-    await ds.query('DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0'); // fixture GRRs (INV2.6c down guard)
+    await ds.query(`DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
+      invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // fixture GRRs (INV2.6c/INV2.6d down guards)
     await revertTo(ds, name);
     await expect(ds.undoLastMigration()).rejects.toThrow(/Cannot restore goods_issue_lines_quantity_check: goods_issue_lines id=\d+ has quantity \d+\.\d+;/);
     expect(await scale()).toEqual([null]);
@@ -1434,7 +1436,8 @@ describe('Outbound: GIR → GI (integration)', () => {
     for (const t of fractional) for (const r of saved[t]) await ds.query(`UPDATE ${t} SET quantity = $2 WHERE id = $1`, [r.id, r.quantity]);
     // Down never loses an aggregate the old numeric(18,3) cannot hold: it stops before any change.
     await ds.query('UPDATE inventories SET on_hand_quantity = 1000000000000000 WHERE id = $1', [balance]);
-    await ds.query('DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0'); // fixture GRRs (INV2.6c down guard)
+    await ds.query(`DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
+      invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // fixture GRRs (INV2.6c/INV2.6d down guards)
     await revertTo(ds, name);
     await expect(ds.undoLastMigration()).rejects.toThrow(`Cannot narrow inventories.on_hand_quantity to numeric(18,3): id=${balance} has 1000000000000000; nothing was changed`);
     expect(await scale()).toEqual([null]);

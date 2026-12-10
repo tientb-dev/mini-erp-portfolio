@@ -158,6 +158,8 @@ class PoHeaderDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(100) supplierContractNumber?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(300) supplierContact?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() description?: string | null;
+  /** PURCHASE-TYPE-01/04: business data (not price), editable while the PO is editable; new PO defaults to DOMESTIC. */
+  @ApiPropertyOptional({ enum: ['DOMESTIC', 'IMPORT'] }) @IsOptional() @IsIn(['DOMESTIC', 'IMPORT']) purchaseType?: 'DOMESTIC' | 'IMPORT';
   @ApiPropertyOptional({ enum: ['CATALOG', 'MANUAL'] }) @IsOptional() @IsIn(['CATALOG', 'MANUAL']) exchangeRateSource?: 'CATALOG' | 'MANUAL';
   @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() refreshCatalogExchangeRate?: boolean;

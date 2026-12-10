@@ -1,5 +1,6 @@
 import { INBOUND_SCOPES, M4_ROLE_CODE_CONFLICT_SQL, M4_UNSCOPED_GRANTS_SQL, NEW_ROLES } from './database/migrations/1735862400000-InventoryAuthorization';
 import { scBody, activateContract } from './test-utils';
+import { grrInvoiced, GRR_TEST_INVOICE } from './test-utils';
 import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
@@ -24,7 +25,7 @@ describe('Inbound chain and GR (integration)', () => {
 
   const http = () => request(app.getHttpServer());
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const post = (token: string, url: string, body: object = {}) => http().post(url).set(as(token)).send((/^\/purchase-requisitions(?:\/save-new)?$/.test(url) && 'lines' in body && Array.isArray(body.lines)) ? pricedPr({ ...body, lines: body.lines }) : body);
+  const post = (token: string, url: string, raw: object = {}, body: object = grrInvoiced(url, raw)) => http().post(url).set(as(token)).send((/^\/purchase-requisitions(?:\/save-new)?$/.test(url) && 'lines' in body && Array.isArray(body.lines)) ? pricedPr({ ...body, lines: body.lines }) : body);
 
   beforeAll(async () => {
     ({ app, ds } = await bootTestApp());
@@ -57,7 +58,7 @@ describe('Inbound chain and GR (integration)', () => {
   }
 
   /** Builds a DONE PO for `qtySn` serial units + `qtyBulk` bulk units, created by the admin; returns its id and lines. */
-  async function donePo(qtySn: number, qtyBulk: number) {
+  async function donePo(qtySn: number, qtyBulk: number, poExtra: object = {}, draft = false) {
     const tag = Math.random().toString(36).slice(2, 8);
     const cust = (await post(creator, '/customers', { code: `C-${tag}`, name: 'Customer' }).expect(201)).body.id;
     const sup = prFixturePrice.supplierId;
@@ -78,10 +79,10 @@ describe('Inbound chain and GR (integration)', () => {
     await approveDoc('purchase-requisitions', pr);
     const prLines = (await http().get(`/purchase-requisitions/${pr}/lines`).set(as(creator))).body;
     const po = (await post(creator, '/purchase-orders', {
-      supplierId: sup,
+      supplierId: sup, ...poExtra,
       lines: prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
     }).expect(201)).body.id;
-    await approveDoc('purchase-orders', po);
+    if (!draft) await approveDoc('purchase-orders', po);
     const poLines: { id: number; quantity: string }[] = (await http().get(`/purchase-orders/${po}/lines`).set(as(creator))).body;
     return { po, sup, poLines };
   }
@@ -473,7 +474,7 @@ describe('Inbound chain and GR (integration)', () => {
     try {
       const grr = await approvedGrr(1, 1, async id => {
         supplierId = id;
-        await patch(`/suppliers/${id}/status`, false).expect(204);
+        expect((await patch(`/suppliers/${id}/status`, false)).status).toBe(204);
         await patch(`/products/${bulkProductId}/status`, false).expect(200);
       });
       const [source] = await ds.query(`SELECT l.purchase_requisition_line_id AS id FROM goods_receipt_requests r
@@ -601,7 +602,8 @@ describe('Inbound chain and GR (integration)', () => {
         WHERE r.code = $1 AND p.code = $2`, [roleCode, permission]))[0].s;
       const version = async (code: string) => (await ds.query('SELECT version FROM roles WHERE code = $1', [code]))[0].version;
       // INV2.6c down stops on GRR workflow data (restore M0 instead); this suite's GRRs are fixtures, so clear their rounds.
-      await ds.query('DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0');
+      await ds.query(`DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
+        invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // INV2.6d P4 down keeps only PO defaults
       await revertTo(ds, name);
       // Rollback safety: a scope administered after M4 (I-AU-13 role) blocks down instead of being lost.
       await expect(ds.undoLastMigration()).rejects.toThrow(/M4 down stopped: administered scope AU13_APPROVER>GR\.APPROVE>ASSIGNED/);
@@ -867,6 +869,229 @@ describe('Inbound chain and GR (integration)', () => {
       expect((await http().get(`/goods-receipt-requests/${grr}`).set(as(purchaser)).expect(200)).body.receipt).toMatchObject({ id: gr });
       await http().get(`/goods-receipts/${gr}`).set(as(purchaser)).expect(403);
       expect((await post(purchaser, `/goods-receipt-requests/${grr}/recall`, { ...await grrContext(ds, grr), reason: 'x' })).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
+    });
+  });
+
+  describe('INV2.6d purchase type and GRR finance (05 §I.9 I-PT, §I.10 I-GRF)', () => {
+    const get = (token: string, url: string) => http().get(url).set(as(token));
+    const detail = async (id: number, token = creator) => (await get(token, `/goods-receipt-requests/${id}`).expect(200)).body;
+    const ctx = (id: number) => grrContext(ds, id);
+    const patch = async (id: number, body: object, token = creator) => http().patch(`/goods-receipt-requests/${id}`).set(as(token))
+      .send({ version: (await ctx(id)).version, ...body });
+    const linesOf = (d: { lines: { id: number; sourceLineId: number; quantity: string }[] }, change: Record<number, object> = {}) =>
+      d.lines.map((l, i) => ({ id: l.id, sourceLineId: l.sourceLineId, quantity: Number(l.quantity), ...change[i] }));
+    const IMPORT_DOCS = { invoiceNumber: 'CI-2026-01', invoiceDate: '2026-12-02', customsDeclarationNumber: '106000123450',
+      customsDeclarationDate: '2026-12-03', customsTypeCode: 'A11' };
+    /** DONE IMPORT PO in USD (Test fixture: currency set on the DONE PO; unit price 100 from the PR fixture). */
+    const importPo = async (qtySn: number, qtyBulk: number) => {
+      const res = await donePo(qtySn, qtyBulk, { purchaseType: 'IMPORT' });
+      await ds.query(`UPDATE purchase_orders SET currency_code = 'USD', currency_decimal_places = 2, exchange_rate = 25000.5,
+        exchange_rate_source = 'MANUAL' WHERE id = $1`, [res.po]);
+      return res;
+    };
+    const newGrr = (po: number, lines: { id: number; quantity: string }[], extra: object = {}, token = creator) => post(token, '/goods-receipt-requests', {
+      purchaseOrderId: po, warehouseId: hcmId, lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), ...extra });
+    /** Removes GRR.VIEW_PRICE from the non-admin roles of `username` for the duration of `fn` (grants are read per request). */
+    async function withoutGrrPrice<T>(username: string, fn: () => Promise<T>): Promise<T> {
+      const [removed]: [{ role_id: number; permission_id: number }[]] = await ds.query(`DELETE FROM role_permissions rp USING permissions p, roles r
+        WHERE p.id = rp.permission_id AND p.code = 'GRR.VIEW_PRICE' AND r.id = rp.role_id AND r.code <> 'ADMIN'
+          AND rp.role_id IN (SELECT ur.role_id FROM user_roles ur JOIN users u ON u.id = ur.user_id WHERE u.username = $1)
+        RETURNING rp.role_id, rp.permission_id`, [username]);
+      try { return await fn(); } finally {
+        for (const r of removed) await ds.query('INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [r.role_id, r.permission_id]);
+      }
+    }
+
+    it('I-PT-01/03/04/05: PO defaults to DOMESTIC, IMPORT is chosen on the PO; the GRR inherits it and never accepts it', async () => {
+      const { po: domestic } = await donePo(1, 1);
+      expect((await get(creator, `/purchase-orders/${domestic}`).expect(200)).body.purchaseType).toBe('DOMESTIC');
+      const { po, poLines } = await donePo(1, 1, { purchaseType: 'IMPORT' });
+      expect((await get(creator, `/purchase-orders/${po}`).expect(200)).body.purchaseType).toBe('IMPORT');
+      expect((await get(creator, '/purchase-orders/list?size=100').expect(200)).body.items.find((d: { id: number }) => d.id === po).purchaseType).toBe('IMPORT');
+      expect((await newGrr(po, poLines, { ...IMPORT_DOCS, purchaseType: 'DOMESTIC' })).status).toBe(400); // PURCHASE-TYPE-05
+      const grr = (await newGrr(po, poLines, IMPORT_DOCS).expect(201)).body.id;
+      expect((await detail(grr)).purchaseType).toBe('IMPORT');
+      expect((await get(creator, '/goods-receipt-requests?size=100').expect(200)).body.items.find((d: { id: number }) => d.id === grr).purchaseType).toBe('IMPORT');
+      expect(await ds.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name IN ('goods_receipt_requests', 'goods_receipts')
+        AND column_name = 'purchase_type'`)).toEqual([{ n: 0 }]); // ADR-0020 §9: read through the PO, never copied
+    });
+
+    it('I-PT-02: the purchase type changes only while the PO is editable, recorded as an edit', async () => {
+      const { po } = await donePo(1, 1, {}, true);
+      const editPo = async (id: number, purchaseType: string) => {
+        const d = (await get(creator, `/purchase-orders/${id}`).expect(200)).body;
+        return http().patch(`/purchase-orders/${id}`).set(as(creator)).send({ version: d.version, purchaseType,
+          lines: d.lines.map((l: { id: number; sourceLineId: number; quantity: string }) => ({ id: l.id, sourceLineId: l.sourceLineId, quantity: Number(l.quantity) })) });
+      };
+      expect((await editPo(po, 'IMPORT')).status).toBe(204);
+      const d = (await get(creator, `/purchase-orders/${po}`).expect(200)).body;
+      expect([d.purchaseType, d.history.some((h: { action: string }) => h.action === 'EDIT')]).toEqual(['IMPORT', true]);
+      expect((await editPo(po, 'SOMETHING')).status).toBe(400);
+      const { po: done } = await donePo(1, 1);
+      expect((await editPo(done, 'IMPORT')).status).toBeGreaterThanOrEqual(400);
+      expect((await get(creator, `/purchase-orders/${done}`).expect(200)).body.purchaseType).toBe('DOMESTIC');
+    });
+
+    it('I-GRF-01, I-GRF-10, I-GRF-12, I-GRF-22: DOMESTIC inherits the PO rate and VAT rate; VAT invoice required on submit; approver edits the rate when approving', async () => {
+      const { po, poLines } = await donePo(1, 2);
+      const poDetail = (await get(creator, `/purchase-orders/${po}`).expect(200)).body;
+      const grr = (await newGrr(po, poLines, { ...GRR_TEST_INVOICE, invoiceNumber: null }).expect(201)).body.id; // draft without invoice is allowed
+      let d = await detail(grr);
+      expect(d).toMatchObject({ canViewPrice: true, canEditFinance: true, financeComplete: true, invoiceNumber: null });
+      expect(d.finance).toMatchObject({ currencyCode: poDetail.currencyCode, exchangeRate: poDetail.exchangeRate });
+      expect(d.lines.map((l: { finance: { taxRate: string; unitPrice: string } }) => [l.finance.taxRate, l.finance.unitPrice]))
+        .toEqual(poDetail.lines.map((l: { taxRate: string; unitPrice: string }) => [String(Number(l.taxRate)), l.unitPrice]));
+      expect((await patch(grr, { lines: linesOf(d), exchangeRate: '2' })).body.code).toBe('FINANCE_FIELD_NOT_EDITABLE'); // DOMESTIC rate fixed
+      const submit = await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId });
+      expect([submit.status, submit.body.code, submit.body.detail]).toEqual([422, 'GRR_DOCINFO_REQUIRED', expect.stringContaining('invoiceNumber')]);
+      await patch(grr, { lines: linesOf(d), invoiceNumber: 'HD-01' }).then(r => expect(r.status).toBe(204));
+      await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId }).expect(204);
+      d = await detail(grr, approver);
+      expect(d.canEditFinance).toBe(Boolean(d.canViewPrice)); // assigned approver
+      const before = await ds.query('SELECT tax_rate FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id', [po]);
+      await post(approver, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), lines: [{ id: d.lines[0].id, taxRate: '8' }] }).expect(204);
+      d = await detail(grr);
+      expect([d.approvalStatus, d.financeComplete, d.lines[0].finance.taxRate]).toEqual(['APPROVED', true, '8']);
+      expect(await ds.query('SELECT tax_rate FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id', [po])).toEqual(before); // PQ09: PO unchanged
+      const history = (await get(creator, `/goods-receipt-requests/${grr}/history`).expect(200)).body.items;
+      expect(JSON.stringify(history.filter((h: { action: string }) => h.action === 'APPROVE'))).not.toMatch(/taxRate|"8"/); // PRICE-AUTH-06
+    });
+
+    it('I-GRF-02, I-GRF-03, I-GRF-13: IMPORT starts undeclared (null ≠ 0); formulas round per line; customs or a reason is required on submit', async () => {
+      const { po, poLines } = await importPo(3, 1);
+      const grr = (await newGrr(po, poLines, { invoiceNumber: 'CI-1', invoiceDate: '2026-12-02' }).expect(201)).body.id;
+      let d = await detail(grr);
+      expect(d).toMatchObject({ purchaseType: 'IMPORT', hasCustomsDeclaration: true, financeComplete: false });
+      expect(d.finance).toMatchObject({ currencyCode: 'USD', exchangeRate: '25000.5', importVatAmount: null, importValue: null, totalWithTax: null });
+      expect(d.lines.map((l: { finance: { importDutyAmount: string | null } }) => l.finance.importDutyAmount)).toEqual([null, null]);
+      expect((await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId })).body.detail)
+        .toMatch(/customsDeclarationNumber, customsDeclarationDate, customsTypeCode/);
+      await patch(grr, { lines: linesOf(d), hasCustomsDeclaration: false }).then(r => expect(r.status).toBe(204));
+      expect((await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId })).body.detail).toMatch(/noDeclarationReason/);
+      expect((await patch(grr, { lines: linesOf(d, { 0: { taxRate: '10' } }) })).body.code).toBe('FINANCE_FIELD_NOT_EDITABLE'); // I-PRC-16
+      expect((await patch(grr, { lines: linesOf(d), importVatAmount: '-1' })).status).toBe(400);
+      expect((await patch(grr, { lines: linesOf(d), exchangeRate: '25000.123456789' })).status).toBe(400); // > 8 decimals
+      await patch(grr, { lines: linesOf(d, { 0: { importDutyAmount: '0' }, 1: { importDutyAmount: '125000' } }), exchangeRate: '25100.33333333',
+        importVatAmount: '850000', noDeclarationReason: 'Hàng mẫu' }).then(r => expect(r.status).toBe(204));
+      d = await detail(grr);
+      // 3 × 100 × 25100.33333333 = 7530099.999999 → 7530100; 1 × 100 × rate = 2510033.333333 → 2510033 (per line, then Σ).
+      expect(d.lines.map((l: { finance: object }) => l.finance)).toEqual([
+        expect.objectContaining({ amount: '300.00', convertedAmount: '7530100', importDutyAmount: '0', importValue: '7530100' }),
+        expect.objectContaining({ amount: '100.00', convertedAmount: '2510033', importDutyAmount: '125000', importValue: '2635033' }),
+      ]);
+      expect(d.finance).toMatchObject({ convertedAmount: '10040133', importDutyTotal: '125000', importValue: '10165133', vatTotal: '850000', totalWithTax: '11015133' });
+      expect(d.financeComplete).toBe(true);
+      await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId }).expect(204);
+    });
+
+    it('GRR-FIN-03 / PURCHASE-TYPE-02: a foreign-currency DOMESTIC GRR computes amount and VAT by §1d in the PO currency', async () => {
+      const { po, poLines } = await donePo(3, 1);
+      await ds.query(`UPDATE purchase_orders SET currency_code = 'USD', currency_decimal_places = 2, exchange_rate = 25000.5,
+        exchange_rate_source = 'MANUAL' WHERE id = $1`, [po]);
+      const grr = (await newGrr(po, poLines, GRR_TEST_INVOICE).expect(201)).body.id;
+      await patch(grr, { lines: linesOf(await detail(grr), { 0: { taxRate: '10' }, 1: { taxRate: '8' } }) }).then(r => expect(r.status).toBe(204));
+      const d = await detail(grr);
+      // 300.00 USD × 10% = 30.00 USD → × 25000.5 = 750015 VND; 100.00 × 8% = 8.00 → 200004 (VAT never computed on the VND amount).
+      expect(d.lines.map((l: { finance: object }) => l.finance)).toEqual([
+        expect.objectContaining({ amount: '300.00', convertedAmount: '7500150', importValue: '7500150', vatAmount: '750015' }),
+        expect.objectContaining({ amount: '100.00', convertedAmount: '2500050', importValue: '2500050', vatAmount: '200004' }),
+      ]);
+      expect(d.finance).toMatchObject({ amount: '400.00', importValue: '10000200', vatTotal: '950019', totalWithTax: '10950219' });
+    });
+
+    it('I-GRF-16, I-GRF-18, I-GRF-19: quantity, line and rate changes reset the import duties and VAT to null', async () => {
+      const { po, poLines } = await importPo(2, 4);
+      const grr = (await newGrr(po, poLines, { ...IMPORT_DOCS, importVatAmount: '500', lines: poLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity), importDutyAmount: '10' })) }).expect(201)).body.id;
+      const duties = async () => { const x = await detail(grr); return [x.lines.map((l: { finance: { importDutyAmount: string | null } }) => l.finance.importDutyAmount), x.finance.importVatAmount]; };
+      expect(await duties()).toEqual([['10', '10'], '500']);
+      let d = await detail(grr);
+      expect((await patch(grr, { lines: linesOf(d, { 1: { quantity: 3 } }) })).status).toBe(204); // I-GRF-16
+      expect(await duties()).toEqual([['10', null], null]);
+      expect((await patch(grr, { lines: linesOf(await detail(grr), { 1: { importDutyAmount: '7' } }), importVatAmount: '400' })).status).toBe(204);
+      d = await detail(grr);
+      expect((await patch(grr, { lines: linesOf(d).slice(0, 1) })).status).toBe(204); // I-GRF-18: removing a line
+      expect(await duties()).toEqual([['10'], null]);
+      expect((await patch(grr, { lines: linesOf(await detail(grr)), importVatAmount: '400' })).status).toBe(204);
+      expect((await patch(grr, { lines: linesOf(await detail(grr)), exchangeRate: '25000.5' })).status).toBe(204); // same rate: nothing resets
+      expect(await duties()).toEqual([['10'], '400']);
+      expect((await patch(grr, { lines: linesOf(await detail(grr)), exchangeRate: '26000' })).status).toBe(204); // I-GRF-19
+      expect(await duties()).toEqual([[null], null]);
+    });
+
+    it('I-GRF-04, I-GRF-20, I-GRF-21, I-GRF-23: a creator without GRR.VIEW_PRICE works without prices; finance fields are 403; resets still run', async () => {
+      const { po, poLines } = await importPo(1, 2);
+      await ds.query(`UPDATE purchase_orders SET created_by = (SELECT id FROM users WHERE username = 'purchaser') WHERE id = $1`, [po]);
+      const purchaser = await login(app, 'purchaser', 'role-users-test');
+      await withoutGrrPrice('purchaser', async () => {
+        const avail = (await get(purchaser, `/purchase-orders/${po}/lines-available-for-grr`).expect(200)).body;
+        expect([avail.canViewPrice, avail.purchaseOrder.finance, avail.purchaseOrder.purchaseType, 'finance' in avail.lines[0]]).toEqual([false, null, 'IMPORT', false]);
+        expect((await newGrr(po, poLines, { ...IMPORT_DOCS, exchangeRate: '1' }, purchaser)).status).toBe(403);
+        const grr = (await newGrr(po, poLines, IMPORT_DOCS, purchaser).expect(201)).body.id;
+        await ds.query('UPDATE goods_receipt_request_lines SET import_duty_amount = 5 WHERE goods_receipt_request_id = $1', [grr]);
+        await ds.query('UPDATE goods_receipt_requests SET import_vat_amount = 9 WHERE id = $1', [grr]);
+        const d = await detail(grr, purchaser);
+        expect(d).toMatchObject({ canViewPrice: false, canEditFinance: false, financeComplete: true, finance: null, ...IMPORT_DOCS, purchaseType: 'IMPORT' });
+        expect(JSON.stringify(d.lines)).not.toMatch(/unitPrice|importDuty|taxRate|amount/i);
+        expect((await patch(grr, { lines: linesOf(d, { 0: { importDutyAmount: '1' } }) }, purchaser)).status).toBe(403);
+        expect((await patch(grr, { lines: linesOf(d, { 1: { quantity: 1 } }) }, purchaser)).status).toBe(204); // I-GRF-20
+        expect(await ds.query(`SELECT l.import_duty_amount AS duty, g.import_vat_amount AS vat FROM goods_receipt_request_lines l
+          JOIN goods_receipt_requests g ON g.id = l.goods_receipt_request_id WHERE g.id = $1 ORDER BY l.id`, [grr]))
+          .toEqual([{ duty: '5', vat: null }, { duty: null, vat: null }]);
+        expect((await detail(grr, purchaser)).financeComplete).toBe(false);
+      });
+    });
+
+    it('I-GRF-05…09: approval completes finance in one transaction; invalid or stale input saves nothing; without the price key an incomplete GRR is only rejectable', async () => {
+      const { po, poLines } = await importPo(1, 1);
+      const grr = (await newGrr(po, poLines, IMPORT_DOCS).expect(201)).body.id;
+      const keeperId = (await ds.query(`SELECT id FROM users WHERE username = 'warehouse'`))[0].id;
+      const keeper = await login(app, 'warehouse', 'role-users-test'); // Thủ kho: GRR_APPROVE at HCM, GRR.VIEW_PRICE by default
+      await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId: keeperId }).expect(204);
+      const lineIds = (await detail(grr)).lines.map((l: { id: number }) => l.id);
+      const state = async () => (await ds.query(`SELECT g.approval_status AS s, g.import_vat_amount AS vat, array_agg(l.import_duty_amount ORDER BY l.id) AS duty
+        FROM goods_receipt_requests g JOIN goods_receipt_request_lines l ON l.goods_receipt_request_id = g.id WHERE g.id = $1 GROUP BY g.id`, [grr]))[0];
+      const pending = { s: 'WAITING_FOR_APPROVE', vat: null, duty: [null, null] };
+      const full = { importVatAmount: '100', lines: lineIds.map((id: number) => ({ id, importDutyAmount: '0' })) };
+      // I-GRF-08: without GRR.VIEW_PRICE, incomplete → blocked with no field or value named; a finance payload → 403.
+      await withoutGrrPrice('warehouse', async () => {
+        const blocked = await post(keeper, `/goods-receipt-requests/${grr}/approve`, await ctx(grr));
+        expect([blocked.status, blocked.body.code, blocked.body.detail]).toEqual([422, 'GRR_FINANCE_INCOMPLETE', 'Financial information is incomplete']);
+        expect((await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), ...full })).status).toBe(403);
+        expect((await detail(grr, keeper))).toMatchObject({ canViewPrice: false, canEditFinance: false, financeComplete: false, finance: null });
+      });
+      expect(await state()).toEqual(pending);
+      // I-GRF-06: invalid value or stale version → nothing saved, status unchanged.
+      expect((await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), ...full, importVatAmount: '1.5' })).status).toBe(400);
+      expect((await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), ...full, version: 1 })).status).toBe(409);
+      expect((await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), lines: full.lines })).body.code).toBe('GRR_FINANCE_INCOMPLETE');
+      expect(await state()).toEqual(pending);
+      // I-GRF-09: reject takes no finance payload.
+      expect((await post(keeper, `/goods-receipt-requests/${grr}/reject`, { ...await ctx(grr), ...full, reason: 'x' })).status).toBe(400);
+      // I-GRF-05: finance + approval in one transaction.
+      await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await ctx(grr), ...full }).expect(204);
+      expect(await state()).toEqual({ s: 'APPROVED', vat: '100', duty: [0, 0] });
+      expect((await detail(grr)).canEditFinance).toBe(false); // GRR-FIN-09: no edit after approval
+    });
+
+    it('I-PT-05, P3/P4 rollback (runbook INV2.6a §7): down stops on IMPORT POs and entered GRR data; up keeps PO figures and makes every PO DOMESTIC', async () => {
+      const name = 'PurchaseTypeGrrFinance1736121600000';
+      expect((await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe(name);
+      const poMoney = () => ds.query(`SELECT md5(string_agg(concat_ws('|', d.id, d.version, d.exchange_rate, d.currency_code, l.id, l.unit_price, l.tax_rate, l.quantity), ',' ORDER BY d.id, l.id)) AS h,
+        count(DISTINCT d.id)::int AS n FROM purchase_orders d JOIN purchase_order_lines l ON l.purchase_order_id = d.id`);
+      await expect(ds.undoLastMigration()).rejects.toThrow(/P3 down stops/);
+      await ds.query(`UPDATE purchase_orders SET purchase_type = 'DOMESTIC'`);
+      await expect(ds.undoLastMigration()).rejects.toThrow(/P4 down stops/);
+      // Test fixture only: clear what the GRRs hold so the guard lets down through (a real system restores instead).
+      await ds.query(`UPDATE goods_receipt_requests g SET exchange_rate = po.exchange_rate, import_vat_amount = NULL, has_customs_declaration = true,
+        invoice_number = NULL, invoice_series = NULL, invoice_date = NULL, customs_declaration_number = NULL, customs_declaration_date = NULL,
+        customs_type_code = NULL, no_declaration_reason = NULL FROM purchase_orders po WHERE po.id = g.purchase_order_id;
+        UPDATE goods_receipt_request_lines SET import_duty_amount = NULL, tax_rate = NULL`);
+      const before = await poMoney();
+      await ds.undoLastMigration();
+      expect(await ds.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE column_name IN ('purchase_type', 'import_duty_amount', 'invoice_number')`)).toEqual([{ n: 0 }]);
+      await ds.runMigrations();
+      expect(await poMoney()).toEqual(before); // PURCHASE-TYPE-06: no figure or version changes
+      expect(await ds.query(`SELECT purchase_type AS t, count(*)::int AS n FROM purchase_orders GROUP BY 1`)).toEqual([{ t: 'DOMESTIC', n: before[0].n }]);
     });
   });
 });

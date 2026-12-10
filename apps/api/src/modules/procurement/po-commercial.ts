@@ -28,6 +28,7 @@ export interface PoHeaderInput {
   supplierContractNumber?: string | null;
   supplierContact?: string | null;
   description?: string | null;
+  purchaseType?: 'DOMESTIC' | 'IMPORT';
   exchangeRateSource?: 'CATALOG' | 'MANUAL';
   exchangeRate?: string;
   refreshCatalogExchangeRate?: boolean;
@@ -147,12 +148,13 @@ export async function savePoHeader(m: EntityManager, poId: number, h: PoHeaderIn
         WHEN $8 = delivery_location_id THEN delivery_location_name ELSE (SELECT name FROM delivery_locations WHERE id = $8) END,
       supplier_contract_number = CASE WHEN $9 THEN $10 ELSE supplier_contract_number END,
       supplier_contact = CASE WHEN $11 THEN $12 ELSE supplier_contact END,
-      description = CASE WHEN $13 THEN $14 ELSE description END
+      description = CASE WHEN $13 THEN $14 ELSE description END,
+      purchase_type = COALESCE($15, purchase_type)
     WHERE id = $1`,
   [poId, h.orderDate ?? null, h.expectedDeliveryDate !== undefined, h.expectedDeliveryDate ?? null,
     h.paymentTermId !== undefined, h.paymentTermId ?? null, h.deliveryLocationId !== undefined, h.deliveryLocationId ?? null,
     h.supplierContractNumber !== undefined, text(h.supplierContractNumber), h.supplierContact !== undefined, text(h.supplierContact),
-    h.description !== undefined, text(h.description)]);
+    h.description !== undefined, text(h.description), h.purchaseType ?? null]);
 
   const source = h.exchangeRateSource ?? old.exchange_rate_source;
   if (h.exchangeRate != null) assertDecimal(h.exchangeRate, DOCUMENT_MONEY_PRECISION.exchangeRate, 'PO_INVALID_EXCHANGE_RATE');

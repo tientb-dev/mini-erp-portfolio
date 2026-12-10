@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, MenuItem, TextField, Typography } from '@mui/material';
@@ -14,7 +14,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover, hintNamespace }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover, hintNamespace, extension }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
@@ -27,6 +27,11 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   onResult?: (result: ActionResult) => void;
   /** PO (PO4): submit picks only the approver; the creator confirms the order, so there is no receiver. */ singleApprover?: boolean;
   /** i18n namespace of approveHint/confirmEffect when the document is neither PR nor PO (GRR). */ hintNamespace?: string;
+  /**
+   * Extra fields sent with this action in the same request (GRR approval with finance, FRONTEND COMMON-PRICE-001: the
+   * Common dialog is extended, no separate "save finance" button). `valid` false blocks submit; `dirty` arms the discard guard.
+   */
+  extension?: { content: ReactNode; body?: object; valid: boolean; dirty: boolean };
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
@@ -64,6 +69,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
         receiverId: selectPrCandidates && !singleApprover ? Number(receiverId) : undefined,
         assigneeId: reassign ? Number(replacementId) : undefined,
         reason: needsReason || action === 'complete' ? reason || undefined : undefined,
+        ...extension?.body,
       }),
     }),
     onSuccess: () => { onDone(); onResult?.({ success: true }); },
@@ -90,9 +96,9 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
       description={document && <>{document.type} {document.number}</>}
       submitLabel={label} submitAction={action === 'cancel' ? 'void' : action === 'reject' ? 'reject'
         : action === 'submit' ? 'submit' : action === 'recall' ? 'refresh' : 'confirm'}
-      dirty={Boolean(reason || replacementId)} error={reload.error ?? (stale ? null : run.error ?? approvers.error ?? approvalCheck.error ?? receiptCheck.error ?? replacements.error)} pending={run.isPending}
+      dirty={Boolean(reason || replacementId || extension?.dirty)} error={reload.error ?? (stale ? null : run.error ?? approvers.error ?? approvalCheck.error ?? receiptCheck.error ?? replacements.error)} pending={run.isPending}
       canSubmit={!stale && !reload.isPending && reload.data !== false && (!needsReason || Boolean(reason.trim())) && (!reassign || Boolean(validReplacement))
-        && (!selectPrCandidates || Boolean(validCandidates)) && (!selectApprover || Boolean(chosen))} onSubmit={() => run.mutate()} onClose={onClose}>
+        && (!selectPrCandidates || Boolean(validCandidates)) && (!selectApprover || Boolean(chosen)) && extension?.valid !== false} onSubmit={() => run.mutate()} onClose={onClose}>
       {stale && reload.data !== false && <ConflictAlert onReload={() => reload.mutate()} pending={reload.isPending} />}
       {reload.data === false && <Alert severity="warning">{t('doc.stepChanged')}</Alert>}
       {reload.data === true && !stale && onReload && <Alert severity="info">{t('doc.reloaded')}</Alert>}
@@ -120,6 +126,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
           {(approvers.data ?? []).map((u) => <MenuItem key={u.id} value={u.id}>{u.fullName} ({u.username})</MenuItem>)}
         </TextField>
       )}
+      {extension?.content}
       {(needsReason || action === 'complete') && (
         <TextField label={t('gr.reason')} value={reason} onChange={(e) => setReason(e.target.value)} required={needsReason} multiline minRows={2} autoFocus
           helperText={action === 'complete' ? t('doc.completeHint') : undefined} />

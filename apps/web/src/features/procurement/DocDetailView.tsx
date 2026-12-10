@@ -33,6 +33,7 @@ import { ActionButton } from '../../shared/components/ActionButton';
 import { PoPageEditor, PoReadonlyGeneral, type CreatePoState } from './CreatePoPage';
 import { PoLineGrid, poLineFromSaved } from './PoLineGrid';
 import { DocumentDossierPanel } from './DocumentDossierPanel';
+import { GrrApproveFinance, type ApproveFinanceState, type GrrHeaderFinance, type PurchaseType } from './GrrFinance';
 import { GrrBreadcrumbs, GrrLineGrid, GrrPageEditor, GrrReadonlyGeneral, PoInboundPanel, grrLineFromSaved } from './GrrPages';
 
 const stepTones = { future: 'neutral', creating: 'info', pending: 'pending', completed: 'success', rejected: 'danger' } as const;
@@ -58,6 +59,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
     Boolean(me.data?.permissions.includes(cfg.key === 'grr' ? 'GRR.DOSSIER_MANAGE' : 'PR.DOSSIER_MANAGE')), cfg.key === 'pr' ? 'pr' : cfg.key === 'po' ? 'po' : 'grr', ownerId);
   const [viewTab, setViewTab] = useState('general');
   const [workflowWarning, setWorkflowWarning] = useState(false);
+  const [approveFinance, setApproveFinance] = useState<ApproveFinanceState>({ valid: true, dirty: false });
   const editorActive = cfg.key === 'pr' && (creating || Boolean(doc.data?.canEdit && me.data?.permissions.includes('PR.CREATE')));
   const dossierSave = useMutation({ mutationFn: dossier.save, onSuccess: () => {
     setResult({ success: true, title: t('prDossier.savedTitle'),
@@ -205,7 +207,8 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         <DetailTabs compact={isPo || isGrr} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
           below={isPo ? editor?.grid ?? <PoLineGrid lines={d.lines.map(poLineFromSaved)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} price={price} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />
-          : isGrr ? editor?.grid ?? <GrrLineGrid lines={d.lines.map(grrLineFromSaved)} />
+          : isGrr ? editor?.grid ?? <GrrLineGrid lines={d.lines.map(grrLineFromSaved)} price={d.finance
+            ? { type: d.purchaseType as PurchaseType, decimals: (d.finance as GrrHeaderFinance).currencyDecimalPlaces, editable: false } : undefined} />
           : isPr ? editor?.grid ?? <PrLineTable lines={d.lines.map(fromSavedPrLine)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} price={price} official={[d.subtotal, d.taxTotal, d.total].map(value => value == null ? null : String(value)) as [string | null, string | null, string | null]} /> : undefined} tabs={[
           {
@@ -329,6 +332,9 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
       {editing && LegacyEditor && <LegacyEditor edit={d} onClose={() => setEditing(false)} onCreated={() => { setEditing(false); void qc.invalidateQueries({ queryKey: [cfg.key] }); }} />}
       {action && (
         <DocActionDialog basePath={`/${cfg.path}/${id}`} action={action.action} approversPath={flow ? undefined : `/${cfg.path}/${id}/approvers`} approved={isPo || isGrr || action.completed} singleApprover={isPo || isGrr} hintNamespace={isGrr ? 'grr' : undefined} context={action.context}
+          extension={isGrr && action.action === 'approve' && d.canEditFinance && d.finance ? { ...approveFinance, content:
+            <GrrApproveFinance type={d.purchaseType as PurchaseType} finance={d.finance as GrrHeaderFinance}
+              lines={d.lines as never} onChange={setApproveFinance} /> } : undefined}
           onReload={action.action === 'reassign' ? async () => {
             const latest = await doc.refetch({ throwOnError: true });
             const fresh = latest.data;
@@ -344,7 +350,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           onResult={flow ? outcome => {
             setAction(null);
             const nextStatus: Partial<Record<DocAction, string>> = {
-              approve: isPo ? 'WAITING_FOR_CONFIRMATION' : 'WAITING_FOR_RECEIPT', receive: 'DONE', confirm: 'DONE',
+              approve: isPo ? 'WAITING_FOR_CONFIRMATION' : isGrr ? 'APPROVED' : 'WAITING_FOR_RECEIPT', receive: 'DONE', confirm: 'DONE',
               submit: 'WAITING_FOR_APPROVE', recall: 'DRAFT', reject: 'REJECTED', cancel: 'CANCELED',
             };
             setResult(outcome.success ? {

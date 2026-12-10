@@ -76,11 +76,15 @@ async function main() {
       lines: names.map((itemName, i) => ({ itemCode: `AD-${i + 1}`, itemName, unitOfMeasureId: pcs, quantity: quantities[i] * 2 })) });
     const scLines: { id: number }[] = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
 
-    async function donePo(name: string): Promise<{ id: number; documentNumber: string; lines: { id: number }[] }> {
-      const pr = await proc.createPurchaseRequisition(salesUser, sc.id, scLines.map((l, i) => ({
-        supplierId: supplier, taxRateId, unitPrice: String([4_500_000, 12_800_000, 3_200_000][i]),
-        salesContractLineId: l.id, productId: products[i], quantity: quantities[i] })),
-      undefined, undefined, undefined, { name, requisitionDate: iso(0), requiredDate: iso(30) });
+    // INV2.6d: an IMPORT PO in USD (Test catalog gets USD if missing); prices per currency.
+    await ds.query(`INSERT INTO currencies (code, name, exchange_rate, decimal_places) VALUES ('USD', 'Đô la Mỹ', 25400, 2) ON CONFLICT (code) DO NOTHING`);
+    const usd = (await one(`SELECT id FROM currencies WHERE code = 'USD'`)).id;
+    async function donePo(name: string, purchaseType: 'DOMESTIC' | 'IMPORT' = 'DOMESTIC', count = 3): Promise<{ id: number; documentNumber: string; lines: { id: number }[] }> {
+      const prices = purchaseType === 'IMPORT' ? [180.5, 512.25, 126] : [4_500_000, 12_800_000, 3_200_000];
+      const pr = await proc.createPurchaseRequisition(salesUser, sc.id, scLines.slice(0, count).map((l, i) => ({
+        supplierId: supplier, taxRateId, unitPrice: String(prices[i]),
+        salesContractLineId: l.id, productId: products[i], quantity: quantities[i] / (purchaseType === 'IMPORT' ? 2 : 1) })),
+      undefined, undefined, undefined, { name, requisitionDate: iso(0), requiredDate: iso(30), ...(purchaseType === 'IMPORT' && { currencyId: usd }) });
       const prCtx = async (step: 'CREATE' | 'APPROVAL' | 'RECEIPT') => ({ version: (await proc.getPr(salesUser, pr.id)).version,
         round: (await proc.getPr(salesUser, pr.id)).approvalRound, step });
       const { approvers, receivers } = await proc.listPrCandidates(pr.id, salesUser, (await prCtx('CREATE')).version, {});
@@ -91,7 +95,7 @@ async function main() {
       await proc.actOnPr(pr.id, (await identity.loadCurrentUser(receiver.id))!, 'receive', await prCtx('RECEIPT'));
       const prLines: { id: number; quantity: string }[] = await ds.query(
         `SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id]);
-      const po = await proc.createPurchaseOrder(buyer, supplier, prLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
+      const po = await proc.createPurchaseOrder(buyer, supplier, prLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), { ...poHeader, purchaseType });
       const ctx = async () => { const d = await proc.getPo(buyer, po.id); return { version: d.version, round: d.approvalRound, step: currentStep(d.approvalStatus) }; };
       await proc.submitPo(po.id, buyer, { ...await ctx(), approverId: poApprover.id });
       await proc.actOnPo(po.id, poApprover, 'approve', await ctx());
@@ -101,8 +105,13 @@ async function main() {
     }
 
     const grrCtx = async (id: number) => { const d = await grrs.get(buyer, id); return { version: d.version, round: d.approvalRound, step: grrStep(d.approvalStatus) }; };
-    async function grr(po: { id: number; lines: { id: number }[] }, picks: [number, number][], state: 'DRAFT' | 'WAITING' | 'REJECTED' | 'APPROVED') {
-      const doc = await grrs.create(buyer, po.id, { warehouseId: hcm, lines: picks.map(([i, quantity]) => ({ sourceLineId: po.lines[i].id, quantity })) });
+    // GRR-DOCINFO-01: VAT invoice (DOMESTIC) or commercial invoice + customs declaration (IMPORT).
+    const vatInvoice = (n: number) => ({ invoiceNumber: `000${1230 + n}`, invoiceSeries: '1C26TVT', invoiceDate: iso(-1) });
+    const importDocs = { invoiceNumber: 'CI-VT-2026-118', invoiceDate: iso(-5), hasCustomsDeclaration: true,
+      customsDeclarationNumber: '106912345670', customsDeclarationDate: iso(-2), customsTypeCode: 'A11' };
+    let invoices = 0;
+    async function grr(po: { id: number; lines: { id: number }[] }, picks: [number, number][], state: 'DRAFT' | 'WAITING' | 'REJECTED' | 'APPROVED', docs: object = vatInvoice(invoices++)) {
+      const doc = await grrs.create(buyer, po.id, { ...docs, warehouseId: hcm, lines: picks.map(([i, quantity]) => ({ sourceLineId: po.lines[i].id, quantity })) });
       if (state === 'DRAFT') return doc;
       await grrs.submit(doc.id, buyer, { ...await grrCtx(doc.id), approverId: grrApprover.id });
       if (state === 'REJECTED') await grrs.act(doc.id, grrApprover, 'reject', await grrCtx(doc.id), 'Thiếu biên bản giao hàng có chữ ký của nhà cung cấp');
@@ -120,6 +129,9 @@ async function main() {
       await grr(first, [[1, 2], [2, 5]], 'REJECTED'),
       await grr(first, [[0, 4], [2, 10]], 'APPROVED'),
     ];
+    // INV2.6d: IMPORT PO in USD; the waiting GRR has documents but no duty/VAT yet (the approver completes them on Duyệt).
+    const imported = await donePo('Nhập khẩu thiết bị mạng – văn phòng Ánh Dương', 'IMPORT', 2);
+    created.push(await grr(imported, [[0, 3]], 'WAITING', importDocs), await grr(imported, [[1, 1]], 'DRAFT', { invoiceNumber: 'CI-VT-2026-119' }));
     console.log(`GRR UAT ready (${(buyer as CurrentUser).username} / ${grrApprover.username}): ${first.documentNumber} (held), `
       + `${second.documentNumber} (open); ${created.map(d => d.documentNumber).join(', ')}`);
   } finally {

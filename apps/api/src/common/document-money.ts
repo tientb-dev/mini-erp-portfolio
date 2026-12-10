@@ -3,7 +3,7 @@ export const DOCUMENT_MONEY_PRECISION = { unitPrice: 4, exchangeRate: 8, taxRate
 
 export function nonNegativeDecimal(value: unknown, decimalPlaces: number): value is string {
   return typeof value === 'string' && value.length <= 1000
-    && new RegExp(`^\\d+(?:\\.\\d{1,${decimalPlaces}})?$`).test(value);
+    && new RegExp(decimalPlaces ? `^\\d+(?:\\.\\d{1,${decimalPlaces}})?$` : '^\\d+$').test(value);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { grrContext } from './test-utils';
+import { grrInvoiced } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -23,7 +24,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const get = (t: string, url: string) => http().get(url).set(as(t));
-  const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send(body);
+  const post = (t: string, url: string, raw: object = {}, body: object = grrInvoiced(url, raw)) => http().post(url).set(as(t)).send(body);
   /** Workflow action with the current action context (version, round, step). */
   const act = (t: string, id: number, action: string, body: object = {}) => ({
     expect: async (status: number) => post(t, `/purchase-orders/${id}/${action}`, { ...await poContext(ds, id), ...body }).expect(status),

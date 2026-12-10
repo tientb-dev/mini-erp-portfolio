@@ -140,6 +140,7 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     await expect(ds.undoLastMigration()).rejects.toThrow(/P2 down stopped: administered grant WAREHOUSE_STAFF>GR.VIEW_PRICE/);
     await ds.query(`DELETE FROM role_permissions rp USING roles r, permissions p WHERE rp.role_id = r.id AND rp.permission_id = p.id
       AND r.code = 'WAREHOUSE_STAFF' AND p.code = 'GR.VIEW_PRICE'`);
+    await ds.runMigrations(); // later migrations (INV2.6c/d) back for the following cases
   });
 
   it('I-PRC-05/12: Role Management rejects CREATE without its VIEW_PRICE; GRR/GR.CREATE and a lone VIEW_PRICE need nothing', async () => {

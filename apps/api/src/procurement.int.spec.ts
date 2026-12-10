@@ -1,4 +1,5 @@
 import { grrContext } from './test-utils';
+import { grrInvoiced } from './test-utils';
 import { scBody, activateContract } from './test-utils';
 import { completePo, poContext, readyPo } from './test-utils';
 import { waitForBlockedBackend } from './oa3-test-locks';
@@ -28,7 +29,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
 
   const http = () => request(app.getHttpServer());
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
-  const post = (t: string, url: string, body: object = {}) => http().post(url).set(as(t)).send((/^\/purchase-requisitions(?:\/save-new)?$/.test(url) && 'lines' in body && Array.isArray(body.lines)) ? pricedPr({ ...body, lines: body.lines }) : body);
+  const post = (t: string, url: string, raw: object = {}, body: object = grrInvoiced(url, raw)) => http().post(url).set(as(t)).send((/^\/purchase-requisitions(?:\/save-new)?$/.test(url) && 'lines' in body && Array.isArray(body.lines)) ? pricedPr({ ...body, lines: body.lines }) : body);
   const get = (t: string, url: string) => http().get(url).set(as(t));
 
   beforeAll(async () => {

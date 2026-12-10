@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseFil
   UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayNotEmpty, IsIn, IsBoolean, IsInt, IsOptional, IsPositive, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayNotEmpty, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsPositive, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { ProductChangeDto, ReasonDto, SourceLineDto, SubmitDto } from '../../common/dto';
 import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
@@ -12,18 +12,48 @@ import { CandidatePageQuery, dossierFile, dossierIdRange, dossierUpload, dossier
 import { InboundService } from './inbound.service';
 import { GrrService } from './grr.service';
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** GRR line finance (03 GRR-FIN-03/04): omitted = keep; `null` = chưa khai báo. Values are decimal strings validated in the service. */
+class GrrLineFinanceDto {
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'DOMESTIC VAT rate %' }) @IsOptional() @IsString() taxRate?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'IMPORT duty (VND)' }) @IsOptional() @IsString() importDutyAmount?: string | null;
+}
 class GrrLineDto extends SourceLineDto {
   @ApiPropertyOptional({ type: ProductChangeDto }) @IsOptional() @ValidateNested() @Type(() => ProductChangeDto) productChange?: ProductChangeDto;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() taxRate?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() importDutyAmount?: string | null;
+}
+/** Invoice/customs (GRR-DOCINFO-01, business data) and header finance (IMPORT); purchase type is never accepted (PURCHASE-TYPE-05). */
+class GrrHeaderFieldsDto {
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(50) invoiceNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) invoiceSeries?: string | null;
+  @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) invoiceDate?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() hasCustomsDeclaration?: boolean;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(50) customsDeclarationNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) customsDeclarationDate?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) customsTypeCode?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) noDeclarationReason?: string | null;
+  @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() importVatAmount?: string | null;
+}
+class GrrApproveLineDto extends GrrLineFinanceDto {
+  @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) id!: number;
+}
+/** Approve with finance completion (GRR-FIN-07, ADR-0020 §11): one transaction with the decision. */
+class GrrApproveDto extends PrDecisionDto {
+  @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() importVatAmount?: string | null;
+  @ApiPropertyOptional({ type: [GrrApproveLineDto] }) @IsOptional() @ValidateNested({ each: true }) @Type(() => GrrApproveLineDto) lines?: GrrApproveLineDto[];
 }
 
-class CreateGrrDto {
+class CreateGrrDto extends GrrHeaderFieldsDto {
   @ApiProperty() @IsInt() @Min(1) @Max(2147483647) purchaseOrderId!: number;
   @ApiProperty() @IsInt() @Min(1) @Max(2147483647) warehouseId!: number;
   @ApiProperty({ type: [GrrLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GrrLineDto) lines!: GrrLineDto[];
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() @Max(2147483647) submitApproverId?: number;
   @ApiPropertyOptional({ type: NewDossierUpdate }) @IsOptional() @ValidateNested() @Type(() => NewDossierUpdate) dossier?: NewDossierUpdate;
 }
-class UpdateGrrDto {
+class UpdateGrrDto extends GrrHeaderFieldsDto {
   @ApiProperty() @IsInt() version!: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(2147483647) warehouseId?: number;
   @ApiProperty({ type: [GrrLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GrrLineDto) lines!: GrrLineDto[];
@@ -185,8 +215,10 @@ export class InboundController {
   @Post('goods-receipt-requests/:id/approve')
   @HttpCode(204)
   @RequirePermissions('GRR.APPROVE')
-  approveGrr(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrDecisionDto) {
-    return this.grr.act(id, req.user, 'approve', dto);
+  approveGrr(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: GrrApproveDto) {
+    const { version, round, step, ...finance } = dto;
+    const hasFinance = Object.values(finance).some(value => value !== undefined);
+    return this.grr.act(id, req.user, 'approve', { version, round, step }, undefined, hasFinance ? finance : undefined);
   }
 
   @Post('goods-receipt-requests/:id/reject')

@@ -1357,7 +1357,7 @@ export class ProcurementService {
         LIMIT $${params.length + 1} OFFSET $${params.length + 2}
       )
       SELECT ${wf.DOC_COLUMNS}, d.supplier_name AS "supplierName",
-        d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate",
+        d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate", d.purchase_type AS "purchaseType",
         d.expected_delivery_date::text AS "expectedDeliveryDate", d.currency_code AS "currencyCode",
         d.currency_decimal_places AS "currencyDecimalPlaces",
         CASE WHEN d.approval_status = 'DONE' THEN ${RECEIPT_STATUS_SQL} END AS "receiptStatus",
@@ -1498,6 +1498,7 @@ export class ProcurementService {
                 d.payment_term_id AS "paymentTermId", d.payment_term_name AS "paymentTermName",
                 d.delivery_location_id AS "deliveryLocationId", d.delivery_location_name AS "deliveryLocationName",
                 d.supplier_contract_number AS "supplierContractNumber", d.supplier_contact AS "supplierContact", d.description,
+                d.purchase_type AS "purchaseType",
                 totals.net AS "subtotal", totals.tax AS "taxAmount", totals.net + totals.tax AS "total"
            FROM purchase_orders d
            LEFT JOIN LATERAL (SELECT sum(money.net) AS net, sum(money.tax) AS tax

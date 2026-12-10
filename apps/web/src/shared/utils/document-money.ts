@@ -27,3 +27,18 @@ export function formatDocumentAmount(value: unknown, scale: number, locale: stri
   const separator = fmt.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.';
   return fmt.format(BigInt(whole)) + (scale ? separator + fraction.padEnd(scale, '0') : '');
 }
+
+/** GRR-FIN-05: ROUND(quantity × unit price × exchange rate, VND) with no early rounding; null when an input is invalid. */
+export function previewConvertedVnd(quantity: string, price: string, exchangeRate: string): bigint | null {
+  const qty = parse(quantity, 3), unit = parse(price, 4), rate = parse(exchangeRate, 8);
+  return qty === null || unit === null || rate === null ? null : round(qty * unit * rate, power(15));
+}
+
+/** An amount in minor units of `scale` converted to VND at `exchangeRate`, rounded (GRR-FIN-05). */
+export function convertMinorToVnd(minor: bigint, scale: number, exchangeRate: string): bigint | null {
+  const rate = parse(exchangeRate, 8);
+  return rate === null ? null : round(minor * rate, power(scale + 8));
+}
+
+/** A whole VND amount typed by the user ('' or invalid = null, chưa khai báo). */
+export const parseVnd = (value: string) => parse(value, 0);

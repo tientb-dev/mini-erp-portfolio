@@ -9,6 +9,7 @@ import { currentStep as poStep } from './modules/procurement/po-workflow';
 import { ProcurementService } from './modules/procurement/procurement.service';
 import type { CurrentUser } from './modules/identity/auth';
 import { cloneTestDatabase } from './test-db';
+import { PRICE_DEPENDENCIES } from './modules/identity/authorization';
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 // Fixture: suites sign in far more often than a person; rate-limit tests lower these explicitly.
@@ -179,4 +180,9 @@ export async function completePoAs(app: INestApplication, ds: DataSource, id: nu
 /** INV2.1: the seeded HCM branch (Dev/Test seed maps the HCM warehouse to it); fixture warehouses join it too. */
 export async function hcmBranch(ds: DataSource): Promise<number> {
   return (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id;
+}
+
+/** INV2.6b fixture (PRICE-AUTH-09): a role holding PR/PO.CREATE also holds its VIEW_PRICE, as Role Management requires. */
+export function withPriceDependencies(permissions: string[]) {
+  return [...new Set([...permissions, ...permissions.flatMap(p => PRICE_DEPENDENCIES[p] ?? [])])];
 }

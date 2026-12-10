@@ -3,7 +3,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { lockGrantsExclusive } from './modules/identity/authorization';
 import { holdLock, waitForBlockedBackend } from './oa3-test-locks';
-import { activateContract, bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission, prPickerPath, scBody, scSaveBody, setPrCandidateGroup, attachContractFile } from './test-utils';
+import { activateContract, bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, pricedPr, prSubmission, prPickerPath, scBody, scSaveBody, setPrCandidateGroup, attachContractFile, withPriceDependencies } from './test-utils';
 
 const VIEW = 'SALES_CONTRACT.VIEW';
 const CREATE = 'SALES_CONTRACT.CREATE';
@@ -45,7 +45,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
   const picker = (id: number, slot: 'SALES' | 'PM', version: number, token = admin) =>
     get(`${SC}/${id}/assignment-candidates?slot=${slot}&version=${version}`, token);
   const role = async (scopes: Record<string, string[]>) => (await post('/admin/roles', {
-    code: `OA42_${++seq}`, name: `OA4.2 role ${seq}`, permissions: Object.keys(scopes), scopes, userIds: [],
+    code: `OA42_${++seq}`, name: `OA4.2 role ${seq}`, permissions: withPriceDependencies(Object.keys(scopes)), scopes, userIds: [],
   }).expect(201)).body.id as number;
   const unit = async (parentId?: number) => (await post('/admin/org-units', { code: `OA42-${++seq}`, name: 'OA4.2 unit', parentId }).expect(201)).body.id as number;
   const employee = async (roleIds: number[], orgUnitId?: number) => {

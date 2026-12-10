@@ -62,9 +62,9 @@ export function PrList() {
     { field: 'requesterName', headerName: t('pr.requester'), width: 140, flex: 1 },
     { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
     { field: 'requiredDate', headerName: t('prPhase.requiredDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
-    { field: 'total', headerName: t('prPhase.total'), width: 130, align: 'right', headerAlign: 'right', sortable: false,
-      renderCell: p => formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) },
-    { field: 'currencyCode', headerName: t('prPhase.currency'), width: 80 },
+    ...(me.data?.permissions.includes('PR.VIEW_PRICE') ? [{ field: 'total', headerName: t('prPhase.total'), width: 130, align: 'right' as const, headerAlign: 'right' as const, sortable: false,
+      renderCell: p => formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) } satisfies GridColDef<DocRow>,
+      { field: 'currencyCode', headerName: t('prPhase.currency'), width: 80 }] : []),
     { field: 'approvalStatus', headerName: t('common.status'), width: 155, renderCell: p => <ApprovalStatusChip status={p.value} /> },
     { field: 'assignedApproverName', headerName: t('prPhase.handler'), width: 150, flex: 1 },
   ];

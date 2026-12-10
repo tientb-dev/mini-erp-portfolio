@@ -7,7 +7,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { ProcurementFacade } from './modules/procurement/procurement.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
-import { bootTestApp, login, PCS_UOM_ID as pcs, revertTo } from './test-utils';
+import { bootTestApp, login, PCS_UOM_ID as pcs, revertTo, migrationNames } from './test-utils';
 import { prContext, prSubmission, prFixturePrice } from './test-utils';
 
 /** HĐ → PR → PO → GRR → GR → Inventory, against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
@@ -563,7 +563,8 @@ describe('Inbound chain and GR (integration)', () => {
           coalesce(array_agg(s.scope_type ORDER BY s.scope_type) FILTER (WHERE s.scope_type IS NOT NULL), '{}') AS scopes
         FROM roles r JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
         LEFT JOIN role_permission_scopes s ON s.role_id = r.id AND s.permission_id = p.id
-        WHERE p.code ~ '^GRR?\\.' AND p.code NOT LIKE '%.CONFIGURE' GROUP BY r.code, p.code ORDER BY r.code, p.code`);
+        WHERE p.code ~ '^GRR?\\.' AND p.code NOT LIKE '%.CONFIGURE' AND p.code NOT LIKE '%.VIEW_PRICE' -- INV2.6b: price-authorization spec
+        GROUP BY r.code, p.code ORDER BY r.code, p.code`);
       const by = (code: string) => Object.fromEntries(rows.filter(r => r.role === code).map(r => [r.permission, r.scopes]));
       expect(by('ADMIN')).toEqual({ 'GR.APPROVE': ['ALL'], 'GR.CREATE': ['ALL'], 'GR.DECLARE_DETAILS': [], 'GR.REVIEW': ['ALL'], 'GR.VIEW': ['ALL'],
         'GRR.APPROVE': ['ALL'], 'GRR.CREATE': ['ALL'], 'GRR.VIEW': ['ALL'] });
@@ -612,13 +613,13 @@ describe('Inbound chain and GR (integration)', () => {
       for (const p of ['GRR.CREATE', 'GR.APPROVE']) await grant('WAREHOUSE_MANAGER', p);
       await grant('AU_CUSTOM', 'GRR.VIEW');
       const [before, custom] = [await version('WAREHOUSE_MANAGER'), await version('AU_CUSTOM')];
-      expect((await ds.runMigrations()).map(m => m.name)).toEqual([name]);
+      expect((await ds.runMigrations()).map(m => m.name)).toEqual([name, ...(await migrationNames(name)).after]);
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.CREATE')).toEqual([]); // kept, fail-closed until an Admin configures it
       expect(await scopes('AU_CUSTOM', 'GRR.VIEW')).toEqual([]);
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 1);
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 2); // M4, then INV2.6b P2 re-adding GRR/GR.VIEW_PRICE
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([

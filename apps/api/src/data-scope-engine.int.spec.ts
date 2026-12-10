@@ -2,7 +2,7 @@ import { waitForBlockedBackend } from './oa3-test-locks';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource, EntityManager } from 'typeorm';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, login, withPriceDependencies } from './test-utils';
 import {
   DataScope, ScopeColumns, ScopeDraft, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, loadDataScope, matchesDraft, scopeFilter,
 } from './modules/identity/data-scope';
@@ -26,7 +26,7 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
   };
   const role = async (permissions: string[], scopes: Record<string, string[]> = {}) => {
     const i = n();
-    return (await http().post('/admin/roles').set(bearer()).send({ code: `R32_${i}`, name: `Role ${i}`, permissions, scopes, userIds: [] })
+    return (await http().post('/admin/roles').set(bearer()).send({ code: `R32_${i}`, name: `Role ${i}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] })
       .expect(201)).body.id as number;
   };
   let titleId: number;
@@ -120,7 +120,7 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
 
     const { body: original } = await http().get('/admin/roles/' + creator).set(bearer()).expect(200);
     await http().put('/admin/roles/' + creator).set(bearer()).send({
-      name: original.name, version: original.version, permissions: ['PR.CREATE'],
+      name: original.name, version: original.version, permissions: withPriceDependencies(['PR.CREATE']),
       scopes: { 'PR.CREATE': ['CREATOR'] }, userIds: [id],
     }).expect(204);
     expect((await load(id)).grants['PR.VIEW']).toEqual(['ORG_UNIT_TREE']);

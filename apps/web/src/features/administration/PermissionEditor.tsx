@@ -12,7 +12,7 @@ import WarningAmber from '@mui/icons-material/WarningAmberOutlined';
 import { FilterToolbar, StickyPanelHeader } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
 import type { CatalogPermission } from './api';
-import { displayOrder, groupCatalog, viewOf } from './permission-objects';
+import { displayOrder, groupCatalog, requiredOf } from './permission-objects';
 import { ScopeChips } from './scope-labels';
 import { sortScopes } from './scope-order';
 
@@ -145,7 +145,7 @@ export function PermissionEditor({ catalog, selected, scopes, missing, readOnly,
                   </Typography>}
                   {rows.map(p => <PermissionRow key={p.code} permission={p} catalog={byCode} selected={selected} scopes={scopes[p.code] ?? []}
                     missing={missing.includes(p.code)} readOnly={readOnly} system={system} onToggle={toggle}
-                    onGrantView={() => onChange([...selected, viewOf(p.code)])} onScopeChange={onScopeChange} />)}
+                    onGrant={code => onChange([...selected, code])} onScopeChange={onScopeChange} />)}
                 </Box>;
               })}
             </AccordionDetails>
@@ -157,17 +157,16 @@ export function PermissionEditor({ catalog, selected, scopes, missing, readOnly,
   );
 }
 
-function PermissionRow({ permission: p, catalog, selected, scopes, missing, readOnly, system, onToggle, onGrantView, onScopeChange }: {
+function PermissionRow({ permission: p, catalog, selected, scopes, missing, readOnly, system, onToggle, onGrant, onScopeChange }: {
   permission: CatalogPermission; catalog: Map<string, CatalogPermission>; selected: string[]; scopes: string[]; missing: boolean;
-  readOnly: boolean; system: boolean; onToggle: (code: string, checked: boolean) => void; onGrantView: () => void;
+  readOnly: boolean; system: boolean; onToggle: (code: string, checked: boolean) => void; onGrant: (code: string) => void;
   onScopeChange: (code: string, scopes: string[]) => void;
 }) {
   const { t } = useTranslation();
   const locked = p.adminOnly && !system;
   const checked = selected.includes(p.code);
-  const view = viewOf(p.code);
-  // D03: warn only; granting VIEW is the admin's explicit choice and copies no scope.
-  const needsView = checked && p.code !== view && catalog.has(view) && !selected.includes(view);
+  // D03 + ADR-0020: warn only; granting the dependency is the admin's explicit choice and copies no scope.
+  const needs = checked ? requiredOf(p.code).filter(code => catalog.has(code) && !selected.includes(code)) : [];
   const scoped = p.supportedScopes?.length > 0;
   const control = readOnly && system
     ? <Typography aria-hidden sx={{ width: 34, textAlign: 'center' }}>{checked ? '✓' : '·'}</Typography>
@@ -211,13 +210,13 @@ function PermissionRow({ permission: p, catalog, selected, scopes, missing, read
             <Typography variant="body2">{p.name}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{p.code}</Typography>
           </Stack>
-          {needsView && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          {needs.map(view => <Stack key={view} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             {/* Business name first; the technical code is secondary. */}
             <Typography variant="caption" sx={{ color: 'warning.dark' }}>{t('scope.missingView', { name: catalog.get(view)?.name ?? view })}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{view}</Typography>
-            {!readOnly && <Button size="small" onClick={onGrantView} sx={{ py: 0, minHeight: 0, fontSize: 12 }}
+            {!readOnly && <Button size="small" onClick={() => onGrant(view)} sx={{ py: 0, minHeight: 0, fontSize: 12 }}
               aria-label={`${t('roles.grantView')} ${view}`}>{t('roles.grantView')}</Button>}
-          </Stack>}
+          </Stack>)}
         </Box>
       </Stack>
       <Box sx={{ minWidth: 0 }}>{scopeCell}</Box>

@@ -12,31 +12,33 @@ import { CANDIDATE_GROUPS } from '../modules/workflow/candidate-group-registry';
  * from the approved matrix (BA OA3.0, §7.1); HĐ access is no longer part of COMMON.
  */
 const COMMON = ['PRODUCT.VIEW', 'WAREHOUSE.VIEW'];
+/** 04 §Quyền xem giá (INV2.6b); `INVENTORY.VIEW_PRICE` follows at INV3. */
+const PRICE_ALL = ['PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE'];
 const scoped = (code: string) => Object.keys(OA3_DEFAULT_SCOPES[code] ?? {});
 export const ROLES: Record<string, { name: string; username: string; fullName: string; permissions: string[] }> = {
   SALES: {
     name: 'Sales', username: 'sales', fullName: 'Nhân viên Sales',
-    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'GIR.VIEW', ...scoped('SALES')],
+    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'GIR.VIEW', 'PR.VIEW_PRICE', ...scoped('SALES')],
   },
   PM: {
     name: 'PM', username: 'pm', fullName: 'Quản lý dự án (PM)',
-    permissions: [...COMMON, 'GIR.VIEW', 'GIR.CREATE', 'INVENTORY.VIEW', ...scoped('PM')],
+    permissions: [...COMMON, 'GIR.VIEW', 'GIR.CREATE', 'INVENTORY.VIEW', 'PR.VIEW_PRICE', ...scoped('PM')],
   },
   PURCHASING: {
     name: 'Mua hàng', username: 'purchaser', fullName: 'Nhân viên mua hàng',
-    permissions: [...COMMON, 'SUPPLIER.VIEW', 'SUPPLIER.CREATE', 'PRODUCT.CREATE', ...scoped('PURCHASING')],
+    permissions: [...COMMON, 'SUPPLIER.VIEW', 'SUPPLIER.CREATE', 'PRODUCT.CREATE', ...PRICE_ALL, ...scoped('PURCHASING')],
   },
   SALES_HEAD: {
     name: 'Trưởng bộ phận Sales', username: 'sales-head', fullName: 'Trưởng bộ phận Sales',
-    permissions: [...COMMON, ...scoped('SALES_HEAD')],
+    permissions: [...COMMON, 'PR.VIEW_PRICE', ...scoped('SALES_HEAD')],
   },
   PM_HEAD: {
     name: 'Trưởng bộ phận PM', username: 'pm-head', fullName: 'Trưởng bộ phận PM',
-    permissions: [...COMMON, ...scoped('PM_HEAD')],
+    permissions: [...COMMON, 'PR.VIEW_PRICE', ...scoped('PM_HEAD')],
   },
   WAREHOUSE_MANAGER: {
     name: 'Quản lý kho', username: 'warehouse', fullName: 'Quản lý kho HCM',
-    permissions: [...COMMON, 'INVENTORY.VIEW', ...scoped('WAREHOUSE_MANAGER'), 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
+    permissions: [...COMMON, 'INVENTORY.VIEW', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
       'GI.CREATE', 'GI.APPROVE'],
   },
   WAREHOUSE_STAFF: {
@@ -44,9 +46,9 @@ export const ROLES: Record<string, { name: string; username: string; fullName: s
     permissions: [...COMMON, 'INVENTORY.VIEW', 'GR.DECLARE_DETAILS', ...scoped('WAREHOUSE_STAFF')],
   },
   CHIEF_ACCOUNTANT: {
-    name: 'Kế toán trưởng', username: 'chief-accountant', fullName: 'Kế toán trưởng', permissions: [...COMMON, ...scoped('CHIEF_ACCOUNTANT')],
+    name: 'Kế toán trưởng', username: 'chief-accountant', fullName: 'Kế toán trưởng', permissions: [...COMMON, ...PRICE_ALL, ...scoped('CHIEF_ACCOUNTANT')],
   },
-  COO: { name: 'COO', username: 'coo', fullName: 'Giám đốc vận hành (COO)', permissions: [...COMMON, ...scoped('COO')] },
+  COO: { name: 'COO', username: 'coo', fullName: 'Giám đốc vận hành (COO)', permissions: [...COMMON, ...PRICE_ALL, ...scoped('COO')] },
 };
 
 /**

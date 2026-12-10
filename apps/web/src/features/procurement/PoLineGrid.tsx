@@ -64,16 +64,19 @@ const prWidth = 152;
 const partNumberWidth = 137;
 const minTextWidth = 156;
 const widths = [prWidth, partNumberWidth, undefined, 96, 108, 62, undefined, 130, 88, 168, 132, 90, 126, 126, 135, 112, 132];
-const minLineWidth = widths.reduce<number>((total, width) => total + (width ?? minTextWidth), 0);
 const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+/** Price columns (approved price … line total), hidden without PO.VIEW_PRICE (COMMON-PRICE-001). */
+const priceColumns = new Set([9, 10, 11, 12, 13, 14]);
 const selectionWidth = 40;
 const actionsWidth = 88;
 
-export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, onQuantityBlur, official, validation }: {
+export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChange, onAdd, onQuantityBlur, official, validation, price = true }: {
   lines: PoLine[]; currency: string; scale: number; taxes?: PoTax[]; issues?: Map<string, PoLineIssue>;
   onChange?: (lines: PoLine[]) => void; onAdd?: () => void; onQuantityBlur?: (key: string) => void;
-  official?: [string?, string?, string?]; validation?: string;
+  official?: [string?, string?, string?]; validation?: string; price?: boolean;
 }) {
+  const shown = (index: number) => price || !priceColumns.has(index);
+  const colWidths = widths.filter((_, index) => shown(index));
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const pinIdentity = useMediaQuery(theme.breakpoints.up('sm'));
@@ -118,14 +121,14 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
       </Stack>}
     </Stack>
     <ScrollTable label={t('po.items')} maxHeight="50dvh" visibleScrollbar
-      minWidth={minLineWidth + (onChange ? selectionWidth + actionsWidth : 0)}
-      columnWidths={onChange ? [selectionWidth, ...widths, actionsWidth] : widths}
+      minWidth={colWidths.reduce<number>((sum, width) => sum + (width ?? minTextWidth), 0) + (onChange ? selectionWidth + actionsWidth : 0)}
+      columnWidths={onChange ? [selectionWidth, ...colWidths, actionsWidth] : colWidths}
       stickyLeftWidth={pinIdentity ? prWidth + partNumberWidth + identityOffset : undefined} stickyRightWidth={onChange ? actionsWidth : 0}>
       <TableHead><TableRow>
         {onChange && <TableCell data-grid-left={leftCell} sx={{ left: 0 }}><Checkbox size="small" sx={{ p: 0 }} disabled={!lines.length} checked={lines.length > 0 && live.length === lines.length}
           indeterminate={live.length > 0 && live.length < lines.length} onChange={e => setSelected(e.target.checked ? lines.map(l => l.key) : [])}
           slotProps={{ input: { 'aria-label': t('po.selectAll') } }} /></TableCell>}
-        {header.map((key, index) => <TableCell key={key} data-grid-left={index < 2 ? leftCell : undefined}
+        {header.map((key, index) => shown(index) && <TableCell key={key} data-grid-left={index < 2 ? leftCell : undefined}
           sx={index < 2 ? { left: identityOffset + (index === 1 ? prWidth : 0) } : undefined}
           scope="col" align={rightAligned.has(index) ? 'right' : 'left'}><GridText value={t(key)} /></TableCell>)}
         {onChange && <TableCell scope="col" data-grid-actions align="center">{t('common.actions')}</TableCell>}
@@ -160,6 +163,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
             onChange={orderDescription => update(line, { orderDescription })} /></div> : <GridText value={line.orderDescription || '—'} />}</TableCell>
           <TableCell align="right">{qty(line.remainingToOrder)}</TableCell>
           <TableCell align="right">{numeric('quantity', 'needs.orderQuantity', QUANTITY_PRECISION)}</TableCell>
+          {price && <>
           <TableCell align="right">{displayDocumentNumber(trimDecimal(line.approvedUnitPrice ?? ''), i18n.language, 4, true)}</TableCell>
           <TableCell align="right">{numeric('unitPrice', 'po.orderPrice', 4)}</TableCell>
           <TableCell align="right">{onChange ? <ValidationTooltip title={issue?.taxRateId ? t(issue.taxRateId) : ''}><span>
@@ -175,6 +179,7 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           <TableCell align="right">{money(onChange ? amount(preview?.net) : line.subtotal)}</TableCell>
           <TableCell align="right">{money(onChange ? amount(preview?.tax) : line.taxAmount)}</TableCell>
           <TableCell align="right">{money(onChange ? amount(preview?.total) : line.total)}</TableCell>
+          </>}
           <TableCell align="right">{qty(line.receivedQuantity)}</TableCell>
           <TableCell align="right">{qty(line.remainingReceipt)}</TableCell>
           {onChange && <TableCell data-grid-actions><Stack direction="row" spacing={0.5}>
@@ -186,6 +191,6 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
       })}</TableBody>
     </ScrollTable>
     <DocumentTotals count={lines.length} currency={currency} scale={scale}
-      values={[totals?.[0], totals?.[1], totals?.[2]]} />
+      values={price ? [totals?.[0], totals?.[1], totals?.[2]] : undefined} />
   </Stack>;
 }

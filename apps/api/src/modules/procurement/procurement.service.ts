@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { DOCUMENT_MONEY_PRECISION } from '../../common/document-money';
+import { DOCUMENT_MONEY_PRECISION, hidePrice } from '../../common/document-money';
 import { assertSerialQuantities, isQuantity } from '../../common/quantity';
 import type { CurrentUser } from '../identity/auth';
 import { CatalogFacade } from '../master-data/catalog.facade';
@@ -25,7 +25,7 @@ import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
 import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
 
 const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (d.rows.length || d.added?.length || d.removed?.length));
-import { grantRole } from '../identity/authorization';
+import { canViewPrice, grantRole } from '../identity/authorization';
 import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, matchesDraft,
   ownerOrgUnit, scopeFilter } from '../identity/data-scope';
 
@@ -900,17 +900,20 @@ export class ProcurementService {
           OR strpos(lower(${contractNumber}), lower($4)) > 0 OR strpos(lower(${customerName}), lower($4)) > 0)
         AND ($5::text IS NULL OR d.category = $5) AND ($6::text IS NULL OR d.approval_status = $6)
         AND ($7::date IS NULL OR d.requisition_date >= $7) AND ($8::date IS NULL OR d.requisition_date <= $8)`;
+      // ADR-0020 §4: sorting by a price field without VIEW_PRICE is refused, not silently ignored.
+      if (filters.sort === 'currencyCode' && !canViewPrice(user, 'PR')) throw new BadRequestException('Sort by currencyCode requires PR.VIEW_PRICE');
       const sort = filters.sort === 'salesContractNumber' ? contractNumber : filters.sort === 'customerName' ? customerName
         : filters.sort && Object.hasOwn(PR_SORT, filters.sort) ? PR_SORT[filters.sort] : PR_SORT.createdAt;
       const size = filters.size ?? 25;
       const sql = `SELECT ${wf.DOC_COLUMNS}, d.category, CASE WHEN ${visible} THEN d.sales_contract_id END AS "salesContractId", ${PR_DETAILS},
         ${contractNumber} AS "salesContractNumber", ${customerName} AS "customerName"
         ${source} ${PR_TOTALS} ${where} ORDER BY ${sort} ${filters.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, d.id DESC`;
-      if (filters.page === undefined) return m.query(sql, values);
+      const price = canViewPrice(user, 'PR');
+      if (filters.page === undefined) return hidePrice(await m.query(sql, values), price);
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, filterValues);
       const n = values.length;
       const items = await m.query(`${sql} LIMIT $${n + 1} OFFSET $${n + 2}`, [...values, size, (filters.page - 1) * size]);
-      return { items, total };
+      return { items: hidePrice(items, price), total };
     });
   }
 
@@ -1110,7 +1113,10 @@ export class ProcurementService {
         || (header.approvalStatus === 'DONE' && children.every((po: { approvalStatus: string }) => po.approvalStatus === 'CANCELED')));
     // Child POs are listed only inside the reader's PO.VIEW scope; `canCancel` above still weighs every child.
     const readablePos = await readablePoIds(m, scope, children.map((po: { id: number }) => po.id));
-    return { ...header, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
+    const price = canViewPrice(user, 'PR');
+    hidePrice([header], price);
+    hidePrice(lines, price);
+    return { ...header, canViewPrice: price, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
       children: children.filter((po: { id: number }) => readablePos.has(po.id)), history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
       nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
@@ -1369,7 +1375,7 @@ export class ProcurementService {
           WHERE l.purchase_order_id = d.id) AS total
       FROM page JOIN purchase_orders d ON d.id = page.id ORDER BY d.created_at DESC, d.id DESC`,
       [...params, size, ((query.page ?? 1) - 1) * size]);
-      return { items, total };
+      return { items: hidePrice(items, canViewPrice(user, 'PO')), total };
     });
   }
 
@@ -1537,12 +1543,16 @@ export class ProcurementService {
           line.prId = null;
         }
       }
+      // PRICE-AUTH-03: the approved PR price on the PO follows PO.VIEW_PRICE; the PR itself stays unread.
+      const price = canViewPrice(user, 'PO');
+      hidePrice([po], price);
+      hidePrice(lines, price);
       const [doc]: poWorkflow.PoHeader[] = await m.query('SELECT * FROM purchase_orders WHERE id = $1', [id]);
       const scoped = await this.poScopedOn(m, scope, id);
       const history = await documentPage(m, 'PO', id, 'history');
       const notes = await documentPage(m, 'PO', id, 'notes');
       const rejection = po.approvalStatus === 'REJECTED' ? await latestRoundActivity(m, 'PO', id, po.approvalRound, 'REJECT') : null;
-      return { ...po, lines, children: [], actionPermissions: scoped, rejection,
+      return { ...po, canViewPrice: price, lines, children: [], actionPermissions: scoped, rejection,
         ...await poWorkflow.detailFlags(m, doc, user, scoped, await this.poHasChildren(m, id)),
         creatorRole: (await grantRole(m, po.createdBy, PO_CREATE))?.role ?? null,
         history: history.items, historyCursor: history.nextCursor, notes: notes.items, notesCursor: notes.nextCursor,

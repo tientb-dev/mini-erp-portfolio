@@ -151,6 +151,18 @@ describe('W1 permission table', () => {
     expect(calls.some(call => call.method === 'PUT')).toBe(false);
   });
 
+  it('warns before saving when PO.CREATE lacks PO.VIEW_PRICE and grants it on request (ADR-0020)', async () => {
+    const priced = [...catalog, permission('PO.VIEW_PRICE', 'PO', 'Xem giá đơn mua hàng')];
+    await openEditor('?mode=edit', { 'GET /admin/permissions': () => [200, priced] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Xem đơn mua hàng (PO.VIEW)' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tạo đơn mua hàng (PO.CREATE)' }));
+    expect(screen.getAllByText(/Vai trò chưa có quyền/).map(e => e.textContent)).toEqual(['Vai trò chưa có quyền “Xem giá đơn mua hàng”.']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp quyền xem PO.VIEW_PRICE' }));
+    expect(screen.queryByText(/Vai trò chưa có quyền/)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Xem giá đơn mua hàng (PO.VIEW_PRICE)' }));
+    expect(screen.getByText('Vai trò chưa có quyền “Xem giá đơn mua hàng”.')).toBeTruthy();
+  });
+
   it('keeps the draft, filter and search across tabs and after a failed save; the payload shape is unchanged', async () => {
     const calls = await openEditor('?mode=edit', { 'PUT /admin/roles/5': () => [500, { detail: 'boom' }] });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Phạm vi dữ liệu.*PR.APPROVE/ }));

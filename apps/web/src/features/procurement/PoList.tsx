@@ -73,9 +73,9 @@ export function PoList() {
     text('createdByName', 'po.buyer', 170),
     date('orderDate', 'po.orderDate'),
     date('expectedDeliveryDate', 'needs.expectedDate'),
-    { ...text('total', 'prPhase.total', 140), align: 'right', headerAlign: 'right', renderCell: p =>
-      formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) },
-    text('currencyCode', 'needs.currency', 88),
+    ...(me.data?.permissions.includes('PO.VIEW_PRICE') ? [{ ...text('total', 'prPhase.total', 140), align: 'right' as const, headerAlign: 'right' as const, renderCell: p =>
+      formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) } satisfies GridColDef<DocRow>,
+      text('currencyCode', 'needs.currency', 88)] : []),
     { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
     { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
     text('handlerName', 'prPhase.handler', 180),

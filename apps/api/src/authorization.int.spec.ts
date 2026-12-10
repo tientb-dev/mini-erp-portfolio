@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { INBOUND_DEFAULTS } from './database/migrations/1735862400000-InventoryAuthorization';
+import { PRICE_DEFAULTS } from './database/migrations/1735948800000-PriceAuthorization';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource, QueryRunner } from 'typeorm';
@@ -325,7 +326,7 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // OA0 roles as seeded then (INV2.5 changed the inbound defaults and added roles; M4 adds them on upgrade).
       const INBOUND_OA0 = ['GRR.VIEW', 'GRR.CREATE', 'GRR.APPROVE', 'GR.VIEW', 'GR.CREATE', 'GR.DECLARE_DETAILS', 'GR.APPROVE'];
       const OA0_ROLES = Object.fromEntries(Object.entries(ROLES).filter(([code]) => !['WAREHOUSE_STAFF', 'CHIEF_ACCOUNTANT', 'COO'].includes(code))
-        .map(([code, r]) => [code, { ...r, permissions: [...r.permissions.filter(p => !/^GRR?\./.test(p)), ...(code === 'WAREHOUSE_MANAGER' ? INBOUND_OA0 : [])] }]));
+        .map(([code, r]) => [code, { ...r, permissions: [...r.permissions.filter(p => !/^GRR?\./.test(p) && !p.endsWith('.VIEW_PRICE')), ...(code === 'WAREHOUSE_MANAGER' ? INBOUND_OA0 : [])] }]));
       const baselineKeys = [...new Set(Object.values(OA0_ROLES).flatMap(r => r.permissions).concat(
         'DOSSIER_TYPE.VIEW', 'DOSSIER_TYPE.MANAGE', 'DOSSIER_CONFIG.MANAGE', 'PR.DOSSIER_MANAGE', 'PRODUCT.UPDATE', 'PROCUREMENT_CATALOG.MANAGE',
         'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))]
@@ -360,17 +361,21 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
-        'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE'];
+        'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE',
+        'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE'];
+      // INV2.6b P2: 04 price defaults (the INV2.5 roles are created by M4 and hold no user).
+      const price = Object.entries(PRICE_DEFAULTS).flatMap(([role, list]) => list.map(p => `${role}>${p}`));
+      const priceUsers = price.filter(g => g.split('>')[0] in OA0_ROLES);
       const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE'];
       const inbound = Object.entries(INBOUND_DEFAULTS).flatMap(([role, grants]) => Object.keys(grants).map(p => `${role}>${p}`))
         .filter(g => !(OA0_ROLES.WAREHOUSE_MANAGER.permissions.includes(g.split('>')[1]) && g.startsWith('WAREHOUSE_MANAGER>')));
       const inboundUsers = inbound.filter(g => /^(PURCHASING|WAREHOUSE_MANAGER)>/.test(g)); // the new roles have no user yet
       expect(diff(before.roles, after.roles)).toEqual({
-        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults, ...inbound].sort(), removed: [],
+        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults, ...inbound, ...price].sort(), removed: [],
       });
       expect(diff(before.users, after.users)).toEqual({
         added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM',
-          ...[...dossierDefaults, ...inboundUsers].map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
+          ...[...dossierDefaults, ...inboundUsers, ...priceUsers].map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
       });
 
       await seed(up);

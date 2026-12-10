@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, login, withPriceDependencies } from './test-utils';
 
 jest.setTimeout(20_000);
 
@@ -22,7 +22,7 @@ describe('PO1 foundation (PostgreSQL)', () => {
 
   const unit = async () => (await post(admin, '/admin/org-units', { code: `PO1-${++seq}`, name: `PO unit ${seq}` }).expect(201)).body.id as number;
   const role = async (permissions: string[], scopes: Record<string, string[]>) =>
-    (await post(admin, '/admin/roles', { code: `PO1_${++seq}`, name: `PO role ${seq}`, permissions, scopes, userIds: [] }).expect(201)).body.id as number;
+    (await post(admin, '/admin/roles', { code: `PO1_${++seq}`, name: `PO role ${seq}`, permissions: withPriceDependencies(permissions), scopes, userIds: [] }).expect(201)).body.id as number;
   const employee = async (roleIds: number[], units: number[] = []) => {
     const i = ++seq;
     const res = await post(admin, '/admin/users', {
@@ -51,6 +51,7 @@ describe('PO1 foundation (PostgreSQL)', () => {
       `SELECT code, admin_only, supported_scopes FROM permissions WHERE module = 'PO' ORDER BY sort_order`);
     expect(rows).toEqual([
       { code: 'PO.VIEW', admin_only: false, supported_scopes: ['ALL', 'CREATOR', 'ASSIGNED', 'ORG_UNIT', 'ORG_UNIT_TREE'] },
+      { code: 'PO.VIEW_PRICE', admin_only: false, supported_scopes: [] }, // INV2.6b
       { code: 'PO.CREATE', admin_only: false, supported_scopes: ['CREATOR', 'ORG_UNIT', 'ORG_UNIT_TREE'] },
       { code: 'PO.APPROVE', admin_only: false, supported_scopes: ['ALL', 'ASSIGNED', 'ORG_UNIT', 'ORG_UNIT_TREE'] },
       { code: 'PO.REASSIGN', admin_only: false, supported_scopes: ['ALL', 'CREATOR', 'ASSIGNED', 'ORG_UNIT', 'ORG_UNIT_TREE'] },

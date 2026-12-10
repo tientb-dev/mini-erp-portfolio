@@ -8,6 +8,7 @@ import { ApiError, api, catalogSelectionPath } from '../../services/api-client';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
+import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { PersonPickerField } from '../../shared/components/PeoplePicker';
@@ -27,28 +28,22 @@ export interface CreatePoState { supplierId: number; supplierName: string; lines
 type Choice = { id: number; name: string; code: string; exchangeRate?: string };
 type Header = ReturnType<typeof poHeader>;
 
-function PoGeneralLayout({ fields }: { fields: Record<
-  'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'rate' | 'contract' |
-  'payment' | 'location' | 'contact' | 'description', ReactNode> }) {
+/** COMMON-PRICE-001 (BA G3/R02): business fields left, currency + `finance` in the finance panel; no `finance` = no PO.VIEW_PRICE. */
+function PoGeneralLayout({ fields, finance }: { fields: Record<
+  'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'contract' |
+  'payment' | 'location' | 'contact' | 'description', ReactNode>; finance?: ReactNode }) {
   const cell = (name: keyof typeof fields, span: number) => <DocumentFormCell span={span}>{fields[name]}</DocumentFormCell>;
-  const pair = (first: keyof typeof fields, second: keyof typeof fields, span: number) => (
-    <DocumentFormCell span={span}>
-      <Stack direction={{ xs: 'column', md: 'row' }} useFlexGap spacing={{ xs: 1.5, md: 2 }}
-        sx={{ '& > *': { flex: '1 1 0', minWidth: 0 } }}>
-        {fields[first]}{fields[second]}
-      </Stack>
-    </DocumentFormCell>
-  );
-  return <Stack spacing={2}>
+  return <DocumentFinanceLayout finance={finance && <>{fields.currency}{finance}</>} business={<Stack spacing={2}>
     <DocumentFormGrid compact>
       {cell('supplier', 5)}{cell('owner', 4)}{cell('buyer', 3)}
     </DocumentFormGrid>
     <DocumentFormGrid>
-      {pair('orderDate', 'deliveryDate', 5)}{pair('currency', 'rate', 4)}{cell('contract', 3)}
+      {cell('orderDate', 3)}{cell('deliveryDate', 3)}
+      {/* PRICE-AUTH-04: the currency is not price data and stays visible without the finance panel. */}
+      {cell('contract', 6)}
       {cell('payment', 5)}{cell('location', 4)}{cell('contact', 3)}
-      <DocumentFormCell>{fields.description}</DocumentFormCell>
     </DocumentFormGrid>
-  </Stack>;
+  </Stack>} footer={<DocumentFormGrid><DocumentFormCell>{fields.description}</DocumentFormCell></DocumentFormGrid>} />;
 }
 
 function today() {
@@ -74,12 +69,14 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
     orderDate: <ReadOnlyField label={t('po.orderDate')} value={formatDocumentDate(String(detail.orderDate ?? ''), i18n.language)} />,
     deliveryDate: <ReadOnlyField label={t('needs.expectedDate')} value={formatDocumentDate(String(detail.expectedDeliveryDate ?? ''), i18n.language)} />,
     currency: field('needs.currency', 'currencyCode'),
-    rate: <ReadOnlyField label={t('prPhase.rate')} value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} />,
     contract: field('po.supplierContractNumber', 'supplierContractNumber'),
     payment: field('po.paymentTerm', 'paymentTermName'), location: field('po.deliveryLocation', 'deliveryLocationName'),
     contact: field('po.supplierContact', 'supplierContact'),
     description: <ReadOnlyField label={t('needs.description')} multiline rows={2} value={String(detail.description ?? '')} />,
-  }} />;
+  }} finance={detail.canViewPrice !== false && <>
+    <ReadOnlyField label={t('prPhase.rateSource')} value={detail.exchangeRateSource ? t(detail.exchangeRateSource === 'MANUAL' ? 'prPhase.manual' : 'prPhase.catalogRate') : ''} />
+    <ReadOnlyField label={t('prPhase.rate')} value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} />
+  </>} />;
 }
 
 export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, children, dossier, ownerId, setOwner }: {
@@ -246,19 +243,18 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
           onTextChange={expectedDeliveryDate => setDateText(current => ({ ...current, expectedDeliveryDate }))}
           onValidityChange={expectedDeliveryDate => setDateValidity(current => ({ ...current, expectedDeliveryDate }))} value={header.expectedDeliveryDate} onChange={value => set('expectedDeliveryDate', value)} />,
         currency: <ReadOnlyField label={t('needs.currency')} value={currency} />,
-        rate: currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <Stack>
-          <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
-            error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
-          <FormControlLabel label={t('prPhase.manual')} control={<Checkbox size="small" checked={header.manual} onChange={e => {
-            set('exchangeRate', rate); set('manual', e.target.checked); set('rateTouched', true);
-          }} />} />
-        </Stack>,
         contract: text('supplierContractNumber', 'po.supplierContractNumber', 100),
         payment: select('paymentTermId', 'po.paymentTerm', terms.data, detail?.paymentTermName),
         location: select('deliveryLocationId', 'po.deliveryLocation', locations.data, detail?.deliveryLocationName),
         contact: text('supplierContact', 'po.supplierContact', 300),
         description: text('description', 'needs.description'),
-      }} />,
+      }} finance={currency === 'VND' ? <ReadOnlyField label={t('prPhase.rate')} value={rate} /> : <>
+        <FormControlLabel sx={{ m: 0, height: 36 }} label={t('prPhase.manual')} control={<Checkbox checked={header.manual} onChange={e => {
+          set('exchangeRate', rate); set('manual', e.target.checked); set('rateTouched', true);
+        }} />} />
+        <DocumentNumericInput id="po-exchangeRate" label={t('prPhase.rate')} value={rate} precision={8} readOnly={!header.manual}
+          error={issue === 'exchangeRate'} onChange={value => set('exchangeRate', value)} />
+      </>} />,
       grid: <PoLineGrid lines={lines} currency={currency} scale={scale} taxes={taxes.data} issues={issues}
           onQuantityBlur={key => setLeftQuantity(previous => previous.has(key) ? previous : new Set(previous).add(key))}
           validation={lineValidation} onAdd={() => setAdding(true)} onChange={next => {

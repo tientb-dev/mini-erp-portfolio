@@ -28,7 +28,7 @@ import { GoodsReceiptsPage } from '../features/inbound';
 import { InventoryLotsPage, InventoryPage } from '../features/inventory';
 import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
-import { GoodsReceiptRequestsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
+import { GoodsReceiptRequestsPage, GrrSourcePoPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
 import { DossierConfigurationsPage } from '../features/document-dossier';
 import { SalesContractsPage } from '../features/sales-contracts';
 
@@ -42,6 +42,7 @@ export const PAGES = {
   purchaseOrders: [PurchaseOrdersPage, 'PO.VIEW', ReceiptLongOutlined],
   purchaseNeeds: [PurchaseNeedsPage, 'PO.CREATE', ShoppingCartOutlined],
   goodsReceiptRequests: [GoodsReceiptRequestsPage, 'GRR.VIEW', AssignmentReturnedOutlined],
+  goodsReceiptRequestSources: [GrrSourcePoPage, 'GRR.CREATE', AssignmentReturnedOutlined],
   goodsReceipts: [GoodsReceiptsPage, 'GR.VIEW', MoveToInboxOutlined],
   goodsIssueRequests: [GoodsIssueRequestsPage, 'GIR.VIEW', AssignmentReturnOutlined],
   goodsIssues: [GoodsIssuesPage, 'GI.VIEW', OutboxOutlined],
@@ -71,7 +72,7 @@ export const PAGES = {
 export type PageKey = keyof typeof PAGES;
 
 export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
-  salesContracts: 'SALES_CONTRACT.CREATE', purchaseRequisitions: 'PR.CREATE', purchaseOrders: 'PO.CREATE', products: 'PRODUCT.CREATE', temporaryProducts: 'PROCUREMENT_CATALOG.MANAGE',
+  salesContracts: 'SALES_CONTRACT.CREATE', purchaseRequisitions: 'PR.CREATE', purchaseOrders: 'PO.CREATE', goodsReceiptRequests: 'GRR.CREATE', products: 'PRODUCT.CREATE', temporaryProducts: 'PROCUREMENT_CATALOG.MANAGE',
   brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', branches: 'BRANCH.CREATE', warehouses: 'WAREHOUSE.CREATE',
   customers: 'CUSTOMER.CREATE', suppliers: 'SUPPLIER.CREATE', currencies: 'PROCUREMENT_CATALOG.MANAGE',
   taxRates: 'PROCUREMENT_CATALOG.MANAGE', paymentTerms: 'PROCUREMENT_CATALOG.MANAGE', deliveryLocations: 'PROCUREMENT_CATALOG.MANAGE', dossierTypes: 'DOSSIER_TYPE.MANAGE', roles: 'ROLE.MANAGE', jobTitles: 'ORGANIZATION.MANAGE', users: 'USER.MANAGE',

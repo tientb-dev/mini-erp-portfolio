@@ -198,7 +198,7 @@ Nhận định:
 |---|---|---|---|---|---|
 | B01 | Assignment nghiệp vụ nhập kho | Chưa có tài liệu lẫn code | **INVENTORY BLOCKER** (cho INV2) | P1 | 04 §2; po0-gap-analysis “Nội dung chuyển tiếp” |
 | B02 | Sao chép chứng từ PR | Không có chức năng copy PR (`features/procurement` không có copy); chưa có tài liệu | **SEPARATE BACKLOG** + BA DECISION (rules chi tiết). Chỉ PR. Khác kế thừa nguồn (ĐNNK kế thừa PO là nghiệp vụ, không phải copy) | P3 | Grep `copy/duplicate` chỉ thấy cảnh báo trùng mã |
-| B03 | PO thiếu breadcrumb | Còn: `DocDetailView.tsx:183` chỉ render breadcrumbs khi `isPr` | **FIX WITH INVENTORY** — làm khi đưa ĐNNK/PNK lên Common Document Page (cùng component) | P2 | |
+| B03 | PO thiếu breadcrumb | Đã sửa INV2.6c cho PO và ĐNNK (Mua hàng / Đơn đặt hàng (PO) / số; Kho vận / Đề nghị nhập kho / số); PNK làm ở INV2.7 | **FIX WITH INVENTORY** — làm khi đưa ĐNNK/PNK lên Common Document Page (cùng component) | P2 | |
 | B04 | Quyền mặc định PR/PO.DOSSIER_MANAGE | Còn: chỉ ADMIN có (migration `1733184000000`, `1734825600000`); không role nghiệp vụ nào trong `oa3-default-scopes.ts` | **BA DECISION REQUIRED** (BA-08), áp chung cho GRR/GR.DOSSIER_MANAGE | P2 | |
 | B05 | Lưu và tạo tiếp nhân viên | Chưa có (`administration/` không có save-and-new) | **SEPARATE BACKLOG** | P3 | |
 | B06 | Nhận biết permission/scope khi cấu hình workflow candidates | Một phần: `WorkflowConfigurationPage.tsx:220` hiển thị quyền bắt buộc, không cảnh báo ứng viên thiếu quyền/scope | **FIX WITH INVENTORY** nếu ĐNNK/PNK dùng nhóm ứng viên (BA-02); ngược lại SEPARATE | P2 | |
@@ -206,7 +206,7 @@ Nhận định:
 | B08 | DocumentTotals trên mobile | Deferred R-01 | **DEFERRED** (ĐNNK/PNK không có tiền) | P3 | |
 | B09 | Helper text và PR toolbar | Deferred R-05 + toolbar Làm mới PR 1366 | **SEPARATE BACKLOG** | P3 | |
 | B10 | Giới hạn tìm kiếm/lọc document picker | Còn (PO6.2b chấp nhận). ĐNNK chọn PO bằng `select` không tìm kiếm, tải toàn bộ PO rồi lọc client | **FIX WITH INVENTORY** (picker PO DONE cho ĐNNK, ĐNNK cho PNK) | P1 | `CreateGrrDialog.tsx:22,35` |
-| B11 | Fixture tiếng Việt có dấu | Còn (technical debt) | **FIX WITH INVENTORY** — cần fixture kho cho UAT | P2 | po0-gap-analysis |
+| B11 | Fixture tiếng Việt có dấu | Một phần: fixture GRR `seed-grr-uat.ts` (INV2.6c) | **FIX WITH INVENTORY** — cần fixture kho cho UAT | P2 | po0-gap-analysis |
 | B12 | Vite bundle warning | Còn; không có `manualChunks`/`chunkSizeWarningLimit` | **SEPARATE BACKLOG** | P3 | oa7.3 §6 |
 | B13 | Kiến trúc picker và MUI overlay | Deferred (BA-05 CSS variable khi nâng MUI) | **DEFERRED** | P3 | |
 | B14 | Hint ĐNNK “PO đã duyệt” | Đã sửa “PO đã hoàn tất” | **ALREADY RESOLVED** | — | `i18n.ts:820-821` |

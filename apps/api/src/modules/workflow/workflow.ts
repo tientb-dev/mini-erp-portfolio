@@ -83,8 +83,10 @@ export function assertEditable(doc: DocHeader, user: CurrentUser, version: numbe
 
 /** Bumps the version and logs an EDIT entry in the document history (audit trail). */
 export async function markEdited(m: EntityManager, type: DocType, id: number, actorId: number) {
-  await m.query(`UPDATE ${DOC_TYPES[type].table} SET version = version + 1, updated_at = now() WHERE id = $1`, [id]);
-  await record(m, type, id, 'EDIT', actorId);
+  const [[doc]] = await m.query(`UPDATE ${DOC_TYPES[type].table} SET version = version + 1, updated_at = now() WHERE id = $1
+    RETURNING approval_status, approval_round`, [id]);
+  // Same round/status as the PR EDIT entry, so the history "Vòng" column reads the same on every document (INV2.6c).
+  await record(m, type, id, 'EDIT', actorId, undefined, { previousStatus: doc.approval_status, nextStatus: doc.approval_status, round: doc.approval_round });
 }
 
 /**

@@ -6,6 +6,8 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { currentStep } from './modules/procurement/pr-workflow';
 import { currentStep as poStep } from './modules/procurement/po-workflow';
+import { currentStep as grrStep } from './modules/inbound/grr-workflow';
+import { GrrService } from './modules/inbound/grr.service';
 import { ProcurementService } from './modules/procurement/procurement.service';
 import type { CurrentUser } from './modules/identity/auth';
 import { cloneTestDatabase } from './test-db';
@@ -185,4 +187,25 @@ export async function hcmBranch(ds: DataSource): Promise<number> {
 /** INV2.6b fixture (PRICE-AUTH-09): a role holding PR/PO.CREATE also holds its VIEW_PRICE, as Role Management requires. */
 export function withPriceDependencies(permissions: string[]) {
   return [...new Set([...permissions, ...permissions.flatMap(p => PRICE_DEPENDENCIES[p] ?? [])])];
+}
+
+/** INV2.6c: workflow context of a GRR (version, round, step), as the detail page sends it. */
+export async function grrContext(ds: DataSource, id: number) {
+  const [doc] = await ds.query('SELECT version, approval_round, approval_status FROM goods_receipt_requests WHERE id = $1', [id]);
+  return { version: doc.version as number, round: doc.approval_round as number, step: grrStep(doc.approval_status) };
+}
+
+/** Test fixture: `userId` becomes a GRR_APPROVE candidate at the branch of GRR `id`'s warehouse (GRR-WF-02). */
+export async function grrApproverAt(ds: DataSource, id: number, userId: number) {
+  await ds.query(`INSERT INTO workflow_candidate_members (group_id, user_id, branch_id, created_by)
+    SELECT g.id, $2, w.branch_id, $2 FROM workflow_candidate_groups g CROSS JOIN goods_receipt_requests d JOIN warehouses w ON w.id = d.warehouse_id
+    WHERE g.code = 'GRR_APPROVE' AND d.id = $1 ON CONFLICT DO NOTHING`, [id, userId]);
+}
+
+/** DRAFT GRR → APPROVED through the service: `approver` joins GRR_APPROVE at the warehouse branch, creator submits, approver approves. */
+export async function approveGrrAs(app: INestApplication, ds: DataSource, id: number, creator: CurrentUser, approver: CurrentUser) {
+  const grr = app.get(GrrService);
+  await grrApproverAt(ds, id, approver.id);
+  await grr.submit(id, creator, { ...await grrContext(ds, id), approverId: approver.id });
+  await grr.act(id, approver, 'approve', await grrContext(ds, id));
 }

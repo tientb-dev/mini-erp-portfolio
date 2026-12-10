@@ -5,39 +5,18 @@ import type { CurrentUser } from '../identity/auth';
 import { InventoryFacade, normalizeSerial } from '../inventory/inventory.service';
 import { ProcurementFacade } from '../procurement/procurement.service';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
-import { CatalogFacade } from '../master-data/catalog.facade';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
 
-import type { ProductChangeDto } from '../../common/dto';
-import { assertSerialQuantities } from '../../common/quantity';
-
-/** QTY-001 on the GRR line's main product (set from the PO or by the mapping on this GRR). */
-const GRR_SERIAL_LINES = 'FROM goods_receipt_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_receipt_request_id = $1';
+import { GRR_SOURCE, GRR_VIEW, grSource } from './grr.service';
 
 /**
- * Data Scope of GRR/GR (04 §Quyền ĐNNK và PNK, INV2.5): A/C/W columns and ASSIGNED = current assignee of a pending step or
- * anyone who approved/rejected it in any round (PO4 Refinement on the legacy one-level workflow).
+ * Data Scope of GR (04 §Quyền ĐNNK và PNK, INV2.5): A/C/W columns and ASSIGNED = current assignee of a pending step or
+ * anyone who approved/rejected it in any round (legacy one-level workflow until INV2.7).
  */
-const inboundSource = (type: 'GRR' | 'GR', table: string, alias = 'd'): ScopeSource => ({
-  from: `${table} ${alias}`, id: `${alias}.id`,
-  cols: {
-    creator: `${alias}.created_by`, warehouse: `${alias}.warehouse_id`,
-    assigned: `(${alias}.approval_status = 'WAITING_FOR_APPROVE' AND ${alias}.assigned_approver_id = :uid) OR EXISTS (SELECT 1 FROM approval_histories h
-      WHERE h.document_type = '${type}' AND h.document_id = ${alias}.id AND h.actor_id = :uid AND h.action IN ('APPROVE', 'REJECT'))`,
-  },
-});
-const GRR_SOURCE = inboundSource('GRR', 'goods_receipt_requests');
-const GR_SOURCE = inboundSource('GR', 'goods_receipts');
-const GRR_VIEW = 'GRR.VIEW';
+const GR_SOURCE = grSource();
 const GR_VIEW = 'GR.VIEW';
-/** Source documents not readable are reported as missing (03 GRR-AUTH-01, GR-AUTH-01): 404, nothing leaked. */
-async function assertReadablePo(m: EntityManager, s: DataScope, poId: number) {
-  if (!(await ProcurementFacade.readablePoIds(m, s, [poId])).has(poId)) throw new NotFoundException('PO not found');
-}
-
-export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 
 /** First approved GR of a PR line (reference shown on GIR A/C lines, 03 §3a). */
 export interface FirstReceipt { goodsReceiptId: number; documentNumber: string; warehouseId: number; warehouseCode: string; approvedAt: Date }
@@ -73,116 +52,6 @@ export interface DetailInput { id: number; serialNumber?: string | null; locatio
 export class InboundService {
   constructor(private readonly ds: DataSource) {}
 
-  // ---------- GRR ----------
-
-  /** GRR from one DONE PO (spec §8) and one warehouse; lines inherit PO line UoM (T7). */
-  createGrr(user: CurrentUser, purchaseOrderId: number, warehouseId: number, lines: SourceLineInput[]) {
-    wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
-    return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      await assertReadablePo(m, s, purchaseOrderId);
-      // Creator need not belong to the warehouse (BA-01); the new GRR must be in their CREATE and VIEW scope.
-      if (!canAccessDraft(s, GRR_VIEW, 'GRR.CREATE', { creatorId: user.id, warehouseId })) throw new ForbiddenException('Missing permission: GRR.CREATE');
-      await CatalogFacade.assertActiveWarehouse(m, warehouseId);
-      const [po] = await m.query(`SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE`, [purchaseOrderId]);
-      if (!po) throw new NotFoundException('PO not found');
-      if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', 'GRR requires a DONE PO');
-      const number = await wf.nextDocumentNumber(m, 'GRR');
-      const [grr] = await m.query(
-        `INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [number, purchaseOrderId, warehouseId, user.id],
-      );
-      const sources = await this.lockGrrProductSources(m, purchaseOrderId);
-      for (const l of lines) await this.writeGrrLine(m, grr.id, sources, l, user.id);
-      await this.checkGrrLimits(m, grr.id, true);
-      await assertSerialQuantities(m, GRR_SERIAL_LINES, [grr.id]);
-      return { id: grr.id as number, documentNumber: number };
-    });
-  }
-
-  /** New line: must be a line of the GRR PO, UoM inherited (T7). Existing line: only the quantity changes. */
-  private async lockGrrProductSources(m: EntityManager, purchaseOrderId: number) {
-    const lines = await ProcurementFacade.poProductsForReceipt(m, purchaseOrderId, true);
-    return new Map(lines.map(line => [line.id, line]));
-  }
-
-  private async writeGrrLine(m: EntityManager, grrId: number, sources: Awaited<ReturnType<InboundService['lockGrrProductSources']>>,
-    l: SourceLineInput, userId: number) {
-    const source = sources.get(l.sourceLineId);
-    if (!source) throw new BusinessError('SOURCE_LINE_MISMATCH', `PO line ${l.sourceLineId} does not belong to the PO`);
-    let lineId: number;
-    let before: { productId: number | null; partNumber: string };
-    if (l.id) {
-      wf.assertLineUpdated(await m.query(
-        `UPDATE goods_receipt_request_lines SET quantity = $4 WHERE id = $1 AND goods_receipt_request_id = $2 AND purchase_order_line_id = $3`,
-        [l.id, grrId, l.sourceLineId, l.quantity],
-      ), l.id);
-      const [saved] = await m.query(`SELECT product_id AS "productId", product_snapshot->>'partNumber' AS "partNumber"
-        FROM goods_receipt_request_lines WHERE id = $1`, [l.id]);
-      lineId = l.id;
-      before = saved;
-    } else {
-      if (source.productId !== null) await ProductUsage.markUsed(m, source.productId, { stock: true, existingReference: true });
-      const [{ id }] = await m.query(
-        `INSERT INTO goods_receipt_request_lines (goods_receipt_request_id, purchase_order_line_id, unit_of_measure_id, quantity,
-          product_id, product_snapshot, product_change_reason) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [grrId, l.sourceLineId, source.uomId, l.quantity, source.productId,
-          { partNumber: source.partNumber, productName: source.productName }, source.productChangeReason],
-      );
-      lineId = id;
-      before = { productId: source.productId, partNumber: source.partNumber };
-    }
-    if (l.productChange) {
-      const snapshot = await ProcurementFacade.saveProductChange(m, { type: 'GRR', id: grrId, lineId,
-        prLineId: source.prLineId, uomId: source.uomId, before, userId }, l.productChange);
-      await m.query(`UPDATE goods_receipt_request_lines SET product_id = $2, product_snapshot = $3,
-        product_change_reason = $4 WHERE id = $1`, [lineId, snapshot.productId, snapshot, snapshot.productChangeReason]);
-    }
-  }
-
-  /**
-   * Edit a DRAFT/REJECTED GRR by its creator: line quantities, add/remove PO lines. PO and warehouse stay the same.
-   * Σ GRR ≤ PO is re-checked under the PO line locks (03 §1); the PO must still be DONE (source re-check).
-   */
-  updateGrr(user: CurrentUser, id: number, version: number, lines: SourceLineInput[]) {
-    return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      const doc = await wf.lockDocument(m, "GRR", id);
-      await assertCanAct(m, s, GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
-      wf.assertEditable(doc, user, version);
-      wf.assertUniqueSourceLines(lines.map(line => line.sourceLineId));
-      const [{ purchase_order_id: poId }] = await m.query(`SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1`, [id]);
-      await assertReadablePo(m, s, poId);
-      await this.checkGrrSource(m, id);
-      const sources = await this.lockGrrProductSources(m, poId);
-      await wf.deleteOmittedLines(m, "goods_receipt_request_lines", "goods_receipt_request_id", id, lines.flatMap((l) => (l.id ? [l.id] : [])));
-      for (const l of lines) await this.writeGrrLine(m, id, sources, l, user.id);
-      await ProcurementFacade.releaseUnusedMappings(m, [...sources.values()].map(source => source.prLineId));
-      await this.checkGrrLimits(m, id, true);
-      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
-      await wf.markEdited(m, "GRR", id, user.id);
-    });
-  }
-
-  /** Σ GRR (WAITING + APPROVED) per PO line ≤ PO line quantity, PO lines locked in id order (03 §1, ADR-0003). */
-  private async checkGrrLimits(m: EntityManager, grrId: number, includeThis: boolean) {
-    const rows: { id: number; quantity: string; used: string }[] = await m.query(
-      `WITH locked AS (
-         SELECT pol.id, pol.quantity FROM purchase_order_lines pol
-          WHERE pol.id IN (SELECT purchase_order_line_id FROM goods_receipt_request_lines WHERE goods_receipt_request_id = $1)
-          ORDER BY pol.id FOR UPDATE)
-       SELECT l.id, l.quantity, COALESCE(SUM(gl.quantity) FILTER (
-                WHERE g.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED') OR ($2 AND g.id = $1)), 0) AS used
-         FROM locked l
-         LEFT JOIN goods_receipt_request_lines gl ON gl.purchase_order_line_id = l.id
-         LEFT JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
-        GROUP BY l.id, l.quantity`,
-      [grrId, includeThis],
-    );
-    const over = rows.find((r) => Number(r.used) > Number(r.quantity));
-    if (over) throw new BusinessError('QUANTITY_LIMIT_EXCEEDED', `GRR quantity exceeds PO line ${over.id} (${over.used} > ${over.quantity})`);
-  }
-
   /** Every GRR line needs a main product whose UoM equals the line UoM (T1, T8). */
   private async checkGrrProducts(m: EntityManager, grrId: number) {
     const [bad] = await m.query(
@@ -196,45 +65,19 @@ export class InboundService {
     if (bad) throw new BusinessError('GRR_LINE_UOM_MISMATCH', `GRR line ${bad.id}: UoM differs from the product UoM`);
   }
 
-  submitGrr(id: number, user: CurrentUser, approverId: number) {
-    return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      const doc = await wf.lockDocument(m, 'GRR', id);
-      await assertCanAct(m, s, GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
-      await this.checkGrrSource(m, id);
-      await this.checkGrrLimits(m, id, true);
-      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
-      await this.checkGrrProducts(m, id);
-      await wf.submit(m, 'GRR', doc, user, approverId);
-    });
-  }
-
-  approveGrr(id: number, user: CurrentUser) {
-    return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      const doc = await wf.lockDocument(m, 'GRR', id);
-      await assertCanAct(m, s, GRR_VIEW, 'GRR.APPROVE', GRR_SOURCE, id);
-      await this.checkGrrSource(m, id);
-      await this.checkGrrLimits(m, id, false);
-      await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
-      await this.checkGrrProducts(m, id);
-      await wf.approve(m, 'GRR', doc, user);
-    });
-  }
-
   /** APPROVED GRRs readable in GRR.VIEW scope that have no non-canceled GR yet (03 GR-AUTH-01). */
   grrsAvailableForGr(user: CurrentUser) {
     return readSnapshot(this.ds, async m => {
-      const f = scopeFilter(await loadDataScope(m, user.id), GRR_VIEW, inboundSource('GRR', '', 'g').cols);
+      const f = scopeFilter(await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE.cols);
       if (!f) return [];
       return m.query(
-        `SELECT g.id, g.document_number AS "documentNumber", w.code AS "warehouseCode", po.document_number AS "poNumber"
-           FROM goods_receipt_requests g
-           JOIN warehouses w ON w.id = g.warehouse_id
-           JOIN purchase_orders po ON po.id = g.purchase_order_id
-          WHERE g.approval_status = 'APPROVED' AND ${f.sql}
-            AND NOT EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = g.id AND r.approval_status <> 'CANCELED')
-          ORDER BY g.id DESC`,
+        `SELECT d.id, d.document_number AS "documentNumber", w.code AS "warehouseCode", po.document_number AS "poNumber"
+           FROM goods_receipt_requests d
+           JOIN warehouses w ON w.id = d.warehouse_id
+           JOIN purchase_orders po ON po.id = d.purchase_order_id
+          WHERE d.approval_status = 'APPROVED' AND ${f.sql}
+            AND NOT EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = d.id AND r.approval_status <> 'CANCELED')
+          ORDER BY d.id DESC`,
         f.params,
       );
     });
@@ -472,18 +315,10 @@ export class InboundService {
     });
   }
 
-  grrApprovers(id: number, user: CurrentUser) {
-    return this.ds.transaction(async (m) => {
-      await assertCanAct(m, await loadDataScope(m, user.id), GRR_VIEW, 'GRR.CREATE', GRR_SOURCE, id);
-      const [doc] = await m.query(`SELECT created_by, warehouse_id FROM goods_receipt_requests WHERE id = $1`, [id]);
-      return wf.eligibleApprovers(m, 'GRR', doc.created_by, doc.warehouse_id);
-    });
-  }
-
   /** GRs in GR.VIEW scope; `assignedToMe` = "Chờ tôi duyệt" (P3). */
   listGrs(user: CurrentUser, assignedToMe: boolean) {
     return readSnapshot(this.ds, async m => {
-      const f = scopeFilter(await loadDataScope(m, user.id), GR_VIEW, inboundSource('GR', '', 'r').cols, 3);
+      const f = scopeFilter(await loadDataScope(m, user.id), GR_VIEW, grSource('r').cols, 3);
       if (!f) return [];
       return m.query(
         `SELECT r.id, r.document_number AS "documentNumber", r.approval_status AS "approvalStatus", r.version,
@@ -537,104 +372,4 @@ export class InboundService {
     return { ...gr, lines, details, history: histories };
   }
 
-  /** GRR source re-check (03 §7): the PO must still be DONE; locked for share against a concurrent PO recall/cancel. */
-  private async checkGrrSource(m: EntityManager, grrId: number) {
-    const [po] = await m.query(
-      `SELECT document_number, approval_status FROM purchase_orders
-        WHERE id = (SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1) FOR SHARE`,
-      [grrId],
-    );
-    if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', `PO ${po.document_number} is no longer DONE`);
-  }
-
-  /** Reject / recall / cancel GRR; an APPROVED GRR needs no non-canceled GR (03 §6). */
-  decideGrr(action: 'reject' | 'recall' | 'cancel', id: number, user: CurrentUser, reason?: string) {
-    return this.ds.transaction(async (m) => {
-      const s = await loadDataScope(m, user.id, true);
-      const doc = await wf.lockDocument(m, 'GRR', id);
-      await assertCanAct(m, s, GRR_VIEW, action === 'reject' ? 'GRR.APPROVE' : 'GRR.CREATE', GRR_SOURCE, id);
-      const sourceIds = action === 'cancel' ? (await m.query(`
-        SELECT pol.purchase_requisition_line_id AS id FROM goods_receipt_request_lines l
-        JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id WHERE l.goods_receipt_request_id = $1`, [id]))
-        .map((line: { id: number }) => line.id) : [];
-      if (sourceIds.length) await ProcurementFacade.lockProductSources(m, sourceIds);
-      await wf.decide(m, 'GRR', doc, user, action, reason, async () =>
-        (await m.query(`SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`, [id])).length > 0);
-      if (action === 'cancel') await ProcurementFacade.releaseUnusedMappings(m, sourceIds);
-    });
-  }
-
-  /** GRRs in GRR.VIEW scope, no implicit read as creator or assignee (03 GRR-AUTH-02). */
-  listGrrs(user: CurrentUser, assignedToMe: boolean) {
-    return readSnapshot(this.ds, async m => {
-      const f = scopeFilter(await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE.cols, 3);
-      if (!f) return [];
-      return m.query(
-        `SELECT ${wf.DOC_COLUMNS}, po.document_number AS "poNumber", w.code AS "warehouseCode"
-           FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id JOIN warehouses w ON w.id = d.warehouse_id
-          WHERE ${f.sql}
-            AND (NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1))
-          ORDER BY d.id DESC`,
-        [user.id, assignedToMe, ...f.params],
-      );
-    });
-  }
-
-  getGrr(id: number, user: CurrentUser) {
-    return readSnapshot(this.ds, async m => {
-      const [grr] = await m.query(
-        `SELECT ${wf.DOC_COLUMNS}, d.warehouse_id AS "warehouseId", d.purchase_order_id AS "purchaseOrderId", po.document_number AS "poNumber", sp.name AS "supplierName", w.code AS "warehouseCode"
-           FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id
-           JOIN suppliers sp ON sp.id = po.supplier_id JOIN warehouses w ON w.id = d.warehouse_id
-          WHERE d.id = $1`,
-        [id],
-      );
-      if (!grr) throw new NotFoundException();
-      await assertCanRead(m, await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE, id);
-      const lines = await m.query(
-        `SELECT l.id, l.purchase_order_line_id AS "sourceLineId", pr.document_number AS "ref", prl.id AS "prLineId",
-                l.product_id AS "productId", l.unit_of_measure_id AS "uomId", l.product_change_reason AS "productChangeReason",
-                l.product_snapshot->>'partNumber' AS "partNumber", l.product_snapshot->>'productName' AS "productName", u.code AS uom, l.quantity
-           FROM goods_receipt_request_lines l
-           JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id
-           JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
-           JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
-           JOIN units_of_measure u ON u.id = l.unit_of_measure_id
-          WHERE l.goods_receipt_request_id = $1 ORDER BY l.id`,
-        [id],
-      );
-      const children = await m.query(
-        `SELECT id, document_number AS "documentNumber", approval_status AS "approvalStatus" FROM goods_receipts WHERE goods_receipt_request_id = $1 ORDER BY id`,
-        [id],
-      );
-      const visibleLines = await this.withVisiblePrReferences(m, user, lines, 'ref');
-      return { ...grr, lines: visibleLines, children, history: await wf.history(m, 'GRR', id) };
-    });
-  }
-
-  /** PO lines with quantity not yet covered by WAITING/APPROVED GRRs, for the GRR form (DONE POs only). */
-  poLinesAvailableForGrr(user: CurrentUser, purchaseOrderId: number) {
-    return readSnapshot(this.ds, async m => {
-      await assertReadablePo(m, await loadDataScope(m, user.id), purchaseOrderId);
-      const source = await ProcurementFacade.poProductsForReceipt(m, purchaseOrderId);
-      const quantities: { id: number; remaining: string }[] = await m.query(`
-        SELECT l.id, balance.remaining FROM purchase_order_lines l
-        CROSS JOIN LATERAL (
-          SELECT l.quantity - COALESCE(SUM(gl.quantity), 0) AS remaining FROM goods_receipt_request_lines gl
-          JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
-          WHERE gl.purchase_order_line_id = l.id AND g.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')
-        ) balance
-        WHERE l.purchase_order_id = $1 AND balance.remaining > 0`, [purchaseOrderId]);
-      const remaining = new Map(quantities.map(row => [row.id, row.remaining]));
-      const lines = source.flatMap(line =>
-        remaining.has(line.id) ? [{ ...line, remaining: remaining.get(line.id)! }] : []);
-      return this.withVisiblePrReferences(m, user, lines, 'prNumber');
-    });
-  }
-
-  private async withVisiblePrReferences<T extends { prLineId: number }>(m: EntityManager, user: CurrentUser, lines: T[], key: 'ref' | 'prNumber') {
-    const scope = await loadDataScope(m, user.id);
-    const readable = await ProcurementFacade.readableLines(m, scope, lines.map(line => line.prLineId));
-    return lines.map(({ prLineId, ...line }) => readable.has(prLineId) ? line : { ...line, [key]: null });
-  }
 }

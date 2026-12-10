@@ -1,0 +1,552 @@
+import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { assertSerialQuantities } from '../../common/quantity';
+import type { ProductChangeDto } from '../../common/dto';
+import type { CurrentUser } from '../identity/auth';
+import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, hasPermission, inScope, loadDataScope, matchesDraft,
+  scopeFilter } from '../identity/data-scope';
+import { grantRole } from '../identity/authorization';
+import { CatalogFacade } from '../master-data/catalog.facade';
+import { ProductUsage } from '../master-data/product-usage';
+import { PO_SOURCE, ProcurementFacade } from '../procurement/procurement.service';
+import type { CandidatePage } from '../procurement/pr-candidates';
+import { readSnapshot } from '../sales-contracts/sales-contracts.service';
+import { ActionContext } from '../workflow/action-context';
+import { assignedUsers } from '../workflow/assigned-users';
+import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
+import { DossierDocuments } from '../document-dossier/dossier-documents';
+import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
+import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
+import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+import * as wf from '../workflow/workflow';
+import { BusinessError } from '../workflow/workflow';
+import * as flow from './grr-workflow';
+
+export const GRR_VIEW = 'GRR.VIEW';
+const GRR_CREATE = 'GRR.CREATE';
+const GRR_DOSSIER = 'GRR.DOSSIER_MANAGE';
+const GRR_ACTIONS = [GRR_CREATE, 'GRR.APPROVE', 'GRR.REASSIGN'];
+/** QTY-001 on the GRR line's main product (set from the PO or by the mapping on this GRR). */
+const GRR_SERIAL_LINES = 'FROM goods_receipt_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_receipt_request_id = $1';
+
+/** Data Scope of GR (04 §Quyền ĐNNK và PNK); shared with InboundService. */
+export const grSource = (alias = 'd'): ScopeSource => ({
+  from: `goods_receipts ${alias}`, id: `${alias}.id`,
+  cols: {
+    creator: `${alias}.created_by`, warehouse: `${alias}.warehouse_id`,
+    assigned: `(${alias}.approval_status = 'WAITING_FOR_APPROVE' AND ${alias}.assigned_approver_id = :uid) OR EXISTS (SELECT 1 FROM approval_histories h
+      WHERE h.document_type = 'GR' AND h.document_id = ${alias}.id AND h.actor_id = :uid AND h.action IN ('APPROVE', 'REJECT'))`,
+  },
+});
+
+/** Data Scope of GRR (04 §Quyền ĐNNK và PNK): A/C/W columns and ASSIGNED as PO4 Refinement on the round nodes. */
+export const GRR_SOURCE: ScopeSource = {
+  from: 'goods_receipt_requests d', id: 'd.id',
+  cols: { creator: 'd.created_by', warehouse: 'd.warehouse_id', assigned: `:uid IN (${assignedUsers('GRR', 'd')})` },
+};
+
+/** Σ quantity of GRR lines that are not canceled on PO line `line` (GRR-LIMIT-01: every status but CANCELED holds). */
+const heldSql = (line: string) => `(SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_receipt_request_lines gl
+  JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
+  WHERE gl.purchase_order_line_id = ${line} AND g.approval_status <> 'CANCELED')`;
+/** A DONE PO still offering quantity for a new GRR (Còn được lập > 0 on some line). */
+const OPEN_PO = `d.approval_status = 'DONE' AND EXISTS (SELECT 1 FROM purchase_order_lines pl
+  WHERE pl.purchase_order_id = d.id AND pl.quantity > ${heldSql('pl.id')})`;
+
+const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (d.rows.length || d.added?.length || d.removed?.length));
+
+export interface SourceLineInput { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
+export interface GrrSave {
+  warehouseId?: number; lines: SourceLineInput[]; submitApproverId?: number; dossier?: DossierUpdate | NewDossierUpdate;
+}
+
+async function assertReadablePo(m: EntityManager, s: DataScope, poId: number) {
+  if (!(await ProcurementFacade.readablePoIds(m, s, [poId])).has(poId)) throw new NotFoundException('PO not found');
+}
+
+/** ĐNNK (03 §1, §2a, §2c): Common Document and Workflow, PO quantity reservation from Draft (INV-Q12). */
+@Injectable()
+export class GrrService {
+  constructor(private readonly ds: DataSource, private readonly dossiers: DossierDocuments) {}
+
+  // ---------- Source PO (I-GRR-18/19, I-AU-03) ----------
+
+  /** DONE POs readable in PO.VIEW scope that still offer quantity; server search and paging (B10). */
+  sourcePurchaseOrders(user: CurrentUser, query: { q?: string; supplierId?: number; page?: number; size?: number }) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const filter = scopeFilter(scope, 'PO.VIEW', PO_SOURCE.cols, 3);
+      const own = scopeFilter(scope, 'PO.VIEW', PO_SOURCE.cols, 1);
+      if (!filter) return { items: [], total: 0 };
+      const source = `FROM purchase_orders d LEFT JOIN suppliers s ON s.id = d.supplier_id
+        WHERE ${OPEN_PO} AND ${filter.sql}
+          AND ($1::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number, d.supplier_contract_number, s.code, d.supplier_name)), lower($1)) > 0)
+          AND ($2::int IS NULL OR d.supplier_id = $2)`;
+      const params = [query.q?.trim() || null, query.supplierId ?? null, ...filter.params];
+      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
+      const size = query.size ?? 25;
+      const items = await m.query(`SELECT d.id, d.document_number AS "documentNumber", d.supplier_name AS "supplierName",
+          d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate",
+          d.expected_delivery_date::text AS "expectedDeliveryDate", (SELECT full_name FROM users WHERE id = d.created_by) AS "createdByName",
+          (SELECT count(*)::int FROM purchase_order_lines pl WHERE pl.purchase_order_id = d.id AND pl.quantity > ${heldSql('pl.id')}) AS "openLines",
+          (SELECT count(*)::int FROM purchase_order_lines pl WHERE pl.purchase_order_id = d.id) AS "lineCount"
+        ${source} ORDER BY d.updated_at DESC, d.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, size, ((query.page ?? 1) - 1) * size]);
+      const suppliers = await m.query(`SELECT DISTINCT s.id, s.code, s.name FROM purchase_orders d JOIN suppliers s ON s.id = d.supplier_id
+        WHERE ${OPEN_PO} AND ${own!.sql} ORDER BY s.name, s.id`, own!.params);
+      return { items, total, suppliers };
+    });
+  }
+
+  /** Create screen source: the PO header and its lines with Còn được lập > 0 (I-GRR-16, I-GRR-19). Unreadable PO → 404. */
+  poLinesAvailable(user: CurrentUser, purchaseOrderId: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      await assertReadablePo(m, scope, purchaseOrderId);
+      const [po] = await m.query(`SELECT d.id, d.document_number AS "documentNumber", d.supplier_name AS "supplierName",
+        d.approval_status AS "approvalStatus", d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate"
+        FROM purchase_orders d WHERE d.id = $1`, [purchaseOrderId]);
+      const lines = (await this.withAvailability(m, purchaseOrderId, null)).filter(line => Number(line.remaining) > 0);
+      return { purchaseOrder: po, lines: this.withVisiblePrReferences(lines), creatorRole: (await grantRole(m, user.id, GRR_CREATE))?.role ?? null };
+    });
+  }
+
+  /** PO lines with Đặt mua / Còn được lập, plus what GRR `grrId` holds itself (03 §2c). Only DONE POs return lines. */
+  private async withAvailability(m: EntityManager, poId: number, grrId: number | null) {
+    const source = await ProcurementFacade.poProductsForReceipt(m, poId);
+    const rows: { id: number; remaining: string; own: string; ordered: string }[] = await m.query(`SELECT l.id, l.quantity AS ordered, l.quantity - ${heldSql('l.id')} AS remaining,
+        COALESCE((SELECT SUM(gl.quantity) FROM goods_receipt_request_lines gl WHERE gl.purchase_order_line_id = l.id
+          AND gl.goods_receipt_request_id = $2), 0) AS own
+      FROM purchase_order_lines l WHERE l.purchase_order_id = $1`, [poId, grrId]);
+    const byId = new Map(rows.map(row => [row.id, row]));
+    return source.map(line => ({ ...line, remaining: byId.get(line.id)!.remaining, own: byId.get(line.id)!.own, ordered: byId.get(line.id)!.ordered }));
+  }
+
+  // ---------- Save ----------
+
+  /** GRR from one DONE PO and one active warehouse (GRR-01); lines inherit the PO line UoM; the reservation starts here. */
+  create(user: CurrentUser, purchaseOrderId: number, dto: GrrSave & { warehouseId: number }) {
+    wf.assertUniqueSourceLines(dto.lines.map(line => line.sourceLineId));
+    return this.ds.transaction(async m => {
+      const s = await loadDataScope(m, user.id, true);
+      await assertReadablePo(m, s, purchaseOrderId);
+      const draft = { creatorId: user.id, warehouseId: dto.warehouseId };
+      // Creator need not belong to the warehouse (BA-01); the new GRR must be in their CREATE and VIEW scope.
+      if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
+      await CatalogFacade.assertActiveWarehouse(m, dto.warehouseId);
+      const [po] = await m.query('SELECT approval_status FROM purchase_orders WHERE id = $1 FOR SHARE', [purchaseOrderId]);
+      if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', 'GRR requires a DONE PO');
+      const changes = dossierChanged(dto.dossier);
+      const template = await dossierTemplate(m, 'GRR');
+      if (changes) {
+        if (!matchesDraft(s, GRR_DOSSIER, draft)) throw new ForbiddenException(`Missing permission: ${GRR_DOSSIER}`);
+        if ((dto.dossier as NewDossierUpdate).revision !== template.revision) {
+          throw new BusinessError('PR_DOSSIER_TEMPLATE_CHANGED', 'Dossier configuration has changed', HttpStatus.CONFLICT);
+        }
+      }
+      const number = await wf.nextDocumentNumber(m, 'GRR');
+      const [grr] = await m.query(`INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by)
+        VALUES ($1, $2, $3, $4) RETURNING id`, [number, purchaseOrderId, dto.warehouseId, user.id]);
+      await this.writeLines(m, grr.id, purchaseOrderId, dto.lines, user.id);
+      await snapshotDocumentDossier(m, 'GRR', grr.id, user.id, template.rows);
+      if (changes) await this.writeDossier(m, grr.id, user.id, this.dossierContext('new', dto.dossier!.sessionKey), dto.dossier!, true);
+      if (dto.submitApproverId) await this.submitLocked(m, user, await flow.lock(m, grr.id), dto.submitApproverId);
+      return { id: grr.id as number, documentNumber: number };
+    });
+  }
+
+  /**
+   * Creator edits a DRAFT/REJECTED GRR: warehouse (GRR-WF-03), line quantities, removed or re-added PO lines; the PO stays.
+   * Σ GRR ≤ PO is re-checked under the PO line locks; reducing or removing a line releases the difference on commit.
+   */
+  update(user: CurrentUser, id: number, version: number, dto: GrrSave) {
+    return this.ds.transaction(async m => {
+      const s = await loadDataScope(m, user.id, true);
+      await assertCanAct(m, s, GRR_VIEW, GRR_CREATE, GRR_SOURCE, id);
+      const doc = await flow.lock(m, id);
+      wf.assertEditable(doc, user, version);
+      wf.assertUniqueSourceLines(dto.lines.map(line => line.sourceLineId));
+      if (dossierChanged(dto.dossier) && !await this.canManageDossier(m, s, id)) throw new ForbiddenException(`Missing permission: ${GRR_DOSSIER}`);
+      if (dto.warehouseId !== undefined && dto.warehouseId !== doc.warehouse_id) {
+        if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, { creatorId: doc.created_by, warehouseId: dto.warehouseId })) {
+          throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
+        }
+        await CatalogFacade.assertActiveWarehouse(m, dto.warehouseId);
+        await m.query('UPDATE goods_receipt_requests SET warehouse_id = $2 WHERE id = $1', [id, dto.warehouseId]);
+        doc.warehouse_id = dto.warehouseId;
+      }
+      const [{ purchase_order_id: poId }] = await m.query('SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1', [id]);
+      await assertReadablePo(m, s, poId);
+      await this.checkSource(m, id);
+      await wf.deleteOmittedLines(m, 'goods_receipt_request_lines', 'goods_receipt_request_id', id, dto.lines.flatMap(l => (l.id ? [l.id] : [])));
+      await this.writeLines(m, id, poId, dto.lines, user.id);
+      if (dossierChanged(dto.dossier)) {
+        await snapshotDocumentDossier(m, 'GRR', id, user.id);
+        await this.writeDossier(m, id, user.id, this.dossierContext(id, dto.dossier.sessionKey), dto.dossier);
+      }
+      await wf.markEdited(m, 'GRR', id, user.id);
+      if (dto.submitApproverId) await this.submitLocked(m, user, await flow.lock(m, id), dto.submitApproverId);
+    });
+  }
+
+  private async writeLines(m: EntityManager, grrId: number, poId: number, lines: SourceLineInput[], userId: number) {
+    const sources = new Map((await ProcurementFacade.poProductsForReceipt(m, poId, true)).map(line => [line.id, line]));
+    for (const l of lines) {
+      const source = sources.get(l.sourceLineId);
+      if (!source) throw new BusinessError('SOURCE_LINE_MISMATCH', `PO line ${l.sourceLineId} does not belong to the PO`);
+      let lineId: number;
+      let before: { productId: number | null; partNumber: string };
+      if (l.id) {
+        wf.assertLineUpdated(await m.query(`UPDATE goods_receipt_request_lines SET quantity = $4
+          WHERE id = $1 AND goods_receipt_request_id = $2 AND purchase_order_line_id = $3`, [l.id, grrId, l.sourceLineId, l.quantity]), l.id);
+        [before] = await m.query(`SELECT product_id AS "productId", product_snapshot->>'partNumber' AS "partNumber"
+          FROM goods_receipt_request_lines WHERE id = $1`, [l.id]);
+        lineId = l.id;
+      } else {
+        if (source.productId !== null) await ProductUsage.markUsed(m, source.productId, { stock: true, existingReference: true });
+        [{ id: lineId }] = await m.query(`INSERT INTO goods_receipt_request_lines (goods_receipt_request_id, purchase_order_line_id,
+            unit_of_measure_id, quantity, product_id, product_snapshot, product_change_reason) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [grrId, l.sourceLineId, source.uomId, l.quantity, source.productId,
+          { partNumber: source.partNumber, productName: source.productName }, source.productChangeReason]);
+        before = { productId: source.productId, partNumber: source.partNumber };
+      }
+      if (l.productChange) {
+        const snapshot = await ProcurementFacade.saveProductChange(m, { type: 'GRR', id: grrId, lineId,
+          prLineId: source.prLineId, uomId: source.uomId, before, userId }, l.productChange);
+        await m.query(`UPDATE goods_receipt_request_lines SET product_id = $2, product_snapshot = $3, product_change_reason = $4
+          WHERE id = $1`, [lineId, snapshot.productId, snapshot, snapshot.productChangeReason]);
+      }
+    }
+    await ProcurementFacade.releaseUnusedMappings(m, [...sources.values()].map(source => source.prLineId));
+    await this.checkLimits(m, grrId);
+    await assertSerialQuantities(m, GRR_SERIAL_LINES, [grrId]);
+  }
+
+  /**
+   * GRR-LIMIT-01 (INV-Q12): Σ GRR lines not CANCELED per PO line ≤ PO line quantity, under FOR UPDATE on the PO lines (id
+   * order) in the caller's transaction. This GRR counts with what it holds now, never twice.
+   */
+  private async checkLimits(m: EntityManager, grrId: number) {
+    const rows: { id: number; quantity: string; held: string }[] = await m.query(`WITH locked AS (
+        SELECT pol.id, pol.quantity FROM purchase_order_lines pol
+         WHERE pol.id IN (SELECT purchase_order_line_id FROM goods_receipt_request_lines WHERE goods_receipt_request_id = $1)
+         ORDER BY pol.id FOR UPDATE)
+      SELECT l.id, l.quantity, ${heldSql('l.id')} AS held FROM locked l`, [grrId]);
+    const over = rows.find(r => Number(r.held) > Number(r.quantity));
+    if (over) {
+      throw new BusinessError('QUANTITY_LIMIT_EXCEEDED',
+        `GRR quantity exceeds what PO line ${over.id} still offers (${over.held} > ${over.quantity})`);
+    }
+  }
+
+  /** Every line needs a main product whose UoM equals the line UoM (03 §1a). */
+  private async checkProducts(m: EntityManager, grrId: number) {
+    const [bad] = await m.query(`SELECT gl.id, gl.product_id FROM goods_receipt_request_lines gl LEFT JOIN products p ON p.id = gl.product_id
+      WHERE gl.goods_receipt_request_id = $1 AND (p.id IS NULL OR p.unit_of_measure_id <> gl.unit_of_measure_id) ORDER BY gl.id LIMIT 1`, [grrId]);
+    if (bad?.product_id === null) throw new BusinessError('GRR_LINE_NOT_MAPPED', `GRR line ${bad.id} requires a main product`);
+    if (bad) throw new BusinessError('GRR_LINE_UOM_MISMATCH', `GRR line ${bad.id}: UoM differs from the product UoM`);
+  }
+
+  /** Source re-check (03 §7): the PO must still be DONE; shared lock against a concurrent PO recall/cancel. */
+  private async checkSource(m: EntityManager, grrId: number) {
+    const [po] = await m.query(`SELECT document_number, approval_status FROM purchase_orders
+      WHERE id = (SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1) FOR SHARE`, [grrId]);
+    if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', `PO ${po.document_number} is no longer DONE`);
+  }
+
+  private async checkReady(m: EntityManager, id: number) {
+    await this.checkSource(m, id);
+    const [{ count }] = await m.query('SELECT count(*)::int AS count FROM goods_receipt_request_lines WHERE goods_receipt_request_id = $1', [id]);
+    if (!count) throw new BusinessError('GRR_LINES_REQUIRED', 'Add at least one PO line');
+    await this.checkLimits(m, id);
+    await assertSerialQuantities(m, GRR_SERIAL_LINES, [id]);
+    await this.checkProducts(m, id);
+  }
+
+  // ---------- Workflow ----------
+
+  private async submitLocked(m: EntityManager, user: CurrentUser, doc: flow.GrrHeader, approverId: number,
+    ctx: ActionContext = { version: doc.version, round: doc.approval_round, step: 'CREATE' }) {
+    await this.checkReady(m, doc.id);
+    await flow.submit(m, doc, user, { ...ctx, approverId });
+  }
+
+  submit(id: number, user: CurrentUser, dto: ActionContext & { approverId: number }) {
+    return this.ds.transaction(async m => {
+      await assertCanAct(m, await loadDataScope(m, user.id, true), GRR_VIEW, GRR_CREATE, GRR_SOURCE, id);
+      await this.submitLocked(m, user, await flow.lock(m, id), dto.approverId, dto);
+    });
+  }
+
+  /** approve/reject: GRR.APPROVE; recall/cancel: GRR.CREATE (creator). Approve re-checks the reservation and the source. */
+  act(id: number, user: CurrentUser, action: flow.GrrAction, ctx: ActionContext, reason?: string) {
+    return this.ds.transaction(async m => {
+      await assertCanAct(m, await loadDataScope(m, user.id, true), GRR_VIEW,
+        action === 'approve' || action === 'reject' ? 'GRR.APPROVE' : GRR_CREATE, GRR_SOURCE, id);
+      const doc = await flow.lock(m, id);
+      if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') await this.checkReady(m, id);
+      const sourceIds: number[] = action === 'cancel' ? (await m.query(`SELECT pol.purchase_requisition_line_id AS id
+        FROM goods_receipt_request_lines l JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id
+        WHERE l.goods_receipt_request_id = $1`, [id])).map((line: { id: number }) => line.id) : [];
+      if (sourceIds.length) await ProcurementFacade.lockProductSources(m, sourceIds);
+      await flow.decide(m, doc, user, action, reason, ctx, () => this.hasChildren(m, id));
+      if (action === 'cancel') await ProcurementFacade.releaseUnusedMappings(m, sourceIds);
+    });
+  }
+
+  reassign(id: number, user: CurrentUser, dto: ActionContext & { assigneeId: number; reason: string }) {
+    return this.ds.transaction(async m => {
+      const s = await loadDataScope(m, user.id, true);
+      const doc = await flow.lock(m, id);
+      await assertCanRead(m, s, GRR_VIEW, GRR_SOURCE, id);
+      await flow.reassign(m, doc, user, dto, await this.scopedOn(m, s, id));
+    });
+  }
+
+  reassignmentCandidates(id: number, user: CurrentUser, ctx: ActionContext, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      const s = await loadDataScope(m, user.id);
+      await assertCanRead(m, s, GRR_VIEW, GRR_SOURCE, id);
+      const [doc] = await m.query('SELECT * FROM goods_receipt_requests WHERE id = $1', [id]);
+      return flow.reassignmentCandidates(m, doc, user, await this.scopedOn(m, s, id), ctx, page);
+    });
+  }
+
+  /** Approver picker of a saved GRR, for the warehouse it will have (`warehouseId`, GRR-WF-03); creator, DRAFT/REJECTED, `version`. */
+  candidates(user: CurrentUser, id: number, version: number, warehouseId: number | undefined, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanAct(m, await loadDataScope(m, user.id), GRR_VIEW, GRR_CREATE, GRR_SOURCE, id);
+      const [doc]: flow.GrrHeader[] = await m.query('SELECT * FROM goods_receipt_requests WHERE id = $1', [id]);
+      wf.assertCreator(doc, user);
+      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+      wf.assertVersion(doc, version);
+      const [{ assignees }] = await m.query(`SELECT ARRAY(${assignedUsers('GRR', 'd')}) AS assignees FROM goods_receipt_requests d WHERE d.id = $1`, [id]);
+      const { items, total } = await flow.grrCandidates(m, { creatorId: doc.created_by, warehouseId: warehouseId ?? doc.warehouse_id, assigneeIds: assignees }, page);
+      return { approvers: items, approverTotal: total };
+    });
+  }
+
+  /** Approver picker before the first save: the projected GRR of this creator and warehouse. */
+  newCandidates(user: CurrentUser, warehouseId: number, page: CandidatePage) {
+    return readSnapshot(this.ds, async m => {
+      const draft = { creatorId: user.id, warehouseId };
+      if (!canAccessDraft(await loadDataScope(m, user.id), GRR_VIEW, GRR_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
+      const { items, total } = await flow.grrCandidates(m, draft, page);
+      return { approvers: items, approverTotal: total };
+    });
+  }
+
+  private async scopedOn(m: EntityManager, s: DataScope, id: number) {
+    const hits: string[] = [];
+    for (const p of GRR_ACTIONS) if (hasPermission(s, p) && await inScope(m, s, p, GRR_SOURCE, id)) hits.push(p);
+    return hits;
+  }
+
+  private async hasChildren(m: EntityManager, id: number) {
+    return (await m.query(`SELECT 1 FROM goods_receipts WHERE goods_receipt_request_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`, [id])).length > 0;
+  }
+
+  // ---------- Read ----------
+
+  /** GRR.VIEW scope only, no implicit read (GRR-AUTH-02); `assignedToMe` = "Chờ tôi xử lý". */
+  /** List (FRONTEND: ListPageLayout + FilterToolbar, server paging as PO): only GRRs in the user's GRR.VIEW scope. */
+  list(user: CurrentUser, query: { q?: string; status?: string; warehouseId?: number; assignedToMe?: boolean; page?: number; size?: number }) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const f = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 6);
+      const own = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 1);
+      if (!f) return { items: [], total: 0, warehouses: [] };
+      const source = `FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id
+          JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN branches b ON b.id = w.branch_id
+        WHERE ${f.sql} AND (NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1))
+          AND ($3::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number, po.document_number, po.supplier_name)), lower($3)) > 0)
+          AND ($4::text IS NULL OR d.approval_status = $4) AND ($5::int IS NULL OR d.warehouse_id = $5)`;
+      const params = [user.id, query.assignedToMe ?? false, query.q?.trim() || null, query.status ?? null, query.warehouseId ?? null, ...f.params];
+      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
+      const size = query.size ?? 25;
+      const items = await m.query(`SELECT ${wf.DOC_COLUMNS}, po.document_number AS "poNumber", po.supplier_name AS "supplierName",
+          w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName"
+        ${source} ORDER BY d.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, size, ((query.page ?? 1) - 1) * size]);
+      const warehouses = await m.query(`SELECT DISTINCT w.id, w.code, w.name FROM goods_receipt_requests d JOIN warehouses w ON w.id = d.warehouse_id
+        WHERE ${own!.sql} ORDER BY w.code`, own!.params);
+      return { items, total, warehouses };
+    });
+  }
+
+  get(user: CurrentUser, id: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      await assertCanRead(m, scope, GRR_VIEW, GRR_SOURCE, id);
+      const [grr] = await m.query(`SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
+          d.purchase_order_id AS "purchaseOrderId", po.document_number AS "poNumber", po.supplier_name AS "supplierName", po.supplier_contract_number AS "supplierContractNumber",
+          w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName"
+        FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id
+        JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN branches b ON b.id = w.branch_id WHERE d.id = $1`, [id]);
+      const [doc]: flow.GrrHeader[] = await m.query('SELECT * FROM goods_receipt_requests WHERE id = $1', [id]);
+      const available = new Map((await this.withAvailability(m, grr.purchaseOrderId, id)).map(line => [line.id, line]));
+      const saved = await m.query(`SELECT l.id, l.purchase_order_line_id AS "sourceLineId", pr.document_number AS "ref", pr.id AS "prId", prl.id AS "prLineId",
+          l.product_id AS "productId", l.unit_of_measure_id AS "uomId", l.product_change_reason AS "productChangeReason",
+          l.product_snapshot->>'partNumber' AS "partNumber", l.product_snapshot->>'productName' AS "productName", u.code AS uom,
+          l.quantity, pol.quantity AS "orderedQuantity"
+        FROM goods_receipt_request_lines l JOIN purchase_order_lines pol ON pol.id = l.purchase_order_line_id
+        JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
+        JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
+        JOIN units_of_measure u ON u.id = l.unit_of_measure_id
+        WHERE l.goods_receipt_request_id = $1 ORDER BY l.id`, [id]);
+      // Limit while editing = Còn được lập + what this GRR holds on the line (GRR-LIMIT-01); a CANCELED GRR holds nothing.
+      const lines = saved.map((line: { sourceLineId: number; quantity: string }) => {
+        const a = available.get(line.sourceLineId);
+        return { ...line, availableQuantity: a ? String(Number(a.remaining) + (doc.approval_status === 'CANCELED' ? 0 : Number(line.quantity))) : null };
+      });
+      const scoped = await this.scopedOn(m, scope, id);
+      const hasChildren = await this.hasChildren(m, id);
+      const history = await documentPage(m, 'GRR', id, 'history');
+      const notes = await documentPage(m, 'GRR', id, 'notes');
+      // INV2.6c: the current (non-canceled) PNK is a reference in Thông tin chung (COMMON-DOC-REF-001); the PNK page checks GR.VIEW.
+      const [receipt] = await m.query(`SELECT d.id, d.document_number AS "documentNumber", d.approval_status AS "approvalStatus"
+        FROM goods_receipts d WHERE d.goods_receipt_request_id = $1 AND d.approval_status <> 'CANCELED' ORDER BY d.id DESC LIMIT 1`, [id]);
+      return { ...grr, lines: this.withVisiblePrReferences(lines), children: [], receipt: receipt ?? null, actionPermissions: scoped,
+        creatorRole: (await grantRole(m, doc.created_by, GRR_CREATE))?.role ?? null,
+        rejection: grr.approvalStatus === 'REJECTED' ? await latestRoundActivity(m, 'GRR', id, grr.approvalRound, 'REJECT') : null,
+        ...await flow.detailFlags(m, doc, user, scoped, hasChildren),
+        history: history.items, historyCursor: history.nextCursor, notes: notes.items, notesCursor: notes.nextCursor,
+        nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",
+            a.full_name AS "assigneeName", u.full_name AS "actorName", n.acted_at AS "actedAt", n.invalidated_at AS "invalidatedAt"
+          FROM grr_workflow_nodes n JOIN users a ON a.id = n.assignee_id LEFT JOIN users u ON u.id = n.actor_id
+          WHERE n.grr_id = $1 ORDER BY n.round DESC`, [id]) };
+    });
+  }
+
+  /** COMMON-DOC-REF-001: the PR code and link always show; the PR page answers 403 when unreadable. */
+  private withVisiblePrReferences<T extends { prLineId: number }>(lines: T[]) {
+    return lines.map(({ prLineId: _, ...line }) => line);
+  }
+
+  /** I-PG-03: GRRs of a readable PO the viewer may read (others left out), each with its current PNK as a reference (COMMON-DOC-REF-001). */
+  poReceipts(user: CurrentUser, poId: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      await assertReadablePo(m, scope, poId);
+      const grr = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 2);
+      if (!grr) return { items: null };
+      return { items: await m.query(`SELECT d.id, d.document_number AS "documentNumber", d.approval_status AS "approvalStatus",
+          w.code AS "warehouseCode", w.name AS "warehouseName", u.full_name AS "createdByName", d.created_at AS "createdAt",
+          gr.id AS "receiptId", gr.document_number AS "receiptNumber", gr.approval_status AS "receiptStatus"
+        FROM goods_receipt_requests d JOIN warehouses w ON w.id = d.warehouse_id JOIN users u ON u.id = d.created_by
+        LEFT JOIN LATERAL (SELECT r.id, r.document_number, r.approval_status FROM goods_receipts r WHERE r.goods_receipt_request_id = d.id
+          AND r.approval_status <> 'CANCELED' ORDER BY r.id DESC LIMIT 1) gr ON true
+        WHERE d.purchase_order_id = $1 AND ${grr.sql} ORDER BY d.id DESC`, [poId, ...grr.params]) };
+    });
+  }
+
+  // ---------- Notes, history, notifications ----------
+
+  records(user: CurrentUser, id: number, kind: 'notes' | 'history', before?: number) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id), GRR_VIEW, GRR_SOURCE, id);
+      return documentPage(m, 'GRR', id, kind, before);
+    });
+  }
+
+  addNote(user: CurrentUser, id: number, body: string) {
+    return this.ds.transaction(async m => {
+      await assertCanRead(m, await loadDataScope(m, user.id, true), GRR_VIEW, GRR_SOURCE, id);
+      await flow.lock(m, id);
+      if (!body.trim()) throw new BusinessError('PR_NOTE_REQUIRED', 'Enter a note');
+      await insertNote(m, 'GRR', id, user.id, body.trim());
+    });
+  }
+
+  /** The user's GRR notifications, only for GRRs inside their GRR.VIEW scope (as PR/PO). */
+  notifications(recipientId: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = scopeFilter(await loadDataScope(m, recipientId), GRR_VIEW, GRR_SOURCE.cols, 2);
+      if (!scope) return [];
+      return m.query(`SELECT n.id, n.grr_id AS "grrId", d.document_number AS "documentNumber", n.action, n.round, n.reason,
+          n.created_at AS "createdAt", n.read_at AS "readAt", n.task_step AS "taskStep", n.resolved_at AS "resolvedAt"
+        FROM grr_notifications n JOIN goods_receipt_requests d ON d.id = n.grr_id
+        WHERE n.recipient_id = $1 AND ${scope.sql} ORDER BY n.id DESC`, [recipientId, ...scope.params]);
+    });
+  }
+
+  async readNotification(recipientId: number, id: number) {
+    await this.ds.query('UPDATE grr_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, recipientId]);
+  }
+
+  // ---------- Dossier (GRR-DOC-01: configured rows + supplements, GRR.DOSSIER_MANAGE + scope, every status but CANCELED) ----------
+
+  dossierTemplate(user: CurrentUser, warehouseId?: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      const draft = { creatorId: user.id, warehouseId };
+      if (!canAccessDraft(scope, GRR_VIEW, GRR_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
+      return { ...await dossierTemplate(m, 'GRR'), canManage: matchesDraft(scope, GRR_DOSSIER, draft) };
+    });
+  }
+
+  dossier(user: CurrentUser, id: number) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      await assertCanRead(m, scope, GRR_VIEW, GRR_SOURCE, id);
+      return this.readDossier(m, id, await this.dossierManageable(m, scope, id));
+    });
+  }
+
+  saveDossier(user: CurrentUser, id: number, body: DossierUpdate) {
+    return this.ds.transaction(async m => {
+      await assertCanAct(m, await loadDataScope(m, user.id, true), GRR_VIEW, GRR_DOSSIER, GRR_SOURCE, id);
+      const doc = await flow.lock(m, id);
+      if (doc.approval_status === 'CANCELED') throw new BusinessError('PO_DOSSIER_CANCELED', 'Canceled documents cannot be changed', HttpStatus.CONFLICT);
+      await snapshotDocumentDossier(m, 'GRR', id, user.id);
+      await this.writeDossier(m, id, user.id, this.dossierContext(id, body.sessionKey), body);
+      return this.readDossier(m, id, true);
+    });
+  }
+
+  async stageDossier(user: CurrentUser, id: number | null, typeId: number | null, session: string, file: IncomingDossierFile, warehouseId?: number) {
+    const dossier = id === null ? await this.dossierTemplate(user, warehouseId) : await this.dossier(user, id);
+    if (!dossier.canManage) throw new ForbiddenException(`Missing permission: ${GRR_DOSSIER}`);
+    if (typeId !== null && !dossier.rows.some(row => row.dossierTypeId === typeId)) {
+      throw new NotFoundException('Dossier type is not configured for this goods receipt request');
+    }
+    return this.dossiers.stage(user.id, this.dossierContext(id ?? 'new', session), typeId, file);
+  }
+
+  downloadDossier(user: CurrentUser, id: number | null, fileId: number, session?: string, warehouseId?: number) {
+    return this.ds.transaction('REPEATABLE READ', async m => {
+      const scope = await loadDataScope(m, user.id);
+      let canManage: boolean;
+      if (id !== null) {
+        await assertCanRead(m, scope, GRR_VIEW, GRR_SOURCE, id);
+        canManage = await this.dossierManageable(m, scope, id);
+      } else {
+        const draft = { creatorId: user.id, warehouseId };
+        canManage = canAccessDraft(scope, GRR_VIEW, GRR_CREATE, draft) && matchesDraft(scope, GRR_DOSSIER, draft);
+        if (!canManage) throw new ForbiddenException(`Missing permission: ${GRR_DOSSIER}`);
+      }
+      return this.dossiers.download(m, 'GRR', id, fileId, session && canManage
+        ? { actor: user.id, context: this.dossierContext(id ?? 'new', session) } : undefined);
+    });
+  }
+
+  private async dossierManageable(m: EntityManager, scope: DataScope, id: number) {
+    const [{ status }] = await m.query('SELECT approval_status AS status FROM goods_receipt_requests WHERE id = $1', [id]);
+    return status !== 'CANCELED' && await this.canManageDossier(m, scope, id);
+  }
+
+  private canManageDossier(m: EntityManager, scope: DataScope, id: number) {
+    return hasPermission(scope, GRR_DOSSIER) && inScope(m, scope, GRR_DOSSIER, GRR_SOURCE, id);
+  }
+
+  private dossierContext(id: number | 'new', session?: string) { return `GRR:${id}:${session?.toLowerCase() ?? ''}`; }
+
+  private async readDossier(m: EntityManager, id: number, canManage: boolean) {
+    return { rows: await this.dossiers.list(m, 'GRR', id), supplements: await this.dossiers.supplements(m, 'GRR', id), canManage };
+  }
+
+  private async writeDossier(m: EntityManager, id: number, actor: number, context: string, body: DossierUpdate, creating = false) {
+    await this.dossiers.save(m, 'GRR', id, actor, context, body.rows, creating);
+    if (body.added?.length || body.removed?.length) await this.dossiers.saveSupplements(m, 'GRR', id, actor, context, body.added ?? [], body.removed ?? []);
+  }
+}

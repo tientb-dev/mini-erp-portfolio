@@ -53,7 +53,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 
 - `PO.CREATE` mở toàn bộ nhu cầu mua đủ điều kiện, độc lập Data Scope PR. Quyền xem PO hoặc nhu cầu mua không cấp quyền đọc PR/HĐ nguồn. Liên kết PR chỉ trả khi đọc được PR. Danh sách nhu cầu không trả HĐ/khách hàng.
 - Ứng viên duyệt thuộc nhóm `PO_APPROVE`, có tài khoản và nhân sự hoạt động, đủ quyền và scope và khác người tạo. Chỉ người tạo được xác nhận. Không có `PO.CONFIRM` hoặc cơ chế xác nhận thay.
-- Quyền đọc PO ngoài scope trả 404; thiếu VIEW hoặc đọc được nhưng thiếu quyền thao tác trả 403. Truy cập hồ sơ và tải file kiểm tra quyền đọc của PO sở hữu.
+- Mở chi tiết PO (và mọi chứng từ HĐ/PR/PO/ĐNNK/PNK) khi thiếu VIEW **hoặc** ngoài scope trả **403** (BA INV2.6c, COMMON-DOC-REF-001): mã chứng từ đã hiện công khai ở chứng từ tham chiếu nên không ẩn sự tồn tại. API nguồn khi tạo/lấy dòng nguồn (I-AU-01/02/04/15, I-GRR-19, I-TR-06) giữ 404, không lộ dữ liệu. Đọc được nhưng thiếu quyền thao tác trả 403. Truy cập hồ sơ và tải file kiểm tra quyền đọc của PO sở hữu.
 - ĐNNK lấy nguồn PO `DONE` theo `PO.VIEW` + scope khớp PO, ở picker, API dòng PO khả dụng và khi lưu nguồn (03 GRR-AUTH-01). Không có `PO.VIEW_ALL`, không tự cấp VIEW từ `GRR.CREATE`. Không có phân công lập ĐNNK (BA-01).
 
 ### Quyền ĐNNK và PNK
@@ -62,7 +62,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 
 | Permission | Scope hỗ trợ | Thao tác |
 |---|---|---|
-| `GRR.VIEW` | A, C, G, W | Danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử ĐNNK |
+| `GRR.VIEW` | A, C, G, W | Danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử ĐNNK. Mã PR trên dòng chỉ hiện khi đọc được PR; tab Phiếu nhập kho chỉ liệt kê PNK đọc được theo `GR.VIEW` (I-PG-03) |
 | `GRR.CREATE` | A, C | Tạo ĐNNK từ PO đọc được; sửa/gửi/thu hồi/hủy ĐNNK của mình theo trạng thái |
 | `GRR.APPROVE` | A, G | Duyệt/Từ chối khi là người được giao hiện tại |
 | `GRR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ; người tạo có `GRR.CREATE` đúng scope cũng được chuyển giao |
@@ -158,8 +158,8 @@ Danh mục hãng, mã tạm, tiền tệ và thuế dùng `PRODUCT.VIEW` để �
 - **Chờ tôi duyệt:** chứng từ Chờ duyệt (ở bước hiện tại) mà người dùng là người được giao duyệt và không phải người tạo.
 - **Chứng từ của tôi:** tất cả chứng từ do người dùng tạo.
 - Với HĐ/PR, danh sách con, tổng và chi tiết áp dụng VIEW + scope của chứng từ con. Các chứng từ legacy còn lại theo quy tắc phân hệ.
-- PR luôn hiện mã HĐ nguồn và tên khách hàng làm tham chiếu (tìm kiếm, sắp xếp theo hai trường này). Liên kết mở HĐ, dòng HĐ và lịch sử chi tiết HĐ chỉ có khi người xem có VIEW và scope khớp HĐ đó (PROD UAT R01).
-- Dòng PO luôn hiện mã PR nguồn làm tham chiếu; liên kết mở PR chỉ có khi người xem đọc được PR (PROD UAT R02).
+- **Common Document Reference (BA INV2.6c, thay PROD UAT R01/R02 về liên kết):** mã chứng từ tham chiếu (HĐ trên PR, PR trên PO/dòng PO/ĐNNK, PO trên ĐNNK, PNK trên ĐNNK) **luôn** là hyperlink khi có chứng từ nguồn; "—" chỉ khi thực sự không có. Màn đích kiểm VIEW + scope và trả 403 khi không có quyền. Chỉ lộ mã chứng từ; dòng HĐ, lịch sử và dữ liệu chi tiết chứng từ nguồn vẫn theo VIEW + scope của nguồn.
+- Danh sách chứng từ liên quan (tab PR trên HĐ, tab Nhập kho trên PO) vẫn chỉ liệt kê chứng từ người xem đọc được.
 
 ## 5. SN và GR
 - Xem chi tiết PNK theo `GR.VIEW` + scope (§Quyền ĐNNK và PNK). Sửa chi tiết: người lập ở Nháp/Bị từ chối; người được giao xem xét ở Chờ xem xét; khóa từ Chờ duyệt (03 §2b).

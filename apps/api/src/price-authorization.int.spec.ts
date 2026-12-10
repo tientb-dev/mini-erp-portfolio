@@ -113,7 +113,8 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     expect((await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe(previous);
     const customPr = await legacyRole([['PR.CREATE', ['CREATOR']], ['PR.VIEW', ['CREATOR']]]);
     const customPo = await legacyRole([['PO.CREATE', ['CREATOR']]]);
-    const scopes = () => ds.query(`SELECT role_id, permission_id, scope_type FROM role_permission_scopes ORDER BY 1, 2, 3`);
+    const scopes = () => ds.query(`SELECT role_id, permission_id, scope_type FROM role_permission_scopes
+      WHERE permission_id NOT IN (SELECT id FROM permissions WHERE code IN ('GRR.REASSIGN', 'GRR.DOSSIER_MANAGE')) ORDER BY 1, 2, 3`);
     const before = await scopes();
     const version = async (id: number) => (await ds.query('SELECT version FROM roles WHERE id = $1', [id]))[0].version as number;
     const versions = [await version(customPr), await version(customPo)];
@@ -227,7 +228,7 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
   it('I-PRC-03: VIEW_PRICE outside PO.VIEW scope keeps 404', async () => {
     const { id } = await newPo();
     const outside = await reader(['PO.VIEW', 'PO.VIEW_PRICE'], { 'PO.VIEW': ['CREATOR'] });
-    await get(outside.token, `/purchase-orders/${id}`).expect(404);
+    await get(outside.token, `/purchase-orders/${id}`).expect(403);
   });
 
   it('I-PRC-06: a legacy role with CREATE but no VIEW_PRICE gets 403 on PR/PO writes and nothing is written', async () => {

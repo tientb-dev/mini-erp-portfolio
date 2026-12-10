@@ -289,7 +289,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
       manager).expect(201)).body.id as number;
     expect((await get(dossier(own), manager).expect(200)).body.canManage).toBe(true);
     await put(dossier(own), { rows: [row(types[0], 1, { hasPaper: true })] }, manager).expect(200);
-    await put(dossier(await create()), { rows: [] }, manager).expect(404); // another user's PR: outside VIEW/CREATOR scope
+    await put(dossier(await create()), { rows: [] }, manager).expect(403); // another user's PR: outside VIEW/CREATOR scope
     const revoke = `DELETE FROM role_permissions rp USING roles r, permissions p
       WHERE rp.role_id = r.id AND rp.permission_id = p.id AND r.code = 'SALES' AND p.code = 'PR.DOSSIER_MANAGE'`;
     await ds.query(revoke);
@@ -309,7 +309,7 @@ describe('PR dossier (DOSSIER-001 to DOSSIER-009)', () => {
     const id = await create();
     const path = endpoint + '/' + id;
     // OA3.3b: DOSSIER_MANAGE does not imply reading; the PR is outside the manager's PR.VIEW scope → 404 (BA-OA3-07).
-    await put(dossier(id), { rows: [] }, manager).expect(404);
+    await put(dossier(id), { rows: [] }, manager).expect(403);
     const { approverId, receiverId } = await prSubmission(ds, id);
     const context = await prContext(ds, id);
     const edits = { ...context, approverId, receiverId, lines: header().lines,

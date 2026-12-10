@@ -1,3 +1,4 @@
+import { grrContext } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -111,7 +112,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     const poLine = (await detail(id)).lines[0].id;
     expect((await post(admin, '/goods-receipt-requests', { purchaseOrderId: id, warehouseId: hcm, lines: [{ sourceLineId: poLine, quantity: 1 }] })
       .expect(422)).body.code).toBe('PO_SOURCE_NOT_DONE');
-    expect((await get(admin, `/purchase-orders/${id}/lines-available-for-grr`).expect(200)).body).toEqual([]);
+    expect((await get(admin, `/purchase-orders/${id}/lines-available-for-grr`).expect(200)).body.lines).toEqual([]);
 
     await act(admin, id, 'confirm').expect(204);
     const done = await detail(id);
@@ -126,7 +127,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     expect(forApprover.map((n: { action: string }) => n.action)).toEqual(['CONFIRM_ORDER', 'REQUEST_APPROVAL']);
     const forCreator = (await get(admin, '/po-notifications').expect(200)).body.filter((n: { poId: number }) => n.poId === id);
     expect(forCreator).toMatchObject([{ action: 'REQUEST_CONFIRMATION', taskStep: 'CONFIRMATION' }]);
-    expect((await get(admin, `/purchase-orders/${id}/lines-available-for-grr`).expect(200)).body).toHaveLength(1);
+    expect((await get(admin, `/purchase-orders/${id}/lines-available-for-grr`).expect(200)).body.lines).toHaveLength(1);
     expect(await remaining(line)).toBe(before);
   });
 
@@ -216,7 +217,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await save({ added: [file.id] }).expect(200);
     expect((await get(approver, url).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
     await get(approver, `${url}/files/${file.id}`).expect(200);
-    await get(outsideScope.token, `${url}/files/${file.id}`).expect(404);
+    await get(outsideScope.token, `${url}/files/${file.id}`).expect(403);
     await get(withoutView.token, `${url}/files/${file.id}`).expect(403);
     const [{ purchase_requisition_id: prId }] = await ds.query(
       'SELECT purchase_requisition_id FROM purchase_requisition_lines WHERE id = $1', [line]);
@@ -293,7 +294,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     const picker = async () => path + '/reassignment-candidates?' + new URLSearchParams(
       Object.entries(await poContext(ds, id)).map(([key, value]) => [key, String(value)]));
     const visible = async (token: string, expected: boolean) => {
-      for (const suffix of ['', '/history', '/lines']) await get(token, path + suffix).expect(expected ? 200 : 404);
+      for (const suffix of ['', '/history', '/lines']) await get(token, path + suffix).expect(expected ? 200 : 403);
       const { body } = await get(token, '/purchase-orders').expect(200);
       expect(body.some((row: { id: number }) => row.id === id)).toBe(expected);
     };
@@ -314,7 +315,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     await handover(dispatcher.token, b.id).expect(204);
     await visible(a.token, false);
     await visible(b.token, true);
-    await act(a.token, id, 'approve').expect(404);
+    await act(a.token, id, 'approve').expect(403);
     await ds.query(`UPDATE role_permission_scopes SET scope_type = 'CREATOR'
       WHERE role_id = $1 AND permission_id = (SELECT id FROM permissions WHERE code = 'PO.CREATE')`, [creatorRole]);
 
@@ -351,7 +352,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
     const stale = await poContext(ds, id);
     await act(admin, id, 'submit', { approverId }).expect(204);
     expect((await post(approver, `/purchase-orders/${id}/approve`, stale).expect(409)).body.code).toBe('STALE_WORKFLOW_CONTEXT');
-    expect((await detail(id)).history.slice(0, 2).map((h: { action: string; round: number }) => [h.action, h.round])).toEqual([['RESUBMIT', 2], ['EDIT', null]]);
+    expect((await detail(id)).history.slice(0, 2).map((h: { action: string; round: number }) => [h.action, h.round])).toEqual([['RESUBMIT', 2], ['EDIT', 1]]);
     await act(approver, id, 'approve').expect(204);
 
     expect((await act(admin, id, 'recall', { reason: ' ' }).expect(422)).body.code).toBe('REASON_REQUIRED');
@@ -412,7 +413,7 @@ describe('PO4 workflow (PostgreSQL)', () => {
       .expect(201)).body.id;
     expect((await detail(id)).canCancel).toBe(false);
     expect((await act(admin, id, 'cancel', { reason: 'x' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
-    await post(admin, `/goods-receipt-requests/${grr}/cancel`).expect(204);
+    await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'Nhầm PO' }).expect(204);
     expect(Number(await remaining(line))).toBe(3);
     await act(admin, id, 'cancel', { reason: 'NCC hết hàng' }).expect(204);
     expect(await detail(id)).toMatchObject({ approvalStatus: 'CANCELED', canCancel: false });

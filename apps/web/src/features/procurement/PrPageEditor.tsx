@@ -41,10 +41,11 @@ export interface PrEditorModel {
   approver: { control: ReactNode; role?: string }; receiver: { control: ReactNode; role?: string };
   tab: string; setTab: (tab: string) => void; invalidTab: string; onBack: () => void;
   saving: boolean; templateConflict: boolean; onTemplateResolved: () => void;
+  /** GRR Create: the role the current user creates with (as the saved creatorRole in Edit/View). */ creatorRole?: string | null;
 }
 
-export function PrReadonlyField({ label, value, multiline }: { label: string; value: string; multiline?: boolean }) {
-  return <ReadOnlyField label={label} value={value} multiline={multiline} minRows={multiline ? 2 : undefined} />;
+export function PrReadonlyField({ label, value, multiline, to }: { label: string; value: string; multiline?: boolean; to?: string }) {
+  return <ReadOnlyField label={label} value={value} multiline={multiline} minRows={multiline ? 2 : undefined} to={to} />;
 }
 
 export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier, children }: {
@@ -268,7 +269,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
         <MenuItem value="">{t('pr.noSelection')}</MenuItem>
         {['SALES_GOODS', 'MATERIAL'].map(value => <MenuItem key={value} value={value}>{t(`category.${value}`)}</MenuItem>)}
       </TextField></span></Tooltip>}</DocumentFormCell>
-    <DocumentFormCell span={8}>{detail ? <PrReadonlyField label={t('gir.salesContract')} value={[detail.salesContractNumber, detail.customerName].filter(Boolean).join(' · ')} /> :
+    <DocumentFormCell span={8}>{detail ? <PrReadonlyField label={t('gir.salesContract')} value={[detail.salesContractNumber, detail.customerName].filter(Boolean).join(' · ')} to={detail.salesContractId ? `/sales-contracts/${detail.salesContractId}` : undefined} /> :
       <Tooltip title={locked ? lockHint : ''}><span><Autocomplete id="pr-contract" noOptionsText={t('scope.noSource')} disabled={locked || Boolean(presetId && selected)} value={selected} inputValue={contractInput} clearText={t('common.clearSearch')}
         options={selected && !contracts.data?.some(item => item.id === selected.id) ? [selected, ...(contracts.data ?? [])] : contracts.data ?? []}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionLabel={contractLabel}

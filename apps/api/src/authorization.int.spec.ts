@@ -362,11 +362,12 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
         'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE',
-        'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE'];
+        'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'GRR.REASSIGN', 'GRR.DOSSIER_MANAGE'];
       // INV2.6b P2: 04 price defaults (the INV2.5 roles are created by M4 and hold no user).
       const price = Object.entries(PRICE_DEFAULTS).flatMap(([role, list]) => list.map(p => `${role}>${p}`));
       const priceUsers = price.filter(g => g.split('>')[0] in OA0_ROLES);
-      const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE'];
+      const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE',
+        'PURCHASING>GRR.DOSSIER_MANAGE', 'WAREHOUSE_MANAGER>GRR.DOSSIER_MANAGE']; // INV2.6c M5 on GRR.CREATE holders
       const inbound = Object.entries(INBOUND_DEFAULTS).flatMap(([role, grants]) => Object.keys(grants).map(p => `${role}>${p}`))
         .filter(g => !(OA0_ROLES.WAREHOUSE_MANAGER.permissions.includes(g.split('>')[1]) && g.startsWith('WAREHOUSE_MANAGER>')));
       const inboundUsers = inbound.filter(g => /^(PURCHASING|WAREHOUSE_MANAGER)>/.test(g)); // the new roles have no user yet

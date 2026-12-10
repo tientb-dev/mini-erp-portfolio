@@ -1,12 +1,13 @@
 import { PrList } from './PrList';
 /** PR, PO and GRR share one list/detail layout (DocListPage/DocDetailView); only the create form and a few header fields differ. */
 import { DocConfig } from './types';
-import { DocListPage, ReceiptStatusChip } from './DocListPage';
+import { DocListPage } from './DocListPage';
+import { ReceiptStatusChip } from './ReceiptStatusChip';
 import { useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { DocDetailView } from './DocDetailView';
 import type { CreatePoState } from './CreatePoPage';
 import { PoList } from './PoList';
-import { CreateGrrDialog } from './CreateGrrDialog';
+import { GrrList } from './GrrPages';
 
 const PR: DocConfig = {
   key: 'pr', perm: 'PR', path: 'purchase-requisitions',
@@ -25,7 +26,7 @@ const PO: DocConfig = {
   fields: (d, t) => [[t('po.supplier'), String(d.supplierName)], [t('po.receiptStatus'), <ReceiptStatusChip key="receipt" status={String(d.receiptStatus)} />]],
 };
 const GRR: DocConfig = {
-  key: 'grr', perm: 'GRR', path: 'goods-receipt-requests', Create: CreateGrrDialog,
+  key: 'grr', perm: 'GRR', path: 'goods-receipt-requests',
   columns: (t) => [
     { field: 'poNumber', headerName: t('gr.po'), width: 160 },
     { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: 90 },
@@ -43,4 +44,12 @@ export function PurchaseOrdersPage({ initialId }: { initialId?: number }) {
   return <DocDetailView key={initialId} cfg={PO} id={initialId} initialPo={initial ?? undefined}
     onBack={() => navigate(initialId === 0 ? '/purchase-needs' : `/purchase-orders${search}`)} />;
 }
-export const GoodsReceiptRequestsPage = ({ initialId }: { initialId?: number }) => <DocListPage cfg={GRR} initialId={initialId} />;
+/** INV2.6c: list → PO source list → Create page (`/goods-receipt-requests/new?poId=`), View/Edit as PO (COMMON-DETAIL-PAGE-001). */
+export function GoodsReceiptRequestsPage({ initialId }: { initialId?: number }) {
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  if (initialId === undefined) return <GrrList />;
+  if (initialId === 0 && !new URLSearchParams(search).get('poId')) return <Navigate to="/goods-receipt-request-sources" replace />;
+  return <DocDetailView key={initialId} cfg={GRR} id={initialId}
+    onBack={() => navigate(initialId === 0 ? '/goods-receipt-request-sources' : `/goods-receipt-requests${initialId === 0 ? '' : search}`)} />;
+}

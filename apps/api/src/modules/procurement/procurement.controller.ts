@@ -13,15 +13,19 @@ import { dossierMaxFileBytes } from '../document-dossier/dossier-file-policy';
 import { IncomingDossierFile } from '../document-dossier/dossier-storage';
 import { DossierUpdate, MAX_DOSSIER_ID, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
 
-const dossierIdRange = {
+export const dossierIdRange = {
   transform(value: number) {
     if (value < 1 || value > MAX_DOSSIER_ID) throw new BadRequestException('Dossier identifiers must be positive 32-bit integers');
     return value;
   },
 };
 
-const dossierUpload = FileInterceptor('file', { limits: { fileSize: dossierMaxFileBytes() + 1, files: 1, parts: 2 } });
-const dossierUploadBody = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
+export const dossierUpload = FileInterceptor('file', { limits: { fileSize: dossierMaxFileBytes() + 1, files: 1, parts: 2 } });
+export function dossierFile(file: { name: string; stream: NodeJS.ReadableStream; mediaType: string; size: number }) {
+  const name = encodeURIComponent(file.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
+  return new StreamableFile(file.stream as never, { type: file.mediaType, length: file.size, disposition: "attachment; filename*=UTF-8''" + name });
+}
+export const dossierUploadBody = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
 
 class PrListQuery {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
@@ -60,10 +64,10 @@ class PrRequestListQuery extends PrListQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) salesContractId?: number;
 }
 
-class PrNoteDto {
+export class PrNoteDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(4000) body!: string;
 }
-class PrDecisionDto {
+export class PrDecisionDto {
   @ApiProperty() @IsInt() @IsPositive() version!: number;
   @ApiProperty() @IsInt() @Min(0) round!: number;
   @ApiProperty({ enum: WORKFLOW_STEPS }) @IsIn(WORKFLOW_STEPS) step!: WorkflowStep;
@@ -72,19 +76,19 @@ class PrSubmitDto extends PrDecisionDto {
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) receiverId!: number;
 }
-class PoSubmitDto extends PrDecisionDto {
+export class PoSubmitDto extends PrDecisionDto {
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
 }
-class PrRejectDto extends PrDecisionDto {
+export class PrRejectDto extends PrDecisionDto {
   @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
 }
-class PrReassignDto extends PrRejectDto {
+export class PrReassignDto extends PrRejectDto {
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) assigneeId!: number;
 }
 class PrCancelDto extends PrDecisionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
 }
-class CandidatePageQuery {
+export class CandidatePageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
   @IsOptional() @IsIn(['APPROVAL', 'RECEIPT']) slot?: 'APPROVAL' | 'RECEIPT';
   @IsOptional() @IsString() @MaxLength(100) q?: string;
@@ -100,10 +104,10 @@ class CreatorCandidateQuery extends CandidatePageQuery {
 class NewPoCandidateQuery extends CandidatePageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) ownerOrgUnitId?: number;
 }
-class SavedCandidateQuery extends CandidatePageQuery {
+export class SavedCandidateQuery extends CandidatePageQuery {
   @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) version!: number;
 }
-class ReassignCandidateQuery extends SavedCandidateQuery {
+export class ReassignCandidateQuery extends SavedCandidateQuery {
   @Type(() => Number) @IsInt() @Min(0) @Max(2147483647) round!: number;
   @IsIn(WORKFLOW_STEPS) step!: WorkflowStep;
 }
@@ -296,9 +300,7 @@ export class ProcurementController {
   }
 
   private dossierDownload(file: Awaited<ReturnType<ProcurementService['downloadPrDossier']>>) {
-    const name = encodeURIComponent(file.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16));
-    return new StreamableFile(file.stream, { type: file.mediaType, length: file.size,
-      disposition: "attachment; filename*=UTF-8''" + name });
+    return dossierFile(file);
   }
 
   @Get('purchase-needs')

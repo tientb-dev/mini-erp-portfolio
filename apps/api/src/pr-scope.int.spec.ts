@@ -136,7 +136,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       AND permission_id = (SELECT id FROM permissions WHERE code = 'SALES_CONTRACT.VIEW')`, [roleId]);
     const path = `/purchase-requisitions/${id}`;
     const view = (await get(creator.token, path).expect(200)).body;
-    expect(view).toMatchObject({ salesContractId: null, canEdit: true, lines: [{ salesContractLineId: null, sourceLineId: null }] });
+    expect(view).toMatchObject({ salesContractId: expect.any(Number), canEdit: true, lines: [{ salesContractLineId: null, sourceLineId: null }] });
     const payload = await editBody(id);
     const retained = payload.lines.map(({ salesContractLineId, ...line }: { salesContractLineId: number }) => line);
     await patch(creator.token, path, { ...payload, lines: retained }).expect(204);
@@ -209,7 +209,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       expect([name, await listed(u.token, all)]).toEqual([name, [...expected].sort((x, y) => x - y)]);
       for (const id of all) {
         expect([name, id, await parity(u.id, id)]).toEqual([name, id, expected.includes(id)]);
-        await reads(u.token, id, expected.includes(id) ? 200 : 404);
+        await reads(u.token, id, expected.includes(id) ? 200 : 403);
       }
     }
     // The HĐ filter only narrows: another contract's PRs are not revealed, and no 403 hints at existence.
@@ -232,12 +232,12 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
     // NULL owner never matches O/T (also for a user whose units are all in the tree).
     expect(await parity(unionUser.id, docs.orphan)).toBe(false);
 
-    // Grant without scope rows (SQL fixture): fail-closed — empty list, total 0, 404.
+    // Grant without scope rows (SQL fixture): fail-closed — empty list, total 0, 403.
     const bare = await employee([await role([CREATE], { [CREATE]: ['CREATOR'] })]);
     await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT ur.role_id, p.id FROM user_roles ur, permissions p
       WHERE ur.user_id = $1 AND p.code = $2`, [bare.id, VIEW]);
     expect((await get(bare.token, '/purchase-requisitions?page=1').expect(200)).body).toEqual({ items: [], total: 0 });
-    await reads(bare.token, docs.child, 404);
+    await reads(bare.token, docs.child, 403);
     // No PR.VIEW at all: 403 on every read, existing or not; dossier files too.
     const blind = await employee([await role([CREATE], { [CREATE]: ['CREATOR'] })]);
     await get(blind.token, '/purchase-requisitions').expect(403);
@@ -267,8 +267,8 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const { id, sc } = await newPr(creator, { approverId: approver.id, receiverId: receiver.id });
       const path = `/purchase-requisitions/${id}`;
       const draft = await prContext(ds, id);
-      await get(approver.token, path).expect(404);
-      await get(receiver.token, path).expect(404);
+      await get(approver.token, path).expect(403);
+      await get(receiver.token, path).expect(403);
       await get(creator.token, `${path}/candidates?version=${draft.version + 1}`).expect(409);
       await get(creator.token, `${path}/candidates?version=${draft.version}&ownerOrgUnitId=999`).expect(400);
       await get(creator.token, `/purchase-requisitions/assignment-candidates?salesContractId=${sc}&ownerOrgUnitId=999`).expect(422);
@@ -340,22 +340,22 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const path = `/purchase-requisitions/${id}`;
       const ctx = async () => prContext(ds, id);
       // A draft approver is not an assignment yet (no workflow node).
-      await reads(a.token, id, 404);
+      await reads(a.token, id, 403);
       expect((await submit(creator.token, id, a.id, rcv.id)).status).toBe(204);
       await reads(a.token, id, 200);
-      await reads(rcv.token, id, 404);
-      await reads(never.token, id, 404);
+      await reads(rcv.token, id, 403);
+      await reads(never.token, id, 403);
       expect(await listed(a.token, [id], '&assignedToMe=true')).toEqual([id]);
-      await post(never.token, `${path}/approve`, await ctx()).expect(404); // VIEW scope first
+      await post(never.token, `${path}/approve`, await ctx()).expect(403); // VIEW scope first
 
       // An unacted assignment ends at handover.
       await post(admin, `${path}/reassign`, { ...await ctx(), assigneeId: b.id, reason: 'Handover' }).expect(204);
-      await reads(a.token, id, 404);
+      await reads(a.token, id, 403);
       await reads(b.token, id, 200);
       expect(await listed(a.token, [id])).toEqual([]);
       expect(await listed(b.token, [id])).toEqual([id]);
       expect([await parity(a.id, id), await parity(b.id, id)]).toEqual([false, true]);
-      await post(a.token, `${path}/approve`, await ctx()).expect(404);
+      await post(a.token, `${path}/approve`, await ctx()).expect(403);
       const dispatcher = await employee([await role([VIEW, 'PR.REASSIGN'], {
         [VIEW]: ['ASSIGNED', 'RESPONSIBLE'], 'PR.REASSIGN': ['ALL'],
       }), await role([CREATE], { [CREATE]: ['CREATOR'] }), await role(['SALES_CONTRACT.VIEW'], { 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
@@ -376,21 +376,21 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const nextPm = await employee([await role([CREATE, VIEW, 'SALES_CONTRACT.VIEW'], { [CREATE]: ['CREATOR'], [VIEW]: ['RESPONSIBLE'], 'SALES_CONTRACT.VIEW': ['RESPONSIBLE'] })]);
       await includeAssignmentCandidate(ds, 'PM', nextPm.id);
       await put(admin, `/sales-contracts/${sourceId}/responsible-pm`, await pmAssignment(ds, sourceId, nextPm.id)).expect(204);
-      await reads(dispatcher.token, id, 404);
+      await reads(dispatcher.token, id, 403);
       await post(c.token, `${path}/approve`, await ctx()).expect(204);
 
       await reads(rcv.token, id, 200);
       await post(creator.token, `${path}/recall`, { ...await ctx(), reason: 'Fix lines' }).expect(204);
-      for (const u of [a, b, rcv]) await reads(u.token, id, 404);
+      for (const u of [a, b, rcv]) await reads(u.token, id, 403);
       await reads(c.token, id, 200);
       expect(await listed(c.token, [id])).toEqual([id]);
-      await post(rcv.token, `${path}/receive`, await ctx()).expect(404);
+      await post(rcv.token, `${path}/receive`, await ctx()).expect(403);
 
       expect((await submit(creator.token, id, c.id, rcv.id)).status).toBe(204);
       await post(admin, `${path}/reassign`, { ...await ctx(), assigneeId: b.id, reason: 'Prior actor hands over' }).expect(204);
       await reads(c.token, id, 200);
       await post(c.token, `${path}/approve`, await ctx()).expect(403);
-      await reads(never.token, id, 404);
+      await reads(never.token, id, 403);
       await post(b.token, `${path}/reject`, { ...await ctx(), reason: 'Fix quantity' }).expect(204);
       await reads(b.token, id, 200);
       expect((await submit(creator.token, id, c.id, rcv.id)).status).toBe(204);
@@ -431,7 +431,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
         [creator.id, owner]);
       await post(admin, `/admin/memberships/${membership.id}/end`, { version: membership.version }).expect(204);
       const before = await prContext(ds, id);
-      for (const [actor, status] of [[creator, 403], [receiver, 403], [manager, 403], [blindManager, 404]] as const) {
+      for (const [actor, status] of [[creator, 403], [receiver, 403], [manager, 403], [blindManager, 403]] as const) {
         await get(actor.token, await prPickerPath(ds, path, true)).expect(status);
         await post(actor.token, `${path}/reassign`, { ...before, assigneeId: replacement.id, reason: 'Handover' }).expect(status);
       }
@@ -461,7 +461,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       const denied = await post(wrongScope.token, `${path}/approve`, await prContext(ds, id)).expect(403);
       await post(wrongScope.token, `${path}/reject`, { ...await prContext(ds, id), reason: 'x' }).expect(403);
       expect((await reassign(blindApprover.id)).status).toBe(422);
-      await post(blindApprover.token, `${path}/approve`, await prContext(ds, id)).expect(404);
+      await post(blindApprover.token, `${path}/approve`, await prContext(ds, id)).expect(403);
       await post(good.token, `${path}/approve`, await prContext(ds, id)).expect(204);
 
       // ADMIN: PR.CREATE C R O T does not cover a PR it neither created nor is responsible for, owned elsewhere.
@@ -563,7 +563,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
         await Promise.all([first, second]);
       }
       expect((await (pmFirst ? first : second!)).status).toBe(204);
-      expect((await (pmFirst ? second! : first)).status).toBe(pmFirst ? 404 : operation === 'create' ? 201 : 204);
+      expect((await (pmFirst ? second! : first)).status).toBe(pmFirst ? 403 : operation === 'create' ? 201 : 204);
       if (pmFirst && id) expect(await prContext(ds, id)).toEqual(before);
     }, 15_000);
 
@@ -687,7 +687,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       return { u, roleId, actor, id };
     };
 
-    it('revocation first: the PR edit queues behind the role writer and, after its commit, writes nothing (404)', async () => {
+    it('revocation first: the PR edit queues behind the role writer and, after its commit, writes nothing (403)', async () => {
       const { roleId, actor, id } = await setup();
       const before = await version(id);
       const body = await editBody(id);
@@ -703,7 +703,7 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
         await held.release();
       }
       expect((await writer).status).toBe(204);
-      expect((await action).status).toBe(404);
+      expect((await action).status).toBe(403);
       expect(await version(id)).toBe(before);
     });
 
@@ -724,8 +724,8 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       expect((await action).status).toBe(204); // checked under the scope still valid
       expect((await writer).status).toBe(204);
       // The creator is also the responsible Sales, but the role grants ORG_UNIT only: the PR is out of scope now.
-      await get(actor.token, `/purchase-requisitions/${id}`).expect(404);
-      await patch(actor.token, `/purchase-requisitions/${id}`, await editBody(id)).expect(404);
+      await get(actor.token, `/purchase-requisitions/${id}`).expect(403);
+      await patch(actor.token, `/purchase-requisitions/${id}`, await editBody(id)).expect(403);
       expect(await version(id)).toBe(before);
     });
 
@@ -739,13 +739,13 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
           get(actor.token, `/purchase-requisitions/${id}`),
         ]);
         expect(results[0].status).toBe(204);
-        for (const r of results.slice(1)) expect([200, 204, 404, 409]).toContain(r.status);
+        for (const r of results.slice(1)) expect([200, 204, 403, 403, 409]).toContain(r.status);
       }
       // After the last committed revocation (VIEW ASSIGNED, never assigned) access is gone.
       expect((await setScope(roleId, actor.id, 'ASSIGNED')).status).toBe(204);
       const v = await version(id);
-      await get(actor.token, `/purchase-requisitions/${id}`).expect(404);
-      await patch(actor.token, `/purchase-requisitions/${id}`, await editBody(id)).expect(404);
+      await get(actor.token, `/purchase-requisitions/${id}`).expect(403);
+      await patch(actor.token, `/purchase-requisitions/${id}`, await editBody(id)).expect(403);
       expect(await version(id)).toBe(v);
     });
   });

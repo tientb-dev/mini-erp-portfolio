@@ -8,12 +8,14 @@ import { IdentityService } from '../modules/identity/auth';
 import { InboundService } from '../modules/inbound/inbound.service';
 import { ProcurementService } from '../modules/procurement/procurement.service';
 import { currentStep } from '../modules/procurement/po-workflow';
+import { currentStep as grrStep } from '../modules/inbound/grr-workflow';
+import { GrrService } from '../modules/inbound/grr.service';
 import { SalesContractsService } from "../modules/sales-contracts/sales-contracts.service";
 import { env } from './env';
 
 /**
  * Demo data via the real services (same rules as the API). Requires `pnpm seed`, the demo Sales user in
- * SC_RESPONSIBLE_SALES, eligible users in PR_APPROVE_SALES and PR_RECEIVE, and the approver in PO_APPROVE. Each run creates:
+ * SC_RESPONSIBLE_SALES, eligible users in PR_APPROVE_SALES and PR_RECEIVE, and the approver in PO_APPROVE and in GRR_APPROVE at the HCM branch. Each run creates:
  *  - HĐ (ACTIVE) with a contract file and two lines (products are mapped on the PR),
  *  - PR → PO (DONE: approved, then confirmed by its creator) → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
@@ -28,6 +30,19 @@ async function main() {
     const proc = app.get(ProcurementService);
     const inbound = app.get(InboundService);
     const sales = app.get(SalesContractsService);
+    const grrs = app.get(GrrService);
+    const approvedGrr = async (poId: number, lines: { id: number; quantity: string }[]) => {
+      const grr = await grrs.create(creator, poId, { warehouseId: hcm, lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
+      const context = async () => {
+        const doc = await grrs.get(creator, grr.id);
+        return { version: doc.version, round: doc.approvalRound, step: grrStep(doc.approvalStatus) };
+      };
+      const { approvers } = await grrs.candidates(creator, grr.id, (await context()).version, undefined, { candidateId: approver.id });
+      if (!approvers.length) throw new Error('Configure GRR_APPROVE at the HCM branch with the approver before running demo seed');
+      await grrs.submit(grr.id, creator, { ...await context(), approverId: approver.id });
+      await grrs.act(grr.id, approver, 'approve', await context());
+      return grr;
+    };
 
     const userId = async (username: string) => (await ds.query(`SELECT id FROM users WHERE username = $1`, [username]))[0].id as number;
     const creator = (await identity.loadCurrentUser(await userId(env('SEED_ADMIN_USERNAME'))))!;
@@ -108,9 +123,7 @@ async function main() {
     const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
     await completePo(po.id);
     const poLines = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [po.id]);
-    const grr = await inbound.createGrr(creator, po.id, hcm, poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await inbound.submitGrr(grr.id, creator, approver.id);
-    await inbound.approveGrr(grr.id, approver);
+    const grr = await approvedGrr(po.id, poLines);
 
     // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
     const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
@@ -122,9 +135,7 @@ async function main() {
     const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
     await completePo(stockPo.id);
     const sol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [stockPo.id]);
-    const stockGrr = await inbound.createGrr(creator, stockPo.id, hcm, sol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })));
-    await inbound.submitGrr(stockGrr.id, creator, approver.id);
-    await inbound.approveGrr(stockGrr.id, approver);
+    const stockGrr = await approvedGrr(stockPo.id, sol);
     const gr = await inbound.createGr(creator, stockGrr.id);
     const details: { id: number }[] = await ds.query(
       `SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l ON l.id = d.goods_receipt_line_id

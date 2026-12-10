@@ -1,3 +1,4 @@
+import { grrContext } from './test-utils';
 import { scBody, activateContract } from './test-utils';
 import { completePo, poContext, readyPo } from './test-utils';
 import { INestApplication } from '@nestjs/common';
@@ -68,8 +69,9 @@ describe('Document editing (integration)', () => {
       return;
     }
     if (path === 'purchase-orders') return completePo(app, ds, admin, approver, approverId, id);
-    await post(admin, `/${path}/${id}/submit`, { approverId }).expect(204);
-    await post(approver, `/${path}/${id}/approve`).expect(204);
+    const context = path === 'goods-receipt-requests' ? await grrContext(ds, id) : {};
+    await post(admin, `/${path}/${id}/submit`, { ...context, approverId }).expect(204);
+    await post(approver, `/${path}/${id}/approve`, path === 'goods-receipt-requests' ? await grrContext(ds, id) : {}).expect(204);
   }
 
   /** Approved PR (qty) → its line id. */
@@ -303,8 +305,8 @@ describe('Document editing (integration)', () => {
       await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)`, [adminId, hcmId]);
     }
 
-    await post(admin, `/goods-receipt-requests/${grr}/submit`, { approverId }).expect(204);
-    await post(approver, `/goods-receipt-requests/${grr}/reject`, { reason: 'Sai số lượng' }).expect(204);
+    await post(admin, `/goods-receipt-requests/${grr}/submit`, { ...await grrContext(ds, grr), approverId }).expect(204);
+    await post(approver, `/goods-receipt-requests/${grr}/reject`, { ...await grrContext(ds, grr), reason: 'Sai số lượng' }).expect(204);
     d = (await get(admin, `/goods-receipt-requests/${grr}`)).body;
     await patch(admin, `/goods-receipt-requests/${grr}`, body(10)).expect(204);
     d = (await get(admin, `/goods-receipt-requests/${grr}`)).body;
@@ -317,7 +319,7 @@ describe('Document editing (integration)', () => {
     const [inv] = await ds.query(`SELECT on_hand_quantity FROM inventories WHERE product_id = $1 AND warehouse_id = $2`, [p1, hcmId]);
     expect(Number(inv.on_hand_quantity)).toBeGreaterThanOrEqual(10);
     const history = (await get(admin, `/goods-receipt-requests/${grr}`)).body.history.map((h: { action: string }) => h.action);
-    expect(history).toEqual(['EDIT', 'SUBMIT', 'REJECT', 'EDIT', 'SUBMIT', 'APPROVE']);
+    expect(history).toEqual(['APPROVE', 'RESUBMIT', 'EDIT', 'REJECT', 'SUBMIT', 'EDIT']); // newest first, rounds (INV2.6c)
   });
 
   it('GRR line referenced by a canceled GR cannot be deleted after recall', async () => {
@@ -326,7 +328,7 @@ describe('Document editing (integration)', () => {
     await approved('goods-receipt-requests', grr);
     const gr = (await post(admin, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
     await post(admin, `/goods-receipts/${gr}/cancel`).expect(204);
-    await post(admin, `/goods-receipt-requests/${grr}/recall`, { reason: 'Sửa' }).expect(204);
+    await post(admin, `/goods-receipt-requests/${grr}/recall`, { ...await grrContext(ds, grr), reason: 'Sửa' }).expect(204);
     const d = (await get(admin, `/goods-receipt-requests/${grr}`)).body;
     expect((await patch(admin, `/goods-receipt-requests/${grr}`, { version: d.version, lines: [{ sourceLineId: poLine, quantity: 1 }] }).expect(409)).body.code).toBe('RECORD_IN_USE');
     await patch(admin, `/goods-receipt-requests/${grr}`, { version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: poLine, quantity: 1 }] }).expect(204);

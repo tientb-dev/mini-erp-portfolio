@@ -13,13 +13,14 @@ import { decimalFromMinor, formatDocumentAmount, previewDocumentLine } from '../
 import { trimDecimal } from '../../shared/utils/format';
 import { ExpandableGridTextInput } from '../../shared/components/ExpandableGridTextInput';
 import { ChangeProduct, type PendingProductChange } from './ChangeProduct';
+import { ReceiptStatusChip } from './ReceiptStatusChip';
 import type { DocLine } from './types';
 import type { PurchaseNeed } from './purchase-needs';
 
 export interface PoLine extends DocLine {
   key: string; savedId?: number; prId?: number | null; sourceType: string; brandName?: string | null;
   orderDescription: string; approvedUnitPrice: string; unitPrice: string; taxRateId?: number | null;
-  taxRate: string; taxChanged?: boolean; remainingReceipt?: string; pendingProduct?: PendingProductChange;
+  taxRate: string; taxChanged?: boolean; remainingReceipt?: string; holdingQuantity?: string; remainingToRequest?: string; pendingProduct?: PendingProductChange;
   subtotal?: string; taxAmount?: string; total?: string; remainingToOrder?: string;
 }
 export interface PoTax { id: number; name: string; rate: string }
@@ -59,12 +60,15 @@ export function poLineIssue(line: PoLine, submit: boolean): PoLineIssue {
 
 const header = ['needs.prNumber', 'needs.partNumber', 'needs.productName', 'needs.itemType', 'needs.brand', 'needs.uom',
   'po.orderDescription', 'needs.remaining', 'needs.orderQuantity', 'po.approvedPrice', 'po.orderPrice', 'prPhase.taxRate',
-  'prPhase.lineNet', 'prPhase.tax', 'prPhase.total', 'po.received', 'po.remainingReceipt'];
+  'prPhase.lineNet', 'prPhase.tax', 'prPhase.total', 'po.received', 'po.remainingReceipt', 'po.holding', 'po.remainingToRequest', 'po.receiptStatus'];
+/** R05: how each receiving-progress column is computed (03 §2c), shown on its header. */
+const progressHints: Record<string, string> = { 'po.received': 'po.hintReceived', 'po.remainingReceipt': 'po.hintRemainingReceipt',
+  'po.holding': 'po.hintHolding', 'po.remainingToRequest': 'po.hintRemainingToRequest' };
 const prWidth = 152;
 const partNumberWidth = 137;
 const minTextWidth = 156;
-const widths = [prWidth, partNumberWidth, undefined, 96, 108, 62, undefined, 130, 88, 168, 132, 90, 126, 126, 135, 112, 132];
-const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+const widths = [prWidth, partNumberWidth, undefined, 96, 108, 62, undefined, 130, 88, 168, 132, 90, 126, 126, 135, 112, 132, 160, 160, 164];
+const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 /** Price columns (approved price … line total), hidden without PO.VIEW_PRICE (COMMON-PRICE-001). */
 const priceColumns = new Set([9, 10, 11, 12, 13, 14]);
 const selectionWidth = 40;
@@ -130,7 +134,10 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           slotProps={{ input: { 'aria-label': t('po.selectAll') } }} /></TableCell>}
         {header.map((key, index) => shown(index) && <TableCell key={key} data-grid-left={index < 2 ? leftCell : undefined}
           sx={index < 2 ? { left: identityOffset + (index === 1 ? prWidth : 0) } : undefined}
-          scope="col" align={rightAligned.has(index) ? 'right' : 'left'}><GridText value={t(key)} /></TableCell>)}
+          scope="col" align={rightAligned.has(index) ? 'right' : 'left'}>{progressHints[key]
+            // One tooltip (label + how it is computed), not GridText's clipped-text tooltip on top of it (COMMON-DOC-REF-001 note).
+            ? <Tooltip describeChild title={<><b>{t(key)}</b><br />{t(progressHints[key])}</>}><Typography component="span" variant="inherit" noWrap sx={{ display: 'block' }}>{t(key)}</Typography></Tooltip>
+            : <GridText value={t(key)} />}</TableCell>)}
         {onChange && <TableCell scope="col" data-grid-actions align="center">{t('common.actions')}</TableCell>}
       </TableRow></TableHead>
       <TableBody>{lines.map((line, index) => {
@@ -182,6 +189,9 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           </>}
           <TableCell align="right">{qty(line.receivedQuantity)}</TableCell>
           <TableCell align="right">{qty(line.remainingReceipt)}</TableCell>
+          <TableCell align="right">{qty(line.holdingQuantity)}</TableCell>
+          <TableCell align="right">{qty(line.remainingToRequest)}</TableCell>
+          <TableCell>{line.receiptStatus ? <ReceiptStatusChip status={line.receiptStatus} /> : <Typography component="span" variant="inherit" color="text.disabled">—</Typography>}</TableCell>
           {onChange && <TableCell data-grid-actions><Stack direction="row" spacing={0.5}>
             <ChangeProduct compact line={line} quantity={line.quantity} pending={line.pendingProduct} onChange={pendingProduct => update(line, { pendingProduct })} />
             <Tooltip title={t('needs.removeLine')}><IconButton size="small" color="error" aria-label={t('needs.removeLine')}

@@ -14,7 +14,7 @@ import { useDebouncedText, useServerList } from '../../shared/utils/server-list'
 import { useMe } from '../identity';
 import { api } from '../../services/api-client';
 import { documentScrollbar } from '../../shared/components/ScrollTable';
-import { ReceiptStatusChip } from './DocListPage';
+import { ReceiptStatusChip } from './ReceiptStatusChip';
 import type { DocRow } from './types';
 
 const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'WAITING_FOR_CONFIRMATION', 'DONE', 'REJECTED', 'CANCELED'];

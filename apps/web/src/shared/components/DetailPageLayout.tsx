@@ -27,8 +27,9 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  // AO3.2 F23: a document that does not exist or lies outside the data scope is the same 404 (its existence stays hidden).
-  if (loading && error instanceof ApiError && error.status === 404) return <ErrorPage kind={404} />;
+  // AO3.2 F23: an unknown document is the shared 404 page.
+  // COMMON-DOC-REF-001: a reference link to a document the viewer may not read lands on the shared 403 page.
+  if (loading && error instanceof ApiError && (error.status === 403 || error.status === 404)) return <ErrorPage kind={error.status} />;
   if (loading) return <>{breadcrumbs}{error ? <ErrorAlert error={error} /> : <LinearProgress aria-label={t('common.loading')} />}</>;
   return (
     // Fills the main scroll area so the footer (mt: auto) rests on its bottom edge when the page is short.

@@ -69,7 +69,7 @@ describe('AO2 operational authorization (PostgreSQL, HTTP)', () => {
       for (const id of both) await get(u.token, `/purchase-requisitions/${id}`).expect(200);
     }
     expect(await list(outsider.token)).toEqual([]);
-    await get(outsider.token, `/purchase-requisitions/${prS}`).expect(404);
+    await get(outsider.token, `/purchase-requisitions/${prS}`).expect(403);
   });
 
   it('AO2.1 + AO2.2: role scope change and employee transfer take effect on the next request; no role is granted by unit', async () => {
@@ -109,7 +109,7 @@ describe('AO2 operational authorization (PostgreSQL, HTTP)', () => {
     const rolesBefore = (await ds.query('SELECT role_id FROM user_roles WHERE user_id = $1 ORDER BY 1', [v.id]));
     expect((await save({ memberships: [{ orgUnitId: ub, jobTitleId: titleId, isPrimary: true }] })).status).toBeLessThan(300);
     expect(await mine()).toEqual([prB]);
-    await get(v.token, `/purchase-requisitions/${prA}`).expect(404);
+    await get(v.token, `/purchase-requisitions/${prA}`).expect(403);
     expect(await ds.query('SELECT role_id FROM user_roles WHERE user_id = $1 ORDER BY 1', [v.id])).toEqual(rolesBefore);
     // ORG_UNIT_TREE: transfer to the parent unit covers the child (ua) but not ub.
     await edit({ scopes: { [VIEW]: ['ORG_UNIT_TREE'] } });

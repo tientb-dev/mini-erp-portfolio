@@ -110,11 +110,11 @@ describe('PO1 foundation (PostgreSQL)', () => {
     expect((await get(a.token, `/purchase-orders/list?supplierId=900001&buyerId=${c.id}`).expect(200)).body)
       .toMatchObject({ total: 1, items: [{ id: inU1, handlerName: expect.stringContaining('PO employee') }] });
     await get(none.token, '/purchase-orders/list').expect(403);
-    await get(a.token, `/purchase-orders/${inU2}/dossier`).expect(404);
-    await get(a.token, `/purchase-orders/${inU2}/notes`).expect(404);
+    await get(a.token, `/purchase-orders/${inU2}/dossier`).expect(403);
+    await get(a.token, `/purchase-orders/${inU2}/notes`).expect(403);
     await get(a.token, `/purchase-orders/${inU1}`).expect(200);
-    await get(a.token, `/purchase-orders/${inU2}`).expect(404);
-    await get(a.token, `/purchase-orders/${noOwner}/lines`).expect(404);
+    await get(a.token, `/purchase-orders/${inU2}`).expect(403);
+    await get(a.token, `/purchase-orders/${noOwner}/lines`).expect(403);
     await get(a.token, `/purchase-orders/999999`).expect(404);
     await get(none.token, '/purchase-orders').expect(403);
     await get(none.token, `/purchase-orders/${inU1}`).expect(403);
@@ -158,7 +158,7 @@ describe('PO1 foundation (PostgreSQL)', () => {
     const hidden = await po(creator.id, null);
     await get(reader.token, `/purchase-orders/${colleague}/candidates?version=1`).expect(403);
     await post(reader.token, `/purchase-orders/${colleague}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(403);
-    await post(reader.token, `/purchase-orders/${hidden}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(404);
+    await post(reader.token, `/purchase-orders/${hidden}/cancel`, { version: 1, round: 0, step: 'CREATE', reason: 'x' }).expect(403);
     // Readable and in PO.CREATE scope, but the approver choice belongs to the creator only (403, not 404).
     const unitBuyer = await employee([await role(['PO.VIEW', 'PO.CREATE'], { 'PO.VIEW': ['ORG_UNIT'], 'PO.CREATE': ['ORG_UNIT'] })], [u]);
     expect((await get(unitBuyer.token, `/purchase-orders/${colleague}/candidates?version=1`).expect(403)).body.code).toBe('NOT_DOCUMENT_CREATOR');

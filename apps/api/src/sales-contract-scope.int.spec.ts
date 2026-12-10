@@ -91,7 +91,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     expect(await owner(primary)).toBe(a);
   });
 
-  it('List/COUNT, Detail and Lines agree for every supported scope; NULL owner never matches O/T; no VIEW → 403, outside → 404', async () => {
+  it('List/COUNT, Detail and Lines agree for every supported scope; NULL owner never matches O/T; no VIEW → 403, outside → 403', async () => {
     const root = await unit();
     const child = await unit(root);
     const other = await unit();
@@ -128,13 +128,13 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       const plain = (await get(u.token, '/sales-contracts').expect(200)).body.map((r: { id: number }) => r.id).filter((id: number) => mine.includes(id)).sort((x: number, y: number) => x - y);
       expect([name, plain]).toEqual([name, ids]);
       for (const id of mine) {
-        const code = expected.includes(id) ? 200 : 404;
+        const code = expected.includes(id) ? 200 : 403;
         await get(u.token, `/sales-contracts/${id}`).expect(code);
         await get(u.token, `/sales-contracts/${id}/lines`).expect(code);
       }
     }
 
-    // No VIEW → 403 everywhere; grant without scope rows (fail-closed) → empty list, 404.
+    // No VIEW → 403 everywhere; grant without scope rows (fail-closed) → empty list, 403.
     const noView = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] })]);
     await get(noView.token, '/sales-contracts').expect(403);
     await get(noView.token, `/sales-contracts/${docs.child}`).expect(403);
@@ -143,7 +143,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT $1, id FROM permissions WHERE code = $2`, [emptyRole, VIEW]);
     const empty = await employee([emptyRole]);
     expect((await get(empty.token, '/sales-contracts?page=1').expect(200)).body).toEqual({ items: [], total: 0 });
-    await get(empty.token, `/sales-contracts/${docs.child}`).expect(404);
+    await get(empty.token, `/sales-contracts/${docs.child}`).expect(403);
     await get(empty.token, '/sales-contracts/999999').expect(404);
   });
 
@@ -172,7 +172,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
         if (code) expect(r.body.code).toBe(code);
       }
     };
-    await attempts(outsider.token, 404); // outside VIEW scope: like an unknown id
+    await attempts(outsider.token, 403); // outside VIEW scope: 403 (COMMON-DOC-REF-001)
     await attempts(viewOnly.token, 403); // VIEW ok, CREATE scope does not match
     await attempts(colleague.token, 403, 'SALES_CONTRACT_NOT_OWNER'); // scope ok, Business Rule fails
     await attempts(admin, 403, 'SALES_CONTRACT_NOT_OWNER'); // ADMIN ALL, no Business Rule bypass
@@ -184,8 +184,8 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
     await (await save(colleague.token, sc, { lines: [...await savedLines(sc), { ...line, itemCode: 'Y' }] })).expect(204);
     await attachContractFile(ds, sc);
     await activateContract(app, ds, colleague.token, sc);
-    // ACTIVE: cancel needs scope only (H-01 is a DRAFT rule); outside scope still 404.
-    await post(outsider.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(404);
+    // ACTIVE: cancel needs scope only (H-01 is a DRAFT rule); outside scope still 403.
+    await post(outsider.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(403);
     await post(viewOnly.token, `/sales-contracts/${sc}/cancel`, { version: await v(), reason: "Customer withdrew" }).expect(403);
     // F01: only the creator/responsible condition is waived; status rules stay (PR/GIR in use: procurement.int.spec).
     await (await save(creator.token, sc)).expect(409); // ACTIVE stays locked
@@ -245,7 +245,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       return { u, roleId, actor, sc };
     };
 
-    it('revocation first: the HĐ action queues behind the role writer and, after its commit, writes nothing (404)', async () => {
+    it('revocation first: the HĐ action queues behind the role writer and, after its commit, writes nothing (403)', async () => {
       const { roleId, actor, sc } = await setup();
       const before = await detail(sc);
       const body = await scSaveBody(app, admin, sc);
@@ -261,7 +261,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
         await held.release();
       }
       expect((await writer).status).toBe(204);
-      expect((await action).status).toBe(404);
+      expect((await action).status).toBe(403);
       expect((await detail(sc)).version).toBe(before.version);
     });
 
@@ -284,8 +284,8 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
       expect((await action).status).toBe(204); // checked under a scope that was still valid
       expect((await writer).status).toBe(204);
       expect((await detail(sc)).version).toBe(before.version + 1);
-      await http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send({ ...body, version: before.version + 1 }).expect(404);
-      await get(actor.token, `/sales-contracts/${sc}`).expect(404);
+      await http().put(`/sales-contracts/${sc}`).set(as(actor.token)).send({ ...body, version: before.version + 1 }).expect(403);
+      await get(actor.token, `/sales-contracts/${sc}`).expect(403);
     });
 
     it('parallel rounds of scope toggles and HĐ actions: no deadlock, no write outside the committed scope', async () => {
@@ -299,11 +299,11 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
           get(actor.token, `/sales-contracts/${sc}`),
         ]);
         expect(results[0].status).toBe(204);
-        for (const r of results.slice(1)) expect([200, 204, 404, 409]).toContain(r.status);
+        for (const r of results.slice(1)) expect([200, 204, 403, 404, 409]).toContain(r.status);
       }
       // After the last committed revocation (RESPONSIBLE, actor is not responsible) access is gone.
       expect((await setScope(roleId, actor.id, 'RESPONSIBLE')).status).toBe(204);
-      await get(actor.token, `/sales-contracts/${sc}`).expect(404);
+      await get(actor.token, `/sales-contracts/${sc}`).expect(403);
     });
   });
 
@@ -313,7 +313,7 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
         ({ action: h.action, reason: h.reason, previousStatus: h.previousStatus, nextStatus: h.nextStatus, metadata: h.metadata })).reverse();
     const cancel = (t: string, id: number, version: number, reason = 'Customer withdrew') => post(t, `/sales-contracts/${id}/cancel`, { version, reason });
 
-    it('Notes: VIEW in scope adds and reads notes in every status (append-only, paged); outside → 404, no VIEW → 403', async () => {
+    it('Notes: VIEW in scope adds and reads notes in every status (append-only, paged); outside → 403, no VIEW → 403', async () => {
       const u = await unit();
       const creator = await employee([await role([VIEW, CREATE], { [VIEW]: ['ORG_UNIT'], [CREATE]: ['CREATOR'] })], [u]);
       const reader = await employee([await role([VIEW], { [VIEW]: ['ORG_UNIT'] })], [u]);
@@ -334,9 +334,9 @@ describe('Sales contract data scope OA3.3a (PostgreSQL)', () => {
 
       await post(reader.token, url, { body: '   ' }).expect(422);
       await post(reader.token, url, {}).expect(400);
-      await post(outsider.token, url, { body: 'x' }).expect(404);
-      await get(outsider.token, url).expect(404);
-      await get(outsider.token, `/sales-contracts/${sc}/history`).expect(404);
+      await post(outsider.token, url, { body: 'x' }).expect(403);
+      await get(outsider.token, url).expect(403);
+      await get(outsider.token, `/sales-contracts/${sc}/history`).expect(403);
       await post(noView.token, url, { body: 'x' }).expect(403);
       await get(noView.token, url).expect(403);
       await get(noView.token, `/sales-contracts/${sc}/history`).expect(403);

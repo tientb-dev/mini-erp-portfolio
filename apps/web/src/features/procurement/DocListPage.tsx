@@ -5,19 +5,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, FormControlLabel } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import Add from '@mui/icons-material/Add';
-import { StatusTone } from '../../config/theme';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, ListPageLayout, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, ListPageLayout } from '../../shared/components';
 import { fmtDate } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { DocConfig, DocRow } from './types';
 import { DocDetailView } from './DocDetailView';
 
-const receiptTone: Record<string, StatusTone> = { NOT_RECEIVED: 'neutral', PARTIALLY_RECEIVED: 'pending', RECEIVED: 'success' };
-export function ReceiptStatusChip({ status }: { status: string }) {
-  const { t } = useTranslation();
-  return <StatusChip label={t(`po.receipt.${status}`)} tone={receiptTone[status] ?? 'neutral'} />;
-}
 
 export function DocListPage({ cfg, initialId }: { cfg: DocConfig; initialId?: number }) {
   const { t } = useTranslation();

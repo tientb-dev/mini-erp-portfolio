@@ -42,10 +42,11 @@ Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua
 - Một GRR tham chiếu một PO Hoàn tất (`DONE`), một kho; mỗi dòng GRR tham chiếu một dòng PO. Trong cùng GRR, mỗi dòng PO được chọn tối đa một lần và không được tách.
 - Tổng số lượng mọi GRR **chưa Hủy** (Nháp, Chờ duyệt, Bị từ chối, Đã duyệt) theo dòng PO không vượt số lượng dòng PO Hoàn tất (GRR-LIMIT-01, INV-Q12). *Superseded:* quy tắc cũ "chỉ GRR Chờ duyệt + Đã duyệt chiếm hạn mức" bị thay bởi INV-Q12.
 - GRR có thể chọn một phần dòng/số lượng của PO; không tự tăng vượt hạn mức.
-- **Tình trạng nhập kho của PO `DONE`** (CT12), tách khỏi trạng thái phê duyệt; chỉ tính GR `APPROVED` còn hiệu lực (GR đã Thu hồi không tính); được nhập kho từng phần:
-  - **Chưa nhập kho:** chưa dòng PO nào có lượng nhập.
-  - **Nhập kho một phần:** đã có lượng nhập nhưng chưa phải mọi dòng PO nhập đủ.
-  - **Đã nhập kho:** mọi dòng PO có Σ GR `APPROVED` = số lượng dòng PO.
+- **Tình trạng nhập kho của PO `DONE`** (CT12, BA INV2.6c), độc lập với workflow PO; tự xác định khi đọc từ **số lượng thực nhập** (Σ dòng GR `APPROVED` còn hiệu lực = `received_quantity`). **Không** tính số lượng ĐNNK đang giữ hay ĐNNK đã duyệt; Thu hồi PNK làm tình trạng lùi lại ngay. Áp dụng cho **từng dòng** và **toàn PO**:
+  - **Chưa nhập:** dòng có Đã nhập kho = 0; PO khi mọi dòng chưa nhập.
+  - **Nhập một phần:** dòng có 0 < Đã nhập kho < Đặt mua; PO khi đã có lượng nhập nhưng chưa phải mọi dòng nhập đủ.
+  - **Đã nhập đủ:** dòng có Đã nhập kho = Đặt mua; PO khi mọi dòng nhập đủ.
+  - PO List có cột và bộ lọc Tình trạng nhập kho (lọc phía server); giữ các cột tiến độ số lượng (§2c).
   - Tình trạng này thuộc PO, **không** thuộc GIR.
 
 ## 1a. Danh mục hàng hóa, mã tạm và mapping — đã chốt (2026-11-13)

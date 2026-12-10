@@ -161,10 +161,13 @@ export async function inScope(m: EntityManager, s: DataScope, permission: string
   return Boolean(row);
 }
 
-/** BA-OA3-07: no VIEW → 403; VIEW but outside scope (or missing row) → 404, indistinguishable from an unknown id. */
+/** BA-OA3-07 + INV2.6c COMMON-DOC-REF-001: no VIEW or outside scope → 403; unknown id → 404. */
 export async function assertCanRead(m: EntityManager, s: DataScope, view: string, src: ScopeSource, id: number) {
   if (!hasPermission(s, view)) throw new ForbiddenException(`Missing permission: ${view}`);
-  if (!(await inScope(m, s, view, src, id))) throw new NotFoundException();
+  if (!(await inScope(m, s, view, src, id))) {
+    const [exists] = await m.query(`SELECT 1 FROM ${src.from} WHERE ${src.id} = $1`, [id]);
+    throw exists ? new ForbiddenException(`Out of scope: ${view}`) : new NotFoundException();
+  }
 }
 
 /**

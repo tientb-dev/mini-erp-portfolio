@@ -277,7 +277,7 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-AU-04 | Có `GR.CREATE`, không đọc được ĐNNK Y; tạo PNK từ Y | 404, không tạo |
 | I-AU-05 | Người lập không thuộc kho/Chi nhánh, đủ quyền và scope | Tạo, Gửi được |
 | I-AU-06 | Người tạo bị gỡ `GRR.VIEW` scope CREATOR | Không còn thấy ĐNNK của mình (không đọc ngầm) |
-| I-AU-07 | Người có `GRR.VIEW` scope W, chứng từ ở kho không được cấp | Không thấy trong danh sách; chi tiết 404 |
+| I-AU-07 | Người có `GRR.VIEW` scope W, chứng từ ở kho không được cấp | Không thấy trong danh sách; chi tiết 403 (I-REF-02) |
 | I-AU-08 | Danh sách, chi tiết, hồ sơ, ghi chú, lịch sử, file ĐNNK/PNK | Cùng kết quả quyền đọc |
 | I-AU-09 | Có VIEW nhưng không là người được giao; gọi Duyệt/Xem xét | 403 |
 | I-AU-10 | Scope ALL/CREATOR/ASSIGNED/WAREHOUSE riêng lẻ và kết hợp (W + G) trên danh sách và chi tiết ĐNNK/PNK | Đúng tập chứng từ theo từng scope; ngoài scope 404 |
@@ -355,7 +355,11 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 |---|---|---|
 | I-PG-01 | Dòng PO 10; ĐNNK A 4 Đã duyệt có PNK Đã duyệt; ĐNNK B 3 Chờ duyệt; ĐNNK C 2 Nháp | Đặt 10, Đã nhập 4, Đang giữ chưa nhập 5, Còn được lập 1 (không double-count) |
 | I-PG-02 | Thu hồi PNK của A | Đã nhập 0, Đang giữ chưa nhập 9, Còn được lập 1 |
-| I-PG-03 | Danh sách ĐNNK/PNK liên quan trên PO | Chỉ chứng từ người xem đọc được |
+| I-PG-04 | Tình trạng nhập kho theo dòng và toàn PO (03 CT12) | Dòng: Chưa nhập / Nhập một phần / Đã nhập đủ theo Đã nhập kho; PO tổng hợp từ các dòng. ĐNNK Nháp/Chờ duyệt/Đã duyệt không đổi tình trạng; Thu hồi PNK làm tình trạng lùi lại |
+| I-PG-05 | Lọc PO List theo Tình trạng nhập kho | Lọc phía server, tổng số và phân trang đúng |
+| I-REF-01 | Mã chứng từ tham chiếu HĐ/PR/PO/ĐNNK/PNK | Luôn là link khi có nguồn, kể cả khi người xem không đọc được nguồn; "—" chỉ khi không có nguồn |
+| I-REF-02 | Mở link tới chứng từ không có VIEW hoặc ngoài scope | 403, không lộ dữ liệu chi tiết |
+| I-PG-03 | Danh sách ĐNNK/PNK liên quan trên tab Nhập kho của PO; PNK hiện hành trên Thông tin chung của ĐNNK (tham chiếu, I-REF-01) | Chỉ chứng từ người xem đọc được; không có quyền đọc loại chứng từ nào thì ẩn nhóm đó, không hiện "chưa có". PNK không đọc được vẫn chặn Thu hồi/Hủy ĐNNK |
 | I-INV-01 | Tồn và lô có GI Chờ duyệt giữ chỗ | Hiển thị riêng thực tế, giữ chỗ, khả dụng |
 | I-INV-02 | Lịch sử giao dịch sau Thu hồi PNK | Không còn giao dịch của lần duyệt đã thu hồi; lịch sử PNK ghi Thu hồi |
 | I-INV-03 | Tra SN trong kho, đang giữ, đã xuất; SN ở kho không được xem | Đúng trạng thái; SN ngoài quyền không được tiết lộ |
@@ -388,7 +392,7 @@ Nguồn: 03 §1f, §1g; 04 §Quyền xem giá; ADR-0020. Checkpoint: INV2.6b (PR
 |---|---|---|
 | I-PRC-01 | Người có `PO.VIEW` + scope, không `PO.VIEW_PRICE`: List, View PO, API trực tiếp | Không có cột/trường đơn giá, thuế suất, tỷ giá, thành tiền, tổng trong response (không chỉ ẩn UI); số lượng, NCC, loại mua hàng vẫn hiển thị; **tiền tệ không có** trong response và UI (PRICE-AUTH-04, BA01) |
 | I-PRC-02 | Như I-PRC-01: gọi List với `sort`/`filter`/`q` theo trường giá (gồm `sort=currencyCode` của List PR) | Bị từ chối (400); kết quả không cho suy ra giá |
-| I-PRC-03 | Có `PO.VIEW_PRICE` nhưng PO ngoài scope `PO.VIEW` | 404 như hiện hành; `VIEW_PRICE` không mở quyền đọc |
+| I-PRC-03 | Có `PO.VIEW_PRICE` nhưng PO ngoài scope `PO.VIEW` | 403 (I-REF-02); `VIEW_PRICE` không mở quyền đọc |
 | I-PRC-04 | Có `PO.VIEW_PRICE`, không `PR.VIEW_PRICE`/`PR.VIEW`: mở PO | Thấy giá PO và đơn giá PR đã duyệt trên dòng PO (PQ04); không mở được PR nguồn, không thấy dữ liệu PR khác |
 | I-PRC-05 | Role Management: lưu role có `PR.CREATE` thiếu `PR.VIEW_PRICE` (tương tự `PO.CREATE`/`PO.VIEW_PRICE`) | Từ chối `PERMISSION_DEPENDENCY_MISSING`, không lưu; `GRR.CREATE`/`GR.CREATE` không cần `VIEW_PRICE` |
 | I-PRC-06 | Role nắm `PO.CREATE` thiếu `PO.VIEW_PRICE` (dữ liệu trước kiểm tra) tạo/sửa PO; Gửi duyệt/Thu hồi/ghi chú/hồ sơ (PRICE-AUTH-09a) | Tạo/sửa: 403, không ghi gì. Workflow, ghi chú, hồ sơ: thành công, response không có trường giá |

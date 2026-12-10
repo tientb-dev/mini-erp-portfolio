@@ -240,18 +240,18 @@ describe('Data Scope engine OA3.2 (PostgreSQL)', () => {
       expect(() => scopeFilter(s, 'P', { creator: 'x' })).toThrow(/no declared column/);
     });
 
-    it('assertCanRead / assertCanAct: no VIEW → 403, out of scope or unknown → 404, action out of scope → 403', async () => {
+    it('assertCanRead / assertCanAct: no VIEW or out of scope → 403 (COMMON-DOC-REF-001), unknown → 404, action out of scope → 403', async () => {
       const s: DataScope = { userId: 7, orgUnitIds: [], orgTreeIds: [], warehouseIds: [], grants: { V: ['CREATOR'], A: ['RESPONSIBLE'] } };
       await m.query('TRUNCATE t32_docs, t32_assign');
       await m.query(`INSERT INTO t32_docs (id, creator_id, sales_id) VALUES (1, 7, 7), (2, 7, NULL), (3, 8, 7)`);
       await expect(assertCanRead(m, { ...s, grants: {} }, 'V', src, 1)).rejects.toMatchObject({ status: 403 });
-      await expect(assertCanRead(m, s, 'V', src, 3)).rejects.toMatchObject({ status: 404 });
+      await expect(assertCanRead(m, s, 'V', src, 3)).rejects.toMatchObject({ status: 403 });
       await expect(assertCanRead(m, s, 'V', src, 99)).rejects.toMatchObject({ status: 404 });
-      await expect(assertCanRead(m, { ...s, grants: { V: [] } }, 'V', src, 1)).rejects.toMatchObject({ status: 404 });
+      await expect(assertCanRead(m, { ...s, grants: { V: [] } }, 'V', src, 1)).rejects.toMatchObject({ status: 403 });
       await assertCanRead(m, s, 'V', src, 1);
       await assertCanAct(m, s, 'V', 'A', src, 1);
       await expect(assertCanAct(m, s, 'V', 'A', src, 2)).rejects.toMatchObject({ status: 403 });
-      await expect(assertCanAct(m, s, 'V', 'A', src, 3)).rejects.toMatchObject({ status: 404 });
+      await expect(assertCanAct(m, s, 'V', 'A', src, 3)).rejects.toMatchObject({ status: 403 });
       expect(canAccessDraft(s, 'V', 'A', { creatorId: 7, responsibleIds: [7] })).toBe(true);
       expect(canAccessDraft(s, 'V', 'A', { creatorId: 7, responsibleIds: [null] })).toBe(false);
     });

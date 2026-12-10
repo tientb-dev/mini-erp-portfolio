@@ -14,6 +14,7 @@
     "seed:demo": "ts-node src/database/seed-demo.ts",
     "seed:catalog": "ts-node src/database/seed-catalog.ts",
     "seed:test-fixture": "ts-node src/database/test-fixture.ts",
+    "seed:grr-uat": "ts-node src/database/seed-grr-uat.ts",
     "test": "jest"
   },
   "jest": {

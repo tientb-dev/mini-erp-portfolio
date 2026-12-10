@@ -7,6 +7,7 @@ import { DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog, Lis
 import { ActionResultDialog } from './ActionResultDialog';
 import { DocumentWorkflowStepper } from './DocumentWorkflow';
 import { ActionButton } from './ActionButton';
+import { ReadOnlyField } from './ReadOnlyField';
 import { ApiError } from '../../services/api-client';
 
 it('maps common dialog buttons to semantic icons including disabled actions', () => {
@@ -106,6 +107,17 @@ describe('DetailPageLayout', () => {
     render(<MemoryRouter><DetailPageLayout title="PR" loading error={new ApiError(404, 'NOT_FOUND', 'Not Found')} /></MemoryRouter>);
     expect(screen.getByText('404')).toBeTruthy();
     expect(screen.queryByText(/Not Found/)).toBeNull();
+  });
+
+  it('COMMON-DOC-REF-001: a document the viewer may not read (API 403) shows the shared 403 page', () => {
+    render(<MemoryRouter><DetailPageLayout title="PNK" loading error={new ApiError(403, 'FORBIDDEN', 'Out of scope: GR.VIEW')} /></MemoryRouter>);
+    expect(screen.getByText('403')).toBeTruthy();
+    expect(screen.queryByText(/Out of scope/)).toBeNull();
+  });
+  it('COMMON-DOC-REF-001: ReadOnlyField with a target renders the reference as a link; an empty value stays a muted dash', () => {
+    render(<MemoryRouter><ReadOnlyField label="PNK" value="GR-1" to="/goods-receipts/1" /><ReadOnlyField label="PO" value="" to="/purchase-orders/1" /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'GR-1' }).getAttribute('href')).toBe('/goods-receipts/1');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
   it('renders "<title> <documentNumber>", status, notice, actions and content', () => {

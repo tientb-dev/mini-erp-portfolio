@@ -155,7 +155,7 @@ export class ProcurementFacade {
         'SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [poId]);
       await lockProductSources(m, sources.map(source => source.id));
     }
-    return m.query(`SELECT l.id, prl.id AS "prLineId", pr.document_number AS "prNumber",
+    return m.query(`SELECT l.id, prl.id AS "prLineId", pr.document_number AS "prNumber", pr.id AS "prId",
        l.unit_of_measure_id AS "uomId", ${PO_PRODUCT_ID} AS "productId", ${PO_PRODUCT_CODE} AS "partNumber",
        ${PO_PRODUCT_NAME} AS "productName", ${PO_PRODUCT_UOM} AS uom, ${PO_PRODUCT_REASON} AS "productChangeReason",
        l.quantity
@@ -884,11 +884,7 @@ export class ProcurementService {
       const scope = scopeFilter(s, VIEW, PR_SOURCE.cols, values.length + 1);
       if (!scope) return filters.page === undefined ? [] : { items: [], total: 0 };
       values.push(...scope.params);
-      const filterValues = [...values]; // the count query does not use the HĐ visibility parameters below
-      const sourceFilter = SalesContractFacade.readFilter(s, values.length + 1);
-      if (sourceFilter) values.push(...sourceFilter.params);
-      const visible = sourceFilter?.sql ?? 'FALSE';
-      // Contract number/customer are reference text for every PR reader; only the id (navigation) needs HĐ VIEW (UAT R01).
+      // COMMON-DOC-REF-001: contract number/customer/link show to every PR reader; the HĐ page answers 403 when unreadable.
       const contractNumber = 's.document_number';
       const customerName = 'c.name';
       const source = `FROM purchase_requisitions d
@@ -905,12 +901,12 @@ export class ProcurementService {
       const sort = filters.sort === 'salesContractNumber' ? contractNumber : filters.sort === 'customerName' ? customerName
         : filters.sort && Object.hasOwn(PR_SORT, filters.sort) ? PR_SORT[filters.sort] : PR_SORT.createdAt;
       const size = filters.size ?? 25;
-      const sql = `SELECT ${wf.DOC_COLUMNS}, d.category, CASE WHEN ${visible} THEN d.sales_contract_id END AS "salesContractId", ${PR_DETAILS},
+      const sql = `SELECT ${wf.DOC_COLUMNS}, d.category, d.sales_contract_id AS "salesContractId", ${PR_DETAILS},
         ${contractNumber} AS "salesContractNumber", ${customerName} AS "customerName"
         ${source} ${PR_TOTALS} ${where} ORDER BY ${sort} ${filters.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, d.id DESC`;
       const price = canViewPrice(user, 'PR');
       if (filters.page === undefined) return hidePrice(await m.query(sql, values), price);
-      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, filterValues);
+      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, values);
       const n = values.length;
       const items = await m.query(`${sql} LIMIT $${n + 1} OFFSET $${n + 2}`, [...values, size, (filters.page - 1) * size]);
       return { items: hidePrice(items, price), total };
@@ -981,7 +977,6 @@ export class ProcurementService {
       && contractStatus === 'ACTIVE' && routeOwner === user.id && ['DRAFT', 'REJECTED'].includes(header.approvalStatus);
     const canViewContract = await SalesContractFacade.canRead(m, s, header.salesContractId);
     if (!canViewContract) {
-      header.salesContractId = null;
       header.responsiblePmUserId = null;
     }
     return { header, scoped, canEdit, canViewContract, canViewPo: hasPermission(s, PO_VIEW), scope: s };
@@ -1279,8 +1274,7 @@ export class ProcurementService {
                 AND existing.purchase_requisition_line_id = l.id)) x
           WHERE remaining::numeric > 0 ORDER BY "doneAt", "prId", id`, [excludePurchaseOrderId ?? null],
       );
-      const readable = await ProcurementFacade.readableLines(m, scope, rows.map((row: { id: number }) => row.id));
-      return rows.map((row: { id: number; prId: number | null }) => ({ ...row, prId: readable.has(row.id) ? row.prId : null }));
+      return rows; // COMMON-DOC-REF-001: the PR link stays; the PR page itself answers 403 when unreadable
     });
   }
 
@@ -1523,12 +1517,19 @@ export class ProcurementService {
                 trim_scale(prl.unit_price) AS "approvedUnitPrice", trim_scale(l.unit_price) AS "unitPrice",
                 l.tax_rate_id AS "taxRateId", l.tax_rate AS "taxRate",
                 money.net AS "subtotal", money.tax AS "taxAmount", money.net + money.tax AS "total",
-                l.received_quantity AS "receivedQuantity", l.quantity - l.received_quantity AS "remainingReceipt"
+                l.received_quantity AS "receivedQuantity", l.quantity - l.received_quantity AS "remainingReceipt",
+                CASE WHEN l.received_quantity <= 0 THEN 'NOT_RECEIVED' WHEN l.received_quantity < l.quantity THEN 'PARTIALLY_RECEIVED'
+                  ELSE 'RECEIVED' END AS "receiptStatus",
+                -- 03 §2c (INV-Q12): Đặt mua = Đã nhập + Đang giữ chưa nhập + Còn được lập ĐNNK; computed on read, not stored.
+                requested.quantity - l.received_quantity AS "holdingQuantity", l.quantity - requested.quantity AS "remainingToRequest"
            FROM purchase_order_lines l
            JOIN purchase_orders d ON d.id = l.purchase_order_id
            JOIN purchase_requisition_lines prl ON prl.id = l.purchase_requisition_line_id
            JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
            CROSS JOIN LATERAL (SELECT prl.quantity - ${allocatedQuantitySql('prl.id')} AS remaining) allocation
+           CROSS JOIN LATERAL (SELECT COALESCE(SUM(gl.quantity), 0) AS quantity FROM goods_receipt_request_lines gl
+             JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
+             WHERE gl.purchase_order_line_id = l.id AND g.approval_status <> 'CANCELED') requested
            ${PO_LINE_PRODUCT_JOINS} ${PO_PRODUCT_HISTORY_JOIN}
            LEFT JOIN brands brand ON brand.id = CASE WHEN p.id IS NULL THEN prl.brand_id ELSE p.brand_id END
            JOIN units_of_measure u ON u.id = l.unit_of_measure_id
@@ -1538,10 +1539,7 @@ export class ProcurementService {
       );
       const readable = await ProcurementFacade.readableLines(m, scope, lines.map((line: { sourceLineId: number }) => line.sourceLineId));
       for (const line of lines) {
-        if (!readable.has(line.sourceLineId)) {
-          line.sourceLineId = null; // `ref` (PR number) stays as reference text; no link without PR VIEW (UAT R02)
-          line.prId = null;
-        }
+        if (!readable.has(line.sourceLineId)) line.sourceLineId = null; // COMMON-DOC-REF-001: PR code + link stay, PR line detail does not
       }
       // PRICE-AUTH-03: the approved PR price on the PO follows PO.VIEW_PRICE; the PR itself stays unread.
       const price = canViewPrice(user, 'PO');

@@ -149,7 +149,7 @@ describe('Sales contract file OA6.2 (PostgreSQL)', () => {
     const noView = await employee([await role(['PO.VIEW'], { 'PO.VIEW': ['ALL'] })], [unitId]);
     const url = `/sales-contracts/${sc}/files/${f.id}`;
     await get(reader.token, url).expect(200);
-    await get(outsider.token, url).expect(404);
+    await get(outsider.token, url).expect(403);
     await get(noView.token, url).expect(403);
     await get(reader.token, `/sales-contracts/${sc}/files/999999`).expect(404);
     const otherSc = (await post(writer.token, '/sales-contracts', scBody({ customerId, responsibleSalesUserId: writer.id, lines: [line] })).expect(201)).body.id;

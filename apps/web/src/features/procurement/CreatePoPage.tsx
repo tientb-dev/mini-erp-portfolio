@@ -31,7 +31,7 @@ type Header = ReturnType<typeof poHeader>;
 /** COMMON-PRICE-001 (BA G3/R02): business fields left, currency + `finance` in the finance panel; no `finance` = no PO.VIEW_PRICE. */
 function PoGeneralLayout({ fields, finance }: { fields: Record<
   'supplier' | 'owner' | 'buyer' | 'orderDate' | 'deliveryDate' | 'currency' | 'contract' |
-  'payment' | 'location' | 'contact' | 'description', ReactNode>; finance?: ReactNode }) {
+  'payment' | 'location' | 'contact' | 'description', ReactNode> & { receipt?: ReactNode }; finance?: ReactNode }) {
   const cell = (name: keyof typeof fields, span: number) => <DocumentFormCell span={span}>{fields[name]}</DocumentFormCell>;
   return <DocumentFinanceLayout finance={finance && <>{fields.currency}{finance}</>} business={<Stack spacing={2}>
     <DocumentFormGrid compact>
@@ -40,7 +40,7 @@ function PoGeneralLayout({ fields, finance }: { fields: Record<
     <DocumentFormGrid>
       {cell('orderDate', 3)}{cell('deliveryDate', 3)}
       {/* PRICE-AUTH-04: the currency is not price data and stays visible without the finance panel. */}
-      {cell('contract', 6)}
+      {cell('contract', fields.receipt ? 3 : 6)}{fields.receipt && cell('receipt', 3)}
       {cell('payment', 5)}{cell('location', 4)}{cell('contact', 3)}
     </DocumentFormGrid>
   </Stack>} footer={<DocumentFormGrid><DocumentFormCell>{fields.description}</DocumentFormCell></DocumentFormGrid>} />;
@@ -73,6 +73,8 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
     payment: field('po.paymentTerm', 'paymentTermName'), location: field('po.deliveryLocation', 'deliveryLocationName'),
     contact: field('po.supplierContact', 'supplierContact'),
     description: <ReadOnlyField label={t('needs.description')} multiline rows={2} value={String(detail.description ?? '')} />,
+    // CT12: header receipt status, shown once the PO is DONE (only then can it be received).
+    receipt: detail.approvalStatus === 'DONE' && detail.receiptStatus ? <ReadOnlyField label={t('po.receiptStatus')} value={t(`po.receipt.${String(detail.receiptStatus)}`)} /> : undefined,
   }} finance={detail.canViewPrice !== false && <>
     <ReadOnlyField label={t('prPhase.rateSource')} value={detail.exchangeRateSource ? t(detail.exchangeRateSource === 'MANUAL' ? 'prPhase.manual' : 'prPhase.catalogRate') : ''} />
     <ReadOnlyField label={t('prPhase.rate')} value={displayDocumentNumber(String(detail.exchangeRate ?? ''), i18n.language, 8, true)} />

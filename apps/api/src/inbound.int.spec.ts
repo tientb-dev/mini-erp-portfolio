@@ -8,7 +8,7 @@ import { DataSource } from 'typeorm';
 import { ProcurementFacade } from './modules/procurement/procurement.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
 import { bootTestApp, login, PCS_UOM_ID as pcs, revertTo, migrationNames } from './test-utils';
-import { prContext, prSubmission, prFixturePrice } from './test-utils';
+import { grrContext, prContext, prSubmission, prFixturePrice } from './test-utils';
 
 /** HĐ → PR → PO → GRR → GR → Inventory, against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
 describe('Inbound chain and GR (integration)', () => {
@@ -52,8 +52,8 @@ describe('Inbound chain and GR (integration)', () => {
       return;
     }
     if (path === 'purchase-orders') return completePo(app, ds, creator, approver, approverId, id);
-    await post(creator, `/${path}/${id}/submit`, { approverId }).expect(204);
-    await post(approver, `/${path}/${id}/approve`).expect(204);
+    await post(creator, `/${path}/${id}/submit`, { ...await grrContext(ds, id), approverId }).expect(204);
+    await post(approver, `/${path}/${id}/approve`, await grrContext(ds, id)).expect(204);
   }
 
   /** Builds a DONE PO for `qtySn` serial units + `qtyBulk` bulk units, created by the admin; returns its id and lines. */
@@ -138,7 +138,7 @@ describe('Inbound chain and GR (integration)', () => {
     const warehouse = (await post(admin, '/warehouses', { code: 'W-LOCK', name: 'Lock warehouse', branchId: hcmBranch }).expect(201)).body.id;
     await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT id, $1 FROM users WHERE id IN ($2, $3)`, [warehouse, approverId, salesUserId]);
     const grr = await approvedGrr(1, 1, undefined, warehouse);
-    await post(admin, `/goods-receipt-requests/${grr}/cancel`, { reason: 'Nhầm kho' }).expect(204);
+    await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'Nhầm kho' }).expect(204);
     const locked = await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: other }).expect(422);
     expect(locked.body.code).toBe('WAREHOUSE_BRANCH_LOCKED');
     await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ name: 'Renamed', branchId: hcmBranch }).expect(200); // same branch: other edits stay open
@@ -514,24 +514,24 @@ describe('Inbound chain and GR (integration)', () => {
       await ds.query('UPDATE purchase_orders SET created_by = $2 WHERE id = $1', [po, await userId('purchaser')]); // now readable (CREATOR)
       await get(purchaser, `/purchase-orders/${po}/lines-available-for-grr`).expect(200);
       const grr = (await post(purchaser, '/goods-receipt-requests', body).expect(201)).body.id;
-      await post(purchaser, `/goods-receipt-requests/${grr}/submit`, { approverId }).expect(204);
-      expect((await get(purchaser, '/goods-receipt-requests').expect(200)).body.map((d: { id: number }) => d.id)).toContain(grr);
+      await post(purchaser, `/goods-receipt-requests/${grr}/submit`, { ...await grrContext(ds, grr), approverId }).expect(204);
+      expect((await get(purchaser, '/goods-receipt-requests?size=100').expect(200)).body.items.map((d: { id: number }) => d.id)).toContain(grr);
 
       // Warehouse manager: GRR.VIEW W (HCM) + G; W-AU is not granted → hidden, 404.
       const keeper = await role('warehouse');
-      expect((await get(keeper, '/goods-receipt-requests').expect(200)).body.map((d: { id: number }) => d.id)).not.toContain(grr);
-      await get(keeper, `/goods-receipt-requests/${grr}`).expect(404);
+      expect((await get(keeper, '/goods-receipt-requests?size=100').expect(200)).body.items.map((d: { id: number }) => d.id)).not.toContain(grr);
+      await get(keeper, `/goods-receipt-requests/${grr}`).expect(403);
 
       // Creator loses GRR.VIEW CREATOR: no implicit read as creator.
       const scopeRow = `(SELECT r.id FROM roles r WHERE r.code = 'PURCHASING'), (SELECT id FROM permissions WHERE code = 'GRR.VIEW')`;
       await ds.query(`DELETE FROM role_permission_scopes WHERE (role_id, permission_id) = (${scopeRow})`);
       try {
-        await get(purchaser, `/goods-receipt-requests/${grr}`).expect(404);
-        expect((await get(purchaser, '/goods-receipt-requests').expect(200)).body).toEqual([]);
+        await get(purchaser, `/goods-receipt-requests/${grr}`).expect(403);
+        expect((await get(purchaser, '/goods-receipt-requests').expect(200)).body).toEqual({ items: [], total: 0, warehouses: [] });
       } finally {
         await ds.query(`INSERT INTO role_permission_scopes (role_id, permission_id, scope_type) VALUES (${scopeRow}, 'CREATOR')`);
       }
-      await post(approver, `/goods-receipt-requests/${grr}/approve`).expect(204);
+      await post(approver, `/goods-receipt-requests/${grr}/approve`, { ...await grrContext(ds, grr) }).expect(204);
 
       // GR source read (I-AU-04): warehouse staff reads GRRs of HCM only.
       const staff = await role('warehouse-staff');
@@ -543,13 +543,13 @@ describe('Inbound chain and GR (integration)', () => {
     it('default roles act end to end: staff creates and declares, chief accountant approves as assignee (I-AU-09/11/12/14)', async () => {
       const [staff, keeper, chief] = [await role('warehouse-staff'), await role('warehouse'), await role('chief-accountant')];
       const grr = await approvedGrr(1, 1);
-      await post(keeper, `/goods-receipt-requests/${grr}/approve`).expect(403); // readable (W), not the assignee
+      await post(keeper, `/goods-receipt-requests/${grr}/approve`, { ...await grrContext(ds, grr) }).expect(403); // readable (W), not the assignee
       expect((await get(staff, '/goods-receipt-requests/available-for-gr').expect(200)).body.map((d: { id: number }) => d.id)).toContain(grr);
       const gr = (await post(staff, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
       const detail = (await get(staff, `/goods-receipts/${gr}`).expect(200)).body;
       const sn = detail.details.find((d: { lineId: number }) => d.lineId === detail.lines.find((l: { isSerialTracked: boolean }) => l.isSerialTracked).id);
       await http().patch(`/goods-receipts/${gr}/details`).set(as(staff)).send({ version: detail.version, details: [{ id: sn.id, serialNumber: `AU-${gr}` }] }).expect(204);
-      await get(chief, `/goods-receipts/${gr}`).expect(404); // not assigned yet
+      await get(chief, `/goods-receipts/${gr}`).expect(403); // not assigned yet
       await post(staff, `/goods-receipts/${gr}/submit`, { approverId: await userId('chief-accountant') }).expect(204);
       expect((await get(chief, '/goods-receipts?assignedToMe=true').expect(200)).body.map((d: { id: number }) => d.id)).toEqual([gr]);
       await get(chief, `/goods-receipt-requests/${grr}`).expect(403); // no GRR.VIEW (SG-09: source shown as reference only)
@@ -567,8 +567,8 @@ describe('Inbound chain and GR (integration)', () => {
         GROUP BY r.code, p.code ORDER BY r.code, p.code`);
       const by = (code: string) => Object.fromEntries(rows.filter(r => r.role === code).map(r => [r.permission, r.scopes]));
       expect(by('ADMIN')).toEqual({ 'GR.APPROVE': ['ALL'], 'GR.CREATE': ['ALL'], 'GR.DECLARE_DETAILS': [], 'GR.REVIEW': ['ALL'], 'GR.VIEW': ['ALL'],
-        'GRR.APPROVE': ['ALL'], 'GRR.CREATE': ['ALL'], 'GRR.VIEW': ['ALL'] });
-      expect(by('PURCHASING')).toEqual({ 'GR.CREATE': ['CREATOR'], 'GR.VIEW': ['CREATOR'], 'GRR.CREATE': ['CREATOR'], 'GRR.VIEW': ['CREATOR'] });
+        'GRR.APPROVE': ['ALL'], 'GRR.CREATE': ['ALL'], 'GRR.DOSSIER_MANAGE': ['ALL'], 'GRR.REASSIGN': ['ALL'], 'GRR.VIEW': ['ALL'] });
+      expect(by('PURCHASING')).toEqual({ 'GR.CREATE': ['CREATOR'], 'GR.VIEW': ['CREATOR'], 'GRR.CREATE': ['CREATOR'], 'GRR.DOSSIER_MANAGE': ['CREATOR'], 'GRR.VIEW': ['CREATOR'] });
       expect(by('WAREHOUSE_STAFF')).toEqual({ 'GR.CREATE': ['CREATOR'], 'GR.DECLARE_DETAILS': [], 'GR.VIEW': ['WAREHOUSE'], 'GRR.VIEW': ['WAREHOUSE'] });
       expect(by('WAREHOUSE_MANAGER')).toEqual({ 'GR.REVIEW': ['ASSIGNED'], 'GR.VIEW': ['ASSIGNED', 'WAREHOUSE'], 'GRR.APPROVE': ['ASSIGNED'],
         'GRR.VIEW': ['ASSIGNED', 'WAREHOUSE'] });
@@ -600,6 +600,8 @@ describe('Inbound chain and GR (integration)', () => {
         FROM role_permission_scopes s JOIN roles r ON r.id = s.role_id JOIN permissions p ON p.id = s.permission_id
         WHERE r.code = $1 AND p.code = $2`, [roleCode, permission]))[0].s;
       const version = async (code: string) => (await ds.query('SELECT version FROM roles WHERE code = $1', [code]))[0].version;
+      // INV2.6c down stops on GRR workflow data (restore M0 instead); this suite's GRRs are fixtures, so clear their rounds.
+      await ds.query('DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0');
       await revertTo(ds, name);
       // Rollback safety: a scope administered after M4 (I-AU-13 role) blocks down instead of being lost.
       await expect(ds.undoLastMigration()).rejects.toThrow(/M4 down stopped: administered scope AU13_APPROVER>GR\.APPROVE>ASSIGNED/);
@@ -619,7 +621,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 2); // M4, then INV2.6b P2 re-adding GRR/GR.VIEW_PRICE
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 3); // M4, INV2.6b P2 re-adding GRR/GR.VIEW_PRICE, INV2.6c M5 (legacy GRR.CREATE ⇒ GRR.DOSSIER_MANAGE C)
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([
@@ -634,6 +636,237 @@ describe('Inbound chain and GR (integration)', () => {
         FROM roles r, permissions p WHERE r.code = 'WAREHOUSE_MANAGER' AND p.code = 'GRR.CREATE'`);
       expect((await ds.runMigrations()).length).toBe(0);
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.CREATE')).toEqual(['CREATOR']);
+    });
+  });
+  describe('INV2.6c GRR common workflow, reservation and PO progress (05 §I I-GRR, I-PG)', () => {
+    const newGrr = (po: number, lines: { id: number }[], qty: number[]) => post(creator, '/goods-receipt-requests', {
+      purchaseOrderId: po, warehouseId: hcmId, lines: lines.map((l, i) => ({ sourceLineId: l.id, quantity: qty[i] })) });
+    const poLine = async (po: number) => (await http().get(`/purchase-orders/${po}`).set(as(creator))).body.lines[0];
+
+    it('every non-canceled GRR holds PO quantity; cancel releases it; PO shows progress (GRR-LIMIT-01, 03 §2c)', async () => {
+      const { po, poLines } = await donePo(5, 5);
+      const draft = (await newGrr(po, poLines, [3, 5]).expect(201)).body.id;
+      expect([Number((await poLine(po)).holdingQuantity), Number((await poLine(po)).remainingToRequest)]).toEqual([3, 2]);
+      expect((await newGrr(po, [poLines[0]], [3]).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED');
+      const avail = (await http().get(`/purchase-orders/${po}/lines-available-for-grr`).set(as(creator)).expect(200)).body;
+      expect(Number(avail.lines.find((l: { id: number }) => l.id === poLines[0].id).remaining)).toBe(2);
+      await post(creator, `/goods-receipt-requests/${draft}/cancel`, { ...await grrContext(ds, draft), reason: 'sai' }).expect(204);
+      expect([Number((await poLine(po)).holdingQuantity), Number((await poLine(po)).remainingToRequest)]).toEqual([0, 5]);
+      const receipts = (await http().get(`/purchase-orders/${po}/receipts`).set(as(creator)).expect(200)).body;
+      expect(JSON.stringify(receipts)).toContain(String(draft));
+    });
+
+    it('submit needs an eligible branch candidate other than the creator; reject needs a reason and notifies the creator', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
+      await post(creator, `/goods-receipt-requests/${id}/submit`, { ...await grrContext(ds, id), approverId: salesUserId }).expect(422);
+      const cands = (await http().get(`/goods-receipt-requests/${id}/candidates`).query({ version: (await grrContext(ds, id)).version }).set(as(creator)).expect(200)).body;
+      expect(JSON.stringify(cands)).toContain(String(approverId));
+      await post(creator, `/goods-receipt-requests/${id}/submit`, { ...await grrContext(ds, id), approverId }).expect(204);
+      const bell = (await http().get('/grr-notifications').set(as(approver)).expect(200)).body;
+      expect(JSON.stringify(bell)).toContain('REQUEST_APPROVAL');
+      expect((await post(approver, `/goods-receipt-requests/${id}/reject`, await grrContext(ds, id)).expect(400 as never)).status).toBe(400);
+      await post(approver, `/goods-receipt-requests/${id}/reject`, { ...await grrContext(ds, id), reason: 'thiếu hồ sơ' }).expect(204);
+      expect(JSON.stringify((await http().get('/grr-notifications').set(as(creator)).expect(200)).body)).toContain('REJECT');
+      expect((await http().get(`/goods-receipt-requests/${id}`).set(as(creator)).expect(200)).body.approvalStatus).toBe('REJECTED');
+    });
+
+    it('an approved GRR with an active GR cannot be recalled or canceled (HAS_ACTIVE_CHILD_DOCUMENTS)', async () => {
+      const grr = await approvedGrr(1, 1);
+      await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201);
+      const res = await post(creator, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'x' }).expect(409);
+      expect(res.body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
+    });
+
+    it('source PO list shows a DONE PO until all its quantity is held', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const list = async () => (await http().get('/goods-receipt-requests/source-purchase-orders').query({ page: 1, size: 100 }).set(as(creator)).expect(200)).body.items.map((x: { id: number }) => x.id);
+      expect(await list()).toContain(po);
+      await newGrr(po, poLines, [1, 1]).expect(201);
+      expect(await list()).not.toContain(po);
+    });
+
+    const ctx = (id: number) => grrContext(ds, id);
+    const act = async (token: string, id: number, action: string, body: object = {}) =>
+      post(token, `/goods-receipt-requests/${id}/${action}`, { ...await ctx(id), ...body });
+    const avail = async (po: number, line: number) => Number((await http().get(`/purchase-orders/${po}/lines-available-for-grr`).set(as(creator))
+      .expect(200)).body.lines.find((l: { id: number }) => l.id === line)?.remaining ?? 0);
+    const detail = async (id: number) => (await http().get(`/goods-receipt-requests/${id}`).set(as(creator)).expect(200)).body;
+    const edit = async (id: number, quantity: number, extra: object = {}) => {
+      const d = await detail(id);
+      return http().patch(`/goods-receipt-requests/${id}`).set(as(creator))
+        .send({ version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: d.lines[0].sourceLineId, quantity }], ...extra });
+    };
+
+    it('I-GRR-10…15, I-GRR-05: draft, rejected and recalled GRRs keep holding; edits release or reuse their own hold; resubmit opens a new round', async () => {
+      const { po, poLines } = await donePo(1, 10);
+      const bulk = poLines[1];
+      const a = (await newGrr(po, [bulk], [6]).expect(201)).body.id;
+      expect((await newGrr(po, [bulk], [5]).expect(422)).body.code).toBe('QUANTITY_LIMIT_EXCEEDED'); // I-GRR-10
+      expect(await avail(po, bulk.id)).toBe(4);
+      expect((await act(creator, a, 'submit', { approverId })).status).toBe(204);
+      expect((await act(creator, a, 'recall', { reason: 'Sửa số lượng' })).status).toBe(204); // I-GRR-12
+      expect(await avail(po, bulk.id)).toBe(4);
+      expect((await act(creator, a, 'submit', { approverId })).status).toBe(204);
+      expect((await act(approver, a, 'reject', { reason: 'Thiếu chứng từ' })).status).toBe(204);
+      await newGrr(po, [bulk], [5]).expect(422); // I-GRR-11: a rejected GRR still holds
+      expect((await edit(a, 2)).status).toBe(204); // I-GRR-13
+      expect(await avail(po, bulk.id)).toBe(8);
+      expect((await edit(a, 10)).status).toBe(204); // I-GRR-15: own hold counted once
+      expect(await avail(po, bulk.id)).toBe(0);
+      expect(Number((await detail(a)).lines[0].availableQuantity)).toBe(10);
+      expect((await edit(a, 11)).status).toBe(422);
+      expect((await act(creator, a, 'submit', { approverId })).status).toBe(204); // I-GRR-05
+      expect(await detail(a)).toMatchObject({ approvalStatus: 'WAITING_FOR_APPROVE', approvalRound: 3 });
+      const history = (await http().get(`/goods-receipt-requests/${a}/history`).set(as(creator)).expect(200)).body;
+      expect(JSON.stringify(history)).toContain('Thiếu chứng từ');
+    });
+
+    it('I-GRR-07: concurrent GRRs on one PO line never exceed the PO (row lock)', async () => {
+      const { po, poLines } = await donePo(1, 10);
+      const results = await Promise.all([newGrr(po, [poLines[1]], [6]), newGrr(po, [poLines[1]], [6])]);
+      expect(results.map(r => r.status).sort()).toEqual([201, 422]);
+      expect(await avail(po, poLines[1].id)).toBe(4);
+    });
+
+    it('I-GRR-06, I-GRR-09: the creator is never a candidate; reassignment moves the task to another eligible approver', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
+      const candidates = JSON.stringify((await http().get(`/goods-receipt-requests/${id}/candidates`).query({ version: (await ctx(id)).version }).set(as(creator)).expect(200)).body);
+      expect(candidates).not.toContain(`"id":${salesUserId},`);
+      expect((await act(creator, id, 'submit', { approverId: salesUserId })).status).toBe(422);
+      expect((await act(creator, id, 'submit', { approverId })).status).toBe(204);
+      const keeper = await login(app, 'warehouse', 'role-users-test');
+      const keeperId = (await http().get('/auth/me').set(as(keeper))).body.id;
+      const c = await ctx(id);
+      const pool = (await http().get(`/goods-receipt-requests/${id}/reassignment-candidates`).query(c).set(as(creator)).expect(200)).body;
+      expect(JSON.stringify(pool)).toContain(`"id":${keeperId}`);
+      expect((await act(creator, id, 'reassign', { assigneeId: keeperId })).status).toBe(400); // reason required
+      expect((await act(creator, id, 'reassign', { assigneeId: keeperId, reason: 'Người duyệt nghỉ phép' })).status).toBe(204);
+      expect((await act(approver, id, 'approve')).status).toBe(403);
+      expect(JSON.stringify((await http().get('/grr-notifications').set(as(approver))).body)).toContain('REASSIGNED_AWAY');
+      expect((await act(keeper, id, 'approve')).status).toBe(204);
+      expect((await detail(id)).approvalStatus).toBe('APPROVED');
+    });
+
+    it('I-GRR-03, I-CD-03, I-CD-10: moving a GRR to a branch without candidates: no candidate, submit refused, draft save allowed', async () => {
+      const [{ id: branch }] = await ds.query(`INSERT INTO branches (code, name) VALUES ('T-HN', 'Chi nhánh Hà Nội') RETURNING id`);
+      const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) VALUES ('T-HN', 'Kho Hà Nội', $1) RETURNING id`, [branch]);
+      const { po, poLines } = await donePo(1, 1);
+      const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
+      const v = (await ctx(id)).version;
+      expect((await http().get(`/goods-receipt-requests/${id}/candidates`).query({ version: v, warehouseId: hn }).set(as(creator)).expect(200)).body.approvers).toEqual([]);
+      const d = await detail(id);
+      const res = await http().patch(`/goods-receipt-requests/${id}`).set(as(creator)).send({ version: d.version, warehouseId: hn, submitApproverId: approverId,
+        lines: d.lines.map((l: { id: number; sourceLineId: number; quantity: string }) => ({ id: l.id, sourceLineId: l.sourceLineId, quantity: Number(l.quantity) })) });
+      expect(res.status).toBe(422);
+      expect((await detail(id))).toMatchObject({ approvalStatus: 'DRAFT', warehouseId: hcmId, version: d.version });
+      expect((await edit(id, 1, { warehouseId: hn })).status).toBe(204); // saving without submit is allowed (GRR-WF-03)
+      expect((await detail(id)).warehouseId).toBe(hn);
+    });
+
+    it('I-CD-06: a waiting approver who leaves GRR_APPROVE keeps the task but cannot approve; the creator recalls', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
+      expect((await act(creator, id, 'submit', { approverId })).status).toBe(204);
+      const [removed] = await ds.query(`DELETE FROM workflow_candidate_members WHERE user_id = $1 AND group_id = (SELECT id FROM workflow_candidate_groups WHERE code = 'GRR_APPROVE') RETURNING group_id, user_id, branch_id, created_by`, [approverId]);
+      try {
+        expect((await detail(id))).toMatchObject({ assignedApproverId: approverId, pendingAssigneeEligible: false });
+        expect((await act(approver, id, 'approve')).status).toBeGreaterThanOrEqual(400);
+        expect((await act(creator, id, 'recall', { reason: 'Người duyệt không còn trong nhóm' })).status).toBe(204);
+        expect((await detail(id)).approvalStatus).toBe('DRAFT');
+      } finally {
+        for (const r of removed) await ds.query('INSERT INTO workflow_candidate_members (group_id, user_id, branch_id, created_by) VALUES ($1, $2, $3, $4)', [r.group_id, r.user_id, r.branch_id, r.created_by]);
+      }
+    });
+
+    it('I-GRR-08: lines and staged dossier files commit together and roll back together when submission fails', async () => {
+      const { po, poLines } = await donePo(1, 4);
+      const id = (await newGrr(po, [poLines[1]], [2]).expect(201)).body.id;
+      const sessionKey = '3f1d8e0a-6c55-4f0e-9a2f-0d6b3c1a2b7e';
+      const file = (await http().post(`/goods-receipt-requests/${id}/dossier/files/0?session=${sessionKey}`).set(as(creator))
+        .attach('file', Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'), { filename: 'bien-ban-giao-hang.pdf', contentType: 'application/pdf' }).expect(201)).body;
+      const dossier = { rows: [], sessionKey, added: [file.id] };
+      expect((await edit(id, 3, { dossier, submitApproverId: salesUserId })).status).toBe(422);
+      expect((await detail(id)).lines[0].quantity).toBe('2');
+      expect((await http().get(`/goods-receipt-requests/${id}/dossier`).set(as(creator)).expect(200)).body.supplements).toEqual([]);
+      expect((await edit(id, 3, { dossier })).status).toBe(204);
+      expect((await detail(id)).lines[0].quantity).toBe('3');
+      expect((await http().get(`/goods-receipt-requests/${id}/dossier`).set(as(creator)).expect(200)).body.supplements).toMatchObject([{ id: file.id }]);
+    });
+
+    it('I-PG-01/02/04/05: Đặt mua = Đã nhập + Đang giữ chưa nhập + Còn được lập; receipt status per line/PO from received only; a GR recall moves it back', async () => {
+      const { po, poLines } = await donePo(1, 10);
+      const bulk = poLines[1];
+      const statuses = async () => {
+        const view = (await http().get(`/purchase-orders/${po}`).set(as(creator)).expect(200)).body;
+        return [view.receiptStatus, ...view.lines.map((l: { receiptStatus: string }) => l.receiptStatus)];
+      };
+      const listed = async (receipt: string) => (await http().get(`/purchase-orders/list?receipt=${receipt}&size=100`).set(as(creator)).expect(200))
+        .body.items.some((row: { id: number }) => row.id === po);
+      const a = (await newGrr(po, [bulk], [4]).expect(201)).body.id;
+      expect((await act(creator, a, 'submit', { approverId })).status).toBe(204);
+      expect((await act(approver, a, 'approve')).status).toBe(204);
+      // I-PG-04: an approved GRR holds quantity but receives nothing.
+      expect(await statuses()).toEqual(['NOT_RECEIVED', 'NOT_RECEIVED', 'NOT_RECEIVED']);
+      const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: a }).expect(201)).body.id;
+      await post(creator, `/goods-receipts/${gr}/submit`, { approverId }).expect(204);
+      await post(approver, `/goods-receipts/${gr}/approve`).expect(204);
+      const b = (await newGrr(po, [bulk], [3]).expect(201)).body.id;
+      expect((await act(creator, b, 'submit', { approverId })).status).toBe(204);
+      await newGrr(po, [bulk], [2]).expect(201);
+      const progress = async () => {
+        const line = (await http().get(`/purchase-orders/${po}`).set(as(creator)).expect(200)).body.lines.find((l: { id: number }) => l.id === bulk.id);
+        return [line.quantity, line.receivedQuantity, line.holdingQuantity, line.remainingToRequest].map(Number);
+      };
+      expect(await progress()).toEqual([10, 4, 5, 1]);
+      expect(await statuses()).toEqual(['PARTIALLY_RECEIVED', 'NOT_RECEIVED', 'PARTIALLY_RECEIVED']);
+      expect([await listed('PARTIALLY_RECEIVED'), await listed('NOT_RECEIVED')]).toEqual([true, false]); // I-PG-05
+      await post(creator, `/goods-receipts/${gr}/recall`, { reason: 'Nhận nhầm hàng' }).expect(204);
+      expect(await progress()).toEqual([10, 0, 9, 1]);
+      expect(await statuses()).toEqual(['NOT_RECEIVED', 'NOT_RECEIVED', 'NOT_RECEIVED']);
+      expect([await listed('PARTIALLY_RECEIVED'), await listed('NOT_RECEIVED')]).toEqual([false, true]);
+    });
+
+    it('I-PG-04: a line received in full is RECEIVED while the PO stays PARTIALLY_RECEIVED', async () => {
+      const { po, poLines } = await donePo(1, 4);
+      const id = (await newGrr(po, [poLines[1]], [4]).expect(201)).body.id;
+      expect((await act(creator, id, 'submit', { approverId })).status).toBe(204);
+      expect((await act(approver, id, 'approve')).status).toBe(204);
+      const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: id }).expect(201)).body.id;
+      await post(creator, `/goods-receipts/${gr}/submit`, { approverId }).expect(204);
+      await post(approver, `/goods-receipts/${gr}/approve`).expect(204);
+      const view = (await http().get(`/purchase-orders/${po}`).set(as(creator)).expect(200)).body;
+      expect([view.receiptStatus, ...view.lines.map((l: { receiptStatus: string }) => l.receiptStatus)]).toEqual(['PARTIALLY_RECEIVED', 'NOT_RECEIVED', 'RECEIVED']);
+    });
+
+    it('I-GRR-19, I-AU-03, I-PG-03: PO sources and receipts follow the reader scope; an unreadable PO is 404', async () => {
+      const { po } = await donePo(1, 1);
+      const sales = await login(app, 'purchaser', 'role-users-test'); // PO.VIEW, but only own POs
+      await http().get(`/purchase-orders/${po}/lines-available-for-grr`).set(as(sales)).expect(404);
+      const sources = (await http().get('/goods-receipt-requests/source-purchase-orders').query({ size: 100 }).set(as(sales)).expect(200)).body;
+      expect(sources.items.map((x: { id: number }) => x.id)).not.toContain(po);
+      expect((await http().get(`/purchase-orders/${po}/receipts`).set(as(sales))).status).toBe(404);
+      const receipts = (await http().get(`/purchase-orders/${po}/receipts`).set(as(creator)).expect(200)).body;
+      expect(receipts).toEqual({ items: [] });
+    });
+
+    it('R03, I-REF-01/02, I-PG-03: GRR detail carries the creator role, PR ids and its current PNK even when the reader cannot open it (403)', async () => {
+      const grr = await approvedGrr(1, 1);
+      const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+      const own = (await http().get(`/goods-receipt-requests/${grr}`).set(as(creator)).expect(200)).body;
+      expect(own.creatorRole).toBeTruthy();
+      expect(own.lines.every((l: { prId: unknown }) => typeof l.prId === 'number')).toBe(true);
+      expect(own.receipt).toMatchObject({ id: gr, approvalStatus: 'DRAFT' });
+      const po = own.purchaseOrderId;
+      expect((await http().get(`/purchase-orders/${po}/receipts`).set(as(creator)).expect(200)).body.items)
+        .toMatchObject([{ id: grr, receiptId: gr, receiptNumber: own.receipt.documentNumber }]);
+      // The GRR creator with GR.VIEW CREATOR only still sees the admin's PNK as a reference; opening it is 403 (I-REF-02).
+      const purchaser = await login(app, 'purchaser', 'role-users-test');
+      await ds.query('UPDATE goods_receipt_requests SET created_by = (SELECT id FROM users WHERE username = $2) WHERE id = $1', [grr, 'purchaser']);
+      expect((await http().get(`/goods-receipt-requests/${grr}`).set(as(purchaser)).expect(200)).body.receipt).toMatchObject({ id: gr });
+      await http().get(`/goods-receipts/${gr}`).set(as(purchaser)).expect(403);
+      expect((await post(purchaser, `/goods-receipt-requests/${grr}/recall`, { ...await grrContext(ds, grr), reason: 'x' })).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
     });
   });
 });

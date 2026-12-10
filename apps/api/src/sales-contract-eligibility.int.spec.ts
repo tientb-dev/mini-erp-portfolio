@@ -91,7 +91,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     expect((await get(`${SC}/assignment-candidates?page=2&pageSize=1`).expect(200)).body).toEqual({ total: 1, items: [] });
     const draft = (await create(sales.id).expect(201)).body.id;
     await picker(draft, 'SALES', 99).expect(409);
-    await picker(draft, 'SALES', 1, outsider.token).expect(404);
+    await picker(draft, 'SALES', 1, outsider.token).expect(403);
     await get(`${SC}/assignment-candidates?unknown=1`).expect(400);
     await setGroup(group.version, []);
     await create(sales.id).expect(422);
@@ -195,8 +195,8 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
     await get(await prPickerPath(ds, `${PR}/${salesPr}`, true), pmUser.token).expect(200);
     const before = await Promise.all([workflow(salesPr), workflow(pmPr)]);
     await putPm(id, 2, pmSeed, 'Hand over the PM').expect(204);
-    await get(`${PR}/${salesPr}`, pmUser.token).expect(404);
-    await get(await prPickerPath(ds, `${PR}/${salesPr}`, true), pmUser.token).expect(404);
+    await get(`${PR}/${salesPr}`, pmUser.token).expect(403);
+    await get(await prPickerPath(ds, `${PR}/${salesPr}`, true), pmUser.token).expect(403);
     expect(await Promise.all([workflow(salesPr), workflow(pmPr)])).toEqual(before);
   });
 
@@ -323,7 +323,7 @@ describe('OA4.2 Sales Contract Eligibility (PostgreSQL)', () => {
       await Promise.all([first, second]);
     }
     expect((await first).status).toBe(204);
-    expect((await second)?.status).toBe(pmFirst ? 404 : 204);
+    expect((await second)?.status).toBe(pmFirst ? 403 : 204);
     expect(await head(id)).toMatchObject({ version: 3, responsiblePmUserId: pmSeed });
   }, 15_000);
 });

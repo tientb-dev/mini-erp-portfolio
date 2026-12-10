@@ -14,7 +14,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover, hintNamespace }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
@@ -26,6 +26,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   document?: { type: string; number: string };
   onResult?: (result: ActionResult) => void;
   /** PO (PO4): submit picks only the approver; the creator confirms the order, so there is no receiver. */ singleApprover?: boolean;
+  /** i18n namespace of approveHint/confirmEffect when the document is neither PR nor PO (GRR). */ hintNamespace?: string;
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
@@ -82,7 +83,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const sameAssignee = reassign && Boolean(replacementId) && Number(replacementId) === currentAssigneeId;
   const validReplacement = !sameAssignee && replacements.isSuccess && replacements.data && !replacements.isFetching;
   const label = receive ? t('pr.receive') : action === 'confirm' ? t('po.confirmOrder') : t(`doc.${action}`);
-  const hints = singleApprover ? 'po' : 'pr';
+  const hints = hintNamespace ?? (singleApprover ? 'po' : 'pr');
   const effect = action === 'approve' ? `${hints}.approveHint` : receive ? 'pr.receiveHint' : action === 'confirm' ? 'po.confirmHint' : `${hints}.confirmEffect.${action}`;
   return (
     <FormDialog title={document ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}

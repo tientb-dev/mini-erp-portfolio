@@ -57,7 +57,8 @@ export function PrList() {
       <GridText value={p.value} to={`/purchase-requisitions/${p.id}?${params}`} tabIndex={p.tabIndex} /> },
     { field: 'name', headerName: t('prPhase.name'), width: 170, flex: 2 },
     { field: 'category', headerName: t('pr.category'), width: 100, valueFormatter: v => t(`category.${v}`, { defaultValue: String(v ?? '') }) },
-    { field: 'salesContractNumber', headerName: t('gir.salesContract'), width: 155 },
+    { field: 'salesContractNumber', headerName: t('gir.salesContract'), width: 155, renderCell: p =>
+      <GridText value={p.value} to={`/sales-contracts/${p.row.salesContractId}`} tabIndex={p.tabIndex} /> },
     { field: 'customerName', headerName: t('sc.customer'), width: 150, flex: 1.5 },
     { field: 'requesterName', headerName: t('pr.requester'), width: 140, flex: 1 },
     { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },

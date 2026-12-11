@@ -8,7 +8,8 @@ import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, ha
 import { canViewPrice, grantRole } from '../identity/authorization';
 import { CatalogFacade } from '../master-data/catalog.facade';
 import { ProductUsage } from '../master-data/product-usage';
-import { PO_SOURCE, ProcurementFacade } from '../procurement/procurement.service';
+import { ProcurementFacade } from '../procurement/procurement.service';
+import { heldSql } from '../procurement/po-open';
 import type { CandidatePage } from '../procurement/pr-candidates';
 import { readSnapshot } from '../sales-contracts/sales-contracts.service';
 import { ActionContext } from '../workflow/action-context';
@@ -25,18 +26,19 @@ import * as fin from './grr-finance';
 
 export const GRR_VIEW = 'GRR.VIEW';
 const GRR_CREATE = 'GRR.CREATE';
+const GR_VIEW = 'GR.VIEW';
+const GR_CREATE = 'GR.CREATE';
 const GRR_DOSSIER = 'GRR.DOSSIER_MANAGE';
 const GRR_ACTIONS = [GRR_CREATE, 'GRR.APPROVE', 'GRR.REASSIGN'];
 /** QTY-001 on the GRR line's main product (set from the PO or by the mapping on this GRR). */
 const GRR_SERIAL_LINES = 'FROM goods_receipt_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_receipt_request_id = $1';
 
-/** Data Scope of GR (04 §Quyền ĐNNK và PNK); shared with InboundService. */
+/** Data Scope of GR (04 §Quyền ĐNNK và PNK): A/C/W columns and ASSIGNED on the round nodes (INV2.7, as GRR). */
 export const grSource = (alias = 'd'): ScopeSource => ({
   from: `goods_receipts ${alias}`, id: `${alias}.id`,
   cols: {
     creator: `${alias}.created_by`, warehouse: `${alias}.warehouse_id`,
-    assigned: `(${alias}.approval_status = 'WAITING_FOR_APPROVE' AND ${alias}.assigned_approver_id = :uid) OR EXISTS (SELECT 1 FROM approval_histories h
-      WHERE h.document_type = 'GR' AND h.document_id = ${alias}.id AND h.actor_id = :uid AND h.action IN ('APPROVE', 'REJECT'))`,
+    assigned: `:uid IN (${assignedUsers('GR', alias)})`,
   },
 });
 
@@ -46,13 +48,10 @@ export const GRR_SOURCE: ScopeSource = {
   cols: { creator: 'd.created_by', warehouse: 'd.warehouse_id', assigned: `:uid IN (${assignedUsers('GRR', 'd')})` },
 };
 
-/** Σ quantity of GRR lines that are not canceled on PO line `line` (GRR-LIMIT-01: every status but CANCELED holds). */
-const heldSql = (line: string) => `(SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_receipt_request_lines gl
-  JOIN goods_receipt_requests g ON g.id = gl.goods_receipt_request_id
-  WHERE gl.purchase_order_line_id = ${line} AND g.approval_status <> 'CANCELED')`;
-/** A DONE PO still offering quantity for a new GRR (Còn được lập > 0 on some line). */
-const OPEN_PO = `d.approval_status = 'DONE' AND EXISTS (SELECT 1 FROM purchase_order_lines pl
-  WHERE pl.purchase_order_id = d.id AND pl.quantity > ${heldSql('pl.id')})`;
+/** ĐNNK `d` is a PNK source (GR-AUTH-01, GR-01): APPROVED, no GR that is not canceled. List filter `eligibleFor=GR`. */
+export const GR_SOURCE_OPEN = `d.approval_status = 'APPROVED'
+  AND NOT EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = d.id AND r.approval_status <> 'CANCELED')`;
+type GrrListRow = { approvalStatus: string; warehouseId: number; creatorInScope: boolean; hasChildren: boolean } & Record<string, unknown>;
 
 const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (d.rows.length || d.added?.length || d.removed?.length));
 
@@ -71,35 +70,6 @@ async function assertReadablePo(m: EntityManager, s: DataScope, poId: number) {
 @Injectable()
 export class GrrService {
   constructor(private readonly ds: DataSource, private readonly dossiers: DossierDocuments) {}
-
-  // ---------- Source PO (I-GRR-18/19, I-AU-03) ----------
-
-  /** DONE POs readable in PO.VIEW scope that still offer quantity; server search and paging (B10). */
-  sourcePurchaseOrders(user: CurrentUser, query: { q?: string; supplierId?: number; page?: number; size?: number }) {
-    return readSnapshot(this.ds, async m => {
-      const scope = await loadDataScope(m, user.id);
-      const filter = scopeFilter(scope, 'PO.VIEW', PO_SOURCE.cols, 3);
-      const own = scopeFilter(scope, 'PO.VIEW', PO_SOURCE.cols, 1);
-      if (!filter) return { items: [], total: 0 };
-      const source = `FROM purchase_orders d LEFT JOIN suppliers s ON s.id = d.supplier_id
-        WHERE ${OPEN_PO} AND ${filter.sql}
-          AND ($1::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number, d.supplier_contract_number, s.code, d.supplier_name)), lower($1)) > 0)
-          AND ($2::int IS NULL OR d.supplier_id = $2)`;
-      const params = [query.q?.trim() || null, query.supplierId ?? null, ...filter.params];
-      const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
-      const size = query.size ?? 25;
-      const items = await m.query(`SELECT d.id, d.document_number AS "documentNumber", d.supplier_name AS "supplierName", d.purchase_type AS "purchaseType",
-          d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate",
-          d.expected_delivery_date::text AS "expectedDeliveryDate", (SELECT full_name FROM users WHERE id = d.created_by) AS "createdByName",
-          (SELECT count(*)::int FROM purchase_order_lines pl WHERE pl.purchase_order_id = d.id AND pl.quantity > ${heldSql('pl.id')}) AS "openLines",
-          (SELECT count(*)::int FROM purchase_order_lines pl WHERE pl.purchase_order_id = d.id) AS "lineCount"
-        ${source} ORDER BY d.updated_at DESC, d.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, size, ((query.page ?? 1) - 1) * size]);
-      const suppliers = await m.query(`SELECT DISTINCT s.id, s.code, s.name FROM purchase_orders d JOIN suppliers s ON s.id = d.supplier_id
-        WHERE ${OPEN_PO} AND ${own!.sql} ORDER BY s.name, s.id`, own!.params);
-      return { items, total, suppliers };
-    });
-  }
 
   /** Create screen source: the PO header and its lines with Còn được lập > 0 (I-GRR-16, I-GRR-19). Unreadable PO → 404. */
   poLinesAvailable(user: CurrentUser, purchaseOrderId: number) {
@@ -400,26 +370,43 @@ export class GrrService {
 
   // ---------- Read ----------
 
-  /** GRR.VIEW scope only, no implicit read (GRR-AUTH-02); `assignedToMe` = "Chờ tôi xử lý". */
-  /** List (FRONTEND: ListPageLayout + FilterToolbar, server paging as PO): only GRRs in the user's GRR.VIEW scope. */
-  list(user: CurrentUser, query: { q?: string; status?: string; warehouseId?: number; assignedToMe?: boolean; page?: number; size?: number }) {
+  /**
+   * List (FRONTEND: ListPageLayout + FilterToolbar, server paging as PO): only GRRs in the user's GRR.VIEW scope (GRR-AUTH-02).
+   * `assignedToMe` = "Chờ tôi xử lý"; `eligibleFor=GR` = GR_SOURCE_OPEN (COMMON-LIST-SOURCE-001). Each row carries the
+   * COMMON-ROW-ACTION-001 flags, computed in the page query (no N+1) with the detail's rules (DOC-LIST-ACT-01).
+   */
+  list(user: CurrentUser, query: { q?: string; status?: string; warehouseId?: number; purchaseType?: string; eligibleFor?: string;
+    assignedToMe?: boolean; page?: number; size?: number }) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      const f = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 6);
+      const f = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 8);
       const own = scopeFilter(scope, GRR_VIEW, GRR_SOURCE.cols, 1);
       if (!f) return { items: [], total: 0, warehouses: [] };
       const source = `FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id
           JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN branches b ON b.id = w.branch_id
         WHERE ${f.sql} AND (NOT $2 OR (d.approval_status = 'WAITING_FOR_APPROVE' AND d.assigned_approver_id = $1))
           AND ($3::text IS NULL OR strpos(lower(concat_ws(' ', d.document_number, po.document_number, po.supplier_name)), lower($3)) > 0)
-          AND ($4::text IS NULL OR d.approval_status = $4) AND ($5::int IS NULL OR d.warehouse_id = $5)`;
-      const params = [user.id, query.assignedToMe ?? false, query.q?.trim() || null, query.status ?? null, query.warehouseId ?? null, ...f.params];
+          AND ($4::text IS NULL OR d.approval_status = $4) AND ($5::int IS NULL OR d.warehouse_id = $5)
+          AND ($6::text IS NULL OR po.purchase_type = $6) AND (NOT $7 OR ${GR_SOURCE_OPEN})`;
+      const params = [user.id, query.assignedToMe ?? false, query.q?.trim() || null, query.status ?? null, query.warehouseId ?? null,
+        query.purchaseType ?? null, query.eligibleFor === 'GR', ...f.params];
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
       const size = query.size ?? 25;
-      const items = await m.query(`SELECT ${wf.DOC_COLUMNS}, po.document_number AS "poNumber", po.supplier_name AS "supplierName",
-          po.purchase_type AS "purchaseType", w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName"
+      // GRR.CREATE in its own scope on the row (detail: scopedOn); FALSE without the permission.
+      const create = scopeFilter(scope, GRR_CREATE, GRR_SOURCE.cols, params.length + 3);
+      const rows: GrrListRow[] = await m.query(`SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
+          d.purchase_order_id AS "purchaseOrderId", po.document_number AS "poNumber", po.supplier_name AS "supplierName",
+          po.purchase_type AS "purchaseType", w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName",
+          ${create ? `(d.created_by = $1 AND ${create.sql})` : 'FALSE'} AS "creatorInScope",
+          EXISTS (SELECT 1 FROM goods_receipts r WHERE r.goods_receipt_request_id = d.id AND r.approval_status <> 'CANCELED') AS "hasChildren"
         ${source} ORDER BY d.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, size, ((query.page ?? 1) - 1) * size]);
+      [...params, size, ((query.page ?? 1) - 1) * size, ...(create?.params ?? [])]);
+      const items = rows.map(({ creatorInScope, hasChildren, ...row }) => ({
+        ...row, step: flow.currentStep(row.approvalStatus), ...flow.leaveFlags(row.approvalStatus, creatorInScope, hasChildren),
+        // Same checks as GrService.create: source open (GR_SOURCE_OPEN), GR.CREATE + GR.VIEW on the projected GR.
+        canCreateGr: row.approvalStatus === 'APPROVED' && !hasChildren
+          && canAccessDraft(scope, GR_VIEW, GR_CREATE, { creatorId: user.id, warehouseId: row.warehouseId }),
+      }));
       const warehouses = await m.query(`SELECT DISTINCT w.id, w.code, w.name FROM goods_receipt_requests d JOIN warehouses w ON w.id = d.warehouse_id
         WHERE ${own!.sql} ORDER BY w.code`, own!.params);
       return { items, total, warehouses };

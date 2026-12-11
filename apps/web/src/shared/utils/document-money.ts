@@ -34,10 +34,10 @@ export function previewConvertedVnd(quantity: string, price: string, exchangeRat
   return qty === null || unit === null || rate === null ? null : round(qty * unit * rate, power(15));
 }
 
-/** An amount in minor units of `scale` converted to VND at `exchangeRate`, rounded (GRR-FIN-05). */
-export function convertMinorToVnd(minor: bigint, scale: number, exchangeRate: string): bigint | null {
-  const rate = parse(exchangeRate, 8);
-  return rate === null ? null : round(minor * rate, power(scale + 8));
+/** GRR-FIN-05 DOMESTIC (BA G1): VND VAT = ROUND(quantity × unit price × exchange rate × tax rate / 100, VND), no intermediate rounding. */
+export function previewConvertedVat(quantity: string, price: string, exchangeRate: string, taxRate: string): bigint | null {
+  const qty = parse(quantity, 3), unit = parse(price, 4), rate = parse(exchangeRate, 8), tax = parse(taxRate, 2);
+  return qty === null || unit === null || rate === null || tax === null ? null : round(qty * unit * rate * tax, power(19));
 }
 
 /** A whole VND amount typed by the user ('' or invalid = null, chưa khai báo). */

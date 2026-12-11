@@ -16,7 +16,7 @@ export const PERMISSION_DENIED = 'mini-erp:permission-denied';
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, detail: string, readonly fieldIssue?: { index: number; field: string },
-    readonly candidateSlots?: ('APPROVAL' | 'RECEIPT')[]) {
+    readonly candidateSlots?: ('REVIEW' | 'APPROVAL' | 'RECEIPT')[]) {
     super(detail);
   }
 }

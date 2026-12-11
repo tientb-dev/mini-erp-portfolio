@@ -10,10 +10,11 @@ import { NEW_PERMISSIONS, PO_SCOPES } from './database/migrations/1734825600000-
 import { INBOUND_SCOPES } from './database/migrations/1735862400000-InventoryAuthorization';
 
 import { GRR_COMMON_PERMISSIONS } from './database/migrations/1736035200000-GrrCommonWorkflow';
+import { GR_COMMON_PERMISSIONS } from './database/migrations/1736208000000-GrCommonWorkflow';
 const currentSupportedScopes: Record<string, string[]> = {
   ...SUPPORTED_SCOPES, 'SALES_CONTRACT.ASSIGN_PM': ['ALL', 'CREATOR', 'RESPONSIBLE', 'ORG_UNIT', 'ORG_UNIT_TREE'],
   ...PO_SCOPES, ...Object.fromEntries(NEW_PERMISSIONS.filter(p => p[3].length).map(p => [p[0], p[3]])), ...INBOUND_SCOPES,
-  ...Object.fromEntries(GRR_COMMON_PERMISSIONS.map(p => [p[0], p[2]])),
+  ...Object.fromEntries([...GRR_COMMON_PERMISSIONS, ...GR_COMMON_PERMISSIONS].map(p => [p[0], p[2]])),
 };
 
 /** OA3.1 Data Scope schema and Role API (ADR-0018 §4.1).  */

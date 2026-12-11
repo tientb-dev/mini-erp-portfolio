@@ -1,4 +1,4 @@
-import { grrContext } from './test-utils';
+import { grContext, grrContext } from './test-utils';
 import { grrInvoiced } from './test-utils';
 import { scBody, activateContract } from './test-utils';
 import { completePo, poContext, readyPo } from './test-utils';
@@ -932,7 +932,7 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect((await get(admin, `/goods-receipt-requests/${grr}`).expect(200)).body.receipt).toMatchObject({ id: gr, approvalStatus: 'DRAFT' });
 
     // Unwind bottom-up: GR → GRR → PO → PR, each allowed once its children are canceled.
-    await post(admin, `/goods-receipts/${gr}/cancel`).expect(204);
+    await post(admin, `/goods-receipts/${gr}/cancel`, { ...await grContext(ds, gr), reason: 'test' }).expect(204);
     await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr) }).expect(400); // cancel needs a reason (Common Workflow, INV2.6c)
     await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'Nhầm kho' }).expect(204);
     // A DONE PO is not recalled (spec §8); it is canceled with a reason once no GRR is active.

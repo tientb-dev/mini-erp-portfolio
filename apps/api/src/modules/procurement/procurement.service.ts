@@ -10,6 +10,7 @@ import { SalesContractFacade, readSnapshot } from "../sales-contracts/sales-cont
 import { assertDecimal, PR_AMOUNTS, PR_TOTALS, PrCommercialHeader, PrLineError, savePrCommercialHeader } from './pr-commercial';
 import * as prWorkflow from './pr-workflow';
 import * as poWorkflow from './po-workflow';
+import { OPEN_PO } from './po-open';
 import { lockProductSources, PO_LINE_PRODUCT_JOINS, PO_PRODUCT_BRAND, PO_PRODUCT_CODE, PO_PRODUCT_HISTORY_JOIN, PO_PRODUCT_ID,
   PO_PRODUCT_NAME, PO_PRODUCT_REASON, PO_PRODUCT_UOM, releaseUnusedMappings, saveProductChange } from './po-line-product';
 import { allocatedQuantitySql, assertAllocation, assertPoPrices, assertPoSupplier, lockPoSources, PO_AMOUNTS, PoHeaderInput, PoLineInput, poCurrency, savePoHeader, writePoLine } from './po-commercial';
@@ -31,6 +32,7 @@ import { DataScope, ScopeSource, assertCanAct, assertCanRead, canAccessDraft, ha
 
 const PO_VIEW = 'PO.VIEW';
 const PO_CREATE = 'PO.CREATE';
+type PoListRow = { approvalStatus: string; creatorInScope: boolean; hasChildren: boolean } & Record<string, unknown>;
 const PO_DOSSIER = 'PO.DOSSIER_MANAGE';
 /** Scoped PO permissions a detail or a reassignment may use, checked against one PO (`poScopedOn`). */
 const PO_ACTIONS = [PO_CREATE, 'PO.APPROVE', 'PO.REASSIGN'];
@@ -1331,11 +1333,11 @@ export class ProcurementService {
 
   poPage(user: CurrentUser, query: {
     q?: string; supplierId?: number; buyerId?: number; status?: string; receipt?: string;
-    from?: string; to?: string; page?: number; size?: number;
+    from?: string; to?: string; eligibleFor?: string; page?: number; size?: number;
   }) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols, 8);
+      const filter = scopeFilter(scope, PO_VIEW, PO_SOURCE.cols, 9);
       if (!filter) throw new ForbiddenException(`Missing permission: ${PO_VIEW}`);
       const source = `FROM purchase_orders d
         LEFT JOIN suppliers s ON s.id = d.supplier_id
@@ -1347,16 +1349,23 @@ export class ProcurementService {
           AND ($4::text IS NULL OR d.approval_status::text = $4)
           AND ($5::text IS NULL OR (d.approval_status = 'DONE' AND ${RECEIPT_STATUS_SQL} = $5))
           AND ($6::date IS NULL OR d.order_date >= $6)
-          AND ($7::date IS NULL OR d.order_date <= $7)`;
+          AND ($7::date IS NULL OR d.order_date <= $7) AND (NOT $8 OR ${OPEN_PO})`;
       const params = [query.q?.trim() || null, query.supplierId, query.buyerId,
-        query.status, query.receipt, query.from, query.to, ...filter.params];
+        query.status, query.receipt, query.from, query.to, query.eligibleFor === 'GRR', ...filter.params];
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source}`, params);
       const size = query.size ?? 25;
-      const items = await m.query(`WITH page AS (
+      // COMMON-ROW-ACTION-001 flags in the page query (no N+1), with the detail's rules (DOC-LIST-ACT-01): PO.CREATE in its own
+      // scope on the row, an active GRR child, and the GRR source condition only for GRR.CREATE holders.
+      const create = scopeFilter(scope, PO_CREATE, PO_SOURCE.cols, params.length + 4);
+      const grrSource = hasPermission(scope, 'GRR.CREATE');
+      const rows: PoListRow[] = await m.query(`WITH page AS (
         SELECT d.id ${source} ORDER BY d.created_at DESC, d.id DESC
         LIMIT $${params.length + 1} OFFSET $${params.length + 2}
       )
-      SELECT ${wf.DOC_COLUMNS}, d.supplier_name AS "supplierName",
+      SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.supplier_name AS "supplierName",
+        ${create ? `(d.created_by = $${params.length + 3} AND ${create.sql})` : 'FALSE'} AS "creatorInScope",
+        EXISTS (SELECT 1 FROM goods_receipt_requests g WHERE g.purchase_order_id = d.id AND g.approval_status <> 'CANCELED') AS "hasChildren",
+        ${grrSource ? `(${OPEN_PO})` : 'FALSE'} AS "canCreateGrr",
         d.supplier_contract_number AS "supplierContractNumber", d.order_date::text AS "orderDate", d.purchase_type AS "purchaseType",
         d.expected_delivery_date::text AS "expectedDeliveryDate", d.currency_code AS "currencyCode",
         d.currency_decimal_places AS "currencyDecimalPlaces",
@@ -1368,7 +1377,10 @@ export class ProcurementService {
         (SELECT sum(money.net + money.tax) FROM purchase_order_lines l ${PO_AMOUNTS}
           WHERE l.purchase_order_id = d.id) AS total
       FROM page JOIN purchase_orders d ON d.id = page.id ORDER BY d.created_at DESC, d.id DESC`,
-      [...params, size, ((query.page ?? 1) - 1) * size]);
+      [...params, size, ((query.page ?? 1) - 1) * size, ...(create ? [user.id, ...create.params] : [])]);
+      const items = rows.map(({ creatorInScope, hasChildren, ...row }) => ({
+        ...row, step: poWorkflow.currentStep(row.approvalStatus), ...poWorkflow.leaveFlags(row.approvalStatus, creatorInScope, hasChildren),
+      }));
       return { items: hidePrice(items, canViewPrice(user, 'PO')), total };
     });
   }

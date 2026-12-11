@@ -114,7 +114,7 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     const customPr = await legacyRole([['PR.CREATE', ['CREATOR']], ['PR.VIEW', ['CREATOR']]]);
     const customPo = await legacyRole([['PO.CREATE', ['CREATOR']]]);
     const scopes = () => ds.query(`SELECT role_id, permission_id, scope_type FROM role_permission_scopes
-      WHERE permission_id NOT IN (SELECT id FROM permissions WHERE code IN ('GRR.REASSIGN', 'GRR.DOSSIER_MANAGE')) ORDER BY 1, 2, 3`);
+      WHERE permission_id NOT IN (SELECT id FROM permissions WHERE code IN ('GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE')) ORDER BY 1, 2, 3`);
     const before = await scopes();
     const version = async (id: number) => (await ds.query('SELECT version FROM roles WHERE id = $1', [id]))[0].version as number;
     const versions = [await version(customPr), await version(customPo)];
@@ -184,7 +184,7 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     expect((await get(priced.token, '/purchase-orders/list').expect(200)).body.items.find((row: { id: number }) => row.id === id).total).toBeDefined();
     await get(priced.token, `/purchase-requisitions/${pr}`).expect(403); // PO.VIEW_PRICE never opens the PR
 
-    // I-PRC-08: the seeded approver (Quản lý kho) has no PO.VIEW_PRICE, reads without price and decides as before.
+    // I-PRC-08: the seeded approver (Người phê duyệt) has no PO.VIEW_PRICE, reads without price and decides as before.
     await completePo(app, ds, admin, approver, approverId, id);
     const approverView = (await get(approver, `/purchase-orders/${id}`).expect(200)).body;
     expect(approverView.approvalStatus).toBe('DONE');

@@ -1,0 +1,133 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { me, mockApi, wrap } from '../../test/helpers/api';
+import { choosePerson } from '../../test/helpers/people';
+import { GoodsReceiptsPage } from '.';
+
+afterEach(() => vi.restoreAllMocks());
+
+const gr = (overrides: Record<string, unknown> = {}) => ({
+  id: 5, documentNumber: 'GR-2026-000005', approvalStatus: 'DRAFT', version: 3, approvalRound: 0, purchaseType: 'DOMESTIC', finance: null,
+  createdBy: 1, createdByName: 'Kho', createdAt: '2026-12-01T00:00:00Z', warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM',
+  source: { id: 7, documentNumber: 'GRR-2026-000007', approvalStatus: 'APPROVED' }, poNumber: 'PO-1', purchaseOrderId: 3, supplierName: 'NCC',
+  history: [], notes: [], nodes: [], actionPermissions: [],
+  canDeclareDetails: true, canSubmit: true, canCancel: true, canReview: false, canReject: false, canDecide: false, canRecall: false,
+  lines: [{ id: 11, partNumber: 'PN-SN', productName: 'Router', isSerialTracked: true, uom: 'PCS', quantity: '1' },
+    { id: 12, partNumber: 'PN-BULK', productName: 'Cable', isSerialTracked: false, uom: 'PCS', quantity: '3' }],
+  details: [
+    { id: 21, lineId: 11, quantity: '1', serialNumber: null, storageLocationId: null, storageLocationCode: null, storageLocationName: null,
+      storageLocationActive: null, warrantyStartDate: null, warrantyEndDate: null },
+    { id: 22, lineId: 12, quantity: '3', serialNumber: null, storageLocationId: 8, storageLocationCode: 'Z-OLD', storageLocationName: 'Kệ cũ',
+      storageLocationActive: false, warrantyStartDate: '2026-12-01', warrantyEndDate: '2027-11-30' },
+  ],
+  ...overrides,
+});
+const routes = (doc: object) => ({
+  '/auth/me': me(['GR.VIEW', 'GR.DECLARE_DETAILS']), '/goods-receipts/5/dossier': { rows: [], canManage: false }, '/goods-receipts/5': doc,
+  '/storage-locations': [{ id: 7, code: 'A-01', name: 'Kệ A1' }],
+  '/goods-receipts/5/candidates': { reviewers: [{ id: 2, fullName: 'Reviewer' }], approvers: [{ id: 3, fullName: 'Approver' }], reviewerTotal: 1, approverTotal: 1 },
+});
+const detailsTab = async () => fireEvent.click(await screen.findByRole('tab', { name: /Chi tiết hàng nhập kho/ }));
+
+it('BA07–BA10: declares SN, an active location of the warehouse and warranty dates; a stored inactive location stays shown', async () => {
+  const posts = mockApi(routes(gr()));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  fireEvent.change(screen.getByRole('textbox', { name: 'SN #1' }), { target: { value: 'SN-001' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Vị trí lưu #1' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'A-01 · Kệ A1' }));
+  expect(screen.getByRole('combobox', { name: 'Vị trí lưu #2' }).textContent).toContain('Z-OLD · Kệ cũ (Ngừng hoạt động)');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Bảo hành từ ngày #2' }), { target: { value: '' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Bảo hành đến ngày #2' }), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/details', body: { version: 3, details: [
+    { id: 21, serialNumber: 'SN-001', storageLocationId: 7 },
+    { id: 22, warrantyStartDate: null, warrantyEndDate: null },
+  ] } }]));
+});
+
+it('BA11: Gửi xem xét asks for reviewer and approver in the Approvers tab, then only confirms', async () => {
+  const posts = mockApi(routes(gr()));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gửi xem xét' }));
+  expect((await screen.findByRole('tab', { name: /Người phê duyệt/ })).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText('Chọn người xem xét.')).toBeTruthy();
+  expect(posts).toEqual([]);
+  await choosePerson('Người xem xét', 'Reviewer');
+  await choosePerson('Người duyệt', 'Approver');
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi xem xét' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).queryByRole('combobox')).toBeNull(); // no picking again in the dialog
+  expect(within(dialog).getByText(/Còn 1 dòng/)).toBeTruthy();
+  fireEvent.click(dialog.querySelector('button[type="submit"]')!);
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/submit', body: { version: 3, round: 0, step: 'CREATE', reviewerId: 2, approverId: 3 } }]));
+});
+
+it('GR10: Gửi xem xét with unsaved details sends them with the submit (one request); Hủy bỏ asks before leaving', async () => {
+  const posts = mockApi(routes(gr()));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  fireEvent.change(screen.getByRole('textbox', { name: 'SN #1' }), { target: { value: 'SN-777' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tiếp tục sửa' }));
+  fireEvent.click(screen.getByRole('tab', { name: /Người phê duyệt/ }));
+  await choosePerson('Người xem xét', 'Reviewer');
+  await choosePerson('Người duyệt', 'Approver');
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi xem xét' }));
+  fireEvent.click((await screen.findByRole('dialog')).querySelector('button[type="submit"]')!);
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/submit', body: { version: 3, round: 0, step: 'CREATE', reviewerId: 2, approverId: 3,
+    details: [{ id: 21, serialNumber: 'SN-777' }] } }]));
+});
+
+it('GR14: changing only a planned assignee enables Lưu and saves it with the Draft', async () => {
+  const posts = mockApi(routes(gr()));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Người phê duyệt/ }));
+  expect(screen.getByRole('button', { name: 'Lưu' })).toHaveProperty('disabled', true);
+  await choosePerson('Người duyệt', 'Approver');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/details', body: { version: 3, details: [], reviewerId: null, approverId: 3 } }]));
+});
+
+it('GR14: a saved pair is restored; clearing one is a change that Lưu sends as null and that guards leaving', async () => {
+  const posts = mockApi(routes(gr({ draftReviewerId: 2, draftReviewerName: 'Reviewer', draftApproverId: 3, draftApproverName: 'Approver' })));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Người phê duyệt/ }));
+  const reviewer = await screen.findByRole('combobox', { name: 'Người xem xét' });
+  await waitFor(() => expect((reviewer as HTMLInputElement).value).toContain('Reviewer'));
+  fireEvent.click(within(reviewer.closest('.MuiAutocomplete-root') as HTMLElement).getByTitle(/Clear|Xóa/));
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tiếp tục sửa' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/details', body: { version: 3, details: [], reviewerId: null, approverId: 3 } }]));
+});
+
+it('BA05: a rejected detail save opens the details tab and marks and focuses the cell the API names', async () => {
+  mockApi(routes(gr()));
+  const fetch = vi.mocked(globalThis.fetch);
+  const ok = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (input, init) => init?.method === 'PATCH'
+    ? new Response(JSON.stringify({ code: 'SN_ALREADY_RECEIVED', detail: 'Serial(s) already received: SN-001', fieldIssue: { index: 21, field: 'serialNumber' } }), { status: 409 })
+    : ok(input, init));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  fireEvent.change(screen.getByRole('textbox', { name: 'SN #1' }), { target: { value: 'SN-001' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+  const cell = await screen.findByRole('textbox', { name: 'SN #1' });
+  await waitFor(() => expect(document.activeElement).toBe(cell));
+  expect(cell.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('R03: read-only details without missing rows hide the "missing only" filter and show labels', async () => {
+  const doc = gr({ approvalStatus: 'APPROVED', canDeclareDetails: false, canSubmit: false, canCancel: false,
+    details: gr().details.map(row => ({ ...row, serialNumber: row.lineId === 11 ? 'SN-9' : null })) });
+  mockApi({ ...routes(doc), '/auth/me': me(['GR.VIEW']) });
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  expect(screen.queryByRole('checkbox', { name: /Chỉ hiện dòng còn thiếu/ })).toBeNull();
+  expect(screen.getByText('Z-OLD · Kệ cũ (Ngừng hoạt động)')).toBeTruthy();
+  expect(screen.getByText('01/12/2026')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
+});

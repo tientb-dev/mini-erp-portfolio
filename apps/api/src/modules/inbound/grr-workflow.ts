@@ -208,6 +208,14 @@ export async function reassign(m: EntityManager, doc: GrrHeader, user: CurrentUs
 
 // ---- Detail flags (UI only; every action re-checks on write).
 
+/** GRR-WF-04: Thu hồi/Hủy availability, shared by the detail and the list (DOC-LIST-ACT-01); `decide` re-checks on write. */
+export function leaveFlags(status: string, creator: boolean, hasChildren: boolean) {
+  return {
+    canRecall: creator && (status === 'WAITING_FOR_APPROVE' || (status === 'APPROVED' && !hasChildren)),
+    canCancel: creator && (EDITABLE.includes(status) || (status === 'APPROVED' && !hasChildren)),
+  };
+}
+
 export async function detailFlags(m: EntityManager, doc: GrrHeader, user: CurrentUser, scoped: string[], hasChildren: boolean) {
   const creator = doc.created_by === user.id && scoped.includes('GRR.CREATE');
   const editable = EDITABLE.includes(doc.approval_status);
@@ -218,8 +226,7 @@ export async function detailFlags(m: EntityManager, doc: GrrHeader, user: Curren
   return {
     canEdit: creator && editable,
     canSubmit: creator && editable,
-    canRecall: creator && (doc.approval_status === 'WAITING_FOR_APPROVE' || (doc.approval_status === 'APPROVED' && !hasChildren)),
-    canCancel: creator && (editable || (doc.approval_status === 'APPROVED' && !hasChildren)),
+    ...leaveFlags(doc.approval_status, creator, hasChildren),
     canDecide: scoped.includes('GRR.APPROVE') && await isCurrentApprover(m, doc, user),
     canReassign: doc.approval_status === 'WAITING_FOR_APPROVE' && mayReassign(doc, user, scoped),
     pendingAssigneeEligible,

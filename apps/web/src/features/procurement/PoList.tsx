@@ -1,19 +1,21 @@
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Autocomplete, Button, createFilterOptions, MenuItem, TextField } from '@mui/material';
+import { Autocomplete, Button, Checkbox, createFilterOptions, FormControlLabel, MenuItem, TextField } from '@mui/material';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import Add from '@mui/icons-material/Add';
 import type { GridColDef } from '@mui/x-data-grid';
-import { ApprovalStatusChip, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, rowActionColumn, type RowAction } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { formatDocumentDate } from '../../shared/utils/document-date';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
-import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
+import { useServerList } from '../../shared/utils/server-list';
+import { useListParams } from '../../shared/utils/list-params';
+import { useListLeaveAction } from './ListLeaveAction';
 import { useMe } from '../identity';
 import { api } from '../../services/api-client';
-import { documentScrollbar } from '../../shared/components/ScrollTable';
 import { ReceiptStatusChip } from './ReceiptStatusChip';
 import type { DocRow } from './types';
 
@@ -27,37 +29,29 @@ const searchOptions = createFilterOptions<FilterOption>({ stringify: filterOptio
 export function PoList() {
   const { t, i18n } = useTranslation();
   const me = useMe();
-  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [dateReset, setDateReset] = useState(0);
-  const get = (key: string) => params.get(key) ?? '';
-  const search = get('q');
-  const delayedSearch = useDebouncedText(search);
-  const debouncing = search !== delayedSearch;
+  const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching: debouncing } = useListParams();
   const options = useQuery({
     queryKey: [filterPath], enabled: Boolean(me.data),
     queryFn: ({ signal }) => api<{ suppliers: FilterOption[]; buyers: FilterOption[] }>(filterPath, { signal }),
   });
   const invalid = Boolean(get('from') && get('to') && get('from') > get('to'));
-  const pageNumber = Number(get('page'));
-  const page = Number.isInteger(pageNumber) && pageNumber > 0 && pageNumber <= 1000000 ? pageNumber - 1 : 0;
-  const size = Number(get('size'));
-  const pageSize = [25, 50, 100].includes(size) ? size : 25;
-  const paginationModel = useMemo(() => ({ page, pageSize }), [page, pageSize]);
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'receipt', 'from', 'to', 'supplierId', 'buyerId']) {
+  for (const key of ['status', 'receipt', 'from', 'to', 'supplierId', 'buyerId', 'eligibleFor']) {
     if (get(key)) query.set(key, get(key));
   }
-  if (delayedSearch) query.set('q', delayedSearch);
+  if (applied) query.set('q', applied);
   const list = useServerList<DocRow>('/purchase-orders/list', query, !invalid && !debouncing && Boolean(me.data));
-  function filter(key: string, value: string) {
-    setParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.delete('page');
-      if (value) next.set(key, value);
-      else next.delete(key);
-      return next;
-    }, { replace: true });
-  }
+  const detailPath = (id: number) => `/purchase-orders/${id}${params.size ? '?' + params : ''}`;
+  const leave = useListLeaveAction({ kind: 'po', path: 'purchase-orders', listKey: '/purchase-orders/list' });
+  // COMMON-ROW-ACTION-001: Xem chi tiết · Tạo ĐNNK (GRR-SRC-01 flag, whatever the filters) · Thu hồi, Hủy chứng từ.
+  const actions = (row: DocRow): RowAction[] => [
+    { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(detailPath(row.id)) },
+    ...(row.canCreateGrr ? [{ key: 'createGrr', label: t('grr.createShort'), icon: Add, group: 'create' as const,
+      onClick: () => navigate(`/goods-receipt-requests/new?poId=${row.id}`) }] : []),
+    ...leave.actions(row as Parameters<typeof leave.actions>[0]),
+  ];
   const text = (field: string, label: string, width: number): GridColDef<DocRow> => ({
     field, headerName: t(label), width, valueFormatter: value => value || '—',
     renderCell: p => <GridText value={String(p.formattedValue)} tabIndex={p.tabIndex} />,
@@ -67,18 +61,19 @@ export function PoList() {
   });
   const columns: GridColDef<DocRow>[] = [
     { ...text('documentNumber', 'po.number', 154), renderCell: p =>
-      <GridText value={p.value} to={`/purchase-orders/${p.id}${params.size ? '?' + params : ''}`} tabIndex={p.tabIndex} /> },
-    { ...text('supplierName', 'po.supplier', 165), flex: 3 },
+      <GridText value={p.value} to={detailPath(p.row.id)} tabIndex={p.tabIndex} /> },
+    { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
+    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
+    { ...text('supplierName', 'po.supplier', 165), flex: 2 },
     { ...text('supplierContractNumber', 'po.supplierContractNumber', 120), flex: 1 },
-    text('createdByName', 'po.buyer', 170),
+    { ...text('createdByName', 'po.buyer', 170), flex: 1 },
     date('orderDate', 'po.orderDate'),
     date('expectedDeliveryDate', 'needs.expectedDate'),
     ...(me.data?.permissions.includes('PO.VIEW_PRICE') ? [{ ...text('total', 'prPhase.total', 140), align: 'right' as const, headerAlign: 'right' as const, renderCell: p =>
       formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) } satisfies GridColDef<DocRow>,
       text('currencyCode', 'needs.currency', 88)] : []),
-    { ...text('receiptStatus', 'po.receiptStatus', 155), renderCell: p => p.value ? <ReceiptStatusChip status={p.value} /> : '—' },
-    { ...text('approvalStatus', 'common.status', 148), renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    text('handlerName', 'prPhase.handler', 180),
+    { ...text('handlerName', 'prPhase.handler', 180), flex: 1 },
+    rowActionColumn(t('common.actions'), actions, row => row.documentNumber),
   ];
   const nameFilter = (key: 'supplierId' | 'buyerId', names: FilterOption[] = [], label: string) => {
     const value = names.find(option => String(option.id) === get(key)) ?? null;
@@ -101,10 +96,10 @@ export function PoList() {
       setDateReset(previous => previous + 1);
       void options.refetch();
       if (!invalid && !debouncing && query.size === 2 && page === 0) void list.refetch();
-      setParams(pageSize === 25 ? {} : { size: String(pageSize) }, { replace: true });
+      reset();
     }}>
       <SearchInput label={t('common.search')} placeholder={t('po.search')} maxLength={200}
-        value={search} onChange={value => filter('q', value)} sx={{ width: 270 }} />
+        value={search} onChange={setSearch} sx={{ width: 240 }} />
       {nameFilter('supplierId', options.data?.suppliers, 'po.supplier')}
       {nameFilter('buyerId', options.data?.buyers, 'po.buyer')}
       <TextField select size="small" label={t('common.status')} value={get('status') || 'all'}
@@ -119,19 +114,13 @@ export function PoList() {
       </TextField>
       {(['from', 'to'] as const).map(key => <DocumentDatePicker key={key + dateReset} label={t(`po.${key}`)}
         value={get(key)} error={invalid} onChange={value => filter(key, value)} sx={{ width: 155 }} />)}
+      <FilterToolbarItem><FormControlLabel label={t('po.eligibleForGrr')} control={<Checkbox size="small" checked={get('eligibleFor') === 'GRR'}
+        onChange={e => filter('eligibleFor', e.target.checked ? 'GRR' : '')} />} /></FilterToolbarItem>
     </FilterToolbar>}>
     <DataTable tableId="purchaseOrders" rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns}
-      scrollbarSize={12} sx={{ '& .MuiDataGrid-scrollbar': documentScrollbar }}
-      loading={list.isFetching || debouncing} emptyHint={t('po.empty')} disableColumnSorting
+      loading={list.isFetching || debouncing} emptyHint={t(get('eligibleFor') ? 'po.emptyEligible' : [...params.keys()].some(key => !['page', 'size'].includes(key)) ? 'common.emptyFiltered' : 'po.empty')} disableColumnSorting
       maxHeight="clamp(320px, calc(100dvh - 270px), 760px)" paginationMode="server" paginationModel={paginationModel}
-      rowCount={invalid || list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={model => {
-        if (model.page === page && model.pageSize === pageSize) return;
-        setParams(previous => {
-          const next = new URLSearchParams(previous);
-          next.set('page', String(model.page + 1));
-          next.set('size', String(model.pageSize));
-          return next;
-        }, { replace: true });
-      }} />
+      rowCount={invalid || list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
+    {leave.dialogs}
   </ListPageLayout>;
 }

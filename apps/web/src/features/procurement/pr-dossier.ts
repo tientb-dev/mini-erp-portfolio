@@ -16,7 +16,7 @@ const paper = (row: PrDossierRow): Editable => ({
   hasPaper: row.hasPaper, date: formatDocumentDate(row.issuedOn ?? '', 'vi'), issuer: row.issuer ?? '', note: row.note ?? '', file: row.file,
 });
 
-export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean, type: 'pr' | 'po' | 'grr' = 'pr', ownerId?: number) {
+export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean, type: 'pr' | 'po' | 'grr' | 'gr' = 'pr', ownerId?: number) {
   const [editing, setEditing] = useState<Map<number, Editable>>(new Map());
   const [working, setWorking] = useState<Set<number>>(new Set());
   const [template, setTemplate] = useState<DossierTemplate>();
@@ -27,8 +27,9 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
   const formId = useId();
   const qc = useQueryClient();
   const sessionKey = () => session.current ??= crypto.randomUUID();
-  const basePath = type === 'po' ? '/purchase-orders' : type === 'grr' ? '/goods-receipt-requests' : '/purchase-requisitions';
-  const ownerQuery = type === 'po' && ownerId ? `?ownerOrgUnitId=${ownerId}` : '';
+  const basePath = type === 'po' ? '/purchase-orders' : type === 'grr' ? '/goods-receipt-requests' : type === 'gr' ? '/goods-receipts' : '/purchase-requisitions';
+  // PO: owner unit; GR Create form (GR-CREATE-01): the source ĐNNK.
+  const ownerQuery = type === 'po' && ownerId ? `?ownerOrgUnitId=${ownerId}` : type === 'gr' && ownerId ? `?grrId=${ownerId}` : '';
   const path = `${basePath}/${id}/dossier`;
   const queryKey = id ? [`${type}-dossier`, id] : [`${type}-dossier`, 0, formId, ownerQuery];
   const query = useQuery<SavedDossier | DossierTemplate>({ queryKey, enabled, staleTime: id ? 0 : Infinity,

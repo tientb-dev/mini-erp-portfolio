@@ -13,6 +13,7 @@ export const BrandsPage = page(catalogs.brands);
 export const UnitsOfMeasurePage = page(catalogs.unitsOfMeasure);
 export const BranchesPage = page(catalogs.branches);
 export const WarehousesPage = page(catalogs.warehouses);
+export const StorageLocationsPage = page(catalogs.storageLocations);
 export const CustomersPage = page(catalogs.customers);
 export const SuppliersPage = page(catalogs.suppliers);
 export const CurrenciesPage = page(catalogs.currencies);

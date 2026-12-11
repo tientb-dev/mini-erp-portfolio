@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, UNSAFE_DataRouterContext, useNavigate, useSearchParams } from 'react-router-dom';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, UNSAFE_DataRouterContext, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Button, Checkbox, Link as MuiLink, FormControlLabel, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
@@ -7,7 +7,10 @@ import Add from '@mui/icons-material/Add';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api, catalogSelectionPath } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, FilterToolbar, GridText, ListPageLayout, PageBreadcrumbs, ScrollTable } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
+import { useListParams } from '../../shared/utils/list-params';
+import { useListLeaveAction } from './ListLeaveAction';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
@@ -16,11 +19,10 @@ import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/compo
 import { PersonPickerField } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { SearchInput } from '../../shared/components/SearchInput';
-import { documentScrollbar } from '../../shared/components/ScrollTable';
 import { formatDocumentDate } from '../../shared/utils/document-date';
 import { fmtDate, trimDecimal } from '../../shared/utils/format';
 import { QUANTITY_PRECISION, quantityIssue } from '../../shared/utils/quantity';
-import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
+import { useServerList } from '../../shared/utils/server-list';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useMe } from '../identity';
 import { ChangeProduct, productChangeInput, type PendingProductChange } from './ChangeProduct';
@@ -32,7 +34,6 @@ import { FinanceStatus, GrrDocInfoSection, GrrFinancePanel, docInfoBody, docInfo
   type GrrDocInfo, type GrrHeaderFinance, type GrrLineFinance, type PurchaseType } from './GrrFinance';
 
 const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED'];
-const SOURCES_PATH = '/goods-receipt-request-sources';
 type Option = { id: number; code: string; name: string };
 
 /** One warehouse label on list, filter, form, view and the PO tab (R03): "code · name". */
@@ -45,123 +46,82 @@ export function GrrBreadcrumbs({ current, onList }: { current?: string; onList?:
     ...(current ? [{ label: current }] : [])]} />;
 }
 
-/** Server paging and filters held in the URL, as the PO list (FRONTEND: ListPageLayout + FilterToolbar). */
-function useListParams() {
-  const [params, setParams] = useSearchParams();
-  const get = (key: string) => params.get(key) ?? '';
-  const pageNumber = Number(get('page'));
-  const page = Number.isInteger(pageNumber) && pageNumber > 0 && pageNumber <= 1000000 ? pageNumber - 1 : 0;
-  const pageSize = [25, 50, 100].includes(Number(get('size'))) ? Number(get('size')) : 25;
-  const paginationModel = useMemo(() => ({ page, pageSize }), [page, pageSize]);
-  const filter = (key: string, value: string) => setParams(previous => {
-    const next = new URLSearchParams(previous);
-    next.delete('page');
-    if (value) next.set(key, value); else next.delete(key);
-    return next;
-  }, { replace: true });
-  const onPage = (model: { page: number; pageSize: number }) => {
-    if (model.page === page && model.pageSize === pageSize) return;
-    setParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.set('page', String(model.page + 1));
-      next.set('size', String(model.pageSize));
-      return next;
-    }, { replace: true });
-  };
-  return { params, setParams, get, page, pageSize, paginationModel, filter, onPage };
-}
-
 const text = (field: string, headerName: string, width: number): GridColDef<DocRow> => ({
   field, headerName, width, valueFormatter: value => value || '—',
   renderCell: p => <GridText value={String(p.formattedValue)} tabIndex={p.tabIndex} />,
 });
 
+/**
+ * ĐNNK list (ListPageLayout fill + FilterToolbar + server paging, state on the URL). COMMON-LIST-SOURCE-001: the PNK list's
+ * "Tạo PNK" opens it with `eligibleFor=GR`, a visible filter the user can clear; "Tạo PNK" in the row menu follows the row
+ * flag whatever the filters. COMMON-ROW-ACTION-001: Xem chi tiết · Tạo PNK · Thu hồi, Hủy chứng từ.
+ */
 export function GrrList() {
   const { t, i18n } = useTranslation();
   const me = useMe();
-  const { params, setParams, get, page, pageSize, paginationModel, filter, onPage } = useListParams();
-  const search = get('q');
-  const delayed = useDebouncedText(search);
+  const navigate = useNavigate();
+  const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching } = useListParams();
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'warehouseId', 'assignedToMe']) if (get(key)) query.set(key, get(key));
-  if (delayed) query.set('q', delayed);
-  const list = useServerList<DocRow>('/goods-receipt-requests', query, search === delayed && Boolean(me.data));
+  for (const key of ['status', 'warehouseId', 'purchaseType', 'eligibleFor', 'assignedToMe']) if (get(key)) query.set(key, get(key));
+  if (applied) query.set('q', applied);
+  const list = useServerList<DocRow>('/goods-receipt-requests', query, Boolean(me.data));
   const warehouses = (list.data as { warehouses?: Option[] } | undefined)?.warehouses ?? [];
+  const detailPath = (id: number) => `/goods-receipt-requests/${id}${params.size ? '?' + params : ''}`;
+  const leave = useListLeaveAction({ kind: 'grr', path: 'goods-receipt-requests', listKey: '/goods-receipt-requests' });
+  // BA (INV2.7): Tạo PNK writes the PNK at once, no confirmation; the pending mutation locks every Tạo PNK of the list.
+  const actions = (row: DocRow): RowAction[] => [
+    { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(detailPath(row.id)) },
+    ...(row.canCreateGr ? [{ key: 'createGr', label: t('gr.createShort'), icon: Add, group: 'create' as const,
+      // GR-CREATE-01: opens the Create form; the PNK is written by Lưu / Gửi xem xét there.
+      onClick: () => navigate(`/goods-receipts/new?grrId=${row.id}`) }] : []),
+    ...leave.actions(row as Parameters<typeof leave.actions>[0]),
+  ];
   const columns: GridColDef<DocRow>[] = [
     { ...text('documentNumber', t('grr.number'), 168), renderCell: p =>
-      <GridText value={p.value} to={`/goods-receipt-requests/${p.id}${params.size ? '?' + params : ''}`} tabIndex={p.tabIndex} /> },
-    { ...text('poNumber', t('grr.po'), 150), renderCell: p => <GridText value={p.value} to={`/purchase-orders/${p.row.purchaseOrderId ?? ''}`} tabIndex={p.tabIndex} /> },
-    { ...text('supplierName', t('po.supplier'), 140), flex: 1, minWidth: 140 },
-    { ...text('warehouseName', t('grr.warehouse'), 130), flex: 0.4, minWidth: 130, valueGetter: (_v, row) => warehouseLabel(row) },
-    { ...text('createdByName', t('gr.createdBy'), 130), flex: 0.3, minWidth: 130 },
+      <GridText value={p.value} to={detailPath(p.row.id)} tabIndex={p.tabIndex} /> },
+    { ...text('approvalStatus', t('common.status'), 120), renderCell: p => <ApprovalStatusChip status={p.value} /> },
+    { ...text('poNumber', t('grr.po'), 168), renderCell: p => <GridText value={p.value} to={`/purchase-orders/${p.row.purchaseOrderId ?? ''}`} tabIndex={p.tabIndex} /> },
+    { ...text('supplierName', t('po.supplier'), 220), flex: 1, minWidth: 220, maxWidth: 420 },
+    { ...text('warehouseName', t('grr.warehouse'), 150), flex: 0.5, minWidth: 150, valueGetter: (_v, row) => warehouseLabel(row) },
+    { ...text('purchaseType', t('po.purchaseType'), 136), valueFormatter: (value: string) => value ? t(`purchaseType.${value}`) : '—' },
+    { ...text('createdByName', t('gr.createdBy'), 160), flex: 0.5, minWidth: 160 },
     { ...text('createdAt', t('pr.createdAt'), 100), valueFormatter: value => value ? formatDocumentDate(new Intl.DateTimeFormat('sv-SE').format(new Date(String(value))), i18n.language) : '—' },
-    { ...text('approvalStatus', t('common.status'), 108), renderCell: p => <ApprovalStatusChip status={p.value} /> },
-    { ...text('assignedApproverName', t('gr.approver'), 130), flex: 0.3, minWidth: 130 },
+    { ...text('assignedApproverName', t('gr.approver'), 160), flex: 0.5, minWidth: 160 },
+    rowActionColumn(t('common.actions'), actions, row => row.documentNumber),
   ];
+  const can = (permission: string) => Boolean(me.data?.permissions.includes(permission));
   return <ListPageLayout fill title={t('grr.title')} error={list.error}
-    actions={me.data?.permissions.includes('GRR.CREATE') && <Button component={Link} to={SOURCES_PATH}
+    // COMMON-LIST-SOURCE-001: Tạo ĐNNK needs GRR.CREATE and the right to read the source PO.
+    actions={can('GRR.CREATE') && can('PO.VIEW') && <Button component={Link} to="/purchase-orders?eligibleFor=GRR"
       variant="contained" startIcon={<Add />}>{t('grr.create')}</Button>}
-    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { void list.refetch(); setParams(pageSize === 25 ? {} : { size: String(pageSize) }, { replace: true }); }}>
-      <SearchInput label={t('common.search')} placeholder={t('grr.search')} maxLength={200} value={search} onChange={value => filter('q', value)} sx={{ width: 270 }} />
-      <TextField select size="small" label={t('common.status')} value={get('status') || 'all'} sx={{ width: 160 }}
+    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { void list.refetch(); reset(); }}>
+      <SearchInput label={t('common.search')} placeholder={t('grr.search')} maxLength={200} value={search} onChange={setSearch} sx={{ width: 240 }} />
+      <TextField select size="small" label={t('common.status')} value={get('status') || 'all'} sx={{ width: 150 }}
         onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
         {statuses.map(value => <MenuItem key={value} value={value}>{t(`status.${value}`)}</MenuItem>)}
       </TextField>
-      <TextField select size="small" label={t('grr.warehouse')} value={get('warehouseId') || 'all'} sx={{ width: 200 }}
+      <TextField select size="small" label={t('grr.warehouse')} value={get('warehouseId') || 'all'} sx={{ width: 190 }}
         onChange={e => filter('warehouseId', e.target.value === 'all' ? '' : e.target.value)}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
         {warehouses.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
       </TextField>
+      <TextField select size="small" label={t('po.purchaseType')} value={get('purchaseType') || 'all'} sx={{ width: 150 }}
+        onChange={e => filter('purchaseType', e.target.value === 'all' ? '' : e.target.value)}>
+        <MenuItem value="all">{t('common.all')}</MenuItem>
+        {['DOMESTIC', 'IMPORT'].map(type => <MenuItem key={type} value={type}>{t(`purchaseType.${type}`)}</MenuItem>)}
+      </TextField>
+      {/* Both list toggles stay together when the toolbar wraps. */}
+      <FilterToolbarItem><FormControlLabel label={t('grr.eligibleForGr')} control={<Checkbox size="small" checked={get('eligibleFor') === 'GR'}
+        onChange={e => filter('eligibleFor', e.target.checked ? 'GR' : '')} />} />
       <FormControlLabel label={t('doc.waitingForMe')} control={<Checkbox size="small" checked={get('assignedToMe') === 'true'}
-        onChange={e => filter('assignedToMe', e.target.checked ? 'true' : '')} />} />
+        onChange={e => filter('assignedToMe', e.target.checked ? 'true' : '')} />} /></FilterToolbarItem>
     </FilterToolbar>}>
     <DataTable tableId="goodsReceiptRequests" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
-      scrollbarSize={12} sx={{ '& .MuiDataGrid-scrollbar': documentScrollbar }} loading={list.isFetching || search !== delayed}
-      emptyHint={t('grr.empty')} disableColumnSorting maxHeight="clamp(320px, calc(100dvh - 270px), 760px)"
+      loading={list.isFetching || searching}
+      emptyHint={t(get('eligibleFor') ? 'grr.emptyEligible' : [...params.keys()].some(key => !['page', 'size'].includes(key)) ? 'common.emptyFiltered' : 'grr.empty')} disableColumnSorting maxHeight="clamp(320px, calc(100dvh - 270px), 760px)"
       paginationMode="server" paginationModel={paginationModel} rowCount={list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
-  </ListPageLayout>;
-}
-
-/** I-GRR-18: DONE POs the user can read with Còn được lập > 0; each row opens the Create page (I-GRR-19). Not a popup. */
-export function GrrSourcePoPage() {
-  const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
-  const { setParams, get, page, pageSize, paginationModel, filter, onPage } = useListParams();
-  const search = get('q');
-  const delayed = useDebouncedText(search);
-  const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  if (get('supplierId')) query.set('supplierId', get('supplierId'));
-  if (delayed) query.set('q', delayed);
-  const list = useServerList<DocRow>('/goods-receipt-requests/source-purchase-orders', query, search === delayed);
-  const suppliers = (list.data as { suppliers?: Option[] } | undefined)?.suppliers ?? [];
-  const date = (field: string, label: string, width = 106): GridColDef<DocRow> => ({ ...text(field, t(label), width),
-    valueFormatter: value => value ? formatDocumentDate(String(value), i18n.language) : '—' });
-  const columns: GridColDef<DocRow>[] = [
-    { ...text('documentNumber', t('po.number'), 160), renderCell: p => <GridText value={p.value} to={`/purchase-orders/${p.id}`} tabIndex={p.tabIndex} /> },
-    { ...text('supplierName', t('po.supplier'), 150), flex: 1, minWidth: 150 },
-    text('supplierContractNumber', t('po.supplierContractNumber'), 160),
-    date('expectedDeliveryDate', 'needs.expectedDate', 140),
-    { ...text('createdByName', t('po.buyer'), 124), flex: 0.3, minWidth: 124 },
-    { ...text('openLines', t('grr.openLines'), 112), align: 'right', headerAlign: 'right', valueGetter: (_v, row) => `${row.openLines}/${row.lineCount}` },
-    { field: 'action', headerName: t('common.actions'), width: 138, sortable: false, renderCell: p =>
-      <ActionButton action="add" size="small" variant="outlined" onClick={() => navigate(`/goods-receipt-requests/new?poId=${p.id}`)}>{t('grr.createShort')}</ActionButton> },
-  ];
-  return <ListPageLayout fill title={t('grr.sourceTitle')} onBack={() => navigate('/goods-receipt-requests')}
-    breadcrumbs={<GrrBreadcrumbs current={t('grr.sourceTitle')} onList={() => navigate('/goods-receipt-requests')} />} error={list.error}
-    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { void list.refetch(); setParams(pageSize === 25 ? {} : { size: String(pageSize) }, { replace: true }); }}>
-      <SearchInput label={t('common.search')} placeholder={t('grr.sourceSearch')} maxLength={200} value={search} onChange={value => filter('q', value)} sx={{ width: 300 }} />
-      <TextField select size="small" label={t('po.supplier')} value={get('supplierId') || 'all'} sx={{ width: 260 }}
-        onChange={e => filter('supplierId', e.target.value === 'all' ? '' : e.target.value)}>
-        <MenuItem value="all">{t('common.all')}</MenuItem>
-        {suppliers.map(s => <MenuItem key={s.id} value={String(s.id)}>{s.name}</MenuItem>)}
-      </TextField>
-    </FilterToolbar>}>
-    <Typography variant="body2" color="text.secondary">{t('grr.sourceHint')}</Typography>
-    <DataTable tableId="grrSourcePurchaseOrders" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
-      scrollbarSize={12} sx={{ '& .MuiDataGrid-scrollbar': documentScrollbar }} loading={list.isFetching || search !== delayed}
-      emptyHint={t('grr.noPo')} disableColumnSorting maxHeight="clamp(320px, calc(100dvh - 300px), 760px)"
-      paginationMode="server" paginationModel={paginationModel} rowCount={list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
+    {leave.dialogs}
   </ListPageLayout>;
 }
 
@@ -206,7 +166,7 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
   const update = (line: GrrLine, fields: Partial<GrrLine>) => onChange?.(lines.map(row => row.sourceLineId === line.sourceLineId ? { ...row, ...fields } : row));
   // Name takes the remaining width (undefined = flexible, at least 156px), as PoLineGrid.
   const columns: [string, number | undefined, boolean?][] = [['needs.prNumber', 160], ['needs.partNumber', 136], ['needs.productName', undefined], ['needs.uom', 64],
-    ['grr.ordered', 80, true], ...(onChange ? [['grr.remaining', 116, true] as [string, number, boolean]] : []), ['grr.quantity', 132, true],
+    ...(lines.some(line => line.ordered != null) ? [['grr.ordered', 80, true] as [string, number, boolean]] : []), ...(onChange ? [['grr.remaining', 116, true] as [string, number, boolean]] : []), ['grr.quantity', 132, true],
     ...(price ? [['grrFin.unitPrice', 120, true], [price.type === 'IMPORT' ? 'grrFin.importDuty' : 'grrFin.taxRate', price.type === 'IMPORT' ? 140 : 124, true],
       ['grrFin.importValueShort', 164, true]] as [string, number, boolean][] : [])];
   const financeCells = (line: GrrLine) => {
@@ -249,7 +209,7 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
               {(line.pendingProduct?.reason ?? line.productChangeReason) && <Typography variant="caption" color="text.secondary" component="div">
                 {line.pendingProduct?.reason ?? line.productChangeReason}</Typography>}</TableCell>
             <TableCell>{line.uom}</TableCell>
-            <TableCell align="right">{qty(line.ordered)}</TableCell>
+            {columns.some(([key]) => key === 'grr.ordered') && <TableCell align="right">{qty(line.ordered)}</TableCell>}
             {onChange && <TableCell align="right">{qty(line.max)}</TableCell>}
             <TableCell align="right">{onChange
               ? <ValidationTooltip title={issue ? t(issue, { max: qty(line.max) }) : ''} hint={t('grr.quantityHint', { max: qty(line.max) })}><span>
@@ -273,10 +233,11 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
 }
 
 /** Thông tin chung: PO source fixed; Kho nhập chosen in the header (BA 09/12/2026); business fields only (finance: INV2.6d). */
-export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt, purchaseType, docInfo, finance, complete }: {
+export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt, purchaseType, docInfo, finance, complete, source }: {
   po: ReactNode; supplier: string; contract?: string | null; warehouse: ReactNode; creator: string; createdAt?: string;
   /** Saved GRR: the current (non-canceled) PNK reference (COMMON-DOC-REF-001); omitted on Create. */ receipt?: { id: number; documentNumber: string } | null;
   /** INV2.6d: inherited from the PO, read only (PURCHASE-TYPE-05). */ purchaseType: PurchaseType;
+  /** PNK (INV2.7): the source ĐNNK reference cell. */ source?: ReactNode;
   docInfo: ReactNode; /** Finance panel (GRR.VIEW_PRICE) or nothing. */ finance?: ReactNode; /** Shown when there is no panel (PRICE-AUTH-11). */ complete?: boolean;
 }) {
   const { t } = useTranslation();
@@ -284,10 +245,13 @@ export function GrrGeneral({ po, supplier, contract, warehouse, creator, created
   const [s, l] = finance ? [4, 8] : [3, 6];
   return <DocumentFinanceLayout rows finance={finance} status={finance && complete !== undefined ? <FinanceStatus chip complete={complete} /> : undefined}
     business={<Stack spacing={2}><DocumentFormGrid compact>
+    {source && <DocumentFormCell span={s}>{source}</DocumentFormCell>}
     <DocumentFormCell span={s}>{po}</DocumentFormCell>
+    {/* PNK (GR13): Kho closes row 1 so Nhà cung cấp and Số HĐ NCC share row 2. */}
+    {source && <DocumentFormCell span={finance ? s : l}>{warehouse}</DocumentFormCell>}
     <DocumentFormCell span={l}><ReadOnlyField label={t('po.supplier')} value={supplier} /></DocumentFormCell>
     <DocumentFormCell span={s}><ReadOnlyField label={t('po.supplierContractNumber')} value={contract ?? ''} /></DocumentFormCell>
-    <DocumentFormCell span={finance && receipt !== undefined ? s : l}>{warehouse}</DocumentFormCell>
+    {!source && <DocumentFormCell span={finance && receipt !== undefined ? s : l}>{warehouse}</DocumentFormCell>}
     {receipt !== undefined && <DocumentFormCell span={s}><ReadOnlyField label={t('grr.receipt')} value={receipt?.documentNumber}
       to={receipt ? `/goods-receipts/${receipt.id}` : undefined} /></DocumentFormCell>}
     <DocumentFormCell span={s}><ReadOnlyField label={t('gr.createdBy')} value={creator} /></DocumentFormCell>
@@ -377,7 +341,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   };
   const decimals = savedFinance?.currencyDecimalPlaces ?? source.data?.purchaseOrder.finance?.currencyDecimalPlaces ?? 0;
   // G2: totals follow the data being typed (same formulas as the backend, which recomputes on save).
-  const preview = previewGrrFinance(type, decimals, rate, vat, (lines ?? []).map(line => ({ quantity: line.quantity, unitPrice: line.finance?.unitPrice,
+  const preview = previewGrrFinance(type, rate, vat, (lines ?? []).map(line => ({ quantity: line.quantity, unitPrice: line.finance?.unitPrice,
     taxRate: line.taxRate, importDuty: line.importDuty })));
   const editorState = JSON.stringify([warehouseId, lines, approver, docInfo, rate, vat]);
   const initialState = useRef<string | undefined>(undefined);
@@ -402,7 +366,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
       }) }),
     onSuccess: (created, submit) => {
       allowNavigation.current = true;
-      for (const key of [['grr-source-pos'], ['/goods-receipt-requests'], ['/goods-receipt-requests/source-purchase-orders'], ['po-lines-for-grr'], ['po']])
+      for (const key of [['grr-source-pos'], ['/goods-receipt-requests'], ['/purchase-orders/list'], ['po-lines-for-grr'], ['po']])
         void qc.invalidateQueries({ queryKey: key });
       if (submit) void qc.invalidateQueries({ queryKey: ['pr-notifications'] });
       return onSaved(created?.id ?? detail!.id, created?.documentNumber ?? detail!.documentNumber, submit);

@@ -1,4 +1,4 @@
-import { grrContext } from './test-utils';
+import { grAssigneeAt, grContext, grrContext } from './test-utils';
 import { grrInvoiced } from './test-utils';
 import { scBody, activateContract } from './test-utils';
 import { completePo, poContext, readyPo } from './test-utils';
@@ -70,6 +70,13 @@ describe('Document editing (integration)', () => {
       return;
     }
     if (path === 'purchase-orders') return completePo(app, ds, admin, approver, approverId, id);
+    if (path === 'goods-receipts') {
+      await grAssigneeAt(ds, id, approverId);
+      await post(admin, `/${path}/${id}/submit`, { ...await grContext(ds, id), reviewerId: approverId, approverId }).expect(204);
+      await post(approver, `/${path}/${id}/review`, { ...await grContext(ds, id), details: [] }).expect(204);
+      await post(approver, `/${path}/${id}/approve`, await grContext(ds, id)).expect(204);
+      return;
+    }
     const context = path === 'goods-receipt-requests' ? await grrContext(ds, id) : {};
     await post(admin, `/${path}/${id}/submit`, { ...context, approverId }).expect(204);
     await post(approver, `/${path}/${id}/approve`, path === 'goods-receipt-requests' ? await grrContext(ds, id) : {}).expect(204);
@@ -328,7 +335,7 @@ describe('Document editing (integration)', () => {
     const grr = (await post(admin, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines: [{ sourceLineId: poLine, quantity: 2 }] }).expect(201)).body.id;
     await approved('goods-receipt-requests', grr);
     const gr = (await post(admin, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
-    await post(admin, `/goods-receipts/${gr}/cancel`).expect(204);
+    await post(admin, `/goods-receipts/${gr}/cancel`, { ...await grContext(ds, gr), reason: 'test' }).expect(204);
     await post(admin, `/goods-receipt-requests/${grr}/recall`, { ...await grrContext(ds, grr), reason: 'Sửa' }).expect(204);
     const d = (await get(admin, `/goods-receipt-requests/${grr}`)).body;
     expect((await patch(admin, `/goods-receipt-requests/${grr}`, { version: d.version, lines: [{ sourceLineId: poLine, quantity: 1 }] }).expect(409)).body.code).toBe('RECORD_IN_USE');

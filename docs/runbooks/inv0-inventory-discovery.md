@@ -205,7 +205,7 @@ Nhận định:
 | B07 | Tooltip cản nhập số lượng | Còn, deferred tại Post-PO C.3 (`ValidationTooltip`) | **FIX WITH INVENTORY** — grid số lượng ĐNNK/PNK sẽ dùng cùng Common | P2 | post-po-ui-ux-ba-review C.3 |
 | B08 | DocumentTotals trên mobile | Deferred R-01 | **DEFERRED** (ĐNNK/PNK không có tiền) | P3 | |
 | B09 | Helper text và PR toolbar | Deferred R-05 + toolbar Làm mới PR 1366 | **SEPARATE BACKLOG** | P3 | |
-| B10 | Giới hạn tìm kiếm/lọc document picker | Còn (PO6.2b chấp nhận). ĐNNK chọn PO bằng `select` không tìm kiếm, tải toàn bộ PO rồi lọc client | **FIX WITH INVENTORY** (picker PO DONE cho ĐNNK, ĐNNK cho PNK) | P1 | `CreateGrrDialog.tsx:22,35` |
+| B10 | Giới hạn tìm kiếm/lọc document picker | Còn (PO6.2b chấp nhận). ĐNNK chọn PO bằng `select` không tìm kiếm, tải toàn bộ PO rồi lọc client | **RESOLVED INV2.7** — bỏ picker/trang nguồn: chọn nguồn ngay trên List PO (`eligibleFor=GRR`) và List ĐNNK (`eligibleFor=GR`), tìm kiếm + lọc + phân trang server (COMMON-LIST-SOURCE-001, GRR-SRC-01) | — | inv2.7 runbook §9, §10 (UI01–UI03: scrollbar Common DataTable, độ rộng cột, toolbar), §11 (BD01 thứ tự cột, empty state lọc) |
 | B11 | Fixture tiếng Việt có dấu | Một phần: fixture GRR `seed-grr-uat.ts` (INV2.6c) | **FIX WITH INVENTORY** — cần fixture kho cho UAT | P2 | po0-gap-analysis |
 | B12 | Vite bundle warning | Còn; không có `manualChunks`/`chunkSizeWarningLimit` | **SEPARATE BACKLOG** | P3 | oa7.3 §6 |
 | B13 | Kiến trúc picker và MUI overlay | Deferred (BA-05 CSS variable khi nâng MUI) | **DEFERRED** | P3 | |
@@ -213,6 +213,11 @@ Nhận định:
 | B15 | Hồ sơ/ghi chú/thông báo cho ĐNNK/PNK | Thiếu (D-02) | **INVENTORY BLOCKER** cho “chuẩn Common” | P1 | §5 |
 | B16 | Lịch sử SN, lịch sử biến động tồn | Thiếu | **FIX WITH INVENTORY** (INV3) | P2 | §5.3 |
 | B17 | Đồng bộ tài liệu stale D-01/D-03/D-04 | Thiếu | **FIX WITH INVENTORY** (INV1) | P1 | §4 |
+| B21 | Menu dòng List HĐ (Xem chi tiết, Chốt HĐ, Hủy HĐ; bỏ sticky cột Trạng thái), List PR | Chưa có; List PO/ĐNNK đã có (INV2.7); List PNK có menu Xem chi tiết (INV2.7 GR02) | **SEPARATE BACKLOG** (BA Decision INV2.7) | P2 | list-action-menu-discovery |
+| B22 | Điều kiện Hủy PR (lý do chỉ khi DONE, lệch Common) | Lệch có từ trước | **BA DECISION REQUIRED** | P2 | inv2.7 runbook §8 |
+| B20 | Thu hồi PNK đã duyệt: ảnh hưởng tồn kho | BA01 (INV2.7): Thu hồi/Hủy lên List PNK theo đúng điều kiện Detail (DOC-LIST-ACT-01); đánh giá tác động tồn vẫn mở | **SEPARATE BACKLOG** — không đưa lên List trước khi đánh giá | P2 | list-action-menu-discovery |
+| B23 | Common Document Save: PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu Nháp (chỉ gửi kèm Gửi duyệt); mở lại Nháp mất lựa chọn | PR, HĐ, PNK đã đúng (INV2.7 GR14) | **SEPARATE BACKLOG** — checkpoint Common sau INV2.7 | P2 | FRONTEND COMMON-DOC-SAVE-001 |
+| B24 | Quản lý thông tin hiện tại của hàng trong kho (đổi vị trí trong kho, bảo hành, có lịch sử) | Chưa có; vị trí/bảo hành chỉ ở chi tiết PNK | **SEPARATE BACKLOG** — checkpoint quản lý tồn kho | P2 | 03 §5b INV-CUR-01…03 |
 | B18 | Scope/Reassign cho PO/kho (oa7.3 §6 “Tính năng”) | Chưa | Gộp vào BA-01/BA-02 | P1 | oa7.3 §6 |
 | B19 | Bảo mật/vận hành (Swagger, headers, rate-limit store, argon2), Orval | Chưa | **SEPARATE BACKLOG** | — | oa7.3 §6 |
 

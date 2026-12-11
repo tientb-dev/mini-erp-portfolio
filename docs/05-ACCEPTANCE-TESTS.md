@@ -273,7 +273,7 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 |---|---|---|
 | I-AU-01 | Có `GRR.CREATE`, không đọc được PO X; gọi API dòng PO khả dụng của X | 404, không lộ dòng PO |
 | I-AU-02 | Như I-AU-01 nhưng gọi tạo ĐNNK từ PO X | 404, không tạo |
-| I-AU-03 | Màn danh sách PO `DONE` khi tạo ĐNNK (I-GRR-18) | Chỉ PO đọc được; có tìm kiếm/lọc và phân trang server |
+| I-AU-03 | List PO lọc `eligibleFor=GRR` (I-GRR-18) | Chỉ PO đọc được; có tìm kiếm/lọc và phân trang server |
 | I-AU-04 | Có `GR.CREATE`, không đọc được ĐNNK Y; tạo PNK từ Y | 404, không tạo |
 | I-AU-05 | Người lập không thuộc kho/Chi nhánh, đủ quyền và scope | Tạo, Gửi được |
 | I-AU-06 | Người tạo bị gỡ `GRR.VIEW` scope CREATOR | Không còn thấy ĐNNK của mình (không đọc ngầm) |
@@ -305,9 +305,13 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-GRR-15 | Sửa A (đang giữ 6) lên 10 khi không ĐNNK khác | Cho phép (khả dụng 4 + 6 của chính A); không tính trùng |
 | I-GRR-16 | Picker dòng PO và API khả dụng | Hiển thị/giới hạn theo Còn được lập ĐNNK; PO chưa `DONE` không xuất hiện |
 | I-GRR-17 | ĐNNK giữ số lượng | Không phát sinh tồn kho |
-| I-GRR-18 | Danh sách ĐNNK → Tạo ĐNNK (INV2.6) | Mở màn danh sách PO `DONE` đủ điều kiện (không phải popup): chỉ PO đọc được và còn Còn được lập; tìm kiếm/lọc/phân trang server; mỗi dòng có action Tạo ĐNNK |
+| I-GRR-18 | Danh sách ĐNNK → Tạo ĐNNK (INV2.7: List PO) | Mở List PO với bộ lọc "Đủ điều kiện tạo ĐNNK" hiển thị, bỏ được: chỉ PO `DONE` đọc được và còn Còn được lập; tìm kiếm/lọc/phân trang server; menu dòng có Tạo ĐNNK khi `canCreateGrr`, kể cả khi bỏ lọc. Nút Tạo ĐNNK ẩn khi thiếu `GRR.CREATE` hoặc `PO.VIEW`. Không còn route/endpoint Source Page |
 | I-GRR-19 | Action Tạo ĐNNK tại dòng PO | Mở màn Create ĐNNK riêng, PO nguồn cố định; grid kế thừa dòng PO còn được lập, số lượng mặc định bằng Còn được lập, giảm được, vượt bị chặn, bỏ được dòng; kho nhập chọn tại header màn Create; Lưu tạo ĐNNK Nháp. Mở URL Create với PO không đọc được → 404 |
-| I-GRR-20 | PO hết Còn được lập hoặc bị Thu hồi khỏi `DONE` giữa lúc mở màn Create và Lưu | Không còn trong danh sách PO; Lưu bị backend chặn, giữ dữ liệu đang nhập kèm thông báo |
+| I-GRR-20 | PO hết Còn được lập hoặc bị Thu hồi khỏi `DONE` giữa lúc mở màn Create và Lưu | Không còn trong List PO lọc đủ điều kiện, không còn action Tạo ĐNNK; Lưu bị backend chặn, giữ dữ liệu đang nhập kèm thông báo |
+| I-LST-01 | Menu dòng List PO/ĐNNK (COMMON-ROW-ACTION-001) | Cột Thao tác cuối, 72px, sticky phải, luôn có Xem chi tiết đầu; nhóm Tạo kế tiếp, nhóm Thu hồi/Hủy (Hủy màu cảnh báo); chỉ action khả dụng; không divider thừa; bàn phím mở/đóng được; click menu không mở dòng |
+| I-LST-02 | Cờ List khớp Detail | `canRecall`/`canCancel` (và `canCreateGrr`/`canCreateGr`) của dòng bằng cờ Detail/điều kiện tạo cho cùng người dùng và chứng từ; không N+1 |
+| I-LST-03 | Thu hồi/Hủy từ List | Dialog như Detail, lý do bắt buộc; chứng từ đổi sau khi tải List → 409, thông báo, làm mới List, không tự thử lại; bấm lặp không gửi hai lần; URL/lọc/trang giữ nguyên |
+| I-LST-04 | URL history List PO/ĐNNK/PNK | Đổi lọc/trang/áp dụng tìm kiếm tạo mục lịch sử; Back/Forward khôi phục đúng; không mục theo từng ký tự; refresh giữ trạng thái |
 | I-GRR-08 | Hồ sơ theo cấu hình + bổ sung lưu cùng ĐNNK; lỗi bất kỳ | Rollback toàn bộ, không còn file tạm được liên kết |
 | I-GRR-09 | Người tạo tự chọn mình làm người duyệt | Không có trong danh sách; backend chặn |
 
@@ -316,6 +320,7 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 |---|---|---|
 | I-GR-01 | Tạo PNK | Kế thừa đủ dòng, số lượng, kho; không thêm/xóa dòng, sửa số lượng hay kho (UI và API) |
 | I-GR-02 | Tạo PNK thứ hai cho ĐNNK đã có PNK chưa Hủy, kể cả đồng thời | Chặn; chỉ một PNK |
+| I-GR-02a | List PNK → Tạo PNK (INV2.7) | Mở List ĐNNK lọc "Đủ điều kiện tạo PNK" (bỏ được), có bộ lọc Loại mua hàng; menu dòng có Tạo PNK khi `canCreateGr`, mở form Tạo PNK (GR-CREATE-01): mở form chỉ đọc (không cấp số chứng từ, không ghi DB) hoặc Hủy bỏ không tạo PNK; Lưu → PNK Nháp; Gửi xem xét → PNK Chờ xem xét trong một giao dịch, lỗi Gửi không để lại PNK; tạo trùng hoặc ĐNNK hết điều kiện → error state có nút về List ĐNNK. Nút Tạo PNK ẩn khi thiếu `GR.CREATE` hoặc `GRR.VIEW` |
 | I-GR-03 | Gửi xem xét thiếu người xem xét hoặc người duyệt | Chặn |
 | I-GR-04 | Gửi xem xét khi chi tiết chưa đủ | Cho phép; UI cảnh báo và đánh dấu từng dòng thiếu |
 | I-GR-05 | Người xem xét bổ sung đủ chi tiết hợp lệ rồi bấm Xem xét | Chi tiết được lưu và trạng thái Chờ duyệt trong một transaction; lịch sử có trước/sau và hành động Xem xét; người duyệt nhận thông báo |

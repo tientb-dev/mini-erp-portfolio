@@ -166,7 +166,7 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 |---|---|---|---|
 | B01 | Phân công lập ĐNNK | Đóng bởi BA-01 | — |
 | B02 | Sao chép PR | Backlog riêng, chỉ áp dụng cho PR | Ngoài INV |
-| B03 | Breadcrumb PO/ĐNNK/PNK | PO, ĐNNK xong ở INV2.6c; PNK ở INV2.7 | INV2.6 |
+| B03 | Breadcrumb PO/ĐNNK/PNK | PO, ĐNNK xong ở INV2.6c; PNK xong ở INV2.7 | INV2.6 |
 | B04 | Quyền hồ sơ mặc định | Q09 | INV2.3 |
 | B05 | Lưu và tạo tiếp nhân viên | Backlog riêng | — |
 | B06 | Helper permission/scope cho ứng viên | Làm cùng Inventory | INV2.2 |
@@ -198,7 +198,7 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | INV2.5 Authorization và Data Scope — **CLOSED, BA Acceptance: PASS** (PR #42, `4c2ce31`) ([runbook](inv2.5-inventory-authorization.md)) | Permission/scope/role mới, bộ quyền mặc định, SG-01…05, bỏ đọc ngầm, M4 | 2.1 | I-AU-* |
 | INV2.6 ĐNNK | Common Document/Workflow, `GRR_APPROVE`, giữ số lượng Q12, tiến độ PO, luồng tạo: danh sách PO `DONE` đủ điều kiện → action dòng → màn Create riêng kế thừa dòng PO, kho nhập tại header, số lượng mặc định Còn được lập (giảm/bỏ dòng) (B10, thay popup legacy; BA 09/12/2026), breadcrumb (B03), fixture (B11) | 2.2, 2.4, 2.5 (2.3 nếu cần hồ sơ mặc định) | I-GRR-*, I-PG-* |
 | *INV2.6 tách* — INV2.6a **CLOSED, BA Acceptance: PASS** (PR #44, `0cd04f7`) ([runbook](inv2.6a-price-and-import-specification.md)) · INV2.6b **CLOSED, BA Acceptance: PASS** (PR #46, `e9361fd`) ([runbook](inv2.6b-common-price-authorization.md)) | **2.6a** đặc tả quyền xem giá, loại mua hàng, tài chính ĐNNK/Inventory; **2.6b** Common Price Authorization PR/PO; **2.6c** = phạm vi INV2.6 ở dòng trên, **CLOSED, BA Acceptance: PASS** ([runbook](inv2.6c-grr-common-workflow.md)); **2.6d** loại mua hàng + tài chính/hồ sơ nhập khẩu ĐNNK, **BA PASS** ([runbook](inv2.6d-purchase-type-grr-finance.md)) | 2.5 | I-PRC-*, I-PT-*, I-GRF-* |
-| INV2.7 PNK hai bước | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight; kế thừa tài chính ĐNNK chỉ đọc theo `GR.VIEW_PRICE` (GR-FIN-01) | 2.6 (2.6c, 2.6d) | I-GR-*; B03–B26; I-GRF-15 |
+| INV2.7 PNK hai bước — **CLOSED, BA Acceptance: PASS** ([runbook](inv2.7-gr-common-workflow.md)) | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight; kế thừa tài chính ĐNNK chỉ đọc theo `GR.VIEW_PRICE` (GR-FIN-01) | 2.6 (2.6c, 2.6d) | I-GR-*; B03–B26; I-GRF-15 |
 | INV3.1 Tồn và lô | Thực tế / giữ chỗ / khả dụng; giá trị tồn tham khảo theo `INVENTORY.VIEW_PRICE` (03 INV-FIN) | INV2 | I-INV-01; I-IVF-* |
 | INV3.2 Lịch sử giao dịch | Giao dịch còn hiệu lực | 3.1 | I-INV-02 |
 | INV3.3 SN | Tra cứu và lịch sử theo `INVENTORY.VIEW` | 3.1 | I-INV-03/04; E03, E04 |

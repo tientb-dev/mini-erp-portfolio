@@ -7,7 +7,8 @@ import { SalesContractFacade } from '../sales-contracts/sales-contracts.service'
 export type PrRoute = 'SALES' | 'PM';
 export type PrSlot = 'APPROVAL' | 'RECEIPT';
 export interface PrCandidateContext extends ScopeDraft { route: PrRoute; creatorId: number }
-export interface CandidatePage { q?: string; candidateId?: number; slot?: PrSlot; page?: number; pageSize?: number }
+/** `REVIEW` is the GR review slot (INV2.7); PR treats it like no slot filter. */
+export interface CandidatePage { q?: string; candidateId?: number; slot?: PrSlot | 'REVIEW'; page?: number; pageSize?: number }
 
 const group = (route: PrRoute, step: PrSlot) => step === 'RECEIPT' ? 'PR_RECEIVE'
   : route === 'SALES' ? 'PR_APPROVE_SALES' : 'PR_APPROVE_PM';

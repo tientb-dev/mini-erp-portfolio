@@ -22,11 +22,17 @@ export interface Entry {
   branchName?: string | null;
   branchActive?: boolean | null;
   branchLocked?: boolean;
+  /** Storage location list (STORAGE-LOC-001): its warehouse; `warehouseLocked` once it is used on a GR detail. */
+  warehouseId?: number | null;
+  warehouseCode?: string | null;
+  warehouseName?: string | null;
+  warehouseActive?: boolean | null;
+  warehouseLocked?: boolean;
   /** Branch list: codes of its active warehouses, which block deactivation (BRANCH-002). */
   activeWarehouses?: string[];
 }
 
-export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed' | 'branchCode' | 'branchName' | 'branchActive' | 'branchLocked' | 'activeWarehouses'>;
+export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed' | 'branchCode' | 'branchName' | 'branchActive' | 'branchLocked' | 'activeWarehouses' | 'warehouseCode' | 'warehouseName' | 'warehouseActive' | 'warehouseLocked'>;
 export interface Catalog {
   key: string;
   path: string;
@@ -37,6 +43,8 @@ export interface Catalog {
   columns?: FieldKey[];
   /** Activity History shown in View (API `<path>/:id/history`). */
   history?: boolean;
+  /** The record belongs to one record of this catalog, chosen among its Active ones and locked once used (BRANCH-002, STORAGE-LOC-001). */
+  parent?: 'branch' | 'warehouse';
 }
 
 const manage = 'PROCUREMENT_CATALOG.MANAGE';
@@ -51,7 +59,9 @@ export const catalogs = {
   branches: { key: 'branches', path: 'branches', create: 'BRANCH.CREATE', update: 'BRANCH.UPDATE', history: true,
     fields: ['code', 'name', 'address', 'description'] },
   warehouses: { key: 'warehouses', path: 'warehouses', create: 'WAREHOUSE.CREATE', update: 'WAREHOUSE.UPDATE',
-    fields: ['code', 'name', 'branchId', 'description'], columns: ['branchId'], history: true },
+    fields: ['code', 'name', 'branchId', 'description'], columns: ['branchId'], history: true, parent: 'branch' },
+  storageLocations: { key: 'storageLocations', path: 'storage-locations', create: 'WAREHOUSE.UPDATE', update: 'WAREHOUSE.UPDATE',
+    fields: ['code', 'name', 'warehouseId', 'description'], columns: ['warehouseId'], history: true, parent: 'warehouse' },
   customers: { key: 'customers', path: 'customers', create: 'CUSTOMER.CREATE', update: 'CUSTOMER.UPDATE', fields: ['code', 'name', 'description'] },
   suppliers: { key: 'suppliers', path: 'suppliers', create: 'SUPPLIER.CREATE', update: 'SUPPLIER.UPDATE', fields: ['code', 'name', 'description'] },
   currencies: { key: 'currencies', path: 'currencies', create: manage, update: manage,
@@ -77,8 +87,13 @@ export function displayDecimal(value: string, locale: string) {
 }
 
 /** Branch of a warehouse as one label; an inactive branch stays visible on its warehouses, marked (BRANCH-001, I-BR-03). */
-export const branchLabel = (t: TFunction, row: Pick<Entry, 'branchCode' | 'branchName' | 'branchActive'>) => row.branchCode
-  ? `${row.branchCode} · ${row.branchName}${row.branchActive === false ? ` (${t('master.inactive')})` : ''}` : '';
+export const branchLabel = (t: TFunction, row: Pick<Entry, 'branchCode' | 'branchName' | 'branchActive'>) => parentLabel(t, 'branch', row);
+/** Parent of a record (warehouse branch, location warehouse) as one label; an inactive parent stays visible, marked. */
+export const parentLabel = (t: TFunction, kind: 'branch' | 'warehouse', row: Partial<Entry>) => {
+  const code = row[`${kind}Code`], name = row[`${kind}Name`];
+  return code ? `${code} · ${name}${row[`${kind}Active`] === false ? ` (${t('master.inactive')})` : ''}` : '';
+};
+export const parentField = (catalog: Catalog) => catalog.parent && (`${catalog.parent}Id` as const);
 
 /**
  * R05: why a warehouse cannot be reactivated, known from the list row before any request (BRANCH-002). A locked branch is not

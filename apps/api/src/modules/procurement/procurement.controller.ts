@@ -46,6 +46,8 @@ class PoListQuery {
   @IsOptional() @IsIn(['NOT_RECEIVED','PARTIALLY_RECEIVED','RECEIVED']) receipt?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) from?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) to?: string;
+  /** COMMON-LIST-SOURCE-001: POs a GRR can be created from (GRR-SRC-01, OPEN_PO). */
+  @IsOptional() @IsIn(['GRR']) eligibleFor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
   @IsOptional() @Type(() => Number) @IsIn([25,50,100]) size?: number;
 }
@@ -90,7 +92,7 @@ class PrCancelDto extends PrDecisionDto {
 }
 export class CandidatePageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;
-  @IsOptional() @IsIn(['APPROVAL', 'RECEIPT']) slot?: 'APPROVAL' | 'RECEIPT';
+  @IsOptional() @IsIn(['REVIEW', 'APPROVAL', 'RECEIPT']) slot?: 'REVIEW' | 'APPROVAL' | 'RECEIPT';
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;

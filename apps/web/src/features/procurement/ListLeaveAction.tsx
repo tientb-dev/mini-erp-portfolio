@@ -5,8 +5,7 @@ import Block from '@mui/icons-material/Block';
 import Refresh from '@mui/icons-material/Refresh';
 import { ActionResultDialog, type RowAction } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
-import { DocActionDialog } from '../workflow/DocActionDialog';
-import type { WorkflowActionContext } from '../workflow/types';
+import { DocActionDialog, type WorkflowActionContext } from '../workflow';
 import type { DocRow } from './types';
 
 type LeaveRow = DocRow & { approvalRound: number; step: WorkflowActionContext['step']; canRecall?: boolean; canCancel?: boolean };

@@ -31,7 +31,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
   it('release 1 ships M2a only; Admin mapping; release 2 M2d stops on unmapped warehouses, nothing guessed (R01, I-MG-01, M9)', async () => {
     // INV2.2 M3, INV2.3 M5, INV2.4 M7 and INV2.5 M4 run after M2a; M2d stays unregistered.
     expect((await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 5')).map((m: { name: string }) => m.name))
-      .toEqual(['StorageLocations1736294400000', 'GrCommonWorkflow1736208000000', 'PurchaseTypeGrrFinance1736121600000', 'GrrCommonWorkflow1736035200000', 'PriceAuthorization1735948800000']);
+      .toEqual(['GrDraftAssignees1736380800000', 'StorageLocations1736294400000', 'GrCommonWorkflow1736208000000', 'PurchaseTypeGrrFinance1736121600000', 'GrrCommonWorkflow1736035200000']);
     expect(await nullable()).toBe('YES');
     const m2d = new WarehouseBranchRequired1735516800000();
     const runM2d = async () => {
@@ -59,6 +59,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     await m2d.down(runner);
     await runner.release();
     await ds.query('DELETE FROM storage_locations'); // Test fixture locations (INV2.7 BA07)
+    await ds.undoLastMigration(); // INV2.7 GR14 draft assignees
     await ds.undoLastMigration(); // INV2.7 storage locations
     await ds.undoLastMigration(); // INV2.7 GR workflow
     await ds.undoLastMigration(); // INV2.6d P3/P4
@@ -77,6 +78,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     const fresh = await bootTestApp();
     try {
       await fresh.ds.query('DELETE FROM storage_locations'); // Test fixture locations (INV2.7 BA07)
+      await fresh.ds.undoLastMigration(); // INV2.7 GR14 draft assignees
       await fresh.ds.undoLastMigration(); // INV2.7 storage locations
       await fresh.ds.undoLastMigration(); // INV2.7 GR workflow
       await fresh.ds.undoLastMigration(); // INV2.6d P3/P4
@@ -92,7 +94,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
         .toEqual([{ t: null, p: 0 }]);
       expect(await fresh.ds.query('SELECT code FROM warehouses')).toEqual([{ code: 'HCM' }]);
       expect((await fresh.ds.runMigrations()).map(m => m.name)).toEqual(['Branches1735430400000', 'BranchWorkflowCandidates1735603200000', 'DefaultDossierPermissions1735689600000',
-        'QuantityPrecision1735776000000', 'InventoryAuthorization1735862400000', 'PriceAuthorization1735948800000', 'GrrCommonWorkflow1736035200000', 'PurchaseTypeGrrFinance1736121600000', 'GrCommonWorkflow1736208000000', 'StorageLocations1736294400000']);
+        'QuantityPrecision1735776000000', 'InventoryAuthorization1735862400000', 'PriceAuthorization1735948800000', 'GrrCommonWorkflow1736035200000', 'PurchaseTypeGrrFinance1736121600000', 'GrCommonWorkflow1736208000000', 'StorageLocations1736294400000', 'GrDraftAssignees1736380800000']);
       expect(await fresh.ds.query(`SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'BRANCH.%'`)).toEqual([{ n: 3 }]);
     } finally {
       await fresh.app.close();

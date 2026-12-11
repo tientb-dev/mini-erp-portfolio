@@ -13,7 +13,7 @@ import * as wf from '../workflow/workflow';
  * warehouse's branch (GRR-WF-02). Same round/node/task model as the PO (po-workflow), on the GRR's own tables.
  */
 export type GrrAction = 'approve' | 'reject' | 'recall' | 'cancel';
-export type GrrHeader = wf.DocHeader & { approval_round: number; warehouse_id: number };
+export type GrrHeader = wf.DocHeader & { draft_approver_id: number | null; approval_round: number; warehouse_id: number };
 const GROUP = 'GRR_APPROVE';
 const EDITABLE = ['DRAFT', 'REJECTED'];
 
@@ -100,6 +100,15 @@ function history(m: EntityManager, doc: GrrHeader, action: string, userId: numbe
 
 // ---- Actions. The caller checked GRR.VIEW + the action permission in scope, locked the GRR and ran its business checks.
 
+export async function saveDraftApprover(m: EntityManager, doc: GrrHeader, id: number | null, warehouseChanged = false) {
+  if (id === doc.draft_approver_id && !warehouseChanged) return;
+  if (id !== null && !await grrCandidate(m, await context(m, doc), id)) {
+    if (warehouseChanged && id === doc.draft_approver_id) id = null;
+    else throw new wf.BusinessError('WORKFLOW_NO_ELIGIBLE_CANDIDATE', 'Choose an eligible approver');
+  }
+  await m.query('UPDATE goods_receipt_requests SET draft_approver_id = $2 WHERE id = $1', [doc.id, id]);
+}
+
 export async function submit(m: EntityManager, doc: GrrHeader, user: CurrentUser, dto: ActionContext & { approverId: number }) {
   wf.assertCreator(doc, user);
   assertActionContext(doc, doc.approval_round, currentStep(doc.approval_status), dto);
@@ -109,7 +118,7 @@ export async function submit(m: EntityManager, doc: GrrHeader, user: CurrentUser
   const round = doc.approval_round + 1;
   await m.query(`INSERT INTO grr_workflow_nodes (grr_id, round, step, assignee_role_label, assignee_id) VALUES ($1, $2, 'APPROVAL', $3, $4)`,
     [doc.id, round, approver.role, dto.approverId]);
-  await wf.setStatus(m, 'GRR', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, approval_round = $4', [dto.approverId, round]);
+  await wf.setStatus(m, 'GRR', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, draft_approver_id = $3, approval_round = $4', [dto.approverId, round]);
   await history(m, doc, round === 1 ? 'SUBMIT' : 'RESUBMIT', user.id, 'WAITING_FOR_APPROVE', round);
   await assignTask(m, doc.id, dto.approverId, round);
 }

@@ -16,7 +16,7 @@ import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/Docu
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { ValidationMessage, ValidationTooltip } from '../../shared/components/DocumentValidation';
 import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
-import { PersonPickerField } from '../../shared/components/PeoplePicker';
+import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { formatDocumentDate } from '../../shared/utils/document-date';
@@ -298,8 +298,10 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   const [resetNotice, setResetNotice] = useState(false);
   const [all, setAll] = useState<GrrLine[]>([]);
   const [version] = useState(detail?.version);
-  const [approver, setApprover] = useState({ id: '', name: '' });
+  const [approver, setApprover] = useState({ id: String(detail?.draftApproverId ?? ''), name: detail?.draftApproverName ?? '' });
   const [tab, setTab] = useState('general');
+  const [checkWarehouse, setCheckWarehouse] = useState(false);
+  const [approverRemoved, setApproverRemoved] = useState(false);
   const [attempt, setAttempt] = useState<'save' | 'submit'>();
   const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -361,7 +363,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
         lines: current.map(line => ({ id: line.savedId, sourceLineId: line.sourceLineId, quantity: Number(line.quantity),
           productChange: productChangeInput(line.pendingProduct),
           ...(canEditFinance && (imported ? { importDutyAmount: line.importDuty || null } : { taxRate: line.taxRate || null })) })),
-        ...(submit && { submitApproverId: Number(approver.id) }),
+        ...(submit ? { submitApproverId: Number(approver.id) } : { draftApproverId: Number(approver.id) || null }),
         ...(dossier?.dirty && dossier.payload ? { dossier: dossier.payload } : {}),
       }) }),
     onSuccess: (created, submit) => {
@@ -410,6 +412,16 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   }
   const candidatePath = detail ? `/goods-receipt-requests/${detail.id}/candidates?version=${version}&warehouseId=${warehouseId}`
     : `/goods-receipt-requests/new/candidates?warehouseId=${warehouseId}`;
+  const candidate = useSelectedPerson(candidatePath, approver.id, checkWarehouse, 'approvers');
+  const approverCheck = useSelectedPerson(candidatePath, approver.id, Boolean(warehouseId), 'approvers');
+  useEffect(() => {
+    if (!checkWarehouse || !candidate.isSuccess || candidate.isFetching) return;
+    if (!candidate.data) {
+      setApprover({ id: '', name: '' });
+      setApproverRemoved(true);
+    }
+    setCheckWarehouse(false);
+  }, [checkWarehouse, candidate.isSuccess, candidate.isFetching, candidate.data]);
   const choices = (warehouses.data ?? []).filter(w => w.isActive !== false || String(w.id) === warehouseId);
   return <>
     {children({
@@ -423,8 +435,8 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
           finance={{ ...(savedFinance ?? { ...source.data!.purchaseOrder.finance!, poExchangeRate: source.data!.purchaseOrder.finance!.exchangeRate, importVatAmount: null }), ...preview.totals }}
           edit={{ rate, onRate: changeRate, vat, onVat: setVat, rateError: Boolean(attempt) && badRate }} />}
         warehouse={<TextField select fullWidth size="small" id="grr-warehouse" label={t('grr.warehouse')} required value={warehouseId}
-          error={Boolean(attempt) && !warehouseId} helperText={attempt && !warehouseId ? t('grr.warehouseRequired') : t('grr.warehouseHint')}
-          onChange={e => { setWarehouseId(e.target.value); setApprover({ id: '', name: '' }); }}>
+          error={Boolean(attempt) && !warehouseId} helperText={attempt && !warehouseId ? t('grr.warehouseRequired') : t(approverRemoved ? 'grr.approverRemoved' : 'grr.warehouseHint')}
+          onChange={e => { setWarehouseId(e.target.value); setCheckWarehouse(Boolean(approver.id)); setApproverRemoved(false); }}>
           {choices.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
         </TextField>} />,
       grid: <GrrLineGrid lines={current} onChange={setLines} removed={removed} validation={validation}
@@ -433,13 +445,13 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
         notice={resetNotice ? t(canEditFinance ? 'grrFin.resetNotice' : 'grrFin.resetNoticeGeneric') : imported && !canEditFinance && detail ? t('grrFin.resetNoticeGeneric') : undefined}
         onRestore={() => setLines([...current, ...removed])} />,
       footer: <>
-        <ActionButton action="save" variant="outlined" disabled={save.isPending || dossier?.pending || !lines} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
-        <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending || !lines} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
+        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending || !lines || (checkWarehouse && candidate.isFetching)} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
+        <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending || !lines || (checkWarehouse && candidate.isFetching)} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
-      approver: { control: warehouseId
+      approver: { role: approverCheck.data?.role, control: warehouseId
         ? <PersonPickerField key={warehouseId} fieldId="grr-approver" label={t('gr.approver')} path={candidatePath} pageType="approvers"
           id={approver.id} name={approver.name} helperText={t('grr.approverHint')}
-          error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined} onChange={(id, name) => setApprover({ id, name })} />
+          error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined} onChange={(id, name) => { setCheckWarehouse(false); setApproverRemoved(false); setApprover({ id, name }); }} />
         : <Typography variant="body2" color="text.secondary">{t('grr.chooseWarehouseFirst')}</Typography> },
       receiver: { control: null },
       tab, setTab, invalidTab: attempt && (!warehouseId || missing.length || badRate) ? 'general' : attempt && dossier?.invalid ? 'dossier' : attempt === 'submit' && !approver.id ? 'approvers' : '',

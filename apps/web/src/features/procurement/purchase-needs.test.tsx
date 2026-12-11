@@ -122,7 +122,7 @@ describe('PO3 purchase needs', () => {
     renderAt("/purchase-orders/new", { pathname: '/purchase-orders/new', state: { supplierId: 7, supplierName: 'Supplier 7', lines: [need(2, 7)] } }, <PurchaseOrdersPage initialId={0} />);
     const qty = await screen.findByRole('textbox', { name: 'SL đặt' });
     expect((qty as HTMLInputElement).value).toBe('6');
-    const save = screen.getByRole('button', { name: 'Lưu PO' }) as HTMLButtonElement;
+    const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
     fireEvent.change(qty, { target: { value: '7' } });
     fireEvent.click(save);
     expect(posts).toHaveLength(0);

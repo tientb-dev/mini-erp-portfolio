@@ -180,6 +180,22 @@ describe('PO4 workflow (PostgreSQL)', () => {
     }
   });
 
+  it('B23 persists and clears the planned PO approver without starting workflow', async () => {
+    const line = await prLine(4);
+    const { id } = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId,
+      draftApproverId: approverId, lines: [{ sourceLineId: line, quantity: 2 }] }).expect(201)).body;
+    const alternate = await employee([await role(['PO.VIEW', 'PO.APPROVE'], { 'PO.VIEW': ['ASSIGNED'], 'PO.APPROVE': ['ASSIGNED'] })]);
+    expect((await detail(id)).draftApproverId).toBe(approverId);
+    for (const candidate of [alternate.id, null, approverId]) {
+      const before = await detail(id);
+      await http().patch('/purchase-orders/' + id).set(as(admin)).send({ version: before.version,
+        draftApproverId: candidate, lines: [{ id: before.lines[0].id, quantity: 2 }] }).expect(204);
+      expect(await detail(id)).toMatchObject({ draftApproverId: candidate, approvalStatus: 'DRAFT', approvalRound: 0 });
+    }
+    expect(await nodes(id)).toEqual([]);
+    expect(await ds.query('SELECT 1 FROM po_notifications WHERE po_id = $1', [id])).toEqual([]);
+  });
+
   it('rolls back line edits when atomic PO submission fails and lists the submitted order within scope', async () => {
     const { id } = await newPo();
     const original = await detail(id);

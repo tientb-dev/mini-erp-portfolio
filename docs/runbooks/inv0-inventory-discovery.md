@@ -216,7 +216,7 @@ Nhận định:
 | B21 | Menu dòng List HĐ (Xem chi tiết, Chốt HĐ, Hủy HĐ; bỏ sticky cột Trạng thái), List PR | Chưa có; List PO/ĐNNK đã có (INV2.7); List PNK có menu Xem chi tiết (INV2.7 GR02) | **SEPARATE BACKLOG** (BA Decision INV2.7) | P2 | list-action-menu-discovery |
 | B22 | Điều kiện Hủy PR (lý do chỉ khi DONE, lệch Common) | Lệch có từ trước | **BA DECISION REQUIRED** | P2 | inv2.7 runbook §8 |
 | B20 | Thu hồi PNK đã duyệt: ảnh hưởng tồn kho | BA01 (INV2.7): Thu hồi/Hủy lên List PNK theo đúng điều kiện Detail (DOC-LIST-ACT-01); đánh giá tác động tồn vẫn mở | **SEPARATE BACKLOG** — không đưa lên List trước khi đánh giá | P2 | list-action-menu-discovery |
-| B23 | Common Document Save: PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu Nháp (chỉ gửi kèm Gửi duyệt); mở lại Nháp mất lựa chọn | PR, HĐ, PNK đã đúng (INV2.7 GR14) | **SEPARATE BACKLOG** — checkpoint Common sau INV2.7 | P2 | FRONTEND COMMON-DOC-SAVE-001 |
+| B23 | Common Document Save: PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu Nháp (chỉ gửi kèm Gửi duyệt); mở lại Nháp mất lựa chọn | PR, HĐ, PNK đã đúng (INV2.7 GR14) | **CLOSED** — [checkpoint B23](b23-common-document-save.md) | P2 | FRONTEND COMMON-DOC-SAVE-001 |
 | B24 | Quản lý thông tin hiện tại của hàng trong kho (đổi vị trí trong kho, bảo hành, có lịch sử) | Chưa có; vị trí/bảo hành chỉ ở chi tiết PNK | **SEPARATE BACKLOG** — checkpoint quản lý tồn kho | P2 | 03 §5b INV-CUR-01…03 |
 | B18 | Scope/Reassign cho PO/kho (oa7.3 §6 “Tính năng”) | Chưa | Gộp vào BA-01/BA-02 | P1 | oa7.3 §6 |
 | B19 | Bảo mật/vận hành (Swagger, headers, rate-limit store, argon2), Orval | Chưa | **SEPARATE BACKLOG** | — | oa7.3 §6 |

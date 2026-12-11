@@ -11,7 +11,7 @@ import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/Docu
 import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
-import { PersonPickerField } from '../../shared/components/PeoplePicker';
+import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { formatDocumentDate } from '../../shared/utils/document-date';
 import { trimDecimal } from '../../shared/utils/format';
@@ -100,7 +100,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   const [dateValidity, setDateValidity] = useState({ orderDate: true, expectedDeliveryDate: true });
   const [version] = useState(detail?.version);
   const [lines, setLines] = useState(() => detail ? detail.lines.map(poLineFromSaved) : initial!.lines.map(poLineFromNeed));
-  const [approver, setApprover] = useState({ id: '', name: '' });
+  const [approver, setApprover] = useState({ id: String(detail?.draftApproverId ?? ''), name: detail?.draftApproverName ?? '' });
   const [tab, setTab] = useState('general');
   const [attempt, setAttempt] = useState<'save' | 'submit'>();
   const [leftQuantity, setLeftQuantity] = useState(new Set<string>());
@@ -141,7 +141,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
         ...(!detail || String(detail.deliveryLocationId ?? '') !== header.deliveryLocationId ? { deliveryLocationId: Number(header.deliveryLocationId) || null } : {}),
         ...(header.rateTouched && { exchangeRateSource: header.manual ? 'MANUAL' : 'CATALOG',
           ...(header.manual ? { exchangeRate: header.exchangeRate } : { refreshCatalogExchangeRate: true }) }),
-        ...(submit && { submitApproverId: Number(approver.id) }),
+        ...(submit ? { submitApproverId: Number(approver.id) } : { draftApproverId: Number(approver.id) || null }),
         ...(dossier?.dirty && dossier.payload ? { dossier: dossier.payload } : {}),
         lines: lines.map(line => ({
           ...(line.savedId ? { id: line.savedId } : { sourceLineId: line.sourceLineId }), quantity: Number(line.quantity),
@@ -228,6 +228,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
   }
   const candidatePath = detail ? `/purchase-orders/${detail.id}/candidates?version=${version}`
     : `/purchase-orders/new/candidates${ownerId ? '?ownerOrgUnitId=' + ownerId : ''}`;
+  const approverCheck = useSelectedPerson(candidatePath, approver.id, true, 'approvers');
   return <>
     {children({
       general: <PoGeneralLayout fields={{
@@ -270,10 +271,10 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
             setLines(next);
           }} />,
       footer: <>
-        <ActionButton action="save" variant="outlined" disabled={save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('needs.savePo')}</ActionButton>
+        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
-      approver: { control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}
+      approver: { role: approverCheck.data?.role, control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}
         pageType="approvers" id={approver.id} name={approver.name} helperText={t('common.requiredToSubmit')}
         error={attempt === 'submit' && !approver.id ? t('po.approverRequired') : undefined}
         onChange={(id, name) => setApprover({ id, name })} /> },

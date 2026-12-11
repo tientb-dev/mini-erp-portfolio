@@ -25,6 +25,7 @@ class GrrLineDto extends SourceLineDto {
 }
 /** Invoice/customs (GRR-DOCINFO-01, business data) and header finance (IMPORT); purchase type is never accepted (PURCHASE-TYPE-05). */
 class GrrHeaderFieldsDto {
+  @ApiPropertyOptional({ type: Number, nullable: true }) @IsOptional() @IsInt() @IsPositive() @Max(2147483647) draftApproverId?: number | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(50) invoiceNumber?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) invoiceSeries?: string | null;
   @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) invoiceDate?: string | null;

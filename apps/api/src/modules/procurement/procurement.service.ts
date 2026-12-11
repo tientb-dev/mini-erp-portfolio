@@ -555,7 +555,7 @@ export class ProcurementService {
    * memberships (primary by default, fixed afterwards). Quantity is allocated only by this successful save.
    */
   createPurchaseOrder(user: CurrentUser, supplierId: number, lines: PoLineInput[],
-    header: PoHeaderInput & { ownerOrgUnitId?: number | null; submitApproverId?: number; dossier?: NewDossierUpdate } = {}) {
+    header: PoHeaderInput & { ownerOrgUnitId?: number | null; draftApproverId?: number | null; submitApproverId?: number; dossier?: NewDossierUpdate } = {}) {
     wf.assertUniqueSourceLines(lines.map((l) => l.sourceLineId));
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
@@ -593,6 +593,7 @@ export class ProcurementService {
       await snapshotDocumentDossier(m, 'PO', po.id, user.id, template.rows);
       if (changes) await this.writeDossier(m, 'PO', po.id, user.id, this.poDossierContext('new', dossier.sessionKey), dossier, true);
       if (header.submitApproverId) await this.submitSavedPo(m, user, po.id, header.submitApproverId);
+      else if (header.draftApproverId !== undefined) await poWorkflow.saveDraftApprover(m, await poWorkflow.lock(m, po.id), header.draftApproverId);
       return { id: po.id as number, documentNumber: number };
     });
   }
@@ -603,11 +604,11 @@ export class ProcurementService {
    */
   updatePurchaseOrder(user: CurrentUser, id: number, version: number, supplierId: number | undefined,
     lines: (Omit<PoLineInput, 'sourceLineId'> & { sourceLineId?: number })[],
-    header: PoHeaderInput & { submitApproverId?: number; dossier?: DossierUpdate } = {}) {
+    header: PoHeaderInput & { draftApproverId?: number | null; submitApproverId?: number; dossier?: DossierUpdate } = {}) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       await assertCanAct(m, scope, PO_VIEW, PO_CREATE, PO_SOURCE, id);
-      const doc = await wf.lockDocument(m, 'PO', id);
+      const doc = await poWorkflow.lock(m, id);
       wf.assertEditable(doc, user, version);
       const dossier = header.dossier;
       const changed = dossierChanged(dossier);
@@ -651,6 +652,7 @@ export class ProcurementService {
       }
       await wf.markEdited(m, 'PO', id, user.id);
       if (header.submitApproverId) await this.submitSavedPo(m, user, id, header.submitApproverId);
+      else if (header.draftApproverId !== undefined) await poWorkflow.saveDraftApprover(m, doc, header.draftApproverId);
     });
   }
 
@@ -1502,7 +1504,8 @@ export class ProcurementService {
       await assertCanRead(m, scope, PO_VIEW, PO_SOURCE, id);
       const [po] = await m.query(
         `SELECT ${wf.DOC_COLUMNS}, d.supplier_id AS "supplierId", d.supplier_name AS "supplierName", ${RECEIPT_STATUS_SQL} AS "receiptStatus",
-                d.approval_round AS "approvalRound", d.owner_org_unit_id AS "ownerOrgUnitId",
+                d.draft_approver_id AS "draftApproverId",
+                (SELECT full_name FROM users WHERE id = d.draft_approver_id) AS "draftApproverName", d.approval_round AS "approvalRound", d.owner_org_unit_id AS "ownerOrgUnitId",
                 (SELECT name FROM org_units WHERE id = d.owner_org_unit_id) AS "ownerOrgUnitName",
                 d.order_date::text AS "orderDate", d.expected_delivery_date::text AS "expectedDeliveryDate",
                 d.currency_id AS "currencyId", d.currency_code AS "currencyCode", d.currency_decimal_places AS "currencyDecimalPlaces",

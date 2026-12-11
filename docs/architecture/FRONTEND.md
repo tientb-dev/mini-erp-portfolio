@@ -106,7 +106,7 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
   - Lưu Nháp không khởi tạo workflow, không kích hoạt bước, không gửi thông báo/task.
   - **Gửi duyệt/Gửi xem xét** lưu thay đổi chưa lưu rồi kiểm tra lại đầy đủ điều kiện, người xử lý hợp lệ và khởi tạo workflow, trong cùng một giao dịch.
   - **Dirty state** ghi nhận mọi thay đổi có thể lưu, kể cả chỉ đổi hoặc xóa người xử lý; nút Lưu enable theo dirty state; chuyển tab không mất dữ liệu đang sửa; sau Lưu thành công dirty state đồng bộ lại theo dữ liệu đã lưu; Hủy bỏ/rời form khi dirty dùng Common dirty guard.
-  - *[HT INV2.7]* PR (`draft_approver_id/draft_receiver_id`, mẫu tham chiếu), HĐ (PM/Sales lưu cùng form), PNK (`draft_reviewer_id/draft_approver_id`). *Backlog checkpoint Common (Gap B23):* PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu (chỉ gửi kèm khi Gửi duyệt).
+  - *[HT INV2.7]* PR (`draft_approver_id/draft_receiver_id`, mẫu tham chiếu), HĐ (PM/Sales lưu cùng form), PNK (`draft_reviewer_id/draft_approver_id`). *B23:* PO và ĐNNK lưu người duyệt dự kiến trên header. Edit khôi phục lựa chọn, Lưu bật khi form hoặc hồ sơ có thay đổi. View tách người dự kiến của Nháp khỏi người đang nhận việc.
 - Hiển thị thao tác theo quyền + trạng thái + vai trò (người tạo/người duyệt) — do feature quyết định; server kiểm tra lại.
 
 ## 8. Test

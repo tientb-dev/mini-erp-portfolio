@@ -24,24 +24,26 @@ const marks = {
   rejected: { color: '#D32F2F', icon: <Close /> },
 };
 
-export function DocumentWorkflowStepper({ steps, caption, compact }: {
-  steps: Pick<WorkflowStep, 'key' | 'label' | 'state'>[]; caption?: string; compact?: boolean;
+// COMMON-WORKFLOW-CARD-001: one mark size for every document (BA: 30px, PO compact layout).
+const markSize = 30;
+
+export function DocumentWorkflowStepper({ steps, caption }: {
+  steps: Pick<WorkflowStep, 'key' | 'label' | 'state'>[]; caption?: string;
 }) {
   const { t } = useTranslation();
-  const markSize = compact ? 24 : 38;
   return (
-    <Stack sx={{ minHeight: compact ? 48 : 92, justifyContent: 'center', position: 'relative' }}>
+    <Stack sx={{ minHeight: 54, justifyContent: 'center', position: 'relative' }}>
       {caption && <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'flex-end', pr: 1 }}>{caption}</Typography>}
       <Stepper activeStep={steps.findIndex(step => step.state === 'pending' || step.state === 'creating')} alternativeLabel sx={{
         '& .MuiStepConnector-root': { top: markSize / 2 - 1, left: `calc(-50% + ${markSize / 2 + 5}px)`, right: `calc(50% + ${markSize / 2 + 5}px)` },
         '& .MuiStepConnector-line': { borderTopWidth: 2 },
-        '& .MuiStepLabel-label.MuiStepLabel-alternativeLabel': { mt: compact ? 0.25 : 1, fontSize: compact ? 13 : 14 },
+        '& .MuiStepLabel-label.MuiStepLabel-alternativeLabel': { mt: 0.5, fontSize: 13 },
       }}>
       {steps.map(step => (
         <Step key={step.key} completed={step.state === 'completed'} disabled={false}>
           <StepLabel error={step.state === 'rejected'} icon={
             <Box sx={{ display: 'grid', placeItems: 'center', width: markSize, height: markSize, borderRadius: '50%', color: 'white',
-              '& > svg': { fontSize: compact ? 16 : undefined },
+              '& > svg': { fontSize: 18 },
               border: '2px solid', borderColor: marks[step.state].color, bgcolor: step.state === 'future' ? 'transparent' : marks[step.state].color }}>
               {marks[step.state].icon}
             </Box>

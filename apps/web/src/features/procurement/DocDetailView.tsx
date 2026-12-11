@@ -203,7 +203,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           : (isApprover || cancel || d.canConfirm || (canManage && waiting) || (!flow && canManage && (editable || completed)) || (isGrr && canManage && completed && d.canRecall)) ? actions : undefined}
         notice={!flow && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
       >
-        {flow && <DocumentWorkflowStepper compact={isPo || isGrr} steps={steps} />}
+        {flow && <DocumentWorkflowStepper steps={steps} />}
         <DetailTabs compact={isPo || isGrr} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
           below={isPo ? editor?.grid ?? <PoLineGrid lines={d.lines.map(poLineFromSaved)} currency={String(d.currencyCode ?? '')}
             scale={Number(d.currencyDecimalPlaces ?? 0)} price={price} official={[d.subtotal, d.taxAmount, d.total].map(value => value == null ? undefined : String(value)) as [string?, string?, string?]} />

@@ -456,7 +456,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
       onBack={creating ? leave : () => onBack()} backLabel={t(creating ? 'grr.title' : 'gr.backToList')}
       breadcrumbs={<GrBreadcrumbs current={creating ? t('gr.create') : d.documentNumber} onList={creating ? leave : onBack} />} naturalFlow
       status={creating ? undefined : <ApprovalStatusChip status={status} prominent />} footer={hasFooter ? footer : undefined}>
-      <DocumentWorkflowStepper compact steps={steps} />
+      <DocumentWorkflowStepper steps={steps} />
       <DetailTabs compact value={tab} onChange={setTab}
         below={tab !== 'details' ? <GrrLineGrid lines={(d.lines as unknown as GrLine[]).map(line => ({ sourceLineId: line.id, ref: line.ref, prId: line.prId,
           partNumber: line.partNumber, productName: line.productName, uom: line.uom, quantity: line.quantity, finance: line.finance ?? undefined }))}

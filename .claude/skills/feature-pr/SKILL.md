@@ -38,6 +38,7 @@ Yêu cầu: `$ARGUMENTS`. Trao đổi bằng tiếng Việt. Tuân thủ CLAUDE.
 
 ## 7. PR description
 - Điền `.github/pull_request_template.md` → lưu nháp ra scratchpad hoặc in ra cho người dùng. Chỉ `git push -u` / `gh pr create --body-file` khi được đồng ý.
+- Mặc định agent **kết thúc phiên ngay sau khi tạo PR** (báo link PR). BA tự kiểm tra CI và squash merge. Không polling/watch CI, không merge, trừ khi BA yêu cầu rõ.
 
 ## 8. Báo cáo
 - Branch, commit(s), file chính đã đổi, kết quả test/build (số pass/fail), giả định đã ghi, rủi ro, bước tiếp theo cần người dùng quyết định (commit/push/PR).

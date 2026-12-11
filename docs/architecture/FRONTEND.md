@@ -114,7 +114,7 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
 - Test hành vi người dùng qua Testing Library, tìm theo role/label tiếng Việt (ngôn ngữ mặc định).
 - Gọi API giả bằng `mockApi({ '/path': json })`; kiểm tra body POST/PATCH trả về từ `mockApi`.
 - Test feature đặt cạnh feature; helper chung trong `src/test/helpers`; không lặp setup i18n/cleanup (đã có `test/setup.ts`).
-- Unit test không thay thế smoke test trên trình duyệt cho luồng chứng từ.
+- Unit test không thay thế kiểm tra trình duyệt khi luồng chứng từ đổi hành vi hoặc layout; mức kiểm chứng theo [VERIFY-001](../../AGENTS.md#verify-001) và UI-EVIDENCE-001.
 
 ## 9. Sidebar
 
@@ -215,7 +215,7 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 
 Common Product Picker dùng chung API server-side cho hai tab mã chính/mã tạm. PR giữ multi-select; HĐ dùng single-select để điền snapshot. Inline grid giữ chỗ adornment cuối ô mã cho kính lúp và cảnh báo trùng, tooltip hỗ trợ bàn phím. Dùng Common Document Form để cân bằng padding multiline và chiều cao mặc định của diễn giải với Common File Attachment Cell. File HĐ là một ô trong Thông tin chung; trạng thái upload tạm và chính thức theo [roadmap File Attachment](DOCUMENT-DOSSIER-ORGANIZATION-ROADMAP.md).
 
-**UI-15, UI-EVIDENCE-001.** Popup kết quả dùng chung chiều rộng 460px, chiều cao tối thiểu 260px và icon 64px nền tròn có dấu check hoặc X trắng. Áp dụng cho thao tác nghiệp vụ trên chứng từ và Master Data. Tiêu đề nêu thao tác và kết quả; nội dung nêu chứng từ hoặc danh mục tương ứng. Snackbar dành cho thông báo nhẹ. Thành công nêu trạng thái mới nếu thay đổi và tự đóng sau khoảng 3 giây. Thất bại hiển thị nguyên nhân dạng chữ và nút Đã hiểu. Kiểm tra trực tiếp Before/After trên Chromium với API và PostgreSQL test ở 1920×1080 và 1366×768.
+**UI-15, UI-EVIDENCE-001.** Popup kết quả dùng chung chiều rộng 460px, chiều cao tối thiểu 260px và icon 64px nền tròn có dấu check hoặc X trắng. Áp dụng cho thao tác nghiệp vụ trên chứng từ và Master Data. Tiêu đề nêu thao tác và kết quả; nội dung nêu chứng từ hoặc danh mục tương ứng. Snackbar dành cho thông báo nhẹ. Thành công nêu trạng thái mới nếu thay đổi và tự đóng sau khoảng 3 giây. Thất bại hiển thị nguyên nhân dạng chữ và nút Đã hiểu. Kiểm chứng theo UI-EVIDENCE-001.
 
 
 ## COMMON-DOC-GRID-001 — Bảng chứng từ và danh mục
@@ -241,9 +241,10 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 ## <a id="ui-evidence-001"></a>UI-EVIDENCE-001 — Kiểm chứng bằng trình duyệt
 
 - Trước khi triển khai, mở màn hình đã nghiệm thu gần nhất có cùng thao tác. Đối chiếu mã nguồn và giao diện ở trạng thái có dữ liệu. Chọn pattern dùng lại và ghi rõ điểm khác do nghiệp vụ.
-- Chạy Chromium có backend và PostgreSQL Test đã xác minh. Kiểm tra trước và sau ở 1366×768. Thay đổi responsive layout, grid hoặc document workspace kiểm thêm 2560×1440. Chọn dữ liệu và trạng thái theo rủi ro của tác vụ: dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
+- **Khi nào cần trình duyệt.** Cần khi thay đổi layout, Common Component, tương tác, luồng chứng từ hoặc hành vi mà unit test không quan sát được. Không cần khi chỉ đổi nhãn/i18n, dữ liệu hiển thị qua field sẵn có đã có unit test, hoặc kịch bản tương ứng đã PASS (kể cả BA UAT) và thay đổi mới không chạm tới. Ghi rõ lý do khi bỏ qua.
+- **Cách chạy.** Chromium có backend và PostgreSQL Test đã xác minh. Gom các bước thành một Playwright script chạy một lần, trả về summary và ảnh; chỉ tương tác từng bước khi cần chẩn đoán. Viewport mặc định 1366×768; thêm 2560×1440 khi có rủi ro layout (responsive, grid, document workspace); thêm 768×1024, 390×844 khi chạm layout đáp ứng hoặc màn dùng trên thiết bị đó. Ảnh trước/sau chỉ khi thay đổi thị giác. Chọn dữ liệu và trạng thái theo rủi ro của tác vụ: dữ liệu dài, trạng thái nghiệp vụ, thao tác chính, lỗi API/console và các màn hình trực tiếp dùng Common đã sửa.
 - Screenshot trước hết là đầu vào để phản biện chất lượng giao diện, đồng thời là bằng chứng kiểm chứng; chụp ảnh không đồng nghĩa đã review. Xác định rủi ro cần kiểm trước, mở ảnh và tự kiểm thứ tự đọc, vùng nhìn ban đầu, mật độ, cuộn, lỗi nhập liệu và khả năng tìm thao tác. Ghi kết quả quan sát thực tế: lỗi có căn cứ hoặc không phát hiện lỗi, không có số lượng tối thiểu; được gộp theo nhóm rủi ro khi nhiều screenshot cùng kiểm một nội dung. Sửa rồi chạy lại các kịch bản liên quan. Test và build đạt hay việc dùng Common chỉ là kiểm chứng bổ sung. Review độc lập và cách chọn phạm vi theo skill [mini-erp-ui-ux](../../.agents/skills/mini-erp-ui-ux/SKILL.md) §6.
-- Lưu ảnh cuối cần BA xem tại `docs/screenshots/<phase>/`. Giữ ảnh trước và trace phục vụ chẩn đoán trong `artifacts/evidence/` khi cần. Bàn giao các kịch bản đã kiểm thực tế và giới hạn còn lại. Đánh dấu BLOCKED nếu không chạy được trình duyệt.
+- Chỉ chụp screenshot cần cho đánh giá UI/UX. Lưu ảnh cuối cần BA xem tại `docs/screenshots/<phase>/`, tên có số thứ tự và nội dung màn hình (`01-tree-detail.png`), báo bằng đường dẫn tương đối từ repo root; không bàn giao qua Temp hoặc `.playwright-mcp/`. Giữ ảnh trước và trace phục vụ chẩn đoán trong `artifacts/evidence/` khi cần. Bàn giao các kịch bản đã kiểm thực tế và giới hạn còn lại. Đánh dấu BLOCKED nếu không chạy được trình duyệt.
 
 ## Danh sách và grid chứng từ PR
 

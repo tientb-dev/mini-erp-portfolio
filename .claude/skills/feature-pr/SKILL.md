@@ -27,11 +27,11 @@ Yêu cầu: `$ARGUMENTS`. Trao đổi bằng tiếng Việt. Tuân thủ CLAUDE.
 
 ## 4. Test & build
 - Unit test domain; API test cả quyền (loại chứng từ + phạm vi kho); integration test PostgreSQL thật (`pnpm db:up`, `pnpm migrate`) cho hạn mức/tồn kho/SN/đồng thời; UI test vitest; tham chiếu acceptance ID docs/05.
-- Chạy `pnpm test` và `pnpm build`. Fail → sửa, không bỏ qua. Báo output thật.
+- Mức kiểm chứng local và phần để CI theo [VERIFY-001](../../../AGENTS.md#verify-001). Fail → sửa, không bỏ qua. Báo output thật.
 
 ## 5. Self-review
 - `git diff main...HEAD` + `git status`: không file thừa, không debug code, không secrets, không `any` thiếu giải thích.
-- Regression: grep caller của mọi hàm/endpoint đã đổi; chạy lại test module lân cận.
+- Regression: grep caller của mọi hàm/endpoint đã đổi; chạy targeted tests của caller bị ảnh hưởng.
 
 ## 6. Commit (sau khi được đồng ý)
 - Conventional Commits tiếng Anh: `feat(inventory): ...`, `fix(gir): ...`. Mỗi commit một ý; `git add` theo đường dẫn cụ thể, không `git add -A` mù.

@@ -138,8 +138,8 @@ export async function assertFinanceComplete(m: EntityManager, grrId: number) {
 
 /**
  * GRR-FIN-05 per line. Amount and DOMESTIC VAT follow §1d in the PO currency (Common Document Money, as on the PO, GRR-FIN-03);
- * converted VND = ROUND(qty × unit price × rate, VND), no early rounding. VND VAT = ROUND(§1d VAT × rate, VND) per line —
- * shortcut: the spec does not say how a foreign-currency DOMESTIC VAT enters the VND total (BA open, runbook INV2.6d G1); exact §1d for a VND PO.
+ * converted VND = ROUND(qty × unit price × rate, VND); DOMESTIC VND VAT = ROUND(qty × unit price × rate × tax rate / 100, VND).
+ * No intermediate rounding; totals = Σ lines (BA G1, 11/12/2026). IMPORT unchanged.
  */
 const LINE_MONEY = documentLineMoneySql({ quantity: 'l.quantity', unitPrice: 'pol.unit_price', taxRate: 'l.tax_rate', decimalPlaces: 'po.currency_decimal_places' });
 const LINES_FROM = `FROM goods_receipt_request_lines l JOIN goods_receipt_requests g ON g.id = l.goods_receipt_request_id
@@ -148,7 +148,7 @@ const LINES_FROM = `FROM goods_receipt_request_lines l JOIN goods_receipt_reques
   CROSS JOIN LATERAL (SELECT round(l.quantity * pol.unit_price * g.exchange_rate, ${VND_DECIMALS}) AS converted) conv
   CROSS JOIN LATERAL (SELECT money.net AS amount,
     conv.converted + CASE WHEN po.purchase_type = 'IMPORT' THEN l.import_duty_amount ELSE 0 END AS import_value,
-    CASE WHEN po.purchase_type = 'DOMESTIC' THEN round(money.tax * g.exchange_rate, ${VND_DECIMALS}) END AS vat) f
+    CASE WHEN po.purchase_type = 'DOMESTIC' THEN round(l.quantity * pol.unit_price * g.exchange_rate * l.tax_rate * 0.01, ${VND_DECIMALS}) END AS vat) f
   WHERE l.goods_receipt_request_id = $1`;
 
 /** Line finance by GRR line id; call only for a reader holding GRR.VIEW_PRICE (ADR-0020 §3). */

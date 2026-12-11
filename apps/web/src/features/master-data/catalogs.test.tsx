@@ -116,3 +116,19 @@ it('R04: the warehouse view shows its Activity History with old and new branch',
   expect(dialog.getByText(/HN \(Chi nhánh HN\)/)).toBeTruthy();
   expect(dialog.getByText(/HCM \(Chi nhánh HCM\)/)).toBeTruthy();
 });
+
+it('STORAGE-LOC-001: a location used on a GR keeps its warehouse read-only; a new one picks an active warehouse', async () => {
+  const location = { id: 3, code: 'A-01', name: 'Kệ A1', isActive: true, warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM', warehouseActive: true };
+  const posts = mockApi({ '/auth/me': me(['WAREHOUSE.VIEW', 'WAREHOUSE.UPDATE']),
+    '/storage-locations': [{ ...location, warehouseLocked: true }], '/warehouses': [{ id: 1, code: 'HCM', name: 'Kho HCM', isActive: true }] });
+  const view = wrap(<CatalogPage catalog={catalogs.storageLocations} initialId={3} />, '/storage-locations/3?mode=edit');
+  const dialog = within(await screen.findByRole('dialog'));
+  const warehouse = await dialog.findByRole<HTMLInputElement>('textbox', { name: 'Kho' });
+  expect(warehouse.readOnly).toBe(true);
+  expect(warehouse.value).toBe('HCM · Kho HCM');
+  expect(dialog.getByText(/vị trí lưu đã được dùng trên phiếu nhập kho/)).toBeTruthy();
+  fireEvent.change(dialog.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'Kệ A1 mới' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/storage-locations/3', body: expect.objectContaining({ name: 'Kệ A1 mới', warehouseId: 1 }) }]));
+  view.unmount();
+});

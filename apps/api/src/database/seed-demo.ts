@@ -5,7 +5,8 @@ import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
 import { IdentityService } from '../modules/identity/auth';
-import { InboundService } from '../modules/inbound/inbound.service';
+import { GrService } from '../modules/inbound/gr.service';
+import { currentStep as grStep } from '../modules/inbound/gr-workflow';
 import { ProcurementService } from '../modules/procurement/procurement.service';
 import { currentStep } from '../modules/procurement/po-workflow';
 import { currentStep as grrStep } from '../modules/inbound/grr-workflow';
@@ -28,11 +29,12 @@ async function main() {
     if (database !== 'mini_erp_test') throw new Error('Demo fixtures require mini_erp_test');
     const identity = app.get(IdentityService);
     const proc = app.get(ProcurementService);
-    const inbound = app.get(InboundService);
+    const inbound = app.get(GrService);
     const sales = app.get(SalesContractsService);
     const grrs = app.get(GrrService);
     const approvedGrr = async (poId: number, lines: { id: number; quantity: string }[]) => {
-      const grr = await grrs.create(creator, poId, { warehouseId: hcm, lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
+      const grr = await grrs.create(creator, poId, { warehouseId: hcm, // GRR-DOCINFO-01: invoice required to submit (INV2.6d)
+        invoiceNumber: '0000123', invoiceSeries: '1C26TAA', invoiceDate: '2026-12-01', lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
       const context = async () => {
         const doc = await grrs.get(creator, grr.id);
         return { version: doc.version, round: doc.approvalRound, step: grrStep(doc.approvalStatus) };
@@ -136,16 +138,23 @@ async function main() {
     await completePo(stockPo.id);
     const sol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [stockPo.id]);
     const stockGrr = await approvedGrr(stockPo.id, sol);
-    const gr = await inbound.createGr(creator, stockGrr.id);
+    const gr = await inbound.create(creator, stockGrr.id);
     const details: { id: number }[] = await ds.query(
       `SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l ON l.id = d.goods_receipt_line_id
          WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`,
       [gr.id, router],
     );
     const tag = gr.documentNumber.slice(-6);
-    await inbound.updateGrDetails(gr.id, creator, 1, details.map((d, i) => ({ id: d.id, serialNumber: `AX-${tag}-${i + 1}` })));
-    await inbound.submitGr(gr.id, creator, approver.id);
-    await inbound.approveGr(gr.id, approver);
+    await inbound.declareDetails(gr.id, creator, 1, details.map((d, i) => ({ id: d.id, serialNumber: `AX-${tag}-${i + 1}` })));
+    // INV2.7: the approver (GR_REVIEW and GR_APPROVE at HCM by the Test fixture) reviews and approves (INV-Q04).
+    const grContext = async () => {
+      const doc = await inbound.get(creator, gr.id);
+      return { version: doc.version, round: doc.approvalRound, step: grStep(doc.approvalStatus) };
+    };
+    await inbound.submit(gr.id, creator, { ...await grContext(), reviewerId: approver.id, approverId: approver.id });
+    const asApprover = async () => { const doc = await inbound.get(approver, gr.id); return { version: doc.version, round: doc.approvalRound, step: grStep(doc.approvalStatus) }; };
+    await inbound.review(gr.id, approver, await asApprover(), []);
+    await inbound.approve(gr.id, approver, await asApprover());
 
     console.log(`Demo ready: ${sc.documentNumber} (ACTIVE, PM + file); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
   } finally {

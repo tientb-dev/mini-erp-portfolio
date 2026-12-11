@@ -5,6 +5,7 @@ import RestartAlt from '@mui/icons-material/RestartAlt';
 import { readColumnWidths, writeColumnWidths } from '../utils/column-widths';
 import { fillMedia, tokens } from '../../config/theme';
 import { GridText } from './GridText';
+import { documentScrollbar } from './ScrollTable';
 import { DataGrid, GridColDef, DataGridProps, GridValidRowModel } from '@mui/x-data-grid';
 
 /**
@@ -33,7 +34,7 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
     // A flex column (long text) keeps its declared width as the floor: wide screens share the spare room, narrow ones scroll.
     const column = widths[given.field] ? { ...given, width: widths[given.field], flex: undefined }
       : given.flex ? { ...given, minWidth: given.minWidth ?? given.width } : given;
-    if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions' };
+    if (column.field === 'actions' && hasActions) return { ...column, cellClassName: 'common-grid-actions', headerClassName: ['common-grid-actions', column.headerClassName].filter(Boolean).join(' ') };
     if (column.renderCell || (column.type && !['string', 'number'].includes(column.type))) return column;
     return {
       ...column,
@@ -71,6 +72,8 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
         columnBufferPx={hasActions ? columns.reduce((width, column) => width + Math.max(column.width ?? 100, column.minWidth ?? 0), 0) : undefined}
         disableRowSelectionOnClick
         disableColumnMenu
+        // COMMON-LIST-001: a classic, always visible horizontal scrollbar (OS overlay scrollbars only show on hover).
+        scrollbarSize={12}
         pageSizeOptions={[25, 50, 100]}
         initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
         slots={{
@@ -94,10 +97,13 @@ export function DataTable<R extends GridValidRowModel>({ emptyHint, fill, error,
                 '&:hover': { '--grid-row-bg': tokens.gridSelectedHover },
               },
             },
+            '& .MuiDataGrid-scrollbar': documentScrollbar,
             '& .common-picker-check': { display: 'flex', alignItems: 'center', justifyContent: 'center', p: 0, textOverflow: 'clip' },
             '& .MuiDataGrid-cell--textRight, & .MuiDataGrid-columnHeader--alignRight': { fontVariantNumeric: 'tabular-nums' },
             '& .common-grid-actions': { position: 'sticky', right: 0, zIndex: 2, bgcolor: 'var(--grid-row-bg, #fff)', borderLeft: 1, borderColor: tokens.gridSeparator },
             '& .MuiDataGrid-columnHeader.common-grid-actions': { zIndex: 4, bgcolor: tokens.gridHeader },
+            // COMMON-ROW-ACTION-001: 'Thao tác' fits the fixed 72px column.
+            '& .MuiDataGrid-columnHeader.common-row-actions': { px: 0.5 },
           },
           loading && { '& .MuiTablePagination-root': { pointerEvents: 'none', opacity: 0.6 } },
           ...(Array.isArray(props.sx) ? props.sx : [props.sx]),

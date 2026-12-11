@@ -234,6 +234,14 @@ export async function reassign(m: EntityManager, doc: PoHeader, user: CurrentUse
 
 // ---- Detail flags (UI only; every action re-checks on write).
 
+/** Thu hồi/Hủy availability, shared by the detail and the list (DOC-LIST-ACT-01); `decide` re-checks on write. */
+export function leaveFlags(status: string, creator: boolean, hasChildren: boolean) {
+  return {
+    canRecall: creator && pending.includes(status),
+    canCancel: creator && (['DRAFT', 'REJECTED'].includes(status) || (status === 'DONE' && !hasChildren)),
+  };
+}
+
 export async function detailFlags(m: EntityManager, doc: PoHeader, user: CurrentUser, scoped: string[], hasChildren: boolean) {
   const creator = doc.created_by === user.id && scoped.includes('PO.CREATE');
   const canDecide = scoped.includes('PO.APPROVE') && await isCurrentApprover(m, doc, user);
@@ -244,9 +252,8 @@ export async function detailFlags(m: EntityManager, doc: PoHeader, user: Current
   return {
     canEdit: creator && ['DRAFT', 'REJECTED'].includes(doc.approval_status),
     canSubmit: creator && ['DRAFT', 'REJECTED'].includes(doc.approval_status),
-    canRecall: creator && pending.includes(doc.approval_status),
     canConfirm: creator && doc.approval_status === 'WAITING_FOR_CONFIRMATION',
-    canCancel: creator && (['DRAFT', 'REJECTED'].includes(doc.approval_status) || (doc.approval_status === 'DONE' && !hasChildren)),
+    ...leaveFlags(doc.approval_status, creator, hasChildren),
     canDecide,
     canReassign: doc.approval_status === 'WAITING_FOR_APPROVE' && mayReassign(doc, user, scoped),
     pendingAssigneeEligible,

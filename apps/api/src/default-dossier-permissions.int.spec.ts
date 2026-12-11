@@ -31,9 +31,11 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
   it('I-DP-01: a fresh seed grants X.DOSSIER_MANAGE CREATOR to the default roles holding X.CREATE, and nothing else', async () => {
     expect(await dossierGrants()).toEqual([
       { role: 'PM', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
+      { role: 'PURCHASING', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PURCHASING', permission: 'GRR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PURCHASING', permission: 'PO.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'SALES', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
+      { role: 'WAREHOUSE_STAFF', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
     ]);
   });
 
@@ -59,15 +61,17 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     expect(await dossierGrants()).toEqual([
       { role: 'INV23_NO_CREATE', permission: 'PO.DOSSIER_MANAGE', scopes: ['ORG_UNIT'] },
       { role: 'PM', permission: 'PR.DOSSIER_MANAGE', scopes: ['ASSIGNED', 'CREATOR'] },
+      { role: 'PURCHASING', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] }, // INV2.7 M5 re-run
       { role: 'PURCHASING', permission: 'GRR.DOSSIER_MANAGE', scopes: ['CREATOR'] }, // INV2.6c M5 re-run
       { role: 'PURCHASING', permission: 'PO.DOSSIER_MANAGE', scopes: ['ALL', 'CREATOR'] },
       { role: 'SALES', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
+      { role: 'WAREHOUSE_STAFF', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
     ]);
     const after = await allGrants();
     expect(after).toEqual(expect.arrayContaining(before)); // nothing removed or narrowed
     expect(after).toHaveLength(before.length + 2); // SALES grant + CREATOR, PM CREATOR
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
-      .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 3 }); // M5 (PURCHASING: INV2.5 M4) + INV2.6b P2 re-adding VIEW_PRICE + INV2.6c GRR M5
+      .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 4 }); // M5 (PURCHASING: INV2.5 M4) + INV2.6b P2 re-adding VIEW_PRICE + INV2.6c GRR M5 + INV2.7 GR M5
 
     // Re-run: nothing to add, no duplicate grant, no version change.
     await revertTo(ds, name);

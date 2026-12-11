@@ -88,7 +88,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const validCandidates = approvalCheck.data && (singleApprover || receiptCheck.data) && !approvalCheck.isFetching && !receiptCheck.isFetching;
   const sameAssignee = reassign && Boolean(replacementId) && Number(replacementId) === currentAssigneeId;
   const validReplacement = !sameAssignee && replacements.isSuccess && replacements.data && !replacements.isFetching;
-  const label = receive ? t('pr.receive') : action === 'confirm' ? t('po.confirmOrder') : t(`doc.${action}`);
+  const label = action === 'review' ? t('gr.review') : receive ? t('pr.receive') : action === 'confirm' ? t('po.confirmOrder') : t(`doc.${action}`);
   const hints = hintNamespace ?? (singleApprover ? 'po' : 'pr');
   const effect = action === 'approve' ? `${hints}.approveHint` : receive ? 'pr.receiveHint' : action === 'confirm' ? 'po.confirmHint' : `${hints}.confirmEffect.${action}`;
   return (

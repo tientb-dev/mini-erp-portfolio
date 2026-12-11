@@ -6,7 +6,7 @@ import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { DocumentNumericInput, displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { DocumentFinanceRow } from '../../shared/components/DocumentFinanceLayout';
-import { convertMinorToVnd, decimalFromMinor, parseVnd, previewConvertedVnd, previewDocumentLine } from '../../shared/utils/document-money';
+import { decimalFromMinor, parseVnd, previewConvertedVat, previewConvertedVnd } from '../../shared/utils/document-money';
 import { formatDocumentDate } from '../../shared/utils/document-date';
 
 /**
@@ -47,19 +47,18 @@ export const docInfoBody = (info: GrrDocInfo) => ({
 export interface GrrPreviewLine { quantity: string; unitPrice?: string; taxRate?: string; importDuty?: string }
 type Totals = Pick<GrrHeaderFinance, 'convertedAmount' | 'importDutyTotal' | 'importValue' | 'vatTotal' | 'totalWithTax'>;
 /**
- * GRR-FIN-05/06 preview of the data being typed, same formulas as the backend (`grr-finance.ts`): amount and DOMESTIC VAT by §1d
- * in the PO currency, converted VND per line without early rounding, totals = Σ rounded lines. A value whose input is missing
+ * GRR-FIN-05/06 preview of the data being typed, same formulas as the backend (`grr-finance.ts`): converted VND and DOMESTIC VND VAT
+ * per line without intermediate rounding (BA G1), totals = Σ rounded lines. A value whose input is missing
  * stays null (null ≠ 0): it is shown as "Chưa khai báo", never as a figure. The backend recomputes and decides on save.
  */
-export function previewGrrFinance(type: PurchaseType, scale: number, rate: string, vat: string, lines: GrrPreviewLine[]) {
+export function previewGrrFinance(type: PurchaseType, rate: string, vat: string, lines: GrrPreviewLine[]) {
   const imported = type === 'IMPORT';
   const rows = lines.map(line => {
     const price = line.unitPrice ?? '';
     const converted = previewConvertedVnd(line.quantity, price, rate);
     const duty = imported ? parseVnd(line.importDuty ?? '') : 0n;
-    const tax = imported ? null : previewDocumentLine(line.quantity, price, line.taxRate ?? '', scale)?.tax ?? null;
     return { converted, duty, importValue: converted === null || duty === null ? null : converted + duty,
-      vat: imported || tax === null ? null : convertMinorToVnd(tax, scale, rate) };
+      vat: imported ? null : previewConvertedVat(line.quantity, price, rate, line.taxRate ?? '') };
   });
   const sum = (values: (bigint | null)[]) => values.length && values.every(v => v !== null) ? values.reduce<bigint>((a, b) => a + b!, 0n) : null;
   const text = (value: bigint | null) => value === null ? null : decimalFromMinor(value, 0);

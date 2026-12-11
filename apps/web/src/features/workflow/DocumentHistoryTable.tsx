@@ -28,6 +28,10 @@ export function DocumentActivityDialog({ entry, onClose, title }: { entry: Histo
       {entry.metadata?.productChange && <Field label={t('productChange.action')}>
         {entry.metadata.productChange.before.partNumber} → {entry.metadata.productChange.after.partNumber}
       </Field>}
+      {entry.metadata?.details && <Field label={t('gr.detailChanges')}><Stack spacing={0.5}>
+        {entry.metadata.details.map((change, index) => <Typography key={index} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+          {change.partNumber} · {t(`gr.field.${change.field}`)}: {change.before || '—'} → {change.after || '—'}</Typography>)}
+      </Stack></Field>}
       {activity && <>
         <Field label={t('prDossier.type')}>{activity.supplemental ? t('po.dossierSupplemental') : `${activity.name} (${activity.code})`}</Field>
         {activity.fileAction && <Field label={t('prDossier.file')}>{t(`prDossier.activity.${activity.fileAction}`)}</Field>}
@@ -48,7 +52,8 @@ export function DocumentActivityDialog({ entry, onClose, title }: { entry: Histo
   );
 }
 
-export function DocumentHistoryTable({ history }: { history: HistoryEntry[] }) {
+/** `actionLabels`: i18n namespace whose keys override doc.history for this document's own action names (GR: SUBMIT = Gửi xem xét). */
+export function DocumentHistoryTable({ history, actionLabels }: { history: HistoryEntry[]; actionLabels?: string }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
   if (!history.length) return <DocumentEmptyState icon={<HistoryOutlined fontSize="small" />} label={t('gr.noHistory')} />;
@@ -64,7 +69,7 @@ export function DocumentHistoryTable({ history }: { history: HistoryEntry[] }) {
           <TableBody>{history.map((entry, index) => <TableRow key={index}>
             <TableCell>{fmtDate(entry.createdAt)}</TableCell>
             <TableCell>{entry.round ?? '—'}</TableCell>
-            <TableCell>{t(`doc.history.${entry.action}`)}</TableCell>
+            <TableCell>{t(`${actionLabels}.${entry.action}`, { defaultValue: t(`doc.history.${entry.action}`) })}</TableCell>
             <TableCell sx={{ overflowWrap: 'anywhere', maxWidth: 240 }}>{entry.actorName}</TableCell>
             <TableCell>{entry.nextStatus ? t(`status.${entry.nextStatus}`) : '—'}</TableCell>
             <TableCell><ActionButton action="confirm" startIcon={<InfoOutlined />} size="small" variant="outlined"

@@ -15,7 +15,7 @@
 
 ## Vòng đời Master Data
 
-Mã chính, Mã tạm, Hãng, Đơn vị tính, Chi nhánh, Kho, Khách hàng, Nhà cung cấp, Tiền tệ, Thuế suất và Loại hồ sơ chỉ dùng Active/Inactive. Mọi bản ghi được giữ, kể cả bản ghi chưa sử dụng. Mô tả danh mục là tùy chọn và độc lập với mô tả trên chứng từ. Khi tạo bản sao, chỉ kế thừa dữ liệu có thể nhập; mã để trống và trạng thái mặc định Active. Tham chiếu không còn hợp lệ cần được chọn lại trước khi lưu.
+Mã chính, Mã tạm, Hãng, Đơn vị tính, Chi nhánh, Kho, Vị trí lưu, Khách hàng, Nhà cung cấp, Tiền tệ, Thuế suất và Loại hồ sơ chỉ dùng Active/Inactive. Mọi bản ghi được giữ, kể cả bản ghi chưa sử dụng. Mô tả danh mục là tùy chọn và độc lập với mô tả trên chứng từ. Khi tạo bản sao, chỉ kế thừa dữ liệu có thể nhập; mã để trống và trạng thái mặc định Active. Tham chiếu không còn hợp lệ cần được chọn lại trước khi lưu.
 
 **Chi nhánh (BRANCH-001, INV1 BA-01).** Mã duy nhất (không phân biệt hoa thường), tên bắt buộc; địa chỉ, mô tả tùy chọn; trạng thái Active/Inactive. Một Chi nhánh có nhiều kho; mỗi kho bắt buộc thuộc đúng một Chi nhánh. Không xóa Chi nhánh đã được tham chiếu (Master Data không xóa). Chi nhánh Inactive không được chọn cho cấu hình mới (gán kho, thêm ứng viên workflow) nhưng kho, cấu hình và chứng từ lịch sử vẫn hiển thị. CRUD, quyền, validation và UI kế thừa Common Master Data. Chi nhánh **không** dùng để phân công nhân viên, làm Data Scope, phân cấp cây hay tổng hợp tồn riêng; vai trò duy nhất là xác định ứng viên workflow kho (§2b). Không dùng đơn vị tổ chức thay Chi nhánh (INV-Q01).
 
@@ -26,6 +26,8 @@ Mã chính, Mã tạm, Hãng, Đơn vị tính, Chi nhánh, Kho, Khách hàng, N
 - Không xóa Chi nhánh đang được tham chiếu; Chi nhánh Inactive không dùng cho cấu hình/nghiệp vụ mới; dữ liệu và lịch sử giữ nguyên.
 - Backend bắt buộc kiểm các ràng buộc trên dưới khóa hàng phù hợp; UI hiển thị trường Chi nhánh bị khóa kèm lý do.
 - Chi nhánh của chứng từ nhập kho luôn suy ra từ kho; người dùng không chọn Chi nhánh độc lập trên chứng từ.
+
+**Vị trí lưu (STORAGE-LOC-001, BA07–BA09 INV2.7).** Mỗi vị trí thuộc đúng một kho; mã bắt buộc, duy nhất trong kho (không phân biệt hoa thường); tên bắt buộc; mô tả tùy chọn; trạng thái Active/Inactive. Từ lần đầu được chọn trên chi tiết PNK (mọi trạng thái, kể cả Đã hủy), vị trí không đổi kho và không xóa (Master Data không xóa). Ngừng hoạt động không làm mất thông tin trên chứng từ đã ghi; vị trí Inactive không được chọn mới. Tồn kho vẫn quản lý theo kho: không có số dư theo vị trí, không điều chuyển vị trí nội bộ.
 
 Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua chọn NCC đang hoạt động, không lọc hay gợi ý theo Hãng (Q-PO3-1).
 
@@ -154,7 +156,7 @@ Thiết kế: [ADR-0020](architecture/decisions/ADR-0020-price-authorization-and
 - GR kế thừa toàn bộ dòng, PN, số lượng và kho từ GRR, không tự chỉnh số lượng.
 - PN quản lý SN: N đơn vị = N dòng chi tiết, mỗi dòng số lượng 1, SN bắt buộc khi Gửi duyệt.
 - PN không quản lý SN: một dòng chi tiết với số lượng kế thừa, không có SN.
-- Vị trí lưu và thông tin bảo hành là tùy chọn; vị trí chỉ mang tính lịch sử, không quản lý tồn theo vị trí.
+- Vị trí lưu và bảo hành là tùy chọn, khai báo theo GR-DET-04/05; vị trí chỉ mang tính lịch sử, không quản lý tồn theo vị trí.
 - Quyền sửa chi tiết theo trạng thái: GR-DET-01…03 (§2b). Người tạo chịu trách nhiệm Gửi.
 - SN duy nhất toàn lịch sử theo PN+SN sau chuẩn hóa (trim hai đầu, không phân biệt hoa thường), kể cả khi SN đã xuất.
 - Ba cấp dữ liệu: dòng GRR (`goods_receipt_request_lines`) → dòng GR kế thừa (`goods_receipt_lines`) → chi tiết rã từ từng dòng GR (`goods_receipt_details`). SN khai báo tại `goods_receipt_details`.
@@ -168,7 +170,7 @@ Thiết kế: [ADR-0020](architecture/decisions/ADR-0020-price-authorization-and
 - Chặn lưu đè khi dữ liệu người dùng đang sửa đã cũ.
 
 ### 2.1 Hủy GR — đã chốt
-- Nháp → Đã hủy và Bị từ chối → Đã hủy: được phép.
+- Nháp → Đã hủy và Bị từ chối → Đã hủy: được phép, **bắt buộc lý do** theo Common (COMMON-DOC-FOOTER-001, như PO và ĐNNK; BA01 INV2.7).
 - Chờ duyệt: phải Thu hồi trước khi Hủy. Đã duyệt: không Hủy trực tiếp.
 - Đã hủy là trạng thái kết thúc: không sửa, không Gửi duyệt lại.
 - Hủy chỉ đổi trạng thái, không xóa dữ liệu GR. GR chưa từng Đã duyệt khi Hủy không tác động Inventory.
@@ -198,6 +200,8 @@ Các quy tắc số lượng/nguồn ở §1 và §1a giữ nguyên. Mục này 
 - **GRR-WF-02.** Người duyệt là ứng viên nhóm `GRR_APPROVE` tại Chi nhánh của kho, đủ điều kiện theo 04 §Quyền ĐNNK và PNK và khác người tạo. Lưu Nháp được khi chưa có cấu hình/ứng viên; người lập chọn người duyệt trước khi Gửi duyệt; không có ứng viên hợp lệ → không Gửi được; không fallback sang cấu hình toàn cục. Đổi cấu hình ứng viên không tự chuyển giao chứng từ đang xử lý.
 - **GRR-WF-03.** Đổi kho ở Nháp/Bị từ chối: kiểm lại người duyệt đã chọn và loại bỏ lựa chọn không còn hợp lệ với Chi nhánh mới; backend kiểm lại khi lưu và khi Gửi.
 - **GRR-WF-04.** Thu hồi/Hủy ĐNNK Đã duyệt chỉ khi không còn PNK chưa Hủy (§6).
+- **GRR-SRC-01 (INV2.7).** PO đủ điều kiện tạo ĐNNK = `DONE`, người dùng đọc được (`PO.VIEW` + scope) và còn ít nhất một dòng Còn được lập > 0; cùng một điều kiện cho bộ lọc List PO `eligibleFor=GRR`, cờ `canCreateGrr` (thêm `GRR.CREATE`) và kiểm tra khi lấy dòng nguồn/lưu ĐNNK.
+- **DOC-LIST-ACT-01 (INV2.7).** Thu hồi/Hủy PO, ĐNNK và PNK (BA01) trên List dùng đúng quy tắc của Detail (người lập, quyền `*.CREATE` đúng scope, trạng thái, chứng từ con, lý do bắt buộc) và ActionContext của dòng; List không có quy tắc riêng.
 - **GRR-DOC-01.** Áp dụng đầy đủ Common Document: hồ sơ theo cấu hình loại hồ sơ + hồ sơ bổ sung (theo mẫu DOSSIER-007 của PO), ghi chú, lịch sử thao tác, thông báo, Common Document Page. Quyền quản lý hồ sơ `GRR.DOSSIER_MANAGE` + scope.
 - **GRR-LIMIT-01 (INV-Q12, thay BA-04 bản đầu).** ĐNNK giữ số lượng dòng PO **ngay từ Nháp**, nhất quán với PO giữ số lượng PR (§1):
 
@@ -219,11 +223,12 @@ Các quy tắc số lượng/nguồn ở §1 và §1a giữ nguyên. Mục này 
 
 ## 2b. PNK (GR) theo Common — đã chốt INV1
 
-- **GR-AUTH-01.** Người lập cần `GR.CREATE` với scope hợp lệ và quyền đọc ĐNNK nguồn (`GRR.VIEW` + scope khớp ĐNNK). Không bắt buộc thuộc kho hay Chi nhánh. Picker ĐNNK Đã duyệt chưa có PNK chưa Hủy chỉ trả ĐNNK người dùng đọc được.
+- **GR-AUTH-01.** Người lập cần `GR.CREATE` với scope hợp lệ và quyền đọc ĐNNK nguồn (`GRR.VIEW` + scope khớp ĐNNK). Không bắt buộc thuộc kho hay Chi nhánh. ĐNNK đủ điều kiện tạo PNK = Đã duyệt, chưa có PNK chưa Hủy, người dùng đọc được (`GRR.VIEW` + scope); cùng một điều kiện cho bộ lọc List ĐNNK `eligibleFor=GR`, cờ `canCreateGr` và kiểm tra khi tạo (INV2.7). `canCreateGr` còn yêu cầu `GR.CREATE` đúng scope trên PNK dự kiến (người lập, kho của ĐNNK).
+- **GR-CREATE-01 (BA INV2.7 GR03).** Mở form Tạo PNK từ ĐNNK chỉ đọc (BA INV2.7 BA02): server đọc ĐNNK nguồn, kiểm tra quyền và điều kiện tạo, ánh xạ dòng/chi tiết kế thừa và trả về form, theo mẫu Create của ĐNNK; không ghi DB (không insert/rollback), không cấp ID, số chứng từ hay lịch sử. PNK chỉ được tạo khi **Lưu** (Nháp) hoặc **Gửi xem xét** (tạo + gửi trong một giao dịch, validation Gửi hiện hành: đủ người xem xét và người duyệt, SN đã khai báo không trùng; thiếu SN vẫn Gửi được). Tại thời điểm tạo, server kiểm tra lại quyền (GR-AUTH-01), điều kiện nguồn (ĐNNK Đã duyệt) và chống trùng (một PNK chưa Hủy cho mỗi ĐNNK, khóa ĐNNK); lỗi Gửi làm hủy toàn bộ, không để lại PNK. Hồ sơ nhập ở form Tạo lưu cùng PNK. **Hủy bỏ** không phát sinh PNK (dirty guard Common).
 - **GR-AUTH-02.** Đọc PNK theo `GR.VIEW` + Data Scope; không giới hạn cứng theo kho, không đọc ngầm.
 - **GR-01 (BA-03).** PNK kế thừa toàn bộ dòng, mã hàng, số lượng và kho của ĐNNK Đã duyệt; không thêm/xóa dòng, không sửa số lượng, không đổi kho. Một ĐNNK tối đa một PNK chưa Hủy tại một thời điểm. Hàng thực nhận khác ĐNNK → xử lý lại chứng từ nguồn theo quy trình hợp lệ (Hủy PNK, Thu hồi/sửa hoặc Hủy ĐNNK, lập lại); không nhập từng phần ở cấp ĐNNK.
 - **GR-WF-01.** Workflow hai bước: Nháp → Chờ xem xét (`WAITING_FOR_REVIEW`) → Chờ duyệt (`WAITING_FOR_APPROVE`) → Đã duyệt. Từ chối ở bất kỳ bước nào → Bị từ chối, cần lý do. Người tạo Thu hồi được từ Chờ xem xét và Chờ duyệt về Nháp, cần lý do. Hủy Nháp/Bị từ chối (§2.1). Thu hồi Đã duyệt theo §2.2.
-- **GR-WF-02.** Người xem xét là ứng viên nhóm `GR_REVIEW`, người duyệt cuối là ứng viên nhóm `GR_APPROVE`, cùng tại Chi nhánh của kho; không hardcode chức danh. Lưu Nháp được khi thiếu cấu hình; người lập chọn **đủ cả hai** trước khi Gửi xem xét; không có ứng viên hợp lệ ở bước nào → không Gửi được. Người tạo không tự xem xét hay tự duyệt.
+- **GR-WF-02.** Người xem xét là ứng viên nhóm `GR_REVIEW`, người duyệt cuối là ứng viên nhóm `GR_APPROVE`, cùng tại Chi nhánh của kho; không hardcode chức danh. Lưu Nháp được khi thiếu cấu hình; người lập chọn **đủ cả hai** trước khi Gửi xem xét; không có ứng viên hợp lệ ở bước nào → không Gửi được. Người tạo không tự xem xét hay tự duyệt. **GR-WF-02a (BA INV2.7 GR14, FRONTEND COMMON-DOC-SAVE-001):** người xem xét/người duyệt dự kiến được lưu cùng PNK Nháp/Bị từ chối khi Lưu (chưa chọn, một phần hoặc đủ; được đổi/xóa; người đã chọn phải là ứng viên hợp lệ khi lưu); Lưu không khởi tạo workflow hay thông báo; Gửi xem xét lưu thay đổi chưa lưu và kiểm tra lại đầy đủ.
 - **GR-WF-03 (INV-Q04).** Cùng một người **được phép** vừa là người xem xét vừa là người duyệt cuối của một PNK nếu thuộc ứng viên cả hai nhóm và người lập chọn như vậy. Eligibility kiểm độc lập ở từng bước; không tự bỏ qua bước Duyệt khi trùng người.
 - **GR-DET-01 (INV-Q03).** Quyền sửa chi tiết hàng nhập theo trạng thái:
 
@@ -236,7 +241,12 @@ Các quy tắc số lượng/nguồn ở §1 và §1a giữ nguyên. Mục này 
 
   Nhân viên kho cần đồng thời `GR.DECLARE_DETAILS`, `GR.VIEW` + scope khớp PNK, và kho của PNK thuộc `user_warehouses`; không cần assignment. Chỉ sửa chi tiết hàng nhập; không sửa thông tin chung, dòng, số lượng kế thừa, không Gửi/Thu hồi/Hủy trừ khi có quyền tương ứng và là người tạo. Được Gửi xem xét khi chi tiết chưa đầy đủ; UI cảnh báo và chỉ rõ thông tin còn thiếu. SN đã khai báo vẫn phải không trùng trong chứng từ.
 - **GR-DET-02.** Ở Chờ xem xét chỉ người được phân công xem xét của vòng hiện tại, đủ `GR.REVIEW` + scope, được bổ sung/điều chỉnh chi tiết. Không có nút Lưu riêng: **Xem xét** lưu chi tiết và chuyển sang Chờ duyệt trong **một transaction**. Không hoàn thiện được → Từ chối theo Common Workflow. Không có trạng thái hay bước khai báo riêng.
-- **GR-DET-03.** Phạm vi bổ sung chỉ gồm trường chi tiết hàng nhập trên `goods_receipt_details` (SN, vị trí lưu, thông tin bảo hành). Không sửa dòng, số lượng, mã hàng, kho, chứng từ nguồn hay thông tin chung.
+- **GR-DET-02a (BA04).** Người xem xét được sửa cả chi tiết người lập đã khai; lịch sử ghi giá trị trước/sau từng trường.
+- **GR-DET-03.** Phạm vi bổ sung chỉ gồm trường chi tiết hàng nhập trên `goods_receipt_details` (SN, vị trí lưu, ngày bắt đầu/kết thúc bảo hành).
+- **GR-DET-04 (BA08–09).** Vị trí lưu là tham chiếu Danh mục Vị trí lưu (STORAGE-LOC-001), chỉ chọn vị trí Active thuộc kho nhập của PNK; backend kiểm độc lập. Hàng SN: mỗi SN một vị trí; hàng không SN: một vị trí cho toàn bộ số lượng dòng, không tách dòng.
+- **GR-DET-05 (BA10).** Bảo hành gồm ngày bắt đầu và ngày kết thúc, theo từng SN hoặc theo dòng hàng không SN. Được bỏ trống cả hai; đã khai báo thì phải đủ cả hai và ngày kết thúc không nhỏ hơn ngày bắt đầu.
+- **GR-DET-06 (BA02).** Lưu chi tiết (Nháp/Bị từ chối) cho phép chưa khai báo đủ SN nhưng chặn ngay SN không hợp lệ: trùng trong chứng từ hoặc đã từng nhập kho (`SN_ALREADY_RECEIVED`), vị trí/bảo hành không hợp lệ. Gửi xem xét, Xem xét và Duyệt dùng lại cùng kiểm tra (Xem xét/Duyệt thêm điều kiện đủ SN).
+- **GR-WF-04 (BA03, BA11).** Người lập chọn người xem xét và người duyệt tại tab Người phê duyệt; Gửi xem xét chỉ xác nhận lựa chọn và cảnh báo nghiệp vụ. Người duyệt cuối chỉ nhận thông báo công việc khi PNK đến bước Duyệt. Không sửa dòng, số lượng, mã hàng, kho, chứng từ nguồn hay thông tin chung.
 - **GR-REVIEW-01.** Xem xét kiểm: quyền `GR.REVIEW` + scope, đúng người được phân công ở bước hiện tại, trạng thái Chờ xem xét, đúng `version`/vòng/bước; chi tiết đầy đủ; SN đủ số lượng, chuẩn hóa, không trùng trong chứng từ, chưa từng nhập kho; các validation §2. Thất bại → không lưu gì, không đổi trạng thái, trả lỗi theo trường/dòng; UI giữ dữ liệu đang nhập để sửa. Thành công → ghi lịch sử thay đổi chi tiết (trước/sau) và hành động Xem xét.
 - **GR-REVIEW-02.** UI cảnh báo khi rời trang còn thay đổi chưa lưu (cả ở Nháp và Chờ xem xét).
 - **GR-APPROVE-01.** Ở Chờ duyệt khóa chi tiết hàng nhập. Duyệt cuối kiểm lại toàn bộ điều kiện nghiệp vụ và toàn vẹn (§2, HĐ nguồn có Sales phụ trách, SN chưa nhập) và chỉ khi thành công mới ghi tồn kho, lô, SN, tiến độ PO trong một transaction.
@@ -271,7 +281,8 @@ Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Sco
   - Tiền hàng nguyên tệ dòng = ROUND(số lượng × đơn giá, precision tiền tệ).
   - **Tiền hàng quy đổi VND dòng** = ROUND(số lượng × đơn giá × tỷ giá, precision VND), làm tròn **theo dòng**; tổng = Σ dòng. Không làm tròn sớm đơn giá.
   - **Giá trị nhập hàng tham khảo** = tiền hàng quy đổi + thuế nhập khẩu (theo dòng và tổng). `DOMESTIC`: thuế nhập khẩu = 0.
-  - **Tổng tiền bao gồm thuế** = giá trị nhập hàng tham khảo + thuế GTGT (`IMPORT`: thuế GTGT nhập khẩu header; `DOMESTIC`: thuế GTGT theo thuế suất dòng, §1d).
+  - **Tổng tiền bao gồm thuế** = giá trị nhập hàng tham khảo + thuế GTGT (`IMPORT`: thuế GTGT nhập khẩu header; `DOMESTIC`: thuế GTGT VND theo dòng bên dưới).
+  - **`DOMESTIC` (BA chốt G1 INV2.6d, 11/12/2026; loại mua hàng và tiền tệ độc lập):** Thuế GTGT VND dòng = ROUND(số lượng × đơn giá × tỷ giá × thuế suất / 100, 0); không làm tròn trung gian (không quy đổi từ thuế nguyên tệ đã làm tròn); tổng thuế GTGT và tổng tiền = Σ dòng. Công thức `IMPORT` không đổi.
 - **GRR-FIN-06 (PQ11) — Đầy đủ tài chính.** `DOMESTIC`: mọi dòng có thuế suất. `IMPORT`: tỷ giá > 0, mọi dòng có thuế nhập khẩu khác null và header có thuế GTGT nhập khẩu khác null. Lưu Nháp và Gửi duyệt **không** yêu cầu đầy đủ; **Duyệt bắt buộc đầy đủ**. Hóa đơn/tờ khai bắt buộc khi Gửi duyệt (GRR-DOCINFO-01).
 - **GRR-FIN-07 (BA-IMP-10, PQ11) — Ai sửa tài chính.** Trường tài chính cho phép (người lập và người duyệt được giao, BA xác nhận): `DOMESTIC` — thuế suất GTGT dòng; `IMPORT` — tỷ giá nhập kho, thuế nhập khẩu dòng, thuế GTGT nhập khẩu header.
 
@@ -390,6 +401,13 @@ Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Sco
   - **INV-FIN-04 (IF-Q4).** Giá trị xuất kho tính theo lô thực tế xuất; triển khai ở milestone outbound.
   - **INV-FIN-05 (IF-Q5).** Chi tiết lô hiển thị đơn giá nguyên tệ, tỷ giá và đơn giá nhập kho tham khảo VND; mọi tổng hợp giá trị bằng VND.
   - **INV-FIN-06 (IF-Q6).** Chỉ tính trên lô/giao dịch có hiệu lực. Lô của PNK bị thu hồi bị xóa (§2.2) và không còn giá trị; lịch sử thu hồi theo Common Activity History. Không thêm reversal ledger hay snapshot tài chính cho lô đã thu hồi. Giá lô đọc qua chuỗi lô → dòng PNK → dòng ĐNNK → dòng PO, không snapshot ([ADR-0020](architecture/decisions/ADR-0020-price-authorization-and-purchase-type.md)).
+
+## 5b. Thông tin hiện tại của hàng trong kho — định hướng BA INV2.7 (chưa triển khai)
+
+- **INV-CUR-01.** Phân biệt thông tin **tại thời điểm nhập kho** (chi tiết PNK: SN, vị trí lưu, bảo hành) và thông tin **hiện tại** của hàng trong kho. PNK Đã duyệt giữ nguyên thông tin lúc nhập; quản lý tồn kho phản ánh thông tin hiện tại.
+- **INV-CUR-02.** Chức năng quản lý tồn kho sau nhập cho phép bổ sung/đổi vị trí lưu **trong cùng kho** và bổ sung/điều chỉnh bảo hành, theo permission và scope phù hợp, ghi lịch sử (người thực hiện, thời gian, giá trị trước/sau). Không cần Thu hồi PNK chỉ để bổ sung vị trí hoặc bảo hành.
+- **INV-CUR-03.** Chức năng này không đổi SN, số lượng tồn hay kho (các thay đổi đó đi qua chứng từ nghiệp vụ).
+- Hiện tại vị trí lưu và bảo hành chỉ nằm ở chi tiết PNK (`goods_receipt_details`), lô/SN tồn tham chiếu chi tiết đó; "không quản lý tồn theo vị trí" (§5) vẫn giữ: vị trí là thuộc tính hàng, không phải sổ tồn theo vị trí. Thiết kế kỹ thuật, quyền và màn hình chốt ở checkpoint quản lý tồn kho (Gap B24).
 
 ## 6. Vòng đời chứng từ — đã chốt chung
 - Nháp → Chờ duyệt → Đã duyệt; Chờ duyệt có thể Bị từ chối hoặc được người tạo Thu hồi về Nháp. Thu hồi luôn đưa chứng từ về `DRAFT`; muốn tiếp tục phải Gửi duyệt và duyệt lại.

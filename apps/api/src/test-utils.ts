@@ -8,6 +8,8 @@ import { currentStep } from './modules/procurement/pr-workflow';
 import { currentStep as poStep } from './modules/procurement/po-workflow';
 import { currentStep as grrStep } from './modules/inbound/grr-workflow';
 import { GrrService } from './modules/inbound/grr.service';
+import { currentStep as grStep } from './modules/inbound/gr-workflow';
+import { GrService } from './modules/inbound/gr.service';
 import { ProcurementService } from './modules/procurement/procurement.service';
 import type { CurrentUser } from './modules/identity/auth';
 import { cloneTestDatabase } from './test-db';
@@ -208,6 +210,34 @@ export async function approveGrrAs(app: INestApplication, ds: DataSource, id: nu
   await grrApproverAt(ds, id, approver.id);
   await grr.submit(id, creator, { ...await grrContext(ds, id), approverId: approver.id });
   await grr.act(id, approver, 'approve', await grrContext(ds, id));
+}
+
+/** INV2.7: workflow context of a GR (step by status, as the UI sends it). */
+export async function grContext(ds: DataSource, id: number) {
+  const [doc] = await ds.query('SELECT version, approval_round, approval_status FROM goods_receipts WHERE id = $1', [id]);
+  return { version: doc.version as number, round: doc.approval_round as number, step: grStep(doc.approval_status) };
+}
+
+/** Test fixture: `userId` becomes a GR_REVIEW and GR_APPROVE candidate at the branch of GR `id`'s warehouse (GR-WF-02). */
+export async function grAssigneeAt(ds: DataSource, id: number, userId: number, groups = ['GR_REVIEW', 'GR_APPROVE']) {
+  await ds.query(`INSERT INTO workflow_candidate_members (group_id, user_id, branch_id, created_by)
+    SELECT g.id, $2, w.branch_id, $2 FROM workflow_candidate_groups g CROSS JOIN goods_receipts d JOIN warehouses w ON w.id = d.warehouse_id
+    WHERE g.code = ANY($3) AND d.id = $1 ON CONFLICT DO NOTHING`, [id, userId, groups]);
+}
+
+/**
+ * DRAFT GR → APPROVED through the service: `assignee` joins both groups at the warehouse branch, the creator submits with
+ * them as reviewer and approver (INV-Q04), they review (details as saved) and approve. `until` stops earlier.
+ */
+export async function approveGrAs(app: INestApplication, ds: DataSource, id: number, creator: CurrentUser, assignee: CurrentUser,
+  until: 'WAITING_FOR_REVIEW' | 'WAITING_FOR_APPROVE' | 'APPROVED' = 'APPROVED') {
+  const gr = app.get(GrService);
+  await grAssigneeAt(ds, id, assignee.id);
+  await gr.submit(id, creator, { ...await grContext(ds, id), reviewerId: assignee.id, approverId: assignee.id });
+  if (until === 'WAITING_FOR_REVIEW') return;
+  await gr.review(id, assignee, await grContext(ds, id), []);
+  if (until === 'WAITING_FOR_APPROVE') return;
+  await gr.approve(id, assignee, await grContext(ds, id));
 }
 
 /** INV2.6d test fixture: a new DOMESTIC GRR carries its VAT invoice (GRR-DOCINFO-01: required on submit) unless the body sets one. */

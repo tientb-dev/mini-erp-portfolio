@@ -1,1 +1,0 @@
-export { GoodsReceiptsPage } from './GoodsReceiptsPage';

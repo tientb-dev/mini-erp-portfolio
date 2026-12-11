@@ -2,6 +2,7 @@ const sources = {
   PR: { nodes: 'pr_workflow_nodes', foreignKey: 'pr_id' },
   PO: { nodes: 'po_workflow_nodes', foreignKey: 'po_id' },
   GRR: { nodes: 'grr_workflow_nodes', foreignKey: 'grr_id' },
+  GR: { nodes: 'gr_workflow_nodes', foreignKey: 'gr_id' },
 } as const;
 
 /** The current assignment and actors who completed a step, including in invalidated rounds. */

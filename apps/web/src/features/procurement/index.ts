@@ -1,5 +1,5 @@
 export { GoodsReceiptRequestsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from './PurchaseDocPages';
-export { GrrSourcePoPage } from './GrrPages';
+export { GoodsReceiptsPage } from './GrPages';
 export { PurchaseNeedsPage } from './PurchaseNeedsPage';
 
 export { PrNotifications } from './PrNotifications';

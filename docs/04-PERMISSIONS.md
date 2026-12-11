@@ -63,22 +63,23 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 | Permission | Scope hỗ trợ | Thao tác |
 |---|---|---|
 | `GRR.VIEW` | A, C, G, W | Danh sách, chi tiết, dòng, hồ sơ, ghi chú, lịch sử ĐNNK. Mã PR trên dòng chỉ hiện khi đọc được PR; tab Phiếu nhập kho chỉ liệt kê PNK đọc được theo `GR.VIEW` (I-PG-03) |
-| `GRR.CREATE` | A, C | Tạo ĐNNK từ PO đọc được; sửa/gửi/thu hồi/hủy ĐNNK của mình theo trạng thái |
+| `GRR.CREATE` | A, C | Tạo ĐNNK từ PO đọc được; sửa/gửi/thu hồi/hủy ĐNNK của mình theo trạng thái. Nút Tạo ĐNNK ở List ĐNNK chỉ hiện khi có thêm `PO.VIEW` (INV2.7) |
 | `GRR.APPROVE` | A, G | Duyệt/Từ chối khi là người được giao hiện tại |
 | `GRR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ; người tạo có `GRR.CREATE` đúng scope cũng được chuyển giao |
 | `GRR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ trong phạm vi đọc ĐNNK, mọi trạng thái trừ Đã hủy |
 | `GRR.CONFIGURE` | Admin-only | Cấu hình nhóm `GRR_APPROVE` theo Chi nhánh |
 | `GR.VIEW` | A, C, G, W | Như `GRR.VIEW` cho PNK, gồm chi tiết hàng nhập |
-| `GR.CREATE` | A, C | Tạo PNK từ ĐNNK đọc được; khai báo chi tiết ở Nháp/Bị từ chối; gửi/thu hồi/hủy PNK của mình |
+| `GR.CREATE` | A, C | Tạo PNK từ ĐNNK đọc được; khai báo chi tiết ở Nháp/Bị từ chối; gửi/thu hồi/hủy PNK của mình. Nút Tạo PNK ở List PNK chỉ hiện khi có thêm `GRR.VIEW` (INV2.7) |
 | `GR.DECLARE_DETAILS` | Không scope; kết hợp `GR.VIEW` + scope và kho trong `user_warehouses` | Sửa chi tiết hàng nhập PNK Nháp/Bị từ chối của người khác (03 GR-DET-01) |
 | `GR.REVIEW` | A, G | Bổ sung chi tiết và Xem xét/Từ chối khi là người được giao xem xét hiện tại |
 | `GR.APPROVE` | A, G | Duyệt cuối/Từ chối khi là người được giao duyệt hiện tại |
-| `GR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ |
+| `GR.REASSIGN` | A, C, G | Chuyển giao bước đang chờ; người tạo có `GR.CREATE` đúng scope cũng được chuyển giao (BA INV2.7 Q1, mẫu PO) |
 | `GR.DOSSIER_MANAGE` | A, C, G, W | Quản lý hồ sơ PNK |
 | `GR.CONFIGURE` | Admin-only | Cấu hình nhóm `GR_REVIEW`, `GR_APPROVE` theo Chi nhánh |
 
 *INV2.2:* `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` đã có trong catalog. *INV2.5 (chờ BA):* `supported_scopes` của bảng trên và bộ quyền mặc định bên dưới đã áp ([runbook](runbooks/inv2.5-inventory-authorization.md)); `*.REASSIGN`, `*.DOSSIER_MANAGE` của ĐNNK/PNK thêm cùng INV2.6/2.7.
 | `BRANCH.VIEW`, `BRANCH.CREATE`, `BRANCH.UPDATE` | – | Danh mục Chi nhánh theo Common Master Data |
+| (Vị trí lưu, INV2.7) | – | Danh mục Vị trí lưu (STORAGE-LOC-001) dùng quyền kho: xem với `WAREHOUSE.VIEW`, tạo/sửa/ngừng với `WAREHOUSE.UPDATE`. Người có `GR.VIEW` tra cứu vị trí Active của một kho để chọn trên PNK (chỉ `id`, `code`, `name`); backend kiểm lại khi lưu. Không thêm permission mới. |
 | (tra cứu Chi nhánh) | – | Người có `WAREHOUSE.CREATE` hoặc `WAREHOUSE.UPDATE` đọc được danh sách Chi nhánh Active cho trường Chi nhánh trên form kho mà không cần `BRANCH.VIEW` (BA R03): chỉ `id`, `code`, `name`; không có kho Active, lịch sử hay thông tin quản trị. Chi nhánh đã lưu của kho hiển thị theo quyền `WAREHOUSE.VIEW`. Lịch sử Kho: `WAREHOUSE.VIEW` |
 
 **Bộ quyền mặc định (INV-Q05, INV-Q06).** Chỉ mô tả quyền nghiệp vụ nhập kho; seed bổ sung VIEW, `*.DOSSIER_MANAGE` (DOSSIER-PERM-001) và quyền phụ thuộc cần để thao tác (ví dụ `PO.VIEW` CREATOR của Mua hàng để chọn PO nguồn, `GRR.VIEW` để Nhân viên kho chọn ĐNNK nguồn, `INVENTORY.VIEW`, `PRODUCT.VIEW`). Identifier role theo convention UPPER_SNAKE hiện có.

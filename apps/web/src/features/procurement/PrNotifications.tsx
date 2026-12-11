@@ -9,10 +9,11 @@ import { fmtDate } from '../../shared/utils/format';
 interface Notification {
   id: number;
   /** PO4: PR and PO notifications share the bell; `type` picks the read endpoint and the document opened. */
-  type: 'pr' | 'po' | 'grr';
+  type: 'pr' | 'po' | 'grr' | 'gr';
   prId?: number;
   poId?: number;
   grrId?: number;
+  grId?: number;
   documentNumber: string;
   action: string;
   createdAt: string;
@@ -22,15 +23,17 @@ interface Notification {
   resolvedAt: string | null;
 }
 
-export function PrNotifications({ userId, openPr, openPo, openGrr }: { userId: number; openPr: (id: number) => void; openPo?: (id: number) => void; openGrr?: (id: number) => void }) {
+export function PrNotifications({ userId, openPr, openPo, openGrr, openGr }: { userId: number; openPr: (id: number) => void; openPo?: (id: number) => void; openGrr?: (id: number) => void; openGr?: (id: number) => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = ['pr-notifications', userId];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const query = useQuery({
     queryKey: key, refetchInterval: 30_000, queryFn: async () => {
-      const [prs, pos, grrs] = await Promise.all([api<Notification[]>('/pr-notifications'), api<Notification[]>('/po-notifications'), api<Notification[]>('/grr-notifications')]);
-      return [...prs.map(n => ({ ...n, type: 'pr' as const })), ...pos.map(n => ({ ...n, type: 'po' as const })), ...grrs.map(n => ({ ...n, type: 'grr' as const }))]
+      const [prs, pos, grrs, grs] = await Promise.all([api<Notification[]>('/pr-notifications'), api<Notification[]>('/po-notifications'),
+        api<Notification[]>('/grr-notifications'), api<Notification[]>('/gr-notifications')]);
+      return [...prs.map(n => ({ ...n, type: 'pr' as const })), ...pos.map(n => ({ ...n, type: 'po' as const })), ...grrs.map(n => ({ ...n, type: 'grr' as const })),
+        ...grs.map(n => ({ ...n, type: 'gr' as const }))]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
   });
@@ -58,8 +61,8 @@ export function PrNotifications({ userId, openPr, openPo, openGrr }: { userId: n
         {!notifications.length && !query.isError && <MenuItem disabled>{t('pr.noNotifications')}</MenuItem>}
         {notifications.map(n => (
           <MenuItem key={n.type + n.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-            onClick={() => { setAnchor(null); read.mutate(n); if (n.type === 'po') openPo?.(n.poId!); else if (n.type === 'grr') openGrr?.(n.grrId!); else openPr(n.prId!); }}>
-            <ListItemText primary={`${n.documentNumber} · ${t(`${n.type === 'grr' ? 'grr' : 'pr'}.notificationAction.${n.action}`, { defaultValue: t(`pr.notificationAction.${n.action}`, { defaultValue: n.action }) })}`}
+            onClick={() => { setAnchor(null); read.mutate(n); if (n.type === 'po') openPo?.(n.poId!); else if (n.type === 'grr') openGrr?.(n.grrId!); else if (n.type === 'gr') openGr?.(n.grId!); else openPr(n.prId!); }}>
+            <ListItemText primary={`${n.documentNumber} · ${t(`${n.type === 'grr' || n.type === 'gr' ? n.type : 'pr'}.notificationAction.${n.action}`, { defaultValue: t(`pr.notificationAction.${n.action}`, { defaultValue: n.action }) })}`}
               secondary={[n.taskStep ? t(n.resolvedAt ? 'pr.taskResolved' : 'pr.taskOpen') : undefined, fmtDate(n.createdAt), n.reason].filter(Boolean).join(' · ')}
               slotProps={{ primary: { sx: { fontWeight: n.readAt || n.resolvedAt ? 'normal' : 600 } } }} />
           </MenuItem>

@@ -63,8 +63,8 @@ Down **dừng** (không mất dữ liệu ngầm) khi: tồn tại PO `IMPORT` (
 
 | # | Gap | Trạng thái |
 |---|-----|---------|
-| G1 | PO Trong nước bằng ngoại tệ | **Đã sửa theo §1d / GRR-FIN-03:** thành tiền và thuế GTGT tính bằng tiền tệ PO như PR/PO (làm tròn theo precision tiền tệ). **Cần BA chốt:** GRR-FIN-05 cộng "giá trị nhập hàng (VND) + thuế GTGT" nhưng không nói cách quy đổi thuế GTGT ngoại tệ sang VND. Đang dùng ROUND(thuế GTGT nguyên tệ dòng × tỷ giá, 0) theo dòng, ghi `shortcut` trong `grr-finance.ts`. PO VND không bị ảnh hưởng. |
+| G1 | PO Trong nước bằng ngoại tệ | **Đã đóng (BA chốt 11/12/2026, GRR-FIN-05):** Tiền hàng VND dòng = ROUND(SL×ĐG×TG, 0); Thuế GTGT VND dòng = ROUND(SL×ĐG×TG×TS/100, 0); không làm tròn trung gian; tổng = Σ dòng. Đã bỏ `shortcut` trong `grr-finance.ts`, cập nhật `previewConvertedVat` (web) và regression GRR-FIN-03 (đơn giá 10,0049 USD). |
 | G2 | Tổng tiền editor | **Đã sửa:** tính live theo dữ liệu đang nhập (mục 4). |
-| G3 | Kế thừa tài chính sang PNK/tồn kho | Chuyển tiếp INV2.7 (BA chấp nhận). |
+| G3 | Kế thừa tài chính sang PNK/tồn kho | PNK: xong ở INV2.7 (chỉ đọc theo `GR.VIEW_PRICE`); tồn kho: INV3. |
 | G4 | M2d | Không áp dụng (BA chấp nhận). |
 | G5 | Grid ĐNNK có tài chính ở 1366 phải cuộn ngang để thấy cột Giá trị nhập | Theo pattern ScrollTable hiện hành; không đổi. |

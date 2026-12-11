@@ -12,6 +12,7 @@ export function StatusChip({ label, tone, prominent }: { label: string; tone: St
 /** approval_status → tone (03 §6). Labels come from i18n `status.*`. */
 export const approvalTone: Record<string, StatusTone> = {
   DRAFT: 'neutral',
+  WAITING_FOR_REVIEW: 'pending',
   WAITING_FOR_APPROVE: 'pending',
   WAITING_FOR_RECEIPT: 'pending',
   WAITING_FOR_CONFIRMATION: 'pending',

@@ -11,7 +11,7 @@ export async function assertTestDatabase(ds: Pick<DataSource, 'query'>) {
   if (database !== TEST_DATABASE) throw new Error(`Test fixtures require the dedicated ${TEST_DATABASE} database (got ${database})`);
 }
 
-/** Idempotent: clears the password change flag and fills the six candidate groups (PO_APPROVE: the approver fixture user; INV2.6c GRR_APPROVE at the HCM branch: the approver and the warehouse manager) (OA6.6 §7 step 5). */
+/** Idempotent: clears the password change flag and fills the six candidate groups (PO_APPROVE: the approver fixture user; INV2.6c GRR_APPROVE at the HCM branch: the approver and the warehouse manager; INV2.7 GR_REVIEW: the approver and the warehouse manager, GR_APPROVE: the approver, the chief accountant and the COO) (OA6.6 §7 step 5). */
 export async function applyTestFixture(ds: DataSource): Promise<void> {
   await ds.transaction(async m => {
     await assertTestDatabase(m);
@@ -26,6 +26,11 @@ export async function applyTestFixture(ds: DataSource): Promise<void> {
     await m.query(`INSERT INTO workflow_candidate_members (group_id, user_id, branch_id, created_by)
       SELECT g.id, u.id, b.id, $1 FROM users u JOIN workflow_candidate_groups g ON g.code = 'GRR_APPROVE' JOIN branches b ON b.code = 'HCM'
       WHERE u.username IN ($2, 'warehouse') ON CONFLICT DO NOTHING`, [adminId, env('SEED_APPROVER_USERNAME')]);
+    await m.query(`INSERT INTO workflow_candidate_members (group_id, user_id, branch_id, created_by)
+      SELECT g.id, u.id, b.id, $1 FROM (VALUES ('GR_REVIEW', $2), ('GR_REVIEW', 'warehouse'), ('GR_APPROVE', $2),
+        ('GR_APPROVE', 'chief-accountant'), ('GR_APPROVE', 'coo')) f(code, username)
+      JOIN users u ON u.username = f.username JOIN workflow_candidate_groups g ON g.code = f.code JOIN branches b ON b.code = 'HCM'
+      ON CONFLICT DO NOTHING`, [adminId, env('SEED_APPROVER_USERNAME')]);
     await m.query(`INSERT INTO workflow_candidate_members (group_id, role_id, created_by)
       SELECT g.id, r.id, $1 FROM (VALUES ('SC_RESPONSIBLE_SALES','SALES'), ('SC_RESPONSIBLE_SALES','ADMIN'),
         ('SC_RESPONSIBLE_PM','PM'), ('SC_RESPONSIBLE_PM','ADMIN')) f(code, role)

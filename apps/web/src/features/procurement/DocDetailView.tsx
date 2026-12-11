@@ -187,7 +187,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
       <DetailPageLayout
         title={t(creating ? isPo ? 'po.create' : isGrr ? 'grr.createTitle' : 'pr.createTitle' : flow ? `${cfg.key}.detailTitle` : `${cfg.key}.title`)} documentNumber={d.documentNumber}
         subtitle={isPr ? String(d.purpose || d.customerName || '') : undefined}
-        onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : isPo ? creating ? 'needs.title' : 'po.title' : isGrr ? creating ? 'grr.sourceTitle' : 'grr.backToList' : 'gr.back')}
+        onBack={isPr ? editor?.onBack ?? onBack : onBack} backLabel={t(isPr ? 'pr.backToList' : isPo ? creating ? 'needs.title' : 'po.title' : isGrr ? creating ? 'po.title' : 'grr.backToList' : 'gr.back')}
         breadcrumbs={isPr ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseRequisitions'), onClick: editor?.onBack ?? onBack },
           { label: creating ? t('common.createNew') : d.documentNumber }]} />
           : isPo ? <PageBreadcrumbs items={[{ label: t('nav.purchasing') }, { label: t('nav.purchaseOrders'), onClick: creating ? () => navigate('/purchase-orders') : editor?.onBack ?? onBack },

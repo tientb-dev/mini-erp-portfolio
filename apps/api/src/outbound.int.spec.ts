@@ -5,7 +5,8 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { CurrentUser, IdentityService } from './modules/identity/auth';
 import { hashPassword } from './modules/identity/password';
-import { InboundFacade, InboundService } from './modules/inbound/inbound.service';
+import { InboundFacade } from './modules/inbound/inbound.service';
+import { GrService } from './modules/inbound/gr.service';
 import { InventoryFacade } from './modules/inventory/inventory.service';
 import { ProcurementFacade, ProcurementService } from './modules/procurement/procurement.service';
 import { SalesContractsService } from './modules/sales-contracts/sales-contracts.service';
@@ -13,7 +14,7 @@ import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocation
 import { AGGREGATE_QUANTITY_COLUMNS, LINE_QUANTITY_COLUMNS, qtyCheckName } from './database/migrations/1735776000000-QuantityPrecision';
 import { isQuantity, quantityHundredths, sumHundredths } from './common/quantity';
 import { bootTestApp, login, migrationNames, PCS_UOM_ID as pcs, revertTo } from './test-utils';
-import { approveGrrAs, grrContext, completePoAs, poContext, prContext, prSubmission } from './test-utils';
+import { approveGrAs, approveGrrAs, grContext, grrContext, completePoAs, poContext, prContext, prSubmission } from './test-utils';
 import { GrrService } from './modules/inbound/grr.service';
 
 /** Product lock, HĐ line products, GIR, GI and completion against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
@@ -133,7 +134,7 @@ describe('Outbound: GIR → GI (integration)', () => {
    */
   async function receive(warehouseId: number, routerSns: number, cableQty: number, into?: Contract): Promise<number[]> {
     const proc = app.get(ProcurementService);
-    const inbound = app.get(InboundService);
+    const inbound = app.get(GrService);
     const sc = into ?? await contract(routerSns || 1, cableQty || 1);
     const lines = [
       ...(routerSns ? [{ salesContractLineId: sc.routerLine, productId: router, quantity: routerSns }] : []),
@@ -155,14 +156,13 @@ describe('Outbound: GIR → GI (integration)', () => {
     const pol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1`, [po.id]);
     const grr = await app.get(GrrService).create(pmUser, po.id, { ...GRR_TEST_INVOICE, warehouseId: warehouseId, lines: pol.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
     await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
-    const gr = await inbound.createGr(pmUser, grr.id);
+    const gr = await inbound.create(pmUser, grr.id);
     const details: { id: number }[] = await ds.query(
       `SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l ON l.id = d.goods_receipt_line_id WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`,
       [gr.id, router],
     );
-    await inbound.updateGrDetails(gr.id, pmUser, 1, details.map((d) => ({ id: d.id, serialNumber: `SN-${++snSeq}` })));
-    await inbound.submitGr(gr.id, pmUser, salesId);
-    await inbound.approveGr(gr.id, salesUser);
+    await inbound.declareDetails(gr.id, pmUser, 1, details.map((d) => ({ id: d.id, serialNumber: `SN-${++snSeq}` })));
+    await approveGrAs(app, ds, gr.id, pmUser, salesUser);
     return details.map((d) => d.id);
   }
 
@@ -803,7 +803,7 @@ describe('Outbound: GIR → GI (integration)', () => {
   it('PO5 receives and issues 7 A and 3 B under one PR line and one quota', async () => {
     const sc = await contract(10, 10);
     const proc = app.get(ProcurementService);
-    const inbound = app.get(InboundService);
+    const inbound = app.get(GrService);
     const [{ id: temporaryProductId }] = await ds.query(
       "INSERT INTO temporary_products (code, name) VALUES ('PO5-MIX', 'Temporary mixed') RETURNING id");
     const pr = await proc.createPurchaseRequisition(pmUser, sc.id, [{ ...prFixturePrice,
@@ -834,15 +834,14 @@ describe('Outbound: GIR → GI (integration)', () => {
       const grr = await app.get(GrrService).create(pmUser, po.id, { ...GRR_TEST_INVOICE, warehouseId: hcm, lines: [{ sourceLineId: id, quantity }] });
       expect((await get(pm, `/goods-receipt-requests/${grr.id}`)).lines[0].productId).toBe(product);
       await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
-      const gr = await inbound.createGr(pmUser, grr.id);
+      const gr = await inbound.create(pmUser, grr.id);
       const details: { id: number }[] = await ds.query(`SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l
         ON l.id = d.goods_receipt_line_id WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`, [gr.id, product]);
       if (product === router) {
-        await inbound.updateGrDetails(gr.id, pmUser, 1, details.map(detail => ({ id: detail.id, serialNumber: `PO5-${++snSeq}` })));
+        await inbound.declareDetails(gr.id, pmUser, 1, details.map(detail => ({ id: detail.id, serialNumber: `PO5-${++snSeq}` })));
         serials.push(...details.map(detail => detail.id));
       }
-      await inbound.submitGr(gr.id, pmUser, salesId);
-      await inbound.approveGr(gr.id, salesUser);
+      await approveGrAs(app, ds, gr.id, pmUser, salesUser);
     }
     const options = await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`);
     expect(options).toEqual(expect.arrayContaining([
@@ -896,12 +895,11 @@ describe('Outbound: GIR → GI (integration)', () => {
 
   /** GRR + GR for `qty` of one PO line into `warehouseId`; approved unless `approve` is false. Returns the GR id. */
   async function grFrom(poId: number, poLineId: number, qty: number, warehouseId: number, approve = true) {
-    const inbound = app.get(InboundService);
+    const inbound = app.get(GrService);
     const grr = await app.get(GrrService).create(pmUser, poId, { ...GRR_TEST_INVOICE, warehouseId: warehouseId, lines: [{ sourceLineId: poLineId, quantity: qty }] });
     await approveGrrAs(app, ds, grr.id, pmUser, salesUser);
-    const gr = await inbound.createGr(pmUser, grr.id);
-    await inbound.submitGr(gr.id, pmUser, salesId);
-    if (approve) await inbound.approveGr(gr.id, salesUser);
+    const gr = await inbound.create(pmUser, grr.id);
+    await approveGrAs(app, ds, gr.id, pmUser, salesUser, approve ? 'APPROVED' : 'WAITING_FOR_APPROVE');
     return gr.id as number;
   }
   /** A PR with one cable line of `qty`, ordered on several APPROVED POs (one per entry of `split`). */
@@ -992,7 +990,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     const [{ id }] = await ds.query(`SELECT max(id) AS id FROM goods_receipts WHERE approval_status = 'APPROVED'`);
     return { gr: id as number, details };
   }
-  const recallGr = (gr: number, as = pm, reason: string | undefined = 'wrong delivery') => post(as, `/goods-receipts/${gr}/recall`, { reason });
+  const recallGr = async (gr: number, as = pm, reason: string | undefined = 'wrong delivery') => post(as, `/goods-receipts/${gr}/recall`, { ...await grContext(ds, gr), reason });
   const grState = async (gr: number) => {
     const [g] = await ds.query(`SELECT approval_status, approved_at FROM goods_receipts WHERE id = $1`, [gr]);
     const [{ lots, txs, sns, details }] = await ds.query(
@@ -1015,19 +1013,18 @@ describe('Outbound: GIR → GI (integration)', () => {
 
     expect((await recallGr(gr, pm, '')).status).toBe(400); // reason is mandatory (DTO validation)
     expect((await recallGr(gr, sales)).body.code).toBe('NOT_DOCUMENT_CREATOR');
-    await recallGr(gr).expect(204);
+    expect((await recallGr(gr)).status).toBe(204);
     expect(await grState(gr)).toEqual({ status: 'DRAFT', approvedAt: null, lots: 0, txs: 0, sns: 0, details: 3 }); // details kept
     expect(await balance(wh, cable)).toEqual({ onHand: 0, reserved: 0 });
     expect(await balance(wh, router)).toEqual({ onHand: 0, reserved: 0 });
     expect(await poStatus()).toBe('NOT_RECEIVED');
     // IM25 (OA7.1 TD-D4): applyReceipt(-1) through the real recall API brings every PO line back to zero received.
     expect((await get(pm, `/purchase-orders/${po}`)).lines.map((l: { receivedQuantity: string }) => Number(l.receivedQuantity))).toEqual([0, 0]);
-    expect((await get(pm, `/goods-receipts/${gr}`)).history.map((h: { action: string }) => h.action)).toEqual(['SUBMIT', 'APPROVE', 'RECALL']);
+    expect((await get(pm, `/goods-receipts/${gr}`)).history.map((h: { action: string }) => h.action)).toEqual(['RECALL', 'APPROVE', 'REVIEW', 'SUBMIT', 'DECLARE_DETAILS', 'CREATE']);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
 
     // B21: the same serials are received again once the GR is re-approved.
-    await post(pm, `/goods-receipts/${gr}/submit`, { approverId: salesId }).expect(204);
-    await post(sales, `/goods-receipts/${gr}/approve`).expect(204);
+    await approveGrAs(app, ds, gr, pmUser, salesUser);
     expect(await grState(gr)).toMatchObject({ status: 'APPROVED', lots: 2, txs: 2, sns: 2 });
     expect(await balance(wh, cable)).toEqual({ onHand: 5, reserved: 0 });
     expect(await poStatus()).toBe('RECEIVED');
@@ -1056,7 +1053,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await recallGr(gr)).body.code).toBe('GR_REFERENCED_BY_GIR'); // still the first GR shown on the live GIR
     await post(pm, `/goods-issue-requests/${gir}/recall`, { reason: 'x' }).expect(204);
     await post(pm, `/goods-issue-requests/${gir}/cancel`).expect(204);
-    await recallGr(gr).expect(204);
+    expect((await recallGr(gr)).status).toBe(204);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
@@ -1073,7 +1070,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await recallGr(gr)).body.code).toBe('GR_REFERENCED_BY_GIR'); // still the first GR shown on the live GIR
     await post(pm, `/goods-issue-requests/${gir.id}/recall`, { reason: 'x' }).expect(204);
     await post(pm, `/goods-issue-requests/${gir.id}/cancel`).expect(204);
-    await recallGr(gr).expect(204); // B24
+    expect((await recallGr(gr)).status).toBe(204); // B24
     expect(await ds.query(`SELECT count(*)::int AS n FROM goods_issue_serials WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [gi]))
       .toEqual([{ n: 1 }]); // the canceled GI keeps its serial row for the trail
   });
@@ -1087,16 +1084,15 @@ describe('Outbound: GIR → GI (integration)', () => {
     const gir = await prGir(sc, prLine, 3, wh);
     const { version, history } = await get(pm, `/goods-issue-requests/${gir}`);
     expect((await recallGr(gr1)).body.code).toBe('GR_REFERENCED_BY_GIR'); // C75 (DRAFT GIR counts)
-    await recallGr(gr2).expect(204); // not the first GR: allowed even with the GIR
+    expect((await recallGr(gr2)).status).toBe(204); // not the first GR: allowed even with the GIR
     expect(await girLine(gir)).toMatchObject({ firstGoodsReceipt: { goodsReceiptId: gr1 }, receivedQuantity: 5 });
     await post(pm, `/goods-issue-requests/${gir}/cancel`).expect(204);
-    await post(pm, `/goods-receipts/${gr2}/submit`, { approverId: salesId }).expect(204);
-    await post(sales, `/goods-receipts/${gr2}/approve`).expect(204);
-    await recallGr(gr1).expect(204); // C76
+    await approveGrAs(app, ds, gr2, pmUser, salesUser);
+    expect((await recallGr(gr1)).status).toBe(204); // C76
     const after = await get(pm, `/goods-issue-requests/${gir}`);
     expect([after.version, after.history.length]).toEqual([version + 1, history.length + 1]); // only the cancel above, no change from the recall
     expect(after.lines[0]).toMatchObject({ firstGoodsReceipt: { goodsReceiptId: gr2 }, receivedQuantity: 2 }); // C86
-    await recallGr(gr2).expect(204);
+    expect((await recallGr(gr2)).status).toBe(204);
     expect((await get(pm, `/goods-issue-requests/${gir}`)).lines[0]).toMatchObject({ firstGoodsReceipt: null, receivedQuantity: 0 }); // C87
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
@@ -1127,9 +1123,8 @@ describe('Outbound: GIR → GI (integration)', () => {
 
     // 1. No GI yet: only the first GR is blocked.
     expect((await recallGr(gr1)).body.code).toBe('GR_REFERENCED_BY_GIR');
-    await recallGr(gr3).expect(204);
-    await post(pm, `/goods-receipts/${gr3}/submit`, { approverId: salesId }).expect(204);
-    await post(sales, `/goods-receipts/${gr3}/approve`).expect(204);
+    expect((await recallGr(gr3)).status).toBe(204);
+    await approveGrAs(app, ds, gr3, pmUser, salesUser);
 
     // 2. A GI that is not canceled (even a DRAFT that allocates nothing) blocks every GR of the PR line.
     const [{ id: girLineId }] = await ds.query(`SELECT id FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [girId]);
@@ -1144,7 +1139,7 @@ describe('Outbound: GIR → GI (integration)', () => {
 
     // 3. All GIs canceled: back to rule 1.
     await post(pm, `/goods-issues/${gi}/cancel`).expect(204);
-    await recallGr(gr2).expect(204);
+    expect((await recallGr(gr2)).status).toBe(204);
     expect((await recallGr(gr1)).body.code).toBe('GR_REFERENCED_BY_GIR');
     expect(await girLine(girId)).toMatchObject({ firstGoodsReceipt: { goodsReceiptId: gr1 }, receivedQuantity: 6 });
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
@@ -1162,7 +1157,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     await post(sales, `/goods-issue-requests/${girOther}/approve`).expect(204);
     const [{ id: l }] = await ds.query(`SELECT id FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [girOther]);
     await post(pm, '/goods-issues', { goodsIssueRequestId: girOther, lines: [{ goodsIssueRequestLineId: l, quantity: 1 }] }).expect(201);
-    await recallGr(grMine).expect(204); // my PR line has no GIR: nothing to block
+    expect((await recallGr(grMine)).status).toBe(204); // my PR line has no GIR: nothing to block
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
@@ -1406,7 +1401,9 @@ describe('Outbound: GIR → GI (integration)', () => {
     const saved: Record<string, { id: number; quantity: string }[]> = {};
     for (const t of fractional) saved[t] = await ds.query(`SELECT id, quantity FROM ${t} WHERE quantity <> trunc(quantity)`);
     // Down widens back without loss but refuses to restore the whole-number GI CHECKs over a fractional issue.
-    await ds.query(`DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
+    await ds.query(`DELETE FROM gr_notifications; DELETE FROM gr_workflow_nodes; UPDATE goods_receipts SET approval_status = 'DRAFT', assigned_approver_id = NULL WHERE approval_status IN ('WAITING_FOR_REVIEW', 'WAITING_FOR_APPROVE');
+      UPDATE goods_receipts SET approval_round = 0;
+      DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
       invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // fixture GRRs (INV2.6c/INV2.6d down guards)
     await revertTo(ds, name);
     await expect(ds.undoLastMigration()).rejects.toThrow(/Cannot restore goods_issue_lines_quantity_check: goods_issue_lines id=\d+ has quantity \d+\.\d+;/);
@@ -1436,7 +1433,9 @@ describe('Outbound: GIR → GI (integration)', () => {
     for (const t of fractional) for (const r of saved[t]) await ds.query(`UPDATE ${t} SET quantity = $2 WHERE id = $1`, [r.id, r.quantity]);
     // Down never loses an aggregate the old numeric(18,3) cannot hold: it stops before any change.
     await ds.query('UPDATE inventories SET on_hand_quantity = 1000000000000000 WHERE id = $1', [balance]);
-    await ds.query(`DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
+    await ds.query(`DELETE FROM gr_notifications; DELETE FROM gr_workflow_nodes; UPDATE goods_receipts SET approval_status = 'DRAFT', assigned_approver_id = NULL WHERE approval_status IN ('WAITING_FOR_REVIEW', 'WAITING_FOR_APPROVE');
+      UPDATE goods_receipts SET approval_round = 0;
+      DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
       invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // fixture GRRs (INV2.6c/INV2.6d down guards)
     await revertTo(ds, name);
     await expect(ds.undoLastMigration()).rejects.toThrow(`Cannot narrow inventories.on_hand_quantity to numeric(18,3): id=${balance} has 1000000000000000; nothing was changed`);

@@ -7,7 +7,7 @@ export { FormDialog } from './FormDialog';
 export { ImpactConfirmDialog } from './ImpactConfirmDialog';
 export type { ImpactSection } from './ImpactConfirmDialog';
 export { Field } from './Field';
-export { FilterToolbar } from './FilterToolbar';
+export { FilterToolbar, FilterToolbarItem } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';
 export { DetailPageLayout } from './DetailPageLayout';
 export { DetailTabs, StickyPanelHeader } from './DetailTabs';
@@ -19,4 +19,6 @@ export { DuplicateCodeWarning, findDuplicateCodeRows } from './DuplicateCodeWarn
 
 export { GridText } from './GridText';
 export { ActionResultDialog } from './ActionResultDialog';
+export { RowActionMenu, rowActionColumn } from './RowActionMenu';
+export type { RowAction } from './RowActionMenu';
 export { ExpandCollapseAll } from './ExpandCollapseAll';

@@ -99,7 +99,7 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false, pr
       [created.id, scopes.map(s => s[0]), scopes.map(s => s[1])]);
     }
     if (fixtureUsers) {
-      await upsertUser(m, process.env.SEED_APPROVER_EMPLOYEE_CODE || 'APPROVER', env('SEED_APPROVER_USERNAME'), env('SEED_APPROVER_PASSWORD'), 'Quản lý kho');
+      await upsertUser(m, process.env.SEED_APPROVER_EMPLOYEE_CODE || 'APPROVER', env('SEED_APPROVER_USERNAME'), env('SEED_APPROVER_PASSWORD'), 'Người phê duyệt');
       const password = env('SEED_ROLE_USERS_PASSWORD');
       for (const [code, role] of Object.entries(ROLES)) await upsertUser(m, code, role.username, password, role.fullName, code);
     }

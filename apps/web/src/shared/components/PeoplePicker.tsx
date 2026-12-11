@@ -83,7 +83,9 @@ export function PeoplePicker({ title, path, multiple, kind, map, pageType, selec
 
 type CandidateOption = PersonOption & { employeeCode?: string; fullName?: string };
 type Page = { items: CandidateOption[]; total: number };
-type PersonPageType = 'approvers' | 'receivers' | 'reassign';
+/** `reviewers`: GR step Xem xét (INV2.7). */
+export type PersonPageType = 'approvers' | 'receivers' | 'reviewers' | 'reassign';
+const SLOTS = { approvers: ['APPROVAL', 'approverTotal'], receivers: ['RECEIPT', 'receiverTotal'], reviewers: ['REVIEW', 'reviewerTotal'] } as const;
 
 async function fetchPeople(url: string, signal: AbortSignal, type?: PersonPageType): Promise<Page> {
   if (type === 'reassign') {
@@ -91,8 +93,8 @@ async function fetchPeople(url: string, signal: AbortSignal, type?: PersonPageTy
     return { items: data.candidates, total: data.total };
   }
   if (type) {
-    const data = await api<{ approvers: CandidateOption[]; receivers: CandidateOption[]; approverTotal: number; receiverTotal: number }>(url, { signal });
-    return { items: data[type], total: type === 'approvers' ? data.approverTotal : data.receiverTotal };
+    const data = await api<Record<string, CandidateOption[] & number>>(url, { signal });
+    return { items: data[type], total: data[SLOTS[type][1]] };
   }
   return api<Page>(url, { signal });
 }
@@ -148,7 +150,7 @@ export function PersonPickerField({ label, path, pageType, id, fieldId, name, on
 const PERSON_OPTIONS = 25;
 
 function candidateUrl(path: string, params: URLSearchParams, type?: PersonPageType) {
-  if (type === 'approvers' || type === 'receivers') params.set('slot', type === 'approvers' ? 'APPROVAL' : 'RECEIPT');
+  if (type && type !== 'reassign') params.set('slot', SLOTS[type][0]);
   return path + (path.includes('?') ? '&' : '?') + params;
 }
 

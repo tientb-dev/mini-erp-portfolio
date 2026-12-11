@@ -183,7 +183,9 @@ Chỉ lập kế hoạch; không thực thi, không truy cập PROD.
 | B17 | Tài liệu stale | Hoàn tất ở INV1 | — |
 | B18 | Scope/Reassign kho | Q06 | INV2.5–2.7 |
 | B19 | Bảo mật/vận hành, Orval | Backlog riêng | — |
-| B20 | Truy vết hàng hóa | Q07 | INV3.4 |
+| B20 | Thu hồi PNK đã duyệt: tác động tồn kho (theo [Gap Analysis](inv0-inventory-discovery.md)) | Đánh giá PRE-INV3: spec 03 §2.2 đã có implementation và test, không chặn INV3 ([PRE-INV3 §3](pre-inv3-readiness.md#3-đánh-giá-b20)) | — |
+| — | Truy vết hàng hóa (trước đây ghi nhầm mã B20, trùng Gap B20; không có mã backlog riêng) | Q07 | INV3.4 |
+| B24 | Quản lý thông tin hiện tại của hàng trong kho | INV-CUR-01…03 (03 §5b) | INV3.5 |
 
 ## 10. Roadmap
 
@@ -199,11 +201,12 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | INV2.6 ĐNNK | Common Document/Workflow, `GRR_APPROVE`, giữ số lượng Q12, tiến độ PO, luồng tạo: danh sách PO `DONE` đủ điều kiện → action dòng → màn Create riêng kế thừa dòng PO, kho nhập tại header, số lượng mặc định Còn được lập (giảm/bỏ dòng) (B10, thay popup legacy; BA 09/12/2026), breadcrumb (B03), fixture (B11) | 2.2, 2.4, 2.5 (2.3 nếu cần hồ sơ mặc định) | I-GRR-*, I-PG-* |
 | *INV2.6 tách* — INV2.6a **CLOSED, BA Acceptance: PASS** (PR #44, `0cd04f7`) ([runbook](inv2.6a-price-and-import-specification.md)) · INV2.6b **CLOSED, BA Acceptance: PASS** (PR #46, `e9361fd`) ([runbook](inv2.6b-common-price-authorization.md)) | **2.6a** đặc tả quyền xem giá, loại mua hàng, tài chính ĐNNK/Inventory; **2.6b** Common Price Authorization PR/PO; **2.6c** = phạm vi INV2.6 ở dòng trên, **CLOSED, BA Acceptance: PASS** ([runbook](inv2.6c-grr-common-workflow.md)); **2.6d** loại mua hàng + tài chính/hồ sơ nhập khẩu ĐNNK, **BA PASS** ([runbook](inv2.6d-purchase-type-grr-finance.md)) | 2.5 | I-PRC-*, I-PT-*, I-GRF-* |
 | INV2.7 PNK hai bước — **CLOSED, BA Acceptance: PASS** ([runbook](inv2.7-gr-common-workflow.md)) | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight; kế thừa tài chính ĐNNK chỉ đọc theo `GR.VIEW_PRICE` (GR-FIN-01) | 2.6 (2.6c, 2.6d) | I-GR-*; B03–B26; I-GRF-15 |
-| INV3.1 Tồn và lô | Thực tế / giữ chỗ / khả dụng; giá trị tồn tham khảo theo `INVENTORY.VIEW_PRICE` (03 INV-FIN) | INV2 | I-INV-01; I-IVF-* |
+| INV3.1 Tồn và lô | Thực tế / giữ chỗ / khả dụng; giá trị tồn tham khảo theo `INVENTORY.VIEW_PRICE` (03 INV-FIN). BA PRE-INV3 (12/12/2026, [runbook](pre-inv3-readiness.md#5-quyết-định-ba)): hai trang Inventory theo Common List (search/filter/sort/pagination server, URL state); giá trị tồn bằng VND, chi tiết lô có đơn giá nguyên tệ, tỷ giá, đơn giá nhập kho tham khảo; thiếu quyền thì ẩn toàn bộ tài chính ở API và UI | INV2 | I-INV-01; I-IVF-* (gồm I-IVF-05 thu hồi PNK) |
 | INV3.2 Lịch sử giao dịch | Giao dịch còn hiệu lực | 3.1 | I-INV-02 |
 | INV3.3 SN | Tra cứu và lịch sử theo `INVENTORY.VIEW` | 3.1 | I-INV-03/04; E03, E04 |
 | INV3.4 Truy vết inbound | Read model dòng PR → lô/SN, an toàn theo quyền | 3.1–3.3 | I-TR-* |
-| INV4 | Tích hợp, E2E, BA UAT, phát hành (diễn tập M0–M9) | INV2, INV3 | 05 §B, §E, §I; I-RG-01 |
+| INV3.5 Thông tin hiện tại của hàng trong kho (B24) | Vị trí lưu trong cùng kho và bảo hành hiện tại, có lịch sử (03 §5b INV-CUR-01…03); không đổi SN, số lượng hay kho | 3.4 | Bổ sung acceptance khi đặc tả INV3.5 |
+| INV4 | Tích hợp, E2E, BA UAT, phát hành (diễn tập M0–M9) | INV2, INV3 (gồm 3.5) | 05 §B, §E, §I; I-RG-01 |
 | INV5+ | Outbound theo Common, truy vết outbound | INV4 | Đặc tả riêng |
 
 INV2.1, 2.3, 2.4 không phụ thuộc nhau. INV2.6 phụ thuộc 2.4 vì giới hạn số lượng ĐNNK dùng precision mới.

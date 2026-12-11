@@ -408,7 +408,7 @@ Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Sco
 - **INV-CUR-01.** Phân biệt thông tin **tại thời điểm nhập kho** (chi tiết PNK: SN, vị trí lưu, bảo hành) và thông tin **hiện tại** của hàng trong kho. PNK Đã duyệt giữ nguyên thông tin lúc nhập; quản lý tồn kho phản ánh thông tin hiện tại.
 - **INV-CUR-02.** Chức năng quản lý tồn kho sau nhập cho phép bổ sung/đổi vị trí lưu **trong cùng kho** và bổ sung/điều chỉnh bảo hành, theo permission và scope phù hợp, ghi lịch sử (người thực hiện, thời gian, giá trị trước/sau). Không cần Thu hồi PNK chỉ để bổ sung vị trí hoặc bảo hành.
 - **INV-CUR-03.** Chức năng này không đổi SN, số lượng tồn hay kho (các thay đổi đó đi qua chứng từ nghiệp vụ).
-- Hiện tại vị trí lưu và bảo hành chỉ nằm ở chi tiết PNK (`goods_receipt_details`), lô/SN tồn tham chiếu chi tiết đó; "không quản lý tồn theo vị trí" (§5) vẫn giữ: vị trí là thuộc tính hàng, không phải sổ tồn theo vị trí. Thiết kế kỹ thuật, quyền và màn hình chốt ở checkpoint quản lý tồn kho (Gap B24).
+- Hiện tại vị trí lưu và bảo hành chỉ nằm ở chi tiết PNK (`goods_receipt_details`), lô/SN tồn tham chiếu chi tiết đó; "không quản lý tồn theo vị trí" (§5) vẫn giữ: vị trí là thuộc tính hàng, không phải sổ tồn theo vị trí. Thiết kế kỹ thuật, quyền và màn hình chốt ở checkpoint INV3.5 (Gap B24), sau INV3.4 và trước INV4.
 
 ## 6. Vòng đời chứng từ — đã chốt chung
 - Nháp → Chờ duyệt → Đã duyệt; Chờ duyệt có thể Bị từ chối hoặc được người tạo Thu hồi về Nháp. Thu hồi luôn đưa chứng từ về `DRAFT`; muốn tiếp tục phải Gửi duyệt và duyệt lại.

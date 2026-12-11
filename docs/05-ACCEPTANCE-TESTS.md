@@ -504,3 +504,14 @@ PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purch
 - **OA4.5-02**. API quản trị pool cũ trả 404, cấu hình nhóm và các ứng viên theo chứng từ dùng entry point đích.
 - **OA4.5-03**. Clean Reset chỉ tác động tới database và storage Dev/Test đã xác minh, seed Dev chỉ có dữ liệu nền. Kiểm regression và concurrency trên PostgreSQL Test biệt lập.
 - **OA4.5-04**. Chromium kiểm 409 khi phân công PM, giữ lý do và lựa chọn, tải lại được phiên bản mới và chỉ ghi sau xác nhận lại.
+
+
+### Common Document Save — Gap B23 (PO và ĐNNK)
+
+| Ca | Thao tác | Kết quả |
+|---|---|---|
+| B23-S1 | Create, Edit Nháp/Bị từ chối, chưa chọn hoặc chọn người duyệt hợp lệ; lưu và mở lại | Khôi phục đầy đủ dữ liệu, kể cả lựa chọn trống. Giữ trạng thái, vòng, node và thông báo. |
+| B23-S2 | Chỉ đổi/xóa người duyệt, chuyển tab, Hủy bỏ hoặc rời trang | Lưu bật; giữ dữ liệu khi chuyển tab/tiếp tục sửa; bỏ thay đổi khôi phục bản đã lưu. |
+| B23-S3 | Sửa thông tin, người duyệt và hồ sơ đúng quyền, lưu từ tab khác | Một transaction; lỗi ở bất kỳ phần nào rollback toàn bộ. Mở lại khôi phục đúng cả hồ sơ. |
+| B23-S4 | Gửi duyệt với thay đổi chưa lưu | Thiếu người, sai ứng viên hoặc sai version bị chặn; đủ điều kiện lưu và mở vòng cho đúng người trong một transaction. |
+| B23-S5 | Người ngoài scope, thiếu quyền, sai trạng thái hoặc đổi kho ĐNNK | Kiểm quyền và trạng thái của module sở hữu; đổi kho áp dụng GRR-WF-03. View hồ sơ theo quyền hiện hành. |

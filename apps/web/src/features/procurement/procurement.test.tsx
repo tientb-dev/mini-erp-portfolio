@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { choosePerson } from '../../test/helpers/people';
-import { PrNotifications, PurchaseOrdersPage, PurchaseRequisitionsPage } from '.';
+import { GoodsReceiptRequestsPage, PrNotifications, PurchaseOrdersPage, PurchaseRequisitionsPage } from '.';
 
 it('PR18: the assigned receiver can receive, and goods stay visible across tabs', async () => {
   const pr = {
@@ -322,7 +322,7 @@ describe('Document editing (IM18)', () => {
     const qty = await screen.findByLabelText('SL đặt');
     await waitFor(() => expect((qty as HTMLInputElement).value).toBe('4'));
     fireEvent.change(qty, { target: { value: '7' } });
-    const save = screen.getByRole('button', { name: 'Lưu PO' });
+    const save = screen.getByRole('button', { name: 'Lưu' });
     fireEvent.click(save);
     expect(posts).toHaveLength(0);
     expect(qty.getAttribute('aria-invalid')).toBe('true');
@@ -385,7 +385,7 @@ describe('Document editing (IM18)', () => {
     wrap(<PurchaseOrdersPage initialId={40} />);
     const qty = await screen.findByLabelText('SL đặt');
     fireEvent.change(qty, { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu PO' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(posts).toEqual([{
       url: '/purchase-orders/40', body: expect.objectContaining({ version: 3,
         lines: [{ id: 31, quantity: 3, unitPrice: '100', orderDescription: null }] }),
@@ -433,4 +433,32 @@ it('OA6.4: the workflow card shows the stored role snapshot of each assigned ste
   for (const role of ['Sales HCM', 'Trưởng phòng PM']) expect(await screen.findByText(role)).toBeTruthy();
   expect(await screen.findAllByText('Mua hàng')).toHaveLength(2); // the RECEIPT role snapshot and the Purchasing breadcrumb
   expect(screen.queryByText('Bộ phận')).toBeNull();
+});
+
+
+it.each(['PO', 'GRR'])('B23 restores the %s draft approver and guards an approver-only edit across tabs', async type => {
+  const po = type === 'PO';
+  const path = po ? '/purchase-orders/5' : '/goods-receipt-requests/5';
+  mockApi({
+    '/auth/me': me([type + '.CREATE', type + '.VIEW']),
+    [path]: { id: 5, documentNumber: type + '-5', approvalStatus: 'DRAFT', version: 1,
+      createdBy: 1, canEdit: true, purchaseOrderId: 8, warehouseId: 1, supplierId: 3, currencyCode: 'VND',
+      draftApproverId: 2, draftApproverName: 'Nguyễn An', children: [], history: [], lines: [] },
+    [path + '/dossier']: { rows: [], canManage: false },
+    '/purchase-orders/8/lines-available-for-grr': { purchaseOrder: {}, lines: [] },
+    '/warehouses': [{ id: 1, code: 'HCM', name: 'HCM' }],
+  });
+  wrap(po ? <PurchaseOrdersPage initialId={5} /> : <GoodsReceiptRequestsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Người phê duyệt' }));
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: /^Lưu/ });
+  expect(save.disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Người duyệt' }).value).toBe('Nguyễn An');
+  fireEvent.click(screen.getByLabelText('Xóa lựa chọn Người duyệt'));
+  fireEvent.click(screen.getByRole('tab', { name: 'Hồ sơ' }));
+  expect(save.disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục sửa' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Người phê duyệt' }));
+  expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Người duyệt' }).value).toBe('');
 });

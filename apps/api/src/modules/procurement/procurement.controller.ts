@@ -152,6 +152,7 @@ class CreatePrDto extends PrDraftSelection {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** PO header (spec §6); omitted fields keep their value, `null` clears an optional one. */
 class PoHeaderDto {
+  @ApiPropertyOptional({ type: Number, nullable: true }) @IsOptional() @IsInt() @IsPositive() @Max(2147483647) draftApproverId?: number | null;
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
   @ApiPropertyOptional({ format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) orderDate?: string;
   @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) expectedDeliveryDate?: string | null;

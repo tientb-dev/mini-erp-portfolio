@@ -56,7 +56,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
   const [owner, setOwner] = useState<number>();
   const ownerId = owner ?? defaultOwnerOrgUnit(me.data?.ownerOrgUnits ?? []);
   const dossier = usePrDossier(id, Boolean(me.data) && (creating || Boolean(doc.data)),
-    Boolean(me.data?.permissions.includes(cfg.key === 'grr' ? 'GRR.DOSSIER_MANAGE' : 'PR.DOSSIER_MANAGE')), cfg.key === 'pr' ? 'pr' : cfg.key === 'po' ? 'po' : 'grr', ownerId);
+    Boolean(me.data?.permissions.includes(`${cfg.perm}.DOSSIER_MANAGE`)), cfg.key === 'pr' ? 'pr' : cfg.key === 'po' ? 'po' : 'grr', ownerId);
   const [viewTab, setViewTab] = useState('general');
   const [workflowWarning, setWorkflowWarning] = useState(false);
   const [approveFinance, setApproveFinance] = useState<ApproveFinanceState>({ valid: true, dirty: false });
@@ -133,7 +133,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         return <>
         <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : isPo ? 'po.confirmer' : 'pr.receiver')}
           control={assignment?.control} alignControl={(isPo || isGrr) && Boolean(editor)}
-          value={index === 0 || (isPo && index === 2 && !node) ? d.createdByName : node?.actorName ?? node?.assigneeName} />
+          value={index === 0 || (isPo && index === 2 && !node) ? d.createdByName : (isPo || isGrr) && index === 1 && status === 'DRAFT' ? d.draftApproverName : node?.actorName ?? node?.assigneeName} />
         {index === 0 && d.creatorRoute && <WorkflowCardField label={t('pr.route')} value={d.creatorRoute === 'SALES' ? 'Sales' : 'PM'} />}
         <WorkflowCardField label={t('pr.workflowRole')} value={index === 0 ? editor?.creatorRole ?? d.creatorRole : assignment ? assignment.role : node?.assigneeRoleLabel} />
         <WorkflowCardField label={t(index === 0 ? 'pr.createdAt' : 'pr.processedAt')}
@@ -358,7 +358,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
               status: nextStatus[action.action] ? t('pr.resultStatus', { status: t(`status.${nextStatus[action.action]}`) }) : undefined,
             } : { ...outcome, message: t(`${cfg.key}.result.failure.${action.action}`, { number: d.documentNumber }) });
           } : undefined}
-          draftCandidates={isPr ? { approverId: d.draftApproverId, receiverId: d.draftReceiverId, approverName: d.draftApproverName, receiverName: d.draftReceiverName } : undefined}
+          draftCandidates={flow ? { approverId: d.draftApproverId, receiverId: d.draftReceiverId, approverName: d.draftApproverName, receiverName: d.draftReceiverName } : undefined}
           onClose={() => setAction(null)}
           onDone={() => {
             setAction(null);

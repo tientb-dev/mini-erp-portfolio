@@ -17,7 +17,7 @@ import { poProductSnapshots } from './po-line-product';
  */
 export type PoAction = 'approve' | 'reject' | 'confirm' | 'recall' | 'cancel';
 export type PoStep = 'APPROVAL' | 'CONFIRMATION';
-export type PoHeader = wf.DocHeader & { approval_round: number; owner_org_unit_id: number | null };
+export type PoHeader = wf.DocHeader & { draft_approver_id: number | null; approval_round: number; owner_org_unit_id: number | null };
 const pending = ['WAITING_FOR_APPROVE', 'WAITING_FOR_CONFIRMATION'];
 const GROUP = 'PO_APPROVE';
 
@@ -97,6 +97,14 @@ function history(m: EntityManager, doc: PoHeader, action: string, userId: number
 
 // ---- Actions. The caller has taken the grants gate, checked PO.VIEW + the action permission in scope and locked the PO.
 
+export async function saveDraftApprover(m: EntityManager, doc: PoHeader, id: number | null) {
+  if (id === doc.draft_approver_id) return;
+  if (id !== null && !await poCandidate(m, doc, id)) {
+    throw new wf.BusinessError('PO_CANDIDATE_NOT_ELIGIBLE', 'Choose an eligible approver');
+  }
+  await m.query('UPDATE purchase_orders SET draft_approver_id = $2 WHERE id = $1', [doc.id, id]);
+}
+
 /** `ready` runs the submit checks (commercial data, sources, PR allocation) inside the same transaction. */
 export async function submit(m: EntityManager, doc: PoHeader, user: CurrentUser, dto: ActionContext & { approverId: number },
   ready: () => Promise<void>) {
@@ -113,7 +121,7 @@ export async function submit(m: EntityManager, doc: PoHeader, user: CurrentUser,
   await m.query(`INSERT INTO po_workflow_nodes (po_id, round, step, assignee_role_label, assignee_id)
     VALUES ($1, $2, 'APPROVAL', $3, $4), ($1, $2, 'CONFIRMATION', $5, $6)`,
   [doc.id, round, approver.role, dto.approverId, creatorRole ?? '', doc.created_by]);
-  await wf.setStatus(m, 'PO', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, approval_round = $4', [dto.approverId, round]);
+  await wf.setStatus(m, 'PO', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3, draft_approver_id = $3, approval_round = $4', [dto.approverId, round]);
   await history(m, doc, round === 1 ? 'SUBMIT' : 'RESUBMIT', user.id, 'WAITING_FOR_APPROVE', round, undefined, { confirmerRole: creatorRole });
   await assignTask(m, doc.id, dto.approverId, round, 'APPROVAL');
 }

@@ -786,6 +786,20 @@ describe('Inbound chain and GR (integration)', () => {
         .send({ version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: d.lines[0].sourceLineId, quantity }], ...extra });
     };
 
+    it('B23 persists and clears the planned GRR approver without starting workflow', async () => {
+      const { po, poLines } = await donePo(1, 5);
+      const { id } = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId,
+        draftApproverId: approverId, lines: [{ sourceLineId: poLines[1].id, quantity: 2 }] }).expect(201)).body;
+      const [{ id: alternate }] = await ds.query("SELECT id FROM users WHERE username = 'warehouse'");
+      expect((await detail(id)).draftApproverId).toBe(approverId);
+      for (const candidate of [alternate, null, approverId]) {
+        expect((await edit(id, 2, { draftApproverId: candidate })).status).toBe(204);
+        expect(await detail(id)).toMatchObject({ draftApproverId: candidate, approvalStatus: 'DRAFT', approvalRound: 0 });
+      }
+      expect(await ds.query('SELECT 1 FROM grr_workflow_nodes WHERE grr_id = $1', [id])).toEqual([]);
+      expect(await ds.query('SELECT 1 FROM grr_notifications WHERE grr_id = $1', [id])).toEqual([]);
+    });
+
     it('I-GRR-10…15, I-GRR-05: draft, rejected and recalled GRRs keep holding; edits release or reuse their own hold; resubmit opens a new round', async () => {
       const { po, poLines } = await donePo(1, 10);
       const bulk = poLines[1];
@@ -842,6 +856,7 @@ describe('Inbound chain and GR (integration)', () => {
       const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) VALUES ('T-HN', 'Kho Hà Nội', $1) RETURNING id`, [branch]);
       const { po, poLines } = await donePo(1, 1);
       const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
+      expect((await edit(id, 1, { draftApproverId: approverId })).status).toBe(204);
       const v = (await ctx(id)).version;
       expect((await http().get(`/goods-receipt-requests/${id}/candidates`).query({ version: v, warehouseId: hn }).set(as(creator)).expect(200)).body.approvers).toEqual([]);
       const d = await detail(id);
@@ -850,7 +865,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(res.status).toBe(422);
       expect((await detail(id))).toMatchObject({ approvalStatus: 'DRAFT', warehouseId: hcmId, version: d.version });
       expect((await edit(id, 1, { warehouseId: hn })).status).toBe(204); // saving without submit is allowed (GRR-WF-03)
-      expect((await detail(id)).warehouseId).toBe(hn);
+      expect(await detail(id)).toMatchObject({ warehouseId: hn, draftApproverId: null });
     });
 
     it('I-CD-06: a waiting approver who leaves GRR_APPROVE keeps the task but cannot approve; the creator recalls', async () => {

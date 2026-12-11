@@ -57,7 +57,7 @@ const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (
 
 export interface SourceLineInput extends fin.GrrLineFinance { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 export interface GrrSave extends fin.GrrDocInfo, fin.GrrHeaderFinance {
-  warehouseId?: number; lines: SourceLineInput[]; submitApproverId?: number; dossier?: DossierUpdate | NewDossierUpdate;
+  warehouseId?: number; lines: SourceLineInput[]; draftApproverId?: number | null; submitApproverId?: number; dossier?: DossierUpdate | NewDossierUpdate;
 }
 /** Approve payload (GRR-FIN-07, ADR-0020 §11): only the finance fields allowed for the purchase type, by GRR line id. */
 export interface GrrApproveFinance extends fin.GrrHeaderFinance { lines?: (fin.GrrLineFinance & { id: number })[] }
@@ -138,6 +138,7 @@ export class GrrService {
       await snapshotDocumentDossier(m, 'GRR', grr.id, user.id, template.rows);
       if (changes) await this.writeDossier(m, grr.id, user.id, this.dossierContext('new', dto.dossier!.sessionKey), dto.dossier!, true);
       if (dto.submitApproverId) await this.submitLocked(m, user, await flow.lock(m, grr.id), dto.submitApproverId);
+      else if (dto.draftApproverId !== undefined) await flow.saveDraftApprover(m, await flow.lock(m, grr.id), dto.draftApproverId);
       return { id: grr.id as number, documentNumber: number };
     });
   }
@@ -156,13 +157,15 @@ export class GrrService {
       const { type, currencyCode } = await fin.purchaseTypeOf(m, id);
       fin.assertFinanceRequest(user, type, currencyCode, dto, dto.lines);
       if (dossierChanged(dto.dossier) && !await this.canManageDossier(m, s, id)) throw new ForbiddenException(`Missing permission: ${GRR_DOSSIER}`);
-      if (dto.warehouseId !== undefined && dto.warehouseId !== doc.warehouse_id) {
-        if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, { creatorId: doc.created_by, warehouseId: dto.warehouseId })) {
+      const warehouseId = dto.warehouseId ?? doc.warehouse_id;
+      const warehouseChanged = warehouseId !== doc.warehouse_id;
+      if (warehouseChanged) {
+        if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, { creatorId: doc.created_by, warehouseId })) {
           throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
         }
-        await CatalogFacade.assertActiveWarehouse(m, dto.warehouseId);
-        await m.query('UPDATE goods_receipt_requests SET warehouse_id = $2 WHERE id = $1', [id, dto.warehouseId]);
-        doc.warehouse_id = dto.warehouseId;
+        await CatalogFacade.assertActiveWarehouse(m, warehouseId);
+        await m.query('UPDATE goods_receipt_requests SET warehouse_id = $2 WHERE id = $1', [id, warehouseId]);
+        doc.warehouse_id = warehouseId;
       }
       const [{ purchase_order_id: poId }] = await m.query('SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1', [id]);
       await assertReadablePo(m, s, poId);
@@ -182,6 +185,9 @@ export class GrrService {
       }
       await wf.markEdited(m, 'GRR', id, user.id);
       if (dto.submitApproverId) await this.submitLocked(m, user, await flow.lock(m, id), dto.submitApproverId);
+      else if (dto.draftApproverId !== undefined || warehouseChanged) {
+        await flow.saveDraftApprover(m, doc, dto.draftApproverId === undefined ? doc.draft_approver_id : dto.draftApproverId, warehouseChanged);
+      }
     });
   }
 
@@ -417,7 +423,8 @@ export class GrrService {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       await assertCanRead(m, scope, GRR_VIEW, GRR_SOURCE, id);
-      const [grr] = await m.query(`SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
+      const [grr] = await m.query(`SELECT ${wf.DOC_COLUMNS}, d.draft_approver_id AS "draftApproverId",
+                (SELECT full_name FROM users WHERE id = d.draft_approver_id) AS "draftApproverName", d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
           d.purchase_order_id AS "purchaseOrderId", po.document_number AS "poNumber", po.supplier_name AS "supplierName", po.supplier_contract_number AS "supplierContractNumber",
           w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName",
           po.purchase_type AS "purchaseType", ${fin.DOC_INFO_SELECT}

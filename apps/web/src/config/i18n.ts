@@ -886,7 +886,7 @@ const vi = {
     assignQuestion: 'Bạn có chắc muốn chỉ định {{code}} – {{name}} làm nhà cung cấp cho {{count}} dòng đã chọn?',
     assignTitle: 'Chỉ định nhà cung cấp', expandGroup: 'Mở rộng nhóm', collapseGroup: 'Thu gọn nhóm', assignSummary: '{{count}} dòng được chọn', assignConfirm: 'Chỉ định', assignSuccess: 'Đã chỉ định NCC {{name}} cho {{count}} dòng.', assignFailure: 'Không thể chỉ định NCC {{name}}.',
     assignNote: 'PR gốc và các PO đã lưu không thay đổi. NCC chỉ định dùng chung cho bộ phận Mua hàng và áp dụng khi tạo PO mới.',
-    addItems: 'Thêm hàng', addCount: 'Thêm ({{count}})', selected: 'Đã chọn {{count}} dòng', savePo: 'Lưu PO',
+    addItems: 'Thêm hàng', addCount: 'Thêm ({{count}})', selected: 'Đã chọn {{count}} dòng',
     orderQuantity: 'SL đặt', removeLine: 'Xóa dòng', expectedDate: 'Ngày giao dự kiến', description: 'Diễn giải',
   },
   grr: {
@@ -900,6 +900,7 @@ const vi = {
     ordered: 'Đặt mua', remaining: 'Còn được lập', quantity: 'SL đề nghị nhập', quantityHint: 'Tối đa {{max}} (Còn được lập ĐNNK).',
     overRemaining: 'Vượt Còn được lập ĐNNK (tối đa {{max}}).', restoreLines: 'Thêm lại dòng đã bỏ ({{count}})', removeLine: 'Bỏ dòng này',
     lineCount: '{{count}} dòng hàng', lineRequired: 'Cần ít nhất một dòng hàng.', warehouseRequired: 'Chọn kho nhập.',
+    approverRemoved: 'Đã bỏ người duyệt dự kiến vì không còn là ứng viên của kho này.',
     warehouseHint: 'Người duyệt thuộc nhóm duyệt ĐNNK của chi nhánh có kho này.', approverHint: 'Bắt buộc khi gửi duyệt; theo chi nhánh của kho nhập.',
     chooseWarehouseFirst: 'Chọn kho nhập để xem người duyệt đủ điều kiện.', save: 'Lưu', saveFailed: 'Không lưu được đề nghị nhập kho',
     submitConfirm: 'Gửi đề nghị nhập kho cho {{name}} phê duyệt?', backToList: 'Đề nghị nhập kho',
@@ -1866,7 +1867,7 @@ const en: typeof vi = {
     assignQuestion: 'Assign {{code}} – {{name}} as the supplier of the {{count}} selected lines?',
     assignTitle: 'Assign supplier', expandGroup: 'Expand group', collapseGroup: 'Collapse group', assignSummary: '{{count}} lines selected', assignConfirm: 'Assign', assignSuccess: 'Assigned supplier {{name}} to {{count}} lines.', assignFailure: 'Could not assign supplier {{name}}.',
     assignNote: 'The source PRs and saved POs do not change. The assigned supplier is shared by Purchasing and applies to new POs.',
-    addItems: 'Add items', addCount: 'Add ({{count}})', selected: '{{count}} lines selected', savePo: 'Save PO',
+    addItems: 'Add items', addCount: 'Add ({{count}})', selected: '{{count}} lines selected',
     orderQuantity: 'Order qty', removeLine: 'Remove line', expectedDate: 'Expected delivery', description: 'Description',
   },
   grr: {
@@ -1880,6 +1881,7 @@ const en: typeof vi = {
     ordered: 'Ordered', remaining: 'Left to request', quantity: 'Requested qty', quantityHint: 'At most {{max}} (left to request).',
     overRemaining: 'Exceeds the quantity left to request (at most {{max}}).', restoreLines: 'Add removed lines back ({{count}})', removeLine: 'Remove this line',
     lineCount: '{{count}} lines', lineRequired: 'At least one line is required.', warehouseRequired: 'Choose the receiving warehouse.',
+    approverRemoved: 'The planned approver was cleared because they are ineligible for this warehouse.',
     warehouseHint: 'Approvers come from the GRR approval group of this warehouse branch.', approverHint: 'Required to submit; by the warehouse branch.',
     chooseWarehouseFirst: 'Choose the warehouse to see eligible approvers.', save: 'Save', saveFailed: 'The goods receipt request was not saved',
     submitConfirm: 'Submit the goods receipt request to {{name}} for approval?', backToList: 'Goods receipt requests',

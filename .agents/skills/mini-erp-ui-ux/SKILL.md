@@ -96,7 +96,7 @@ Theo UI-EVIDENCE-001 trong FRONTEND.md. Vòng lặp: **chạy → nhìn → ghi 
 
 **Screenshot trước hết là đầu vào để phản biện chất lượng giao diện, đồng thời là bằng chứng kiểm chứng sau khi hoàn thành. Việc chụp screenshot không đồng nghĩa với việc đã hoàn thành visual review.**
 
-**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** trước khi review, xác định rủi ro cần kiểm, rồi chọn viewport, dữ liệu và trạng thái làm lộ rủi ro đó (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn, mép phải khi bảng hẹp hơn khung; sửa Common bảng → header, dòng xen kẽ, hover, selected, rỗng, lỗi). Viewport theo UI-EVIDENCE-001: **1366×768**; responsive layout, grid hoặc document workspace thêm **2560×1440**; tablet/điện thoại (768×1024, 390×844) khi chạm layout đáp ứng hoặc màn dùng trên thiết bị đó.
+**Phạm vi theo rủi ro, không vét toàn bộ tổ hợp:** trước khi review, xác định rủi ro cần kiểm, rồi chọn viewport, dữ liệu và trạng thái làm lộ rủi ro đó (vd. sửa footer → mọi trạng thái làm đổi bộ nút; sửa lưới dòng → nhiều dòng, tên dài, số lớn, mép phải khi bảng hẹp hơn khung; sửa Common bảng → header, dòng xen kẽ, hover, selected, rỗng, lỗi). Khi nào cần trình duyệt, cách chạy và viewport theo UI-EVIDENCE-001.
 
 **Ghi nhận** theo UI-EVIDENCE-001 (lỗi có căn cứ hoặc không phát hiện lỗi, không có số lượng tối thiểu; được gộp theo nhóm rủi ro khi nhiều screenshot cùng kiểm một nội dung). Tách lỗi có căn cứ với đề xuất mang tính sở thích (chuyển BA). Sửa rồi kiểm lại trong điều kiện tương ứng; ghi rõ đã kiểm và chưa kiểm gì.
 

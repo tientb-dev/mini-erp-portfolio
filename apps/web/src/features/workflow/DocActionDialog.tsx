@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Alert, MenuItem, TextField, Typography } from '@mui/material';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { ConflictAlert } from '../../shared/components/ConflictAlert';
-import { api, ApiError } from '../../services/api-client';
+import { api, ApiError, isVersionConflict } from '../../services/api-client';
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { FormDialog } from '../../shared/components';
 import { DocAction, Person, WorkflowActionContext } from './types';
@@ -82,7 +82,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
     },
   });
   const reload = useMutation({ mutationFn: async () => onReload ? onReload() : (onDone(), true), onSuccess: () => run.reset() });
-  const stale = contextChanged || [run.error, replacements.error, approvalCheck.error, receiptCheck.error].some(error => error instanceof ApiError && error.status === 409);
+  const stale = contextChanged || [run.error, replacements.error, approvalCheck.error, receiptCheck.error].some(isVersionConflict);
   const rejectedSlots = run.error instanceof ApiError ? run.error.candidateSlots : undefined;
   const receive = action === 'receive';
   const validCandidates = approvalCheck.data && (singleApprover || receiptCheck.data) && !approvalCheck.isFetching && !receiptCheck.isFetching;

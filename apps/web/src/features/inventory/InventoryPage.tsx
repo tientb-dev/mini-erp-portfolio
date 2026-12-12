@@ -42,10 +42,13 @@ function InventorySummary() {
     quantityColumn('onHandQuantity', t('inventory.onHand'), locale),
     quantityColumn('reservedQuantity', t('inventory.reserved'), locale),
     quantityColumn('availableQuantity', t('inventory.available'), locale),
+    { field: 'history', headerName: t('inventory.history.lookup'), width: 115, sortable: false,
+      renderCell: p => <GridText value={t('inventory.history.lookup')} tabIndex={p.tabIndex}
+        to={`/inventory-transactions?warehouseId=${p.row.warehouse.id}&productId=${p.row.product.id}`} /> },
   ];
   return <InventoryList path="/inventories" tableId="inventory"
     searchHint={t('inventory.search')} emptyHint={t('inventory.empty')}
-    columns={columns}
+    columns={columns} priceColumnIndex={7}
     priceColumn={{
       field: 'stockValue', headerName: t('inventory.stockValue'), width: 210, sortable: false,
       align: 'right', headerAlign: 'right', valueFormatter: value => formatDocumentAmount(value, 0, locale),

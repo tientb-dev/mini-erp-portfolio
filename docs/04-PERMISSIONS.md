@@ -166,6 +166,7 @@ Danh mục hãng, mã tạm, tiền tệ và thuế dùng `PRODUCT.VIEW` để �
 - Xem chi tiết PNK theo `GR.VIEW` + scope (§Quyền ĐNNK và PNK). Sửa chi tiết: người lập ở Nháp/Bị từ chối; người được giao xem xét ở Chờ xem xét; khóa từ Chờ duyệt (03 §2b).
 - Tồn kho, lô, lịch sử giao dịch và SN (03 §5a) đọc theo `INVENTORY.VIEW` + kho trong `user_warehouses`. SN chỉ tìm thấy khi thuộc kho được xem; không tiết lộ sự tồn tại của SN ngoài quyền. Không thêm `SN_HISTORY.VIEW` (INV-Q11); nếu khi triển khai thấy cơ chế này không đủ, báo BA trước khi mở rộng model.
 - Lịch sử có thể cho xem chuỗi tham chiếu chứng từ, nhưng mở toàn bộ chứng từ cần quyền tương ứng.
+- Lịch sử giao dịch tồn trả mã và liên kết PNK/PXK của giao dịch trong phạm vi kho. Màn đích và API chi tiết kiểm quyền VIEW và phạm vi của chứng từ. Thiếu quyền trả 403 theo COMMON-DOC-REF-001.
 - Ghi nhận người chỉnh sửa cuối và thời điểm trên chi tiết GR; không yêu cầu audit diff từng ô.
 
 ## 6. Thông báo trong ứng dụng

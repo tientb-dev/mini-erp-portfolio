@@ -21,6 +21,11 @@ export class ApiError extends Error {
   }
 }
 
+export function isVersionConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409
+    && ['STALE_VERSION', 'STALE_WORKFLOW_CONTEXT', 'VERSION_CONFLICT'].includes(error.code);
+}
+
 export async function apiResponse(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   const accessToken = token.get();

@@ -491,7 +491,7 @@ const vi = {
     label: 'Điều hướng chính', collapseSidebar: 'Thu gọn menu', expandSidebar: 'Mở rộng menu', headerLabel: 'Danh mục và hệ thống', searchFunction: 'Tìm chức năng', noFunction: 'Không có chức năng phù hợp', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)', purchaseNeeds: 'Danh sách hàng cần mua',
     goodsReceiptRequests: 'Đề nghị nhập kho', customers: 'Khách hàng', suppliers: 'Nhà cung cấp',
-    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventoryModule: "Tồn kho", inventory: "Tồn hiện tại",
+    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventoryModule: "Tồn kho", inventory: "Tồn hiện tại", inventoryTransactions: "Lịch sử giao dịch",
   },
   errorPage: {
     403: { title: 'Không có quyền truy cập', message: 'Bạn không có quyền truy cập chức năng này. Liên hệ quản trị viên nếu cần cấp quyền.' },
@@ -654,7 +654,7 @@ const vi = {
     GR_ALREADY_EXISTS: 'ĐNNK này đã có phiếu nhập kho chưa hủy.', GR_SAME_ASSIGNEE: 'Chọn người xử lý khác người hiện tại.',
     GR_STOCK_IN_USE: 'Không thể thu hồi: hàng của phiếu nhập này đã được phiếu xuất giữ chỗ, phân bổ hoặc xuất kho, hoặc SN đang nằm trên phiếu xuất chưa hủy.',
     GR_REFERENCED_BY_GIR: 'Không thể thu hồi: phiếu nhập này đang là PNK đầu tiên hiển thị trên đề nghị xuất chưa hủy.',
-    GR_LINKED_TO_GOODS_ISSUE: 'Không thể thu hồi: đề nghị xuất của dòng PR này đã có phiếu xuất chưa hủy; hãy hủy các phiếu xuất trước.',
+    GR_LINKED_TO_GOODS_ISSUE: 'Không thể thu hồi phiếu nhập kho vì đề nghị xuất kho của dòng đề nghị mua hàng này đã có phiếu xuất kho chưa hủy.',
     GR_STOCK_INCONSISTENT: 'Dữ liệu tồn kho của phiếu nhập không khớp; cần đối soát tồn kho.',
     GI_SERIAL_COUNT_MISMATCH: 'Số SN đã chọn phải bằng số lượng xuất.',
     GIR_QUANTITY_EXCEEDED: 'Vượt số lượng còn lại của đề nghị xuất.',
@@ -918,6 +918,13 @@ const vi = {
     empty: { customers: 'Chưa có khách hàng. Bấm "Thêm khách hàng".', suppliers: 'Chưa có nhà cung cấp. Bấm "Thêm nhà cung cấp".' },
   },
   inventory: {
+    history: {
+      lookup: 'Lịch sử', time: 'Thời điểm', type: 'Giao dịch', IN: 'Nhập kho', OUT: 'Xuất kho',
+      quantity: 'Số lượng', document: 'Chứng từ nguồn', from: 'Từ ngày', to: 'Đến ngày', lot: 'Lô #{{id}}',
+      invalidRange: 'Đến ngày phải từ ngày bắt đầu trở đi.', correctDates: 'Kiểm tra lại bộ lọc thời gian.',
+      empty: 'Chưa có giao dịch tại các kho bạn được phép xem.',
+      emptyFiltered: 'Không có giao dịch phù hợp. Bấm Làm mới để bỏ lọc.',
+    },
     summary: 'Tổng hợp', byLot: 'Theo lô', moreFilters: 'Bộ lọc nguồn', clearContext: 'Bỏ lọc mã hàng',
     sourceSearch: { sourceSalesContractId: 'Nhập mã hợp đồng', ownerUserId: 'Nhập tên Sales', goodsReceiptId: 'Nhập mã phiếu nhập kho' },
     warehouse: 'Kho', onHand: 'Tồn thực tế', reserved: 'Đang giữ', available: 'Khả dụng',
@@ -1479,7 +1486,7 @@ const en: typeof vi = {
     label: 'Main navigation', collapseSidebar: 'Collapse menu', expandSidebar: 'Expand menu', headerLabel: 'Master data and system', searchFunction: 'Find a function', noFunction: 'No matching function', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders', purchaseNeeds: 'Purchase needs',
     goodsReceiptRequests: 'Receipt requests', customers: 'Customers', suppliers: 'Suppliers',
-    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventoryModule: "Inventory", inventory: "Current stock",
+    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventoryModule: "Inventory", inventory: "Current stock", inventoryTransactions: "Transaction history",
   },
   errorPage: {
     403: { title: 'Access denied', message: 'You do not have access to this function. Contact an administrator if you need it.' },
@@ -1642,7 +1649,7 @@ const en: typeof vi = {
     GR_ALREADY_EXISTS: 'This GRR already has a goods receipt that is not canceled.', GR_SAME_ASSIGNEE: 'Choose an assignee other than the current one.',
     GR_STOCK_IN_USE: 'Cannot recall: stock of this receipt is reserved, allocated or issued by a goods issue, or a serial is on a goods issue that is not canceled.',
     GR_REFERENCED_BY_GIR: 'Cannot recall: this receipt is the first receipt shown on an issue request that is not canceled.',
-    GR_LINKED_TO_GOODS_ISSUE: 'Cannot recall: an issue request on this PR line already has a goods issue that is not canceled; cancel those goods issues first.',
+    GR_LINKED_TO_GOODS_ISSUE: 'This goods receipt cannot be recalled because an issue request for its purchase requisition line has a goods issue that has not been canceled.',
     GR_STOCK_INCONSISTENT: 'Inventory data of this receipt is inconsistent; run the inventory reconciliation.',
     GI_SERIAL_COUNT_MISMATCH: 'Select as many serials as the issue quantity.',
     GIR_QUANTITY_EXCEEDED: 'Exceeds the remaining quantity of the issue request.',
@@ -1906,6 +1913,13 @@ const en: typeof vi = {
     empty: { customers: 'No customers yet. Select "New customer".', suppliers: 'No suppliers yet. Select "New supplier".' },
   },
   inventory: {
+    history: {
+      lookup: 'History', time: 'Time', type: 'Movement', IN: 'Receipt', OUT: 'Issue',
+      quantity: 'Quantity', document: 'Source document', from: 'From date', to: 'To date', lot: 'Lot #{{id}}',
+      invalidRange: 'End date must be on or after start date.', correctDates: 'Check the date filters.',
+      empty: 'No transactions in your assigned warehouses.',
+      emptyFiltered: 'No matching transactions. Select Refresh to clear the filters.',
+    },
     summary: 'Summary', byLot: 'By lot', moreFilters: 'Source filters', clearContext: 'Clear product filter',
     sourceSearch: { sourceSalesContractId: 'Enter contract number', ownerUserId: 'Enter salesperson name', goodsReceiptId: 'Enter goods receipt number' },
     warehouse: 'Warehouse', onHand: 'On hand', reserved: 'Reserved', available: 'Available',

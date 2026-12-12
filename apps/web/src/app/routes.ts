@@ -11,6 +11,7 @@ import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import LocalShippingOutlined from '@mui/icons-material/LocalShippingOutlined';
 import MoveToInboxOutlined from '@mui/icons-material/MoveToInboxOutlined';
 import OutboxOutlined from '@mui/icons-material/OutboxOutlined';
@@ -24,7 +25,7 @@ import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import WorkOutline from '@mui/icons-material/WorkOutlined';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import { JobTitlesPage, OrgUnitsPage, RolesPage, UsersPage } from '../features/administration';
-import { InventoryPage } from '../features/inventory';
+import { InventoryPage, InventoryTransactionsPage } from '../features/inventory';
 import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, StorageLocationsPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
 import { GoodsReceiptRequestsPage, GoodsReceiptsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
@@ -45,6 +46,7 @@ export const PAGES = {
   goodsIssueRequests: [GoodsIssueRequestsPage, 'GIR.VIEW', AssignmentReturnOutlined],
   goodsIssues: [GoodsIssuesPage, 'GI.VIEW', OutboxOutlined],
   inventory: [InventoryPage, 'INVENTORY.VIEW', Inventory2Outlined],
+  inventoryTransactions: [InventoryTransactionsPage, 'INVENTORY.VIEW', HistoryOutlined],
   products: [ProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   temporaryProducts: [TemporaryProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   brands: [BrandsPage, 'PRODUCT.VIEW', StorefrontOutlined],
@@ -82,7 +84,7 @@ export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; hea
   { group: 'nav.sales', icon: WorkOutline, items: ['salesContracts'] },
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues'] },
-  { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory'] },
+  { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory', 'inventoryTransactions'] },
   { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouses', 'storageLocations', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
   { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

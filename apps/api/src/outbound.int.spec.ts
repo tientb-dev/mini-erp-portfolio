@@ -1332,10 +1332,27 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity: 2.26,
       lots: [{ inventoryLotId: lot3, quantity: 2.26 }] }] }).expect(422)).body.code).toBe('GIR_QUANTITY_EXCEEDED');
     const second = await issue(2.25, [[lot3, 2.25]]);
+    const movements = `/inventories/transactions?warehouseId=${wh}&productId=${cable}&movementType=OUT`;
+    expect(await get(pm, movements)).toEqual({ items: [], total: 0 });
     expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
       .toEqual([{ h: '10.25', r: '2.55' }]);
     await post(sales, `/goods-issues/${first}/approve`).expect(204);
     await post(sales, `/goods-issues/${second}/approve`).expect(204);
+    expect(await get(pm, movements)).toMatchObject({ total: 2, items: [
+      { documentId: second, quantity: '2.25' }, { documentId: first, quantity: '0.3' },
+    ] });
+    const lotHistory = `/inventories/transactions?warehouseId=${wh}&lotId=${lot1}`;
+    expect(await get(pm, lotHistory)).toMatchObject({ total: 2, items: [
+      { documentId: first, movementType: 'OUT', quantity: '0.1' }, { movementType: 'IN', quantity: '0.1' },
+    ] });
+    const staff = await login(app, 'warehouse-staff', 'role-users-test');
+    await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
+      SELECT id, $1 FROM users WHERE username = 'warehouse-staff'`, [wh]);
+    expect(await get(staff, lotHistory)).toMatchObject({ total: 2, items: [
+      { documentId: first, movementType: 'OUT', documentNumber: expect.stringMatching(/^GI-/) },
+      { movementType: 'IN', quantity: '0.1' },
+    ] });
+    await http().get(`/goods-issues/${first}`).set(as(staff)).expect(403);
     expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
       .toEqual([{ h: '7.70', r: '0.00' }]);
     expect((await ds.query('SELECT on_hand_quantity AS q FROM inventory_lots WHERE id = ANY($1) ORDER BY id', [[lot1, lot2, lot3]])).map((r: { q: string }) => r.q))

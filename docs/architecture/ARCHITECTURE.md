@@ -134,6 +134,8 @@ Nguyên tắc bắt buộc:
 
 Tồn theo HĐ nguồn/Sales phụ trách/dòng PR/GR: ADR-0013 (đã triển khai). Tra cứu tồn, lô, giao dịch, SN và truy vết: 03 §5a, ADR-0019 §8. Ngoài MVP: duyệt điều phối nhiều cấp, tồn theo location (WMS). Location trên chi tiết GR chỉ là thông tin lịch sử.
 
+Ba điểm vào Inventory theo lộ trình là **Tồn hiện tại**, **Lịch sử giao dịch** và **Tra cứu SN** tại INV3.4. Thiết kế Tra cứu SN đọc quan hệ chứng từ và lịch sử workflow theo vòng hiệu lực, giữ truy vết dòng PR và áp dụng TRACE-04 tại backend cho từng nút. INV3.5 cập nhật thuộc tính hiện tại ở màn Inventory phù hợp theo INV-CUR-01…03. Xem [INV-UI-001](FRONTEND.md#inv-ui-001) và [roadmap Inventory](../runbooks/inv1-inventory-specification.md#10-roadmap).
+
 ---
 
 ## 4. Master Data — [ADR-0005](decisions/ADR-0005-master-data-and-i18n.md)

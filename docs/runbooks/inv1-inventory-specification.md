@@ -203,9 +203,9 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | INV2.7 PNK hai bước — **CLOSED, BA Acceptance: PASS** ([runbook](inv2.7-gr-common-workflow.md)) | `WAITING_FOR_REVIEW`, Xem xét atomic, `GR.DECLARE_DETAILS` theo trạng thái, trùng người hai bước, Common Document, M6 preflight; kế thừa tài chính ĐNNK chỉ đọc theo `GR.VIEW_PRICE` (GR-FIN-01) | 2.6 (2.6c, 2.6d) | I-GR-*; B03–B26; I-GRF-15 |
 | [INV3.1 Tồn và lô](inv3.1-stock-and-lots.md) · **CLOSED · BA PASS** | Tồn hiện tại gồm Tổng hợp và Theo lô theo Common List, drill-down đúng Kho + PN. Thực tế / giữ chỗ / khả dụng và giá trị tồn tham khảo theo INV-FIN trong phạm vi `INVENTORY.VIEW_PRICE`. Kiến trúc Inventory theo [INV-UI-001](../architecture/FRONTEND.md#inv-ui-001) | INV2 | I-INV-01, I-IVF-01…06 và 8/8 ca UAT bổ sung UI/UX PASS |
 | [INV3.2 Lịch sử giao dịch](inv3.2-inventory-transactions.md) · **CLOSED · BA PASS** | Giao dịch nhập/xuất còn hiệu lực, Common List và drill-down Kho + PN hoặc lô | 3.1 | I-INV-02. BA kiểm UAT-01–06 và chấp nhận kết quả UAT-07–10 do agent kiểm trên Test |
-| INV3.3 SN | Tra cứu và lịch sử theo `INVENTORY.VIEW` | 3.1 | I-INV-03/04; E03, E04 |
-| INV3.4 Truy vết inbound | Read model dòng PR → lô/SN, an toàn theo quyền | 3.1–3.3 | I-TR-* |
-| INV3.5 Thông tin hiện tại của hàng trong kho (B24) | Vị trí lưu trong cùng kho và bảo hành hiện tại, có lịch sử (03 §5b INV-CUR-01…03); không đổi SN, số lượng hay kho | 3.4 | Bổ sung acceptance khi đặc tả INV3.5 |
+| INV3.3 SN · CLOSED · BA PASS | Tồn hiện tại theo SN, tra SN đã xuất và lịch sử nhập/xuất còn hiệu lực với liên kết PNK/PXK. BA nghiệm thu 6/6 ca UAT và đối ứng UI/UX. | INV3.1, INV3.2 | I-INV-03/04; E03a, E03a.1, E04. [Bằng chứng](inv3.3-serial-history.md) |
+| INV3.4 Truy vết và Tra cứu SN | Thêm menu Tra cứu SN, thông tin hàng hóa và truy vết hai cấp chứng từ/workflow. Giữ phạm vi truy vết theo dòng PR, tích hợp điều hướng Inventory và kiểm quyền từng nút theo INV-UI-001. | INV3.1–3.3 | I-TR-*; E03b và các ca con. Chỉ đóng E03 sau khi E03a và E03b đạt. |
+| INV3.5 Thông tin hiện tại của hàng trong kho (B24) | Cập nhật vị trí trong cùng kho và bảo hành tại Inventory, gồm Tra cứu SN, theo INV-CUR-01…03. | INV3.4 | INV-CUR-01…03 và ca cập nhật thông tin hiện tại trong Acceptance Tests |
 | INV4 | Tích hợp, E2E, BA UAT, phát hành (diễn tập M0–M9) | INV2, INV3 (gồm 3.5) | 05 §B, §E, §I; I-RG-01 |
 | INV5+ | Outbound theo Common, truy vết outbound | INV4 | Đặc tả riêng |
 

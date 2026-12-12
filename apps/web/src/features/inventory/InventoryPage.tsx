@@ -5,6 +5,7 @@ import { GridText } from '../../shared/components';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
 import { InventoryList, quantityColumn } from './InventoryList';
 import { InventoryLotsPage } from './InventoryLotsPage';
+import { InventorySerials } from './InventorySerials';
 
 export interface InventoryRow {
   id: number;
@@ -18,6 +19,7 @@ export interface InventoryRow {
 
 export function InventoryPage() {
   const [params] = useSearchParams();
+  if (params.get('view') === 'serials') return <InventorySerials />;
   return params.get('view') === 'lots' ? <InventoryLotsPage /> : <InventorySummary />;
 }
 

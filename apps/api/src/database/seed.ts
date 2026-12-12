@@ -12,8 +12,8 @@ import { CANDIDATE_GROUPS } from '../modules/workflow/candidate-group-registry';
  * from the approved matrix (BA OA3.0, §7.1); HĐ access is no longer part of COMMON.
  */
 const COMMON = ['PRODUCT.VIEW', 'WAREHOUSE.VIEW'];
-/** 04 §Quyền xem giá (INV2.6b); `INVENTORY.VIEW_PRICE` follows at INV3. */
-const PRICE_ALL = ['PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE'];
+/** 04 §Quyền xem giá (INV2.6b and INV3.1). */
+const PRICE_ALL = ['PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE'];
 const scoped = (code: string) => Object.keys(OA3_DEFAULT_SCOPES[code] ?? {});
 export const ROLES: Record<string, { name: string; username: string; fullName: string; permissions: string[] }> = {
   SALES: {
@@ -38,7 +38,7 @@ export const ROLES: Record<string, { name: string; username: string; fullName: s
   },
   WAREHOUSE_MANAGER: {
     name: 'Quản lý kho', username: 'warehouse', fullName: 'Quản lý kho HCM',
-    permissions: [...COMMON, 'INVENTORY.VIEW', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
+    permissions: [...COMMON, 'INVENTORY.VIEW', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
       'GI.CREATE', 'GI.APPROVE'],
   },
   WAREHOUSE_STAFF: {

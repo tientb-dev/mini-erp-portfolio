@@ -135,7 +135,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
   | `CHIEF_ACCOUNTANT` | ✓ | ✓ | ✓ | ✓ | ✓ |
   | `COO` | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- **`DIRECTOR` (PQ02)** là role tùy chỉnh (PROD4), không thuộc seed/migration. Checklist phát hành: Admin cấp thủ công `PR/PO/GRR/GR.VIEW_PRICE` qua Role Management (INV2.6b–2.7) và `INVENTORY.VIEW_PRICE` (INV3).
+- **`DIRECTOR` (PQ02)** là role tùy chỉnh (PROD4), không thuộc seed/migration. Checklist phát hành: Admin cấp thủ công `PR/PO/GRR/GR.VIEW_PRICE` qua Role Management (INV2.6b–2.7) và `INVENTORY.VIEW_PRICE` (INV3.1). Migration và seed Inventory theo [runbook INV3.1](runbooks/inv3.1-stock-and-lots.md).
 - Migration chỉ **thêm** grant cho role mặc định còn thiếu (như M4/M5); không thu hồi grant hiện hữu. **Ngoại lệ có chủ đích (PQ15, BA chốt):** để giữ khả năng nghiệp vụ hiện tại và thỏa phụ thuộc, mọi role (kể cả tùy chỉnh) đang nắm `PR.CREATE`/`PO.CREATE` được cấp `PR.VIEW_PRICE`/`PO.VIEW_PRICE` (hôm nay họ đã thấy giá). Migration additive, idempotent (`ON CONFLICT DO NOTHING`), không đổi Data Scope, xuất báo cáo các role được bổ sung. Có thể có role nắm `VIEW_PRICE` mà thiếu VIEW (ví dụ `CHIEF_ACCOUNTANT` với PR): không có tác dụng đến khi có VIEW + scope.
 - Public Demo hiển thị giá theo grant của role demo; không có xử lý riêng.
 

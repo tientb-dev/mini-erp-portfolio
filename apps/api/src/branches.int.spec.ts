@@ -1,11 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, hcmBranch, login } from './test-utils';
+import { bootTestApp, hcmBranch, login, migrationNames, revertTo } from './test-utils';
 import { WarehouseBranchRequired1735516800000 } from './database/migrations/1735516800000-WarehouseBranchRequired';
 
 /** INV2.1 Branch catalog and warehouse integration (BRANCH-001/002, ADR-0019 §3). IDs refer to 05 §I (I-BR-*, I-MG-01). */
 describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', () => {
+  const branchMigration = 'Branches1735430400000';
   let app: INestApplication;
   let ds: DataSource;
   let admin: string;
@@ -29,9 +30,10 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
 
   // Runs first: the template has the seeded HCM mapping and no BRANCH/WAREHOUSE activity yet.
   it('release 1 ships M2a only; Admin mapping; release 2 M2d stops on unmapped warehouses, nothing guessed (R01, I-MG-01, M9)', async () => {
-    // INV2.2 M3, INV2.3 M5, INV2.4 M7 and INV2.5 M4 run after M2a; M2d stays unregistered.
-    expect((await ds.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 6')).map((m: { name: string }) => m.name))
-      .toEqual(['DocumentDraftApprovers1736467200000', 'GrDraftAssignees1736380800000', 'StorageLocations1736294400000', 'GrCommonWorkflow1736208000000', 'PurchaseTypeGrrFinance1736121600000', 'GrrCommonWorkflow1736035200000']);
+    const applied = (await ds.query('SELECT name FROM migrations')).map((m: { name: string }) => m.name);
+    expect(applied).toContain(branchMigration);
+    expect(applied).not.toContain(WarehouseBranchRequired1735516800000.name);
+    expect(ds.migrations.map(m => m.name)).not.toContain(WarehouseBranchRequired1735516800000.name);
     expect(await nullable()).toBe('YES');
     const m2d = new WarehouseBranchRequired1735516800000();
     const runM2d = async () => {
@@ -59,18 +61,8 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     await m2d.down(runner);
     await runner.release();
     await ds.query('DELETE FROM storage_locations'); // Test fixture locations (INV2.7 BA07)
-    await ds.undoLastMigration(); // B23 draft approvers
-    await ds.undoLastMigration(); // INV2.7 GR14 draft assignees
-    await ds.undoLastMigration(); // INV2.7 storage locations
-    await ds.undoLastMigration(); // INV2.7 GR workflow
-    await ds.undoLastMigration(); // INV2.6d P3/P4
-    await ds.undoLastMigration(); // INV2.6c GRR workflow
-    await ds.undoLastMigration(); // INV2.6b P2
-    await ds.undoLastMigration(); // INV2.5 M4
-    await ds.undoLastMigration(); // INV2.4 M7: widen quantities back
-    await ds.undoLastMigration(); // INV2.3 M5: no-op down
     await ds.query('DELETE FROM workflow_candidate_members WHERE branch_id IS NOT NULL'); // Test fixture GRR_APPROVE (INV2.6c), GR_REVIEW/GR_APPROVE (INV2.7)
-    await ds.undoLastMigration(); // INV2.2 M3: no branch candidate configuration on this database
+    await revertTo(ds, branchMigration);
     await expect(ds.undoLastMigration()).rejects.toThrow(/activity exists/);
   });
 
@@ -79,24 +71,13 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     const fresh = await bootTestApp();
     try {
       await fresh.ds.query('DELETE FROM storage_locations'); // Test fixture locations (INV2.7 BA07)
-      await fresh.ds.undoLastMigration(); // B23 draft approvers
-      await fresh.ds.undoLastMigration(); // INV2.7 GR14 draft assignees
-      await fresh.ds.undoLastMigration(); // INV2.7 storage locations
-      await fresh.ds.undoLastMigration(); // INV2.7 GR workflow
-      await fresh.ds.undoLastMigration(); // INV2.6d P3/P4
-      await fresh.ds.undoLastMigration(); // INV2.6c GRR workflow
-      await fresh.ds.undoLastMigration(); // INV2.6b P2
-      await fresh.ds.undoLastMigration(); // INV2.5 M4
-      await fresh.ds.undoLastMigration(); // INV2.4 M7
-      await fresh.ds.undoLastMigration(); // INV2.3 M5 (no-op down)
       await fresh.ds.query('DELETE FROM workflow_candidate_members WHERE branch_id IS NOT NULL'); // Test fixture GRR_APPROVE (INV2.6c)
-      await fresh.ds.undoLastMigration(); // INV2.2 M3
+      await revertTo(fresh.ds, branchMigration);
       await fresh.ds.undoLastMigration();
       expect(await fresh.ds.query(`SELECT to_regclass('branches') AS t, (SELECT count(*)::int FROM permissions WHERE code LIKE 'BRANCH.%') AS p`))
         .toEqual([{ t: null, p: 0 }]);
       expect(await fresh.ds.query('SELECT code FROM warehouses')).toEqual([{ code: 'HCM' }]);
-      expect((await fresh.ds.runMigrations()).map(m => m.name)).toEqual(['Branches1735430400000', 'BranchWorkflowCandidates1735603200000', 'DefaultDossierPermissions1735689600000',
-        'QuantityPrecision1735776000000', 'InventoryAuthorization1735862400000', 'PriceAuthorization1735948800000', 'GrrCommonWorkflow1736035200000', 'PurchaseTypeGrrFinance1736121600000', 'GrCommonWorkflow1736208000000', 'StorageLocations1736294400000', 'GrDraftAssignees1736380800000', 'DocumentDraftApprovers1736467200000']);
+      expect((await fresh.ds.runMigrations()).map(m => m.name)).toEqual([branchMigration, ...(await migrationNames(branchMigration)).after]);
       expect(await fresh.ds.query(`SELECT count(*)::int AS n FROM permissions WHERE code LIKE 'BRANCH.%'`)).toEqual([{ n: 3 }]);
     } finally {
       await fresh.app.close();

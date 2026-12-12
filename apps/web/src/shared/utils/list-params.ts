@@ -26,11 +26,15 @@ export function useListParams() {
   };
   /** A new filter value starts from page 1. */
   const filter = (key: string, value: string) => update({ [key]: value, page: '' });
+  const onSort = (field = '', direction = '') => update({ sort: field, dir: direction, page: '' });
   const onPage = (model: { page: number; pageSize: number }) => {
     if (model.page === page && model.pageSize === pageSize) return;
     update({ page: String(model.page + 1), size: String(model.pageSize) });
   };
-  const reset = () => { latest.current = new URLSearchParams(pageSize === 25 ? {} : { size: String(pageSize) }); setParams(latest.current, { replace: true }); };
+  const reset = (context: Record<string, string> = {}) => {
+    latest.current = new URLSearchParams({ ...context, ...(pageSize === 25 ? {} : { size: String(pageSize) }) });
+    setParams(latest.current, { replace: true });
+  };
 
   const applied = get('q');
   const [search, setSearch] = useState(applied);
@@ -42,5 +46,5 @@ export function useListParams() {
   /** The keyword sent to the API; the table shows loading while the box differs from it. */
   const searching = search.trim() !== applied;
 
-  return { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching };
+  return { params, get, page, pageSize, paginationModel, filter, onPage, onSort, reset, search, setSearch, applied, searching };
 }

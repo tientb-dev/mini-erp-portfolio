@@ -491,7 +491,7 @@ const vi = {
     label: 'Điều hướng chính', collapseSidebar: 'Thu gọn menu', expandSidebar: 'Mở rộng menu', headerLabel: 'Danh mục và hệ thống', searchFunction: 'Tìm chức năng', noFunction: 'Không có chức năng phù hợp', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)', purchaseNeeds: 'Danh sách hàng cần mua',
     goodsReceiptRequests: 'Đề nghị nhập kho', customers: 'Khách hàng', suppliers: 'Nhà cung cấp',
-    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventory: "Tồn kho", inventoryLots: "Truy vết lô tồn kho",
+    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventoryModule: "Tồn kho", inventory: "Tồn hiện tại",
   },
   errorPage: {
     403: { title: 'Không có quyền truy cập', message: 'Bạn không có quyền truy cập chức năng này. Liên hệ quản trị viên nếu cần cấp quyền.' },
@@ -918,7 +918,14 @@ const vi = {
     empty: { customers: 'Chưa có khách hàng. Bấm "Thêm khách hàng".', suppliers: 'Chưa có nhà cung cấp. Bấm "Thêm nhà cung cấp".' },
   },
   inventory: {
-    warehouse: 'Kho', onHand: 'Tồn thực tế', reserved: 'Đang giữ chỗ', available: 'Khả dụng',
+    summary: 'Tổng hợp', byLot: 'Theo lô', moreFilters: 'Bộ lọc nguồn', clearContext: 'Bỏ lọc mã hàng',
+    sourceSearch: { sourceSalesContractId: 'Nhập mã hợp đồng', ownerUserId: 'Nhập tên Sales', goodsReceiptId: 'Nhập mã phiếu nhập kho' },
+    warehouse: 'Kho', onHand: 'Tồn thực tế', reserved: 'Đang giữ', available: 'Khả dụng',
+    search: 'Nhập PN hoặc tên hàng', searchLots: 'Nhập PN, tên hàng hoặc mã PNK',
+    emptyFiltered: 'Không có mặt hàng phù hợp. Bấm Làm mới để bỏ lọc.',
+    stockValue: 'Giá trị tồn tham khảo (VND)', lotFinance: 'Tài chính lô',
+    sourceUnitPrice: 'Đơn giá nguyên tệ', exchangeRate: 'Tỷ giá nhập kho',
+    receiptUnitPrice: 'Đơn giá nhập kho tham khảo (VND)',
     empty: 'Chưa có tồn kho ở các kho bạn được phép xem. Tồn kho tăng khi phiếu nhập kho được duyệt.',
   },
   workflowConfig: {
@@ -1472,7 +1479,7 @@ const en: typeof vi = {
     label: 'Main navigation', collapseSidebar: 'Collapse menu', expandSidebar: 'Expand menu', headerLabel: 'Master data and system', searchFunction: 'Find a function', noFunction: 'No matching function', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders', purchaseNeeds: 'Purchase needs',
     goodsReceiptRequests: 'Receipt requests', customers: 'Customers', suppliers: 'Suppliers',
-    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventory: "Inventory", inventoryLots: "Lot traceability",
+    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventoryModule: "Inventory", inventory: "Current stock",
   },
   errorPage: {
     403: { title: 'Access denied', message: 'You do not have access to this function. Contact an administrator if you need it.' },
@@ -1899,7 +1906,14 @@ const en: typeof vi = {
     empty: { customers: 'No customers yet. Select "New customer".', suppliers: 'No suppliers yet. Select "New supplier".' },
   },
   inventory: {
+    summary: 'Summary', byLot: 'By lot', moreFilters: 'Source filters', clearContext: 'Clear product filter',
+    sourceSearch: { sourceSalesContractId: 'Enter contract number', ownerUserId: 'Enter salesperson name', goodsReceiptId: 'Enter goods receipt number' },
     warehouse: 'Warehouse', onHand: 'On hand', reserved: 'Reserved', available: 'Available',
+    search: 'Enter part number or product name', searchLots: 'Enter part number, product name or receipt no.',
+    emptyFiltered: 'No matching stock. Select Refresh to clear the filters.',
+    stockValue: 'Reference stock value (VND)', lotFinance: 'Lot finance',
+    sourceUnitPrice: 'Source unit price', exchangeRate: 'Receipt exchange rate',
+    receiptUnitPrice: 'Reference receipt unit price (VND)',
     empty: 'No stock in the warehouses you can view. Stock increases when a goods receipt is approved.',
   },
   workflowConfig: {

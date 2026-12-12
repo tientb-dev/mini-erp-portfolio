@@ -35,7 +35,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
   const me = useMe();
   setColumnWidthAccount(me.data?.id); // list column widths are kept per account (AO3.2 F24/F29)
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const page = pageOf(pathname.split('/')[1]);
   const active = page === 'purchaseNeeds' ? 'purchaseOrders' : page; // PO3: Hàng cần mua lives under the PO menu
   const allowed = (k: PageKey) => Boolean(me.data?.permissions.includes(PAGES[k][1])
@@ -85,6 +85,9 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
               {me.data && (
                 <PageErrorBoundary resetKey={pathname}><Routes>
                   <Route path="/" element={first ? <Navigate to={pagePath(first)} replace /> : null} />
+                  <Route path="/inventory-lots" element={<Navigate replace to={{
+                    pathname: '/inventory', search: new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), view: 'lots' }).toString(),
+                  }} />} />
                   <Route path="/dossier-configurations/:documentType" element={allowed('dossierConfigurations')
                     ? <DossierConfigurationRoute /> : <ErrorPage kind={403} />} />
                   <Route path="/:page/:id?" element={<PageRoute allowed={allowed} has={(p) => Boolean(me.data?.permissions.includes(p))} />} />

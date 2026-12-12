@@ -70,8 +70,9 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     const after = await allGrants();
     expect(after).toEqual(expect.arrayContaining(before)); // nothing removed or narrowed
     expect(after).toHaveLength(before.length + 2); // SALES grant + CREATOR, PM CREATOR
+    // PURCHASING is bumped by M4, P2, the two inbound dossier grants, and INV3.1's Inventory price grant.
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
-      .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 4 }); // M5 (PURCHASING: INV2.5 M4) + INV2.6b P2 re-adding VIEW_PRICE + INV2.6c GRR M5 + INV2.7 GR M5
+      .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });
 
     // Re-run: nothing to add, no duplicate grant, no version change.
     await revertTo(ds, name);

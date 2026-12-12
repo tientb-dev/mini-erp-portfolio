@@ -20,6 +20,7 @@ import { env } from './env';
  *  - HĐ (ACTIVE) with a contract file and two lines (products are mapped on the PR),
  *  - PR → PO (DONE: approved, then confirmed by its creator) → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
+ * --inventory-uat seeds a distinct PN and two priced import lots for INV3.1 on the Test database.
  */
 async function main() {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
@@ -27,14 +28,23 @@ async function main() {
     const ds = app.get(DataSource);
     const [{ database }] = await ds.query('SELECT current_database() AS database');
     if (database !== 'mini_erp_test') throw new Error('Demo fixtures require mini_erp_test');
+    const inventoryUat = process.argv.includes('--inventory-uat');
+    const cablePn = inventoryUat ? 'CB-INV31-CAT6' : 'CB-CAT6-305';
+    const cableName = inventoryUat ? 'Cáp mạng Cat6 lõi đồng dùng cho hệ thống mạng văn phòng (thùng 305m)' : 'Cáp mạng Cat6 (thùng 305m)';
+    if (inventoryUat && (await ds.query('SELECT 1 FROM products WHERE part_number = $1', [cablePn])).length) {
+      throw new Error('The INV3.1 fixture is already present. Use the existing UAT data.');
+    }
     const identity = app.get(IdentityService);
     const proc = app.get(ProcurementService);
     const inbound = app.get(GrService);
     const sales = app.get(SalesContractsService);
     const grrs = app.get(GrrService);
-    const approvedGrr = async (poId: number, lines: { id: number; quantity: string }[]) => {
+    const approvedGrr = async (poId: number, lines: { id: number; quantity: string }[], exchangeRate?: string) => {
       const grr = await grrs.create(creator, poId, { warehouseId: hcm, // GRR-DOCINFO-01: invoice required to submit (INV2.6d)
-        invoiceNumber: '0000123', invoiceSeries: '1C26TAA', invoiceDate: '2026-12-01', lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) });
+        invoiceNumber: '0000123', invoiceDate: '2026-12-01',
+        ...(exchangeRate ? { exchangeRate, importVatAmount: '80000', customsDeclarationNumber: '106000123450',
+          customsDeclarationDate: '2026-12-01', customsTypeCode: 'A11' } : { invoiceSeries: '1C26TAA' }),
+        lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity), ...(exchangeRate && { importDutyAmount: '1' }) })) });
       const context = async () => {
         const doc = await grrs.get(creator, grr.id);
         return { version: doc.version, round: doc.approvalRound, step: grrStep(doc.approvalStatus) };
@@ -53,13 +63,15 @@ async function main() {
 
     const [{ id: pcs }] = await ds.query(`SELECT id FROM units_of_measure WHERE code = 'PCS'`);
     const [{ id: hcm }] = await ds.query(`SELECT id FROM warehouses WHERE code = 'HCM'`);
+    const usd = inventoryUat ? await one(`INSERT INTO currencies (code, name, exchange_rate, decimal_places)
+      VALUES ('USD', 'Đô la Mỹ', 25400, 2) ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code RETURNING id`, []) : undefined;
     await ds.query(`INSERT INTO brands (code, name) VALUES ('DEMO', 'Demo brand') ON CONFLICT (code) DO NOTHING`);
     const brand = (await one(`SELECT id FROM brands WHERE code = 'DEMO'`, [])).id;
     await ds.query(`INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES
-      ('RT-AX3000', 'Router Wi-Fi AX3000', $1, true, $2), ('CB-CAT6-305', 'Cáp mạng Cat6 (thùng 305m)', $1, false, $2)
-      ON CONFLICT (part_number) DO NOTHING`, [pcs, brand]);
+      ('RT-AX3000', 'Router Wi-Fi AX3000', $1, true, $2), ($3, $4, $1, false, $2)
+      ON CONFLICT (part_number) DO NOTHING`, [pcs, brand, cablePn, cableName]);
     const router = (await one(`SELECT id FROM products WHERE part_number = 'RT-AX3000'`, [])).id;
-    const cable = (await one(`SELECT id FROM products WHERE part_number = 'CB-CAT6-305'`, [])).id;
+    const cable = (await one(`SELECT id FROM products WHERE part_number = $1`, [cablePn])).id;
     await ds.query(`INSERT INTO customers (code, name) VALUES ('KH-DEMO', 'Công ty Demo') ON CONFLICT (code) DO NOTHING`);
     await ds.query(`INSERT INTO suppliers (code, name) VALUES ('NCC-DEMO', 'Nhà cung cấp Demo') ON CONFLICT (code) DO NOTHING`);
     const customer = (await one(`SELECT id FROM customers WHERE code = 'KH-DEMO'`, [])).id;
@@ -113,7 +125,7 @@ async function main() {
       customerId: customer, responsibleSalesUserId: salesUser.id, responsiblePmUserId: await userId('pm'),
       contractDate: new Date().toISOString().slice(0, 10), externalNumber: 'HD-DEMO-' + randomUUID().slice(0, 8).toUpperCase(), file: { fileId: contractFile.id, session }, lines: [
         { itemCode: 'RT-AX3000', itemName: 'Router Wi-Fi AX3000', unitOfMeasureId: pcs, quantity: 3 },
-        { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: 2 },
+        { itemCode: 'CB-CAT6', itemName: 'Cáp mạng Cat6', unitOfMeasureId: pcs, quantity: inventoryUat ? 6 : 2 },
       ] });
     const scLines = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [
@@ -130,33 +142,47 @@ async function main() {
     // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
     const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
       { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
-      { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
+      { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: inventoryUat ? 6 : 2,
+        ...(inventoryUat && { unitPrice: '10.0049' }) },
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates, ...(usd && { currencyId: usd.id }) });
     await processPr(stockPr.id);
     const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
-    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
+    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
+      { ...poHeader, ...(inventoryUat && { purchaseType: 'IMPORT' as const }) });
     await completePo(stockPo.id);
-    const sol = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [stockPo.id]);
-    const stockGrr = await approvedGrr(stockPo.id, sol);
-    const gr = await inbound.create(creator, stockGrr.id);
-    const details: { id: number }[] = await ds.query(
-      `SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l ON l.id = d.goods_receipt_line_id
-         WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`,
-      [gr.id, router],
-    );
-    const tag = gr.documentNumber.slice(-6);
-    await inbound.declareDetails(gr.id, creator, 1, details.map((d, i) => ({ id: d.id, serialNumber: `AX-${tag}-${i + 1}` })));
-    // INV2.7: the approver (GR_REVIEW and GR_APPROVE at HCM by the Test fixture) reviews and approves (INV-Q04).
-    const grContext = async () => {
-      const doc = await inbound.get(creator, gr.id);
-      return { version: doc.version, round: doc.approvalRound, step: grStep(doc.approvalStatus) };
+    const sol: { id: number; quantity: string; product_id: number }[] = await ds.query(`SELECT pol.id, pol.quantity, prl.product_id
+      FROM purchase_order_lines pol JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
+      WHERE pol.purchase_order_id = $1 ORDER BY pol.id`, [stockPo.id]);
+    const stockGrr = await approvedGrr(stockPo.id, inventoryUat
+      ? sol.map(line => line.product_id === cable ? { ...line, quantity: '3' } : line) : sol, inventoryUat ? '25000.54' : undefined);
+    const receive = async (grrId: number) => {
+      const gr = await inbound.create(creator, grrId);
+      const details: { id: number }[] = await ds.query(
+        `SELECT d.id FROM goods_receipt_details d JOIN goods_receipt_lines l ON l.id = d.goods_receipt_line_id
+           WHERE l.goods_receipt_id = $1 AND l.product_id = $2 ORDER BY d.id`,
+        [gr.id, router],
+      );
+      const tag = gr.documentNumber.slice(-6);
+      if (details.length) await inbound.declareDetails(gr.id, creator, 1, details.map((d, i) => ({ id: d.id, serialNumber: `AX-${tag}-${i + 1}` })));
+      // INV2.7: the approver (GR_REVIEW and GR_APPROVE at HCM by the Test fixture) reviews and approves (INV-Q04).
+      const context = async (user: typeof creator) => {
+        const doc = await inbound.get(user, gr.id);
+        return { version: doc.version, round: doc.approvalRound, step: grStep(doc.approvalStatus) };
+      };
+      await inbound.submit(gr.id, creator, { ...await context(creator), reviewerId: approver.id, approverId: approver.id });
+      await inbound.review(gr.id, approver, await context(approver), []);
+      await inbound.approve(gr.id, approver, await context(approver));
+      return gr;
     };
-    await inbound.submit(gr.id, creator, { ...await grContext(), reviewerId: approver.id, approverId: approver.id });
-    const asApprover = async () => { const doc = await inbound.get(approver, gr.id); return { version: doc.version, round: doc.approvalRound, step: grStep(doc.approvalStatus) }; };
-    await inbound.review(gr.id, approver, await asApprover(), []);
-    await inbound.approve(gr.id, approver, await asApprover());
 
+    const gr = await receive(stockGrr.id);
     console.log(`Demo ready: ${sc.documentNumber} (ACTIVE, PM + file); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
+    if (inventoryUat) {
+      const bulk = sol.find(line => line.product_id === cable)!;
+      const next = await approvedGrr(stockPo.id, [{ id: bulk.id, quantity: '3' }], '25001.54');
+      const second = await receive(next.id);
+      console.log(`INV3.1: HCM · ${cablePn} · ${gr.documentNumber} (${gr.id}) · ${second.documentNumber} (${second.id}, recall candidate)`);
+    }
   } finally {
     await app.close();
   }

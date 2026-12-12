@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { NavContext } from '../../shared/navigation';
-import { InventoryLotsPage } from '.';
+import { InventoryPage } from '.';
 
 describe('Lot traceability (UAT-2, C71)', () => {
   const lot = (id: number, over: object) => ({
@@ -17,45 +17,92 @@ describe('Lot traceability (UAT-2, C71)', () => {
       productId: 6, partNumber: 'RT-AX', productName: 'Router', isSerialTracked: true, receivedQuantity: '3', onHandQuantity: '2', reservedQuantity: '1', availableQuantity: '1',
       serialsInStock: 1, serialsReserved: 1, serialsIssued: 1 }),
   ];
+  const page = (items: typeof lots, canViewPrice = false) => ({ items, total: items.length, canViewPrice });
+  const options = lots.map(row => ({ id: row.sourceSalesContractId, name: row.sourceSalesContractNumber, code: '' }));
+  const optionsPath = '/inventories/lots/filter-options?field=sourceSalesContractId';
+  const lotUrl = '/inventory?view=lots';
 
   it('shows provenance, quantities and serial states, filters by source contract, and links documents only with permission', async () => {
-    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'GR.VIEW']), '/inventories/lots': lots });
+    mockApi({
+      '/auth/me': me(['INVENTORY.VIEW', 'GR.VIEW']), '/inventories/lots': page(lots),
+      [optionsPath]: { items: options, total: 2 },
+      '/inventories/lots?page=1&size=25&sourceSalesContractId=11': page([lots[0]]),
+    });
     const openDoc = vi.fn();
-    wrap(<NavContext.Provider value={openDoc}><InventoryLotsPage /></NavContext.Provider>);
+    wrap(<NavContext.Provider value={openDoc}><InventoryPage /></NavContext.Provider>, lotUrl);
     expect(await screen.findByText('Sales B')).toBeTruthy();
     expect(screen.getByText('1 / 1 / 1')).toBeTruthy(); // serials in stock / reserved / issued
     const row1 = screen.getAllByRole('row').find((r) => r.textContent?.includes('GR-2026-000021'))!;
-    expect([...row1.querySelectorAll('[role=gridcell]')].map((c) => c.textContent).slice(7, 11)).toEqual(['6', '4', '1', '3']); // received, on hand, reserved, available
+    expect([...row1.querySelectorAll('[role=gridcell]')].map((c) => c.textContent).slice(4, 8)).toEqual(['4', '1', '3', '6']);
     // No SALES_CONTRACT.VIEW: the source contract is plain text; GR.VIEW: the GR is a link.
     expect(screen.queryByRole('button', { name: 'SC-2026-000011' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'GR-2026-000022' }));
     expect(openDoc).toHaveBeenCalledWith('goodsReceipts', 22);
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'HĐ nguồn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bộ lọc nguồn' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'HĐ nguồn' }), { key: 'ArrowDown' });
     fireEvent.click(await screen.findByRole('option', { name: 'SC-2026-000011' }));
     await waitFor(() => expect(screen.queryByText('Sales B')).toBeNull());
     expect(screen.getAllByText('Sales A').length).toBeGreaterThan(0);
   });
 
   it('links the source contract when the user may view contracts, and never links the GR without GR.VIEW', async () => {
-    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'SALES_CONTRACT.VIEW']), '/inventories/lots': [lots[0]] });
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'SALES_CONTRACT.VIEW']), '/inventories/lots': page([lots[0]]) });
     const openDoc = vi.fn();
-    wrap(<NavContext.Provider value={openDoc}><InventoryLotsPage /></NavContext.Provider>);
+    wrap(<NavContext.Provider value={openDoc}><InventoryPage /></NavContext.Provider>, lotUrl);
     fireEvent.click(await screen.findByRole('button', { name: 'SC-2026-000011' }));
     expect(openDoc).toHaveBeenCalledWith('salesContracts', 11);
     expect(screen.queryByRole('button', { name: 'GR-2026-000021' })).toBeNull();
   });
   it('retains out-of-scope lot quantities without an HĐ link or a null filter value', async () => {
     const hidden = lot(3, { sourceSalesContractId: null, sourceSalesContractNumber: null, ownerUserId: null, ownerName: null });
-    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'SALES_CONTRACT.VIEW']), '/inventories/lots': [hidden, lots[1]] });
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'SALES_CONTRACT.VIEW']), '/inventories/lots': page([hidden, lots[1]]),
+      [optionsPath]: { items: [options[1]], total: 1 } });
     const openDoc = vi.fn();
-    wrap(<NavContext.Provider value={openDoc}><InventoryLotsPage /></NavContext.Provider>);
+    wrap(<NavContext.Provider value={openDoc}><InventoryPage /></NavContext.Provider>, lotUrl);
     expect(await screen.findByText('SW-24P')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'SC-2026-000012' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'SC-2026-000011' })).toBeNull();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'HĐ nguồn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bộ lọc nguồn' }));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'HĐ nguồn' }), { key: 'ArrowDown' });
+    await screen.findByRole('option', { name: 'SC-2026-000012' });
     expect(screen.queryByRole('option', { name: 'null' })).toBeNull();
     expect(openDoc).not.toHaveBeenCalled();
+  });
+
+  it('I-IVF-03: exposes the lot price action and VND value to a priced inventory reader', async () => {
+    const priced = { ...lots[0], stockValue: '750385', unitPrice: '10.0049', currencyCode: 'USD',
+      exchangeRate: '25000.5', receiptUnitPriceVnd: '250128' };
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'INVENTORY.VIEW_PRICE']), '/inventories/lots': page([priced], true) });
+    wrap(<InventoryPage />, lotUrl);
+    expect(await screen.findByRole('columnheader', { name: /Giá trị tồn tham khảo/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '750.385' }));
+    expect(await screen.findByRole('dialog', { name: /Tài chính lô/ })).toBeTruthy();
+    expect(screen.getByDisplayValue('10,0049 USD')).toBeTruthy();
+  });
+
+  it('I-IVF-04: hides every finance column and action for an unpriced reader', async () => {
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW']), '/inventories/lots': page([lots[0]]) });
+    wrap(<InventoryPage />, lotUrl);
+    expect(await screen.findByText('SW-24P')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: /Giá trị tồn tham khảo/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /GR-2026-000021/ })).toBeNull();
+  });
+
+  it('drills from summary using the exact warehouse and product IDs', async () => {
+    mockApi({
+      '/auth/me': me(['INVENTORY.VIEW']),
+      '/inventories?': { items: [{ id: 7, warehouse: { id: 1, code: 'HCM', name: 'HCM' },
+        product: { id: 5, partNumber: 'SW-24P', name: 'Switch', uom: 'PCS' },
+        onHandQuantity: '4', reservedQuantity: '1', availableQuantity: '3' }], total: 1, canViewPrice: false },
+      '/inventories/lots?page=1&size=25&warehouseId=1&productId=5': page([lots[0]]),
+    });
+    wrap(<InventoryPage />, '/inventory?q=SW&sort=partNumber');
+    const pn = await screen.findByRole('link', { name: 'SW-24P' });
+    expect(pn.getAttribute('href')).toBe('/inventory?view=lots&warehouseId=1&productId=5');
+    fireEvent.click(pn);
+    expect(await screen.findByText('PN · SW-24P')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Theo lô' }).getAttribute('aria-selected')).toBe('true');
   });
 
 });

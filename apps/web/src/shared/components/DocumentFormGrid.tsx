@@ -8,7 +8,6 @@ export function DocumentFormGrid({ children, compact }: { children: ReactNode; c
     '& .MuiInputLabel-root': { fontWeight: 600 },
     // Form textareas show at least two lines (AO3.2 F14); grid cells outside this layout keep their one-line height.
     // Not on the hidden mirror textarea MUI measures rows with, or every row counts double (UAT R10).
-    '& .MuiOutlinedInput-root.MuiInputBase-multiline textarea': { padding: 0 },
     '& .MuiOutlinedInput-root.MuiInputBase-multiline textarea:not([aria-hidden])': { minHeight: '3.1em' },
     ...(compact && {
       '& .MuiOutlinedInput-root:not(.MuiInputBase-multiline)': { minHeight: 36 },

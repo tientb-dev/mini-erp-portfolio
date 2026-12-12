@@ -53,4 +53,4 @@ Chạy trên Chromium 1366×768, API thật và PostgreSQL Test ở cổng 55432
 
 - **Common 409 PASS.** Cả hai PNK cũ đều trả 409 `GR_LINKED_TO_GOODS_ISSUE`. Dialog hiển thị lý do nghiệp vụ tiếng Việt và giữ lý do đã nhập. Gửi phiên bản cũ tới API thật trả 409 `STALE_WORKFLOW_CONTEXT` và hiển thị nút Tải lại dữ liệu. [Lỗi nghiệp vụ](../screenshots/inv3.2/03-loi-nghiep-vu-thu-hoi.png) · [Cảnh báo phiên bản](../screenshots/inv3.2/04-xung-dot-phien-ban.png)
 - **Kiểm tự động lượt đối ứng PASS.** 20 ca web trong Workflow, PNK và Inventory, gồm bốn mã 409. Hai ca PostgreSQL trên instance regression riêng ở cổng 55433 PASS. Build API/web và `git diff --check` PASS. Browser không phát hiện page error. Review độc lập xác nhận thông báo, liên kết, dấu số và 403. Ảnh cảnh báo phiên bản được chụp lại sau hiệu ứng chuyển cảnh.
-- **Backlog.** Common Input Double Padding còn OPEN ở [Gap B27](inv0-inventory-discovery.md). Full regression thuộc CI khi có PR.
+- **Backlog.** Common Input Double Padding được tách riêng khi bàn giao INV3.2 và đã nghiệm thu ở [B27](b27-common-input-padding.md). Full regression thuộc CI khi có PR.

@@ -218,7 +218,7 @@ Nhận định:
 | B20 | Thu hồi PNK đã duyệt: ảnh hưởng tồn kho | PRE-INV3 xác nhận luồng thu hồi theo 03 §2.2. INV3.1 bổ sung kiểm chứng I-IVF-05 trên API tồn/lô, giao dịch còn hiệu lực và Lịch sử PNK | **CLOSED · BA PASS** trong phạm vi INV3.1 | P2 | [PRE-INV3 §3](pre-inv3-readiness.md#3-đánh-giá-b20), [INV3.1](inv3.1-stock-and-lots.md) |
 | B23 | Common Document Save: PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu Nháp (chỉ gửi kèm Gửi duyệt); mở lại Nháp mất lựa chọn | PR, HĐ, PNK đã đúng (INV2.7 GR14) | **CLOSED** — [checkpoint B23](b23-common-document-save.md) | P2 | FRONTEND COMMON-DOC-SAVE-001 |
 | B24 | Quản lý thông tin hiện tại của hàng trong kho (đổi vị trí trong kho, bảo hành, có lịch sử) | Chưa có; vị trí/bảo hành chỉ ở chi tiết PNK | **FIX WITH INVENTORY** — INV3.5 (sau INV3.4, trước INV4) | P2 | 03 §5b INV-CUR-01…03 |
-| B27 | Common Input Double Padding | BA ghi nhận textarea có dấu hiệu padding chồng giữa wrapper và input, ô tìm kiếm có icon có dấu hiệu dư padding ngang | **OPEN · SEPARATE BACKLOG** — kiểm nguyên nhân và ảnh hưởng các màn dùng Common | P3 | Phản hồi BA INV3.2 |
+| B27 | Common Input Double Padding | Đã sửa tại MUI Theme cho textarea, input có adornment và Autocomplete outlined | **CLOSED · BA PASS** sau hai lượt đối ứng. BA chấp nhận kết quả kiểm chứng các biến thể Common còn lại của agent. | P3 | Phản hồi BA INV3.2 · [Runbook B27](b27-common-input-padding.md) |
 | B18 | Scope/Reassign cho PO/kho (oa7.3 §6 “Tính năng”) | Chưa | Gộp vào BA-01/BA-02 | P1 | oa7.3 §6 |
 | B19 | Bảo mật/vận hành (Swagger, headers, rate-limit store, argon2), Orval | Chưa | **SEPARATE BACKLOG** | — | oa7.3 §6 |
 

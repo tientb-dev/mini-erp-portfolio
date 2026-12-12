@@ -125,6 +125,10 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
 
 Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI theme); feature không đặt cứng màu hay kích thước.
 
+**Padding của Common Input outlined.** Ô một dòng tiêu chuẩn đặt padding `9.5px 12px` trên input. Textarea đặt cùng padding trên wrapper, giữ padding của textarea hiển thị và textarea đo chiều cao ở `0`. Với start/end adornment, wrapper giữ lề ngoài ở phía có adornment, còn `InputAdornment` tạo khoảng cách tới nội dung. Input bỏ padding ở phía có adornment và giữ lề chuẩn ở phía còn lại. FilterToolbar và form compact áp dụng chiều cao theo quy chuẩn tương ứng.
+
+**Common Autocomplete outlined.** Wrapper giữ lề trái `12px`. Ô nhập và chip đầu tiên (khi chip đứng đầu wrapper) bắt đầu tại lề này. Với icon tìm kiếm, icon nằm tại lề `12px` và `InputAdornment` tạo khoảng cách tới nội dung. Giữ padding dọc và phần chừa bên phải cho nút xóa, nút xổ xuống theo kích cỡ và biến thể Autocomplete.
+
 | Nhóm | Quy tắc |
 |---|---|
 | Màu | Primary `#1F5FC4` (hover `#184DA3`, nền nhạt `#EAF1FC`); nền trang `#F5F7FA`; bề mặt trắng; chữ `#18222F` / `#5A6878`; viền `#DCE2E9`. Trạng thái giữ nghĩa qua `statusTones` (Nháp xám, Chờ vàng, Đã chốt/duyệt xanh lá, Từ chối đỏ, Đã hủy xám nhạt). |

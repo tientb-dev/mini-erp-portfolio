@@ -460,7 +460,7 @@ describe('Inbound chain and GR (integration)', () => {
          JOIN purchase_requisitions pr ON pr.id = prl.purchase_requisition_id
          JOIN sales_contracts sc ON sc.id = pr.sales_contract_id WHERE g.id = $1 LIMIT 1`, [gr]);
     expect(expected.owner).toBe(salesUserId);
-    const lots = (await http().get('/inventories/lots').set(as(creator)).expect(200)).body
+    const lots = (await http().get('/inventories/lots?size=100').set(as(creator)).expect(200)).body.items
       .filter((l: { goodsReceiptId: number }) => l.goodsReceiptId === gr);
     expect(lots.map((l: { partNumber: string; receivedQuantity: string }) => [l.partNumber, Number(l.receivedQuantity)]).sort())
       .toEqual([['PN-BULK', 4], ['PN-SN', 2]]);
@@ -476,7 +476,7 @@ describe('Inbound chain and GR (integration)', () => {
     const gr = await grWithSerials(['SN-TR1', 'SN-TR2'], 3);
     await ok(toApproval(gr));
     await ok(grAct(approver, gr, 'approve'));
-    const lots = (await http().get('/inventories/lots').set(as(creator)).expect(200)).body.filter((l: { goodsReceiptId: number }) => l.goodsReceiptId === gr);
+    const lots = (await http().get('/inventories/lots?size=100').set(as(creator)).expect(200)).body.items.filter((l: { goodsReceiptId: number }) => l.goodsReceiptId === gr);
     const sn = lots.find((l: { isSerialTracked: boolean }) => l.isSerialTracked);
     const bulk = lots.find((l: { isSerialTracked: boolean }) => !l.isSerialTracked);
     expect([Number(sn.receivedQuantity), Number(sn.onHandQuantity), Number(sn.reservedQuantity), Number(sn.availableQuantity), sn.serialsInStock, sn.serialsReserved, sn.serialsIssued])
@@ -496,7 +496,7 @@ describe('Inbound chain and GR (integration)', () => {
     const [{ id: lotId }] = await ds.query(`SELECT id FROM inventory_lots LIMIT 1`);
     await ds.query(`UPDATE inventory_lots SET warehouse_id = $1 WHERE id = $2`, [hn, lotId]);
     try {
-      const ids = (await http().get('/inventories/lots').set(as(creator)).expect(200)).body.map((l: { id: number }) => l.id);
+      const ids = (await http().get('/inventories/lots?size=100').set(as(creator)).expect(200)).body.items.map((l: { id: number }) => l.id);
       expect(ids).not.toContain(lotId);
     } finally {
       await ds.query(`UPDATE inventory_lots SET warehouse_id = $1 WHERE id = $2`, [hcmId, lotId]);
@@ -709,7 +709,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 3); // M4, INV2.6b P2 re-adding GRR/GR.VIEW_PRICE, INV2.6c M5 (legacy GRR.CREATE ⇒ GRR.DOSSIER_MANAGE C)
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 4); // M4, P2, M5 and the INV3.1 price grant
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([
@@ -992,6 +992,62 @@ describe('Inbound chain and GR (integration)', () => {
     };
     const newGrr = (po: number, lines: { id: number; quantity: string }[], extra: object = {}, token = creator) => post(token, '/goods-receipt-requests', {
       purchaseOrderId: po, warehouseId: hcmId, lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), ...extra });
+
+    it('I-IVF-01…05: prices each lot from the source, sums before rounding, protects price/scope and removes value on recall', async () => {
+      const [{ id: warehouseId }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id)
+        SELECT 'INV31', 'Kho UAT tồn lô', branch_id FROM warehouses WHERE id = $1 RETURNING id`, [hcmId]);
+      await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
+        SELECT id, $1 FROM users WHERE username = $2`, [warehouseId, process.env.SEED_ADMIN_USERNAME]);
+      const receiveImport = async (exchangeRate: string) => {
+        const { po, poLines } = await importPo(1, 3);
+        await ds.query('UPDATE purchase_order_lines SET unit_price = 10.0049 WHERE id = $1', [poLines[1].id]);
+        const grr = (await newGrr(po, [poLines[1]], { ...IMPORT_DOCS, warehouseId }).expect(201)).body.id;
+        await ok(patch(grr, { exchangeRate, importVatAmount: '80000',
+          lines: linesOf(await detail(grr), { 0: { importDutyAmount: '1' } }) }));
+        await ok(post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await ctx(grr), approverId }));
+        await ok(post(approver, `/goods-receipt-requests/${grr}/approve`, await ctx(grr)));
+        const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+        await ok(toApproval(gr));
+        await ok(grAct(approver, gr, 'approve'));
+        return gr;
+      };
+      const a = await receiveImport('25000.54');
+      const b = await receiveImport('25001.54');
+      const balancePath = `/inventories?warehouseId=${warehouseId}&q=pn-bulk`;
+      const lotsPath = `/inventories/lots?warehouseId=${warehouseId}&q=pn-bulk&sort=goodsReceiptNumber&dir=desc`;
+      const list = async (url: string, token = creator) => (await get(token, url).expect(200)).body;
+      const lots = await list(lotsPath);
+      expect(lots).toMatchObject({ total: 2, canViewPrice: true, items: [
+        { goodsReceiptId: b, currencyCode: 'USD', unitPrice: '10.0049', exchangeRate: '25001.54', receiptUnitPriceVnd: '250138', stockValue: '750415' },
+        { goodsReceiptId: a, currencyCode: 'USD', unitPrice: '10.0049', exchangeRate: '25000.54', receiptUnitPriceVnd: '250128', stockValue: '750385' },
+      ] });
+      expect(await list(lotsPath + '&page=2')).toMatchObject({ items: [], total: 2 });
+      expect(await list(balancePath)).toMatchObject({ total: 1, items: [{ onHandQuantity: '6', stockValue: '1500799' }] });
+
+      const staff = await login(app, 'warehouse-staff', 'role-users-test');
+      expect(await list(lotsPath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
+      expect(await list(balancePath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
+      await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
+        SELECT id, $1 FROM users WHERE username = 'warehouse-staff'`, [warehouseId]);
+      const unpriced = await list(lotsPath + '&sort=stockValue', staff);
+      expect(unpriced).toMatchObject({ canViewPrice: false, total: 2 });
+      for (const row of unpriced.items) {
+        for (const key of ['currencyCode', 'unitPrice', 'exchangeRate', 'receiptUnitPriceVnd', 'stockValue']) {
+          expect(row).not.toHaveProperty(key);
+        }
+      }
+      expect((await list(balancePath, staff)).items[0]).not.toHaveProperty('stockValue');
+      const chief = await login(app, 'chief-accountant', 'role-users-test');
+      await get(chief, lotsPath).expect(403);
+      await get(chief, balancePath).expect(403);
+
+      await ok(grAct(creator, b, 'recall', { reason: 'I-IVF-05' }));
+      expect(await list(lotsPath)).toMatchObject({ total: 1, items: [{ goodsReceiptId: a, stockValue: '750385' }] });
+      expect(await list(balancePath)).toMatchObject({ items: [{ onHandQuantity: '3', stockValue: '750385' }] });
+      expect((await get(creator, `/goods-receipts/${b}`).expect(200)).body.history[0]).toMatchObject({ action: 'RECALL' });
+      expect(await ds.query('SELECT movement_type FROM inventory_transactions WHERE warehouse_id = $1', [warehouseId]))
+        .toEqual([{ movement_type: 'IN' }]);
+    });
     /** Removes GRR.VIEW_PRICE from the non-admin roles of `username` for the duration of `fn` (grants are read per request). */
     async function withoutGrrPrice<T>(username: string, fn: () => Promise<T>): Promise<T> {
       const [removed]: [{ role_id: number; permission_id: number }[]] = await ds.query(`DELETE FROM role_permissions rp USING permissions p, roles r

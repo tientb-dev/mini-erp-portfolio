@@ -18,14 +18,13 @@ import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
-import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import WarehouseOutlined from '@mui/icons-material/WarehouseOutlined';
 import PlaceOutlined from '@mui/icons-material/PlaceOutlined';
 import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import WorkOutline from '@mui/icons-material/WorkOutlined';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import { JobTitlesPage, OrgUnitsPage, RolesPage, UsersPage } from '../features/administration';
-import { InventoryLotsPage, InventoryPage } from '../features/inventory';
+import { InventoryPage } from '../features/inventory';
 import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, StorageLocationsPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
 import { GoodsReceiptRequestsPage, GoodsReceiptsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
@@ -46,7 +45,6 @@ export const PAGES = {
   goodsIssueRequests: [GoodsIssueRequestsPage, 'GIR.VIEW', AssignmentReturnOutlined],
   goodsIssues: [GoodsIssuesPage, 'GI.VIEW', OutboxOutlined],
   inventory: [InventoryPage, 'INVENTORY.VIEW', Inventory2Outlined],
-  inventoryLots: [InventoryLotsPage, 'INVENTORY.VIEW', TimelineOutlined],
   products: [ProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   temporaryProducts: [TemporaryProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   brands: [BrandsPage, 'PRODUCT.VIEW', StorefrontOutlined],
@@ -83,7 +81,8 @@ export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
 export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; header?: true }[] = [
   { group: 'nav.sales', icon: WorkOutline, items: ['salesContracts'] },
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
-  { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues', 'inventory', 'inventoryLots'] },
+  { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues'] },
+  { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory'] },
   { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouses', 'storageLocations', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
   { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

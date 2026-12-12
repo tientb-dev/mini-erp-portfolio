@@ -237,11 +237,19 @@ describe('Outbound: GIR → GI (integration)', () => {
     }
     const [{ id: outsiderId }] = await ds.query("SELECT id FROM users WHERE username = 'pm'");
     await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [outsiderId, hcm]);
-    const lots = '/inventories/lots';
-    expect(await get(pm, lots)).toContainEqual(expect.objectContaining({ sourceSalesContractId: sc.id }));
-    const ownLot = (await get(pm, lots)).find((row: { sourceSalesContractId: number }) => row.sourceSalesContractId === sc.id);
-    expect(await get(outsider, lots)).toContainEqual({ ...ownLot, sourceSalesContractId: null,
-      sourceSalesContractNumber: null, ownerUserId: null, ownerName: null });
+    const lots = '/inventories/lots?size=100';
+    expect((await get(pm, lots)).items).toContainEqual(expect.objectContaining({ sourceSalesContractId: sc.id }));
+    const ownLot = (await get(pm, lots)).items.find((row: { sourceSalesContractId: number }) => row.sourceSalesContractId === sc.id);
+    expect((await get(outsider, lots)).items).toContainEqual(expect.objectContaining({ id: ownLot.id,
+      sourceSalesContractId: null, sourceSalesContractNumber: null, ownerUserId: null, ownerName: null }));
+    const options = '/inventories/lots/filter-options';
+    const contracts = `${options}?field=sourceSalesContractId&q=${encodeURIComponent(ownLot.sourceSalesContractNumber)}`;
+    expect((await get(pm, contracts)).items).toContainEqual(expect.objectContaining({ id: sc.id }));
+    expect(await get(outsider, contracts)).toEqual({ items: [], total: 0 });
+    expect(await get(outsider, `${options}?field=ownerUserId&candidateId=${ownLot.ownerUserId}`)).toEqual({ items: [], total: 0 });
+    expect(await get(pm, `${contracts}&warehouseId=2147483647`)).toEqual({ items: [], total: 0 });
+    const receipts = await get(pm, `${options}?field=goodsReceiptId&candidateId=${ownLot.goodsReceiptId}`);
+    expect(receipts.items).toEqual([expect.objectContaining({ id: ownLot.goodsReceiptId, name: ownLot.goodsReceiptNumber })]);
     const [{ id: prLine }] = await ds.query(`SELECT l.id FROM purchase_requisition_lines l
       JOIN purchase_requisitions p ON p.id = l.purchase_requisition_id WHERE p.sales_contract_id = $1`, [sc.id]);
     const input = {
@@ -426,7 +434,7 @@ describe('Outbound: GIR → GI (integration)', () => {
 
   // ---------- GI ----------
 
-  it('Submit reserves quantity + SNs, Approve issues them, repeated approve is rejected (D04, D07)', async () => {
+  it('Submit reserves quantity + SNs, Approve issues them, repeated approve is rejected (D04, D07, I-INV-01)', async () => {
     const sc = await contract(5, 5);
     const details = await receive(hcm, 2, 4, sc);
     const before = { r: await balance(hcm, router), c: await balance(hcm, cable) };
@@ -441,6 +449,15 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand, reserved: before.r.reserved + 2 });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand, reserved: before.c.reserved + 3 });
     expect(await serialStatus(details[0])).toBe('RESERVED');
+    const balances = await get(pm, `/inventories?warehouseId=${hcm}&size=100`);
+    expect(balances.items.find((row: { product: { id: number } }) => row.product.id === cable)).toMatchObject({
+      onHandQuantity: String(before.c.onHand), reservedQuantity: String(before.c.reserved + 3),
+      availableQuantity: (before.c.onHand - before.c.reserved - 3).toFixed(2),
+    });
+    const reservedLots = await get(pm, `/inventories/lots?warehouseId=${hcm}&sourceSalesContractId=${sc.id}&productId=${cable}`);
+    expect(reservedLots).toMatchObject({ total: 1, items: [expect.objectContaining({
+      onHandQuantity: '4', reservedQuantity: '3', availableQuantity: '1',
+    })] });
 
     await post(sales, `/goods-issues/${gi}/approve`).expect(204);
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand - 2, reserved: before.r.reserved });

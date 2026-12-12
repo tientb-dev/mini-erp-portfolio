@@ -89,6 +89,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 **OA6.3b:** xuất tồn cho HĐ khác ngoài MVP; hàng nhập theo dòng PR của HĐ A chỉ xuất cho GIR theo đúng dòng PR đó. Đoạn sau là lịch sử: Hàng nhập từ PR của HĐ khách A thuộc trách nhiệm Sales phụ trách HĐ A. GIR theo PR (A/C) của HĐ khách B **không** được xuất hàng đó; chỉ GIR `AVAILABLE_STOCK` (B/D) được dùng, khi Sales quản lý nguồn đồng ý và Quản lý kho duyệt (§B.2). Hoàn bù giữa HĐ/Sales là quyết định thủ công, không tự động. Lịch sử SN phải thể hiện nguồn nhập thực tế và nguồn xuất riêng biệt.
 
 ## E. Lịch sử SN
+- Từ module **Tồn kho**, mở **Tồn hiện tại** để chuyển Tổng hợp, Theo lô hoặc Theo SN và đi sâu theo đúng ngữ cảnh của dòng nguồn. Mở **Lịch sử giao dịch** để tra PN/SN, xem luân chuyển và truy vết chứng từ. Xem hoặc cập nhật thông tin hàng hóa trong ngữ cảnh lô/SN tìm được. Giao diện và mốc triển khai theo [INV-UI-001](architecture/FRONTEND.md#inv-ui-001) và [roadmap INV3](runbooks/inv1-inventory-specification.md#10-roadmap).
 - Tìm theo SN (không phân biệt hoa thường, bỏ khoảng trắng đầu/cuối); khi SN trùng giữa PN khác nhau phải phân biệt theo PN.
 - Trạng thái hiện tại: trong kho, đang giữ chỗ (GI Chờ duyệt) hoặc đã xuất (03 §5a).
 - Nguồn nhập: PR → PO → GRR → GR → SN; kèm kho, vị trí lịch sử, bảo hành nếu có.

@@ -4,10 +4,28 @@ import { EntityManager } from 'typeorm';
 export interface FirstReceipt { goodsReceiptId: number; documentNumber: string; warehouseId: number; warehouseCode: string; approvedAt: Date }
 
 /**
- * Facade for Outbound (read only; Inbound never depends on Outbound). Computed from the documents, nothing stored:
+ * Read facade for Outbound and Inventory. Computed from the documents:
  * only GRs APPROVED now count, so a recalled GR disappears and the next one takes its place.
  */
 export class InboundFacade {
+  /**
+   * INV-FIN-01/06. The caller supplies its receipt-line SQL reference and enforces Inventory VIEW_PRICE.
+   * Keep the apportioned duty at high precision until Inventory rounds the displayed values.
+   */
+  static inventoryLotCostSql(receiptLine: string) {
+    return `SELECT po.currency_code, trim_scale(pol.unit_price) AS unit_price, trim_scale(grr.exchange_rate) AS exchange_rate,
+        pol.unit_price * grr.exchange_rate +
+          CASE WHEN po.purchase_type = 'IMPORT'
+            THEN (rl.import_duty_amount + 0.0000000000000000000000000000000000000000) / rl.quantity
+            ELSE 0 END AS unit_cost
+      FROM goods_receipt_lines grl
+      JOIN goods_receipt_request_lines rl ON rl.id = grl.goods_receipt_request_line_id
+      JOIN goods_receipt_requests grr ON grr.id = rl.goods_receipt_request_id
+      JOIN purchase_order_lines pol ON pol.id = rl.purchase_order_line_id
+      JOIN purchase_orders po ON po.id = grr.purchase_order_id
+      WHERE grl.id = ${receiptLine}`;
+  }
+
   static async receiptsByActualProduct(m: EntityManager, prLineIds: number[]) {
     if (!prLineIds.length) return new Map<string, { first: FirstReceipt; quantity: number }>();
     const rows: (FirstReceipt & { prLineId: number; productId: number; quantity: string })[] = await m.query(`

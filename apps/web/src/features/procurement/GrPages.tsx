@@ -17,6 +17,7 @@ import { ActionResultDialog, type ActionResult } from '../../shared/components/A
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { useListLeaveAction } from './ListLeaveAction';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField, type WorkflowStepState } from '../../shared/components/DocumentWorkflow';
+import { LineTraceButton } from '../../shared/components/DocumentTrace';
 import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -460,6 +461,8 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
       <DetailTabs compact value={tab} onChange={setTab}
         below={tab !== 'details' ? <GrrLineGrid lines={(d.lines as unknown as GrLine[]).map(line => ({ sourceLineId: line.id, ref: line.ref, prId: line.prId,
           partNumber: line.partNumber, productName: line.productName, uom: line.uom, quantity: line.quantity, finance: line.finance ?? undefined }))}
+          lineAction={creating ? undefined : line => <LineTraceButton entry="GR" id={line.sourceLineId} compact
+            partNumber={line.partNumber} productName={line.productName} reference={d.documentNumber} />}
           price={price ? { type: d.purchaseType as PurchaseType, decimals: price.currencyDecimalPlaces, editable: false } : undefined} /> : undefined}
         tabs={[
           { key: 'general', label: t('gr.tabGeneral'), content: <GrGeneral d={d} /> },

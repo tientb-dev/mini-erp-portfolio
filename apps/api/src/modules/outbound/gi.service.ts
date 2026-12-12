@@ -5,6 +5,7 @@ import { InventoryFacade, IssueItem } from '../inventory/inventory.service';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
+import { canReadIssue } from './outbound-read';
 import { assertSerialQuantities, isQuantity, quantityHundredths, sumHundredths } from '../../common/quantity';
 
 const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1';
@@ -191,7 +192,7 @@ export class GiService {
       [id],
     );
     if (!gi) throw new NotFoundException();
-    if (!user.warehouseIds.includes(gi.warehouseId) && gi.createdBy !== user.id) throw new ForbiddenException('Warehouse is outside your scope');
+    if (!canReadIssue(user.id, user.warehouseIds, gi)) throw new ForbiddenException('Warehouse is outside your scope');
     const lines = await this.ds.query(
       `SELECT l.id, l.goods_issue_request_line_id AS "goodsIssueRequestLineId", p.part_number AS "partNumber", p.name AS "productName",
               p.is_serial_tracked AS "isSerialTracked", u.code AS uom, l.quantity,

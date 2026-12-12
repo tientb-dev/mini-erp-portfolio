@@ -1,7 +1,7 @@
 import type { GridColDef } from '@mui/x-data-grid';
 import { Tooltip } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { GridText } from '../../shared/components';
 import { formatQuantity } from '../../shared/utils/quantity';
 import { InventoryList, quantityColumn } from './InventoryList';
@@ -22,6 +22,7 @@ interface TransactionRow {
   warehouseId: number;
   productId: number;
   lotId?: number;
+  serialId?: number;
   serialNumber?: string;
   serialStatus?: 'IN_STOCK' | 'RESERVED' | 'ISSUED';
 }
@@ -33,10 +34,13 @@ const time = new Intl.DateTimeFormat('en-GB', {
 export function InventoryTransactionsPage() {
   const { t, i18n } = useTranslation();
   const [params] = useSearchParams();
+  const location = useLocation();
   const serials = params.get('view') === 'serials' || params.has('serialId');
   const serialColumns: GridColDef<TransactionRow>[] = [
     { field: 'serialNumber', headerName: 'SN', width: 125,
-      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} /> },
+      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex}
+        to={p.row.serialId ? `/serial-lookup?serialId=${p.row.serialId}` : undefined}
+        linkState={{ inventoryBack: location.pathname + location.search }} /> },
     { field: 'serialStatus', headerName: t('inventory.currentSerialStatus'), width: 164,
       valueFormatter: (_value, row) => row.serialStatus ? t(`inventory.serialStates.${row.serialStatus}`) : '' },
   ];

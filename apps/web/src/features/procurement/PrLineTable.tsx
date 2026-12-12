@@ -1,3 +1,4 @@
+import { LineTraceButton } from '../../shared/components/DocumentTrace';
 import { QUANTITY_PRECISION } from '../../shared/utils/quantity';
 import { Fragment, ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -89,7 +90,8 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
               trailing={duplicates.length > 0 && <Tooltip title={t('prPhase.duplicates', { rows: duplicates.join(', ') })}>
                 <Box component="span" tabIndex={0} sx={{ display: 'flex', ml: 0.5 }}><Warning fontSize="small" color="warning" /></Box>
               </Tooltip>} /></TableCell>
-            <TableCell><GridText value={line.productName} /></TableCell>
+            <TableCell><GridText value={line.productName} trailing={!editable && line.id ? <LineTraceButton entry="PR" id={line.id} compact
+              partNumber={line.partNumber} productName={line.productName} /> : undefined} /></TableCell>
             <TableCell>{field(line, 'requirementDescription', line.requirementDescription)}</TableCell>
             <TableCell>{field(line, 'brandId', line.brandName ?? '')}</TableCell>
             <TableCell>{field(line, 'supplierId', line.supplierName ?? '')}</TableCell>

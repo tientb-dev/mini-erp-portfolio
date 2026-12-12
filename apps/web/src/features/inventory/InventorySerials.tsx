@@ -1,5 +1,6 @@
 import type { GridColDef } from '@mui/x-data-grid';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { GridText } from '../../shared/components';
 import { InventoryList } from './InventoryList';
 
@@ -20,6 +21,7 @@ interface SerialRow {
 
 export function InventorySerials() {
   const { t } = useTranslation();
+  const location = useLocation();
   const columns: GridColDef<SerialRow>[] = [
     { field: 'serialNumber', headerName: 'SN', width: 186,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex}
@@ -36,6 +38,9 @@ export function InventorySerials() {
       valueFormatter: (_value, row) => t(`inventory.serialStates.${row.serialStatus}`) },
     { field: 'goodsReceiptNumber', headerName: t('lots.goodsReceipt'), width: 165,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} to={`/goods-receipts/${p.row.goodsReceiptId}`} /> },
+    { field: 'lookup', headerName: t('nav.serialLookup'), width: 140, sortable: false,
+      renderCell: p => <GridText value={t('nav.serialLookup')} tabIndex={p.tabIndex}
+        to={`/serial-lookup?serialId=${p.row.id}`} linkState={{ inventoryBack: location.pathname + location.search }} /> },
   ];
   return <InventoryList serials path="/inventories/serials" tableId="inventorySerials"
     searchHint={t('inventory.searchSerials')} emptyHint={t('inventory.emptySerials')} columns={columns} />;

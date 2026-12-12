@@ -58,3 +58,8 @@ Máy hiện tại dùng PostgreSQL Test riêng tại `127.0.0.1:55431/mini_erp_t
 - Audit options cho thấy API cũ đưa toàn bộ nguồn xuống trình duyệt. Mỗi bộ lọc nguồn hiện dùng Common Picker, tìm trên server khi mở, và tra riêng mã đã chọn để hiển thị sau reload. Kho dùng danh sách kho trong phạm vi gán. Mã hàng chỉ còn tìm trong ô search hoặc được khóa theo ngữ cảnh drill-down.
 - Kiểm hồi quy phạm vi thay đổi trên 3 ca PostgreSQL và 11 ca web. Chromium dùng fixture Test hiện có, kiểm 1366×768 và 768×1024. Ảnh [Tổng hợp](../screenshots/inv3.1/05-ton-hien-tai-tong-hop.png), [drill-down Theo lô](../screenshots/inv3.1/06-theo-lo-drill-down.png), [bộ lọc nguồn](../screenshots/inv3.1/07-bo-loc-nguon.png) và [tablet](../screenshots/inv3.1/08-bo-loc-tablet.png).
 - BA xác nhận **8/8 PASS** cho lượt UAT bổ sung. Checkpoint đóng cập nhật hồ sơ nghiệm thu và Graphify, dùng kết quả tests và Playwright đã PASS.
+
+### Khắc phục CI trên PR #55
+
+- CI phát hiện ba ca regression migration còn giả định thứ tự migration và version role trước INV3.1. Suite Chi nhánh nay rollback theo đích M2a và xác nhận M2d chưa đăng ký. Suite quyền hồ sơ tính thêm lần tăng version của PURCHASING khi nhận quyền xem giá tồn.
+- Chạy lại hai suite trên PostgreSQL Test cô lập, **11/11 PASS**. Thay đổi giới hạn ở test và hồ sơ kiểm chứng.

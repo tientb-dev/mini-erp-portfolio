@@ -437,6 +437,13 @@ describe('Outbound: GIR → GI (integration)', () => {
   it('Submit reserves quantity + SNs, Approve issues them, repeated approve is rejected (D04, D07, I-INV-01)', async () => {
     const sc = await contract(5, 5);
     const details = await receive(hcm, 2, 4, sc);
+    const [serial] = await ds.query(`SELECT id, serial_number FROM inventory_serials WHERE goods_receipt_detail_id = $1`, [details[0]]);
+    const search = new URLSearchParams({ q: ` ${serial.serial_number.toLowerCase()} `, productId: String(router), warehouseId: String(hcm) });
+    const current = () => get(pm, '/inventories/serials?' + search);
+    const history = () => get(pm, `/inventories/transactions?view=serials&serialId=${serial.id}&${search}`);
+    expect(await current()).toMatchObject({ total: 1, items: [expect.objectContaining({
+      serialNumber: serial.serial_number, serialStatus: 'IN_STOCK',
+    })] });
     const before = { r: await balance(hcm, router), c: await balance(hcm, cable) };
     const gir = await approvedGir(sc, 2, 3);
     const gi = (await post(pm, '/goods-issues', {
@@ -449,6 +456,10 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand, reserved: before.r.reserved + 2 });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand, reserved: before.c.reserved + 3 });
     expect(await serialStatus(details[0])).toBe('RESERVED');
+    expect(await current()).toMatchObject({ total: 1, items: [expect.objectContaining({ serialStatus: 'RESERVED' })] });
+    expect(await history()).toMatchObject({ total: 1, items: [expect.objectContaining({
+      movementType: 'IN', serialStatus: 'RESERVED', quantity: '1', sourceDocumentType: 'GR',
+    })] });
     const balances = await get(pm, `/inventories?warehouseId=${hcm}&size=100`);
     expect(balances.items.find((row: { product: { id: number } }) => row.product.id === cable)).toMatchObject({
       onHandQuantity: String(before.c.onHand), reservedQuantity: String(before.c.reserved + 3),
@@ -463,6 +474,15 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand - 2, reserved: before.r.reserved });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand - 3, reserved: before.c.reserved });
     expect(await serialStatus(details[0])).toBe('ISSUED');
+    expect(await current()).toEqual({ total: 0, items: [] });
+    const issued = await history();
+    expect(issued).toMatchObject({ total: 2, items: [
+      expect.objectContaining({ movementType: 'OUT', serialStatus: 'ISSUED', quantity: '1', documentId: gi }),
+      expect.objectContaining({ movementType: 'IN', serialStatus: 'ISSUED', quantity: '1' }),
+    ] });
+    expect(issued.items[0]).not.toHaveProperty('stockValue');
+    expect(await get(pm, `/inventories/transactions?view=serials&warehouseId=${kth}&serialId=${serial.id}`))
+      .toEqual({ total: 0, items: [] });
     expect((await get(pm, `/goods-issue-requests/${gir.id}`)).executionStatus).toBe('IN_PROGRESS');
     const again = await post(sales, `/goods-issues/${gi}/approve`);
     expect([again.status, again.body.code]).toEqual([409, 'INVALID_STATUS']);
@@ -1023,6 +1043,12 @@ describe('Outbound: GIR → GI (integration)', () => {
     const wh = await isolatedWarehouse('RC1');
     const sc = await contract(50, 50);
     const { gr } = await receiveGr(wh, 2, 5, sc);
+    const [sn] = await ds.query(`SELECT id, serial_number FROM inventory_serials WHERE warehouse_id = $1 ORDER BY id LIMIT 1`, [wh]);
+    const serialHistory = () => get(pm, '/inventories/transactions?' + new URLSearchParams({
+      view: 'serials', warehouseId: String(wh), q: sn.serial_number,
+    }));
+    const initial = await serialHistory();
+    expect(initial).toMatchObject({ total: 1, items: [expect.objectContaining({ movementType: 'IN', documentId: gr })] });
     const [{ po }] = await ds.query(`SELECT r.purchase_order_id AS po FROM goods_receipts g JOIN goods_receipt_requests r ON r.id = g.goods_receipt_request_id WHERE g.id = $1`, [gr]);
     const poStatus = async () => (await get(pm, `/purchase-orders/${po}`)).receiptStatus;
     expect(await poStatus()).toBe('RECEIVED');
@@ -1032,6 +1058,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await recallGr(gr, sales)).body.code).toBe('NOT_DOCUMENT_CREATOR');
     expect((await recallGr(gr)).status).toBe(204);
     expect(await grState(gr)).toEqual({ status: 'DRAFT', approvedAt: null, lots: 0, txs: 0, sns: 0, details: 3 }); // details kept
+    expect(await serialHistory()).toEqual({ total: 0, items: [] });
     expect(await balance(wh, cable)).toEqual({ onHand: 0, reserved: 0 });
     expect(await balance(wh, router)).toEqual({ onHand: 0, reserved: 0 });
     expect(await poStatus()).toBe('NOT_RECEIVED');
@@ -1042,6 +1069,9 @@ describe('Outbound: GIR → GI (integration)', () => {
 
     // B21: the same serials are received again once the GR is re-approved.
     await approveGrAs(app, ds, gr, pmUser, salesUser);
+    const restored = await serialHistory();
+    expect(restored).toMatchObject({ total: 1, items: [expect.objectContaining({ movementType: 'IN', documentId: gr })] });
+    expect(restored.items[0].id).not.toBe(initial.items[0].id);
     expect(await grState(gr)).toMatchObject({ status: 'APPROVED', lots: 2, txs: 2, sns: 2 });
     expect(await balance(wh, cable)).toEqual({ onHand: 5, reserved: 0 });
     expect(await poStatus()).toBe('RECEIVED');

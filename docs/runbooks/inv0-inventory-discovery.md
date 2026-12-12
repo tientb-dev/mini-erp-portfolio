@@ -211,7 +211,7 @@ Nhận định:
 | B13 | Kiến trúc picker và MUI overlay | Deferred (BA-05 CSS variable khi nâng MUI) | **DEFERRED** | P3 | |
 | B14 | Hint ĐNNK “PO đã duyệt” | Đã sửa “PO đã hoàn tất” | **ALREADY RESOLVED** | — | `i18n.ts:820-821` |
 | B15 | Hồ sơ/ghi chú/thông báo cho ĐNNK/PNK | Thiếu (D-02) | **INVENTORY BLOCKER** cho “chuẩn Common” | P1 | §5 |
-| B16 | Lịch sử SN, lịch sử biến động tồn | INV3.2 đã bổ sung API/UI giao dịch nhập/xuất còn hiệu lực và tra theo PN/lô | **CLOSED · BA PASS** phần lịch sử giao dịch. Lịch sử SN thuộc INV3.3 | P2 | [INV3.2](inv3.2-inventory-transactions.md) · §5.3 |
+| B16 | Lịch sử SN, lịch sử biến động tồn | INV3.2 bổ sung tra giao dịch theo PN/lô. INV3.3 bổ sung Tồn hiện tại Theo SN và lịch sử theo SN, gồm SN đã xuất và link PNK/PXK. | INV3.2 và INV3.3 **CLOSED · BA PASS**, gồm đối ứng UI/UX. E03b vẫn mở cho INV3.4. | P2 | [INV3.2](inv3.2-inventory-transactions.md) · [INV3.3](inv3.3-serial-history.md) |
 | B17 | Đồng bộ tài liệu stale D-01/D-03/D-04 | Thiếu | **FIX WITH INVENTORY** (INV1) | P1 | §4 |
 | B21 | Menu dòng List HĐ (Xem chi tiết, Chốt HĐ, Hủy HĐ; bỏ sticky cột Trạng thái), List PR | Chưa có; List PO/ĐNNK đã có (INV2.7); List PNK có menu Xem chi tiết (INV2.7 GR02) | **SEPARATE BACKLOG** (BA Decision INV2.7) | P2 | list-action-menu-discovery |
 | B22 | Điều kiện Hủy PR (lý do chỉ khi DONE, lệch Common) | Lệch có từ trước | **BA DECISION REQUIRED** | P2 | inv2.7 runbook §8 |
@@ -301,10 +301,10 @@ Nguyên tắc: không tách ĐNNK/PNK thành hai phase vì cùng engine, quyền
 ### INV3 — Tồn kho: lịch sử biến động và SN
 - **INV3.1 · CLOSED · BA PASS:** đã xử lý gap định giá tham khảo, bảo vệ giá và Common List. Fixture Test có hai lô nhập khẩu cùng PN để kiểm B11 trong phạm vi INV3.1. BA nghiệm thu cả 8/8 ca bổ sung sau lượt chỉnh Tồn hiện tại. Xem [runbook INV3.1](inv3.1-stock-and-lots.md).
 - **INV3.2 · CLOSED · BA PASS:** BA trực tiếp kiểm UAT-01–06 và chấp nhận UAT-07–10 do agent kiểm trên ứng dụng/Test DB. BA nghiệm thu Common Error Handling, hyperlink chứng từ và dấu +/−. Xem [runbook INV3.2](inv3.2-inventory-transactions.md).
+- **INV3.3 · CLOSED · BA PASS:** BA nghiệm thu 6/6 ca UAT, đối ứng UI/UX và chấp nhận bằng chứng kỹ thuật. E03a đạt. BA chốt menu Tra cứu SN, workflow hai cấp và truy vết đầy đủ cho INV3.4, giữ phạm vi truy vết dòng PR. Cập nhật thông tin hiện tại trong Inventory thuộc INV3.5. Xem [runbook INV3.3](inv3.3-serial-history.md) và [INV-UI-001](../architecture/FRONTEND.md#inv-ui-001).
 - **Objective:** hoàn thiện phần đọc của Inventory (B16, BA-06).
-- **Scope:** API + màn hình lịch sử SN (02 §E), lịch sử biến động hiện hành, lọc theo kho/mã/thời gian, liên kết chứng từ theo quyền; quy trình đối soát (`RECONCILE_SQL`) như kiểm tra vận hành.
-- **Acceptance:** 05 §E; không lộ SN ngoài kho được phép.
-- Có thể gộp vào INV2 nếu BA muốn một lần UAT.
+- **Scope:** Tồn hiện tại theo Kho + PN, lô và SN. Lịch sử giao dịch dùng chung cho biến động tồn và SN, lọc theo kho/mã/thời gian và liên kết chứng từ theo quyền. Đối soát qua `RECONCILE_SQL`.
+- **Acceptance:** nghiệm thu theo từng checkpoint của [roadmap](inv1-inventory-specification.md#10-roadmap). E03a thuộc INV3.3, E03b thuộc INV3.4. SN ngoài kho được phép luôn được che theo E04.
 
 ### INV4 — Nghiệm thu nhập kho end-to-end
 - PR → PO → ĐNNK → PNK → Tồn/Lô/SN → (PXK hiện có) trên Test; regression API/Web; UAT theo vai trò Public Demo (cập nhật danh sách quyền demo).

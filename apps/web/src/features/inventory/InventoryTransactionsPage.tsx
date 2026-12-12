@@ -1,6 +1,7 @@
 import type { GridColDef } from '@mui/x-data-grid';
 import { Tooltip } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { GridText } from '../../shared/components';
 import { formatQuantity } from '../../shared/utils/quantity';
 import { InventoryList, quantityColumn } from './InventoryList';
@@ -18,6 +19,11 @@ interface TransactionRow {
   sourceDocumentType: 'GR' | 'GI';
   documentNumber: string;
   documentId: number;
+  warehouseId: number;
+  productId: number;
+  lotId?: number;
+  serialNumber?: string;
+  serialStatus?: 'IN_STOCK' | 'RESERVED' | 'ISSUED';
 }
 
 const time = new Intl.DateTimeFormat('en-GB', {
@@ -26,28 +32,41 @@ const time = new Intl.DateTimeFormat('en-GB', {
 
 export function InventoryTransactionsPage() {
   const { t, i18n } = useTranslation();
+  const [params] = useSearchParams();
+  const serials = params.get('view') === 'serials' || params.has('serialId');
+  const serialColumns: GridColDef<TransactionRow>[] = [
+    { field: 'serialNumber', headerName: 'SN', width: 125,
+      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} /> },
+    { field: 'serialStatus', headerName: t('inventory.currentSerialStatus'), width: 164,
+      valueFormatter: (_value, row) => row.serialStatus ? t(`inventory.serialStates.${row.serialStatus}`) : '' },
+  ];
   const columns: GridColDef<TransactionRow>[] = [
-    { field: 'createdAt', headerName: t('inventory.history.time'), width: 145, valueFormatter: value => time.format(new Date(value)) },
-    { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: 91,
+    ...(serials ? serialColumns : []),
+    { field: 'createdAt', headerName: t('inventory.history.time'), width: serials ? 142 : 145, valueFormatter: value => time.format(new Date(value)) },
+    { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: serials ? 64 : 91,
       renderCell: p => <Tooltip title={p.row.warehouseName} describeChild><span tabIndex={p.tabIndex}>{p.value}</span></Tooltip> },
-    { field: 'partNumber', headerName: t('product.partNumber'), width: 148,
+    { field: 'partNumber', headerName: t('product.partNumber'), width: serials ? 123 : 148,
+      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} to={serials
+        ? `/inventory?view=lots&warehouseId=${p.row.warehouseId}&productId=${p.row.productId}&lotId=${p.row.lotId}` : undefined} /> },
+    { field: 'productName', headerName: t('product.name'), flex: 1, minWidth: serials ? 120 : 140,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} /> },
-    { field: 'productName', headerName: t('product.name'), flex: 1, minWidth: 140,
-      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} /> },
-    { field: 'movementType', headerName: t('inventory.history.type'), width: 115,
+    { field: 'movementType', headerName: t('inventory.history.type'), width: serials ? 94 : 115,
       valueFormatter: value => t(value === 'IN' ? 'inventory.history.IN' : 'inventory.history.OUT') },
     {
       ...quantityColumn('quantity', t('inventory.history.quantity'), i18n.language),
+      width: serials ? 85 : 100,
       valueFormatter: (value, row) => `${row.movementType === 'IN' ? '+' : '−'}${formatQuantity(value, i18n.language)}`,
     },
-    { field: 'uom', headerName: t('product.uom'), width: 72, sortable: false },
-    { field: 'documentNumber', headerName: t('inventory.history.document'), width: 170,
+    ...(!serials ? [{ field: 'uom', headerName: t('product.uom'), width: 72, sortable: false }] : []),
+    { field: 'documentNumber', headerName: t('inventory.history.document'), width: serials ? 165 : 170,
       renderCell: p => {
         const { documentId, sourceDocumentType } = p.row;
         const path = sourceDocumentType === 'GR' ? 'goods-receipts' : 'goods-issues';
         return <GridText value={p.value} to={`/${path}/${documentId}`} tabIndex={p.tabIndex} />;
       } },
   ];
-  return <InventoryList history path="/inventories/transactions" tableId="inventoryTransactions"
-    searchHint={t('inventory.search')} emptyHint={t('inventory.history.empty')} columns={columns} />;
+  return <InventoryList history serials={serials} path="/inventories/transactions"
+    tableId={serials ? 'inventorySerialTransactions' : 'inventoryTransactions'}
+    searchHint={t(serials ? 'inventory.searchSerials' : 'inventory.search')}
+    emptyHint={t('inventory.history.empty')} columns={columns} />;
 }

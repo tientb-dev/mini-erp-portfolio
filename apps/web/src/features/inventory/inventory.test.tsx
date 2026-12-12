@@ -107,4 +107,30 @@ describe('Lot traceability (UAT-2, C71)', () => {
     expect(screen.getByRole('link', { name: 'Lịch sử' }).getAttribute('href')).toBe('/inventory-transactions?warehouseId=1&productId=5&lotId=1');
   });
 
+  it('loads current serials for the selected lot and links each SN to its exact transaction context', async () => {
+    mockApi({
+      '/auth/me': me(['INVENTORY.VIEW']),
+      '/inventories/lots': page([lots[1]]),
+      '/inventories/lots/context?lotId=2': {
+        label: { warehouseId: 1, productId: 6, goodsReceiptNumber: 'GR-2026-000022' },
+      },
+      '/inventories/serials?page=1&size=25&warehouseId=1&productId=6&lotId=2': {
+        items: [{ ...lots[1], id: 10, lotId: 2, serialNumber: 'AX-001', serialStatus: 'RESERVED' }], total: 1,
+      },
+      '/inventories/serials?page=1&size=25&warehouseId=1&productId=6&lotId=2&serialStatus=IN_STOCK': {
+        items: [], total: 0,
+      },
+    });
+    wrap(<InventoryPage />, lotUrl);
+    fireEvent.click(await screen.findByRole('link', { name: 'RT-AX' }));
+    const serial = await screen.findByRole('link', { name: 'AX-001' });
+    expect(serial.getAttribute('href')).toBe('/inventory-transactions?view=serials&warehouseId=1&productId=6&lotId=2&serialId=10');
+    expect(screen.getByText('Đang giữ chỗ')).toBeTruthy();
+    expect(await screen.findByText(/PNK gốc · GR-2026-000022/)).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Trạng thái SN' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Trong kho' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'AX-001' })).toBeNull());
+    expect(screen.getByText(/PNK gốc · GR-2026-000022/)).toBeTruthy();
+  });
+
 });

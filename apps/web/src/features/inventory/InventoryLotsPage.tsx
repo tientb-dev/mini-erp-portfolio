@@ -31,7 +31,10 @@ export function InventoryLotsPage() {
   const locale = i18n.language;
   const money = (value: string | null | undefined) => formatDocumentAmount(value, 0, locale);
   const columns: GridColDef<LotRow>[] = [
-    { field: 'partNumber', headerName: t('product.partNumber'), width: 144 },
+    { field: 'partNumber', headerName: t('product.partNumber'), width: 144,
+      renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} to={p.row.isSerialTracked
+        ? `/inventory?view=serials&warehouseId=${p.row.warehouseId}&productId=${p.row.productId}&lotId=${p.row.id}`
+        : undefined} /> },
     { field: 'productName', headerName: t('product.name'), flex: 1, minWidth: 175,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} /> },
     { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: 85,

@@ -94,6 +94,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 - Trạng thái hiện tại: trong kho, đang giữ chỗ (GI Chờ duyệt) hoặc đã xuất (03 §5a).
 - Nguồn nhập: PR → PO → GRR → GR → SN; kèm kho, vị trí lịch sử, bảo hành nếu có.
 - Nguồn xuất: GIR → GI → HĐ (GIR gắn HĐ ở cấp chứng từ; dòng hàng bán thêm dòng HĐ).
+- **Phạm vi nghiệm thu INV3.3/3.4 (BA 12/12/2026).** INV3.3 tra SN còn tồn và SN đã xuất, hiển thị giao dịch nhập/xuất còn hiệu lực với liên kết PNK/PXK. Chuỗi chứng từ nguồn đầy đủ thuộc INV3.4, tích hợp vào Inventory hiện có. Xem E03a/E03b trong [Acceptance Tests](05-ACCEPTANCE-TESTS.md).
 - Không còn mặc định 'PO yêu cầu xuất' ở hai loại GIR; PO nhập vẫn được truy xuất.
 - Chỉ hiển thị SN thuộc phạm vi kho được phép xem tồn kho.
 - MVP chỉ hiển thị lịch sử Inventory còn hiệu lực; lần nhập đã bị Thu hồi GR không xuất hiện ở lịch sử SN (lịch sử Duyệt/Thu hồi xem ở GR).
@@ -106,7 +107,7 @@ PR, PO, ĐNNK và PNK (INV1) dùng thứ tự tab **Thông tin chung**, **Hồ s
 ## G. Truy vết luồng hàng hóa (INV1 BA-06)
 1. Gốc là dòng PR. Luồng: HĐ → dòng PR → dòng PO → dòng ĐNNK → dòng PNK → lô/SN → dòng ĐNXK → PXK; phân nhánh khi một dòng PR có nhiều PO hoặc nhiều đợt nhập/xuất (03 §5a TRACE-01…06).
 2. Mở từ dòng PR, dòng PO, PNK, lô tồn kho hoặc SN. Mỗi nút hiển thị mã, trạng thái, số lượng dự kiến/đang xử lý/thực tế, người tạo/xem xét/duyệt và thời điểm theo lịch sử thực tế; xem nhanh và mở chứng từ theo quyền; chứng từ không có quyền chỉ hiện mã + trạng thái (INV-Q07).
-3. INV3 làm phần nhập đến lô/SN; phần ĐNXK/PXK mở rộng ở milestone xuất kho.
+3. INV3.4 giữ luồng truy vết gốc dòng PR và bổ sung **Tra cứu SN** trong Tồn kho. Từ các màn Inventory, mở Tra cứu SN theo SN đã chọn và quay lại ngữ cảnh nguồn. Xem nguồn nhập và đích xuất thực tế, cùng workflow của từng chứng từ trong vòng còn hiệu lực. Bố cục và phân quyền nút theo [INV-UI-001](architecture/FRONTEND.md#inv-ui-001) và TRACE-04.
 
 ## Quy ước thuật ngữ và tên bảng
 HĐ = Sales Contract (`sales_contracts`); PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purchase_orders`); GRR = Goods Receipt Request (`goods_receipt_requests`); GR = Goods Receipt (`goods_receipts`); GIR = Goods Issue Request (`goods_issue_requests`); GI = Goods Issue (`goods_issues`). Các bảng dòng dùng hậu tố `_lines`. Tham chiếu chi tiết xem `01-MVP-SCOPE.md`.

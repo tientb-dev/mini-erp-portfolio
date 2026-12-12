@@ -17,6 +17,7 @@ import { useMe } from '../identity';
 
 type Option = { id: number; label: string };
 type InventoryResponse<Row> = { items: Row[]; total: number; canViewPrice?: boolean };
+type LotContext = { label: { warehouseId: number; productId: number; goodsReceiptNumber: string } | null };
 const noRows: never[] = [];
 const sourceFilters = ['sourceSalesContractId', 'ownerUserId', 'goodsReceiptId'] as const;
 const historyFilters = ['warehouseId', 'productId', 'lotId', 'movementType', 'from', 'to'];
@@ -42,9 +43,9 @@ export function quantityColumn<Row extends GridValidRowModel>(field: string, hea
 }
 
 export function InventoryList<Row extends GridValidRowModel>({
-  path, tableId, lots = false, history = false, searchHint, emptyHint, columns, priceColumn, priceColumnIndex = columns.length,
+  path, tableId, lots = false, history = false, serials = false, searchHint, emptyHint, columns, priceColumn, priceColumnIndex = columns.length,
 }: {
-  path: string; tableId: string; lots?: boolean; history?: boolean; searchHint: string; emptyHint: string;
+  path: string; tableId: string; lots?: boolean; history?: boolean; serials?: boolean; searchHint: string; emptyHint: string;
   columns: GridColDef<Row>[]; priceColumn?: GridColDef<Row>; priceColumnIndex?: number;
 }) {
   const { t } = useTranslation();
@@ -55,9 +56,15 @@ export function InventoryList<Row extends GridValidRowModel>({
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(false);
   const warehouseId = state.get('warehouseId');
-  const productId = lots || history ? state.get('productId') : '';
-  const lotId = history ? state.get('lotId') : '';
-  const filters = history ? historyFilters : lots ? ['warehouseId', 'productId', ...sourceFilters] : ['warehouseId'];
+  const productId = lots || history || serials ? state.get('productId') : '';
+  const lotId = lots || history || serials ? state.get('lotId') : '';
+  const serialId = history && serials ? state.get('serialId') : '';
+  const filterSerialStatus = serials && !history;
+  const statusParam = state.get('serialStatus');
+  const serialStatus = filterSerialStatus && (statusParam === 'IN_STOCK' || statusParam === 'RESERVED') ? statusParam : '';
+  const filters = history ? [...historyFilters, ...(serials ? ['serialId'] : [])]
+    : lots ? ['warehouseId', 'productId', 'lotId', ...sourceFilters]
+    : serials ? ['warehouseId', 'productId', 'lotId'] : ['warehouseId'];
   const from = history ? state.get('from') : '';
   const to = history ? state.get('to') : '';
   const invalidFrom = Boolean(from && !isDocumentDate(from));
@@ -71,27 +78,39 @@ export function InventoryList<Row extends GridValidRowModel>({
   const direction = state.get('dir') === 'desc' ? 'desc' : 'asc';
   const sortModel = useMemo<GridSortModel>(() => sort ? [{ field: sort, sort: direction }] : [], [sort, direction]);
   const query = new URLSearchParams({ page: String(state.page + 1), size: String(state.pageSize) });
+  if (serials && history) query.set('view', 'serials');
   for (const key of filters) {
     if (state.get(key)) query.set(key, state.get(key));
   }
   if (state.applied) query.set('q', state.applied);
+  if (serialStatus) query.set('serialStatus', serialStatus);
   if (sort) {
     query.set('sort', sort);
     query.set('dir', direction);
   }
 
   const list = useQuery({
-    queryKey: [path, ...authKey, String(query)],
+    queryKey: [path, tableId, ...authKey, String(query)],
     queryFn: ({ signal }) => api<InventoryResponse<Row>>(path + '?' + query, { signal }),
     enabled: Boolean(me.data) && !state.searching && !invalidDates,
     placeholderData: (previous, previousQuery) =>
-      JSON.stringify(previousQuery?.queryKey.slice(1, -1)) === JSON.stringify(authKey) ? previous : undefined,
+      previousQuery?.queryKey[1] === tableId &&
+      JSON.stringify(previousQuery.queryKey.slice(2, -1)) === JSON.stringify(authKey) ? previous : undefined,
   });
   const optionsPath = '/inventories/filter-options';
   const options = useQuery({
     queryKey: [optionsPath, ...authKey], enabled: Boolean(me.data),
     queryFn: ({ signal }) => api<Record<string, Option[]>>(optionsPath, { signal }),
   });
+  const lotContext = useQuery({
+    queryKey: ['/inventories/lots/context', ...authKey, lotId],
+    enabled: Boolean(me.data) && /^\d+$/.test(lotId),
+    queryFn: ({ signal }) => api<LotContext>('/inventories/lots/context?' + new URLSearchParams({ lotId }), { signal }),
+  });
+  const scopedLot = lotContext.data?.label;
+  const lotReceiptNumber = scopedLot &&
+    (!warehouseId || Number(warehouseId) === scopedLot.warehouseId) &&
+    (!productId || Number(productId) === scopedLot.productId) ? scopedLot.goodsReceiptNumber : undefined;
   const visibleColumns = priceColumn && canReadPrice && list.data?.canViewPrice
     ? [...columns.slice(0, priceColumnIndex), priceColumn, ...columns.slice(priceColumnIndex)]
     : columns;
@@ -100,9 +119,17 @@ export function InventoryList<Row extends GridValidRowModel>({
   const activeSources = sourceFilters.filter(field => state.get(field)).length;
   const switchView = (next: string) => {
     const params = new URLSearchParams(state.params);
-    if (next === 'lots') params.set('view', 'lots');
+    if (next === 'lots' || next === 'serials') params.set('view', next);
     else params.delete('view');
     for (const key of ['page', 'sort', 'dir']) params.delete(key);
+    if (next !== 'serials') {
+      params.delete('serialId');
+      params.delete('serialStatus');
+    }
+    if (next === 'summary' && !history) {
+      params.delete('productId');
+      params.delete('lotId');
+    }
     navigate({ search: params.toString() });
   };
   const firstRow = list.isPlaceholderData ? undefined : list.data?.items[0];
@@ -111,16 +138,21 @@ export function InventoryList<Row extends GridValidRowModel>({
     path={`/inventories/lots/filter-options?field=${field}&${sourceContext}`} />);
   return <ListPageLayout fill title={t(history ? 'nav.inventoryTransactions' : 'nav.inventory')} error={list.error ?? options.error}
     toolbar={<Stack spacing={1.5}>
-    {!history && <Tabs value={lots ? 'lots' : 'summary'} onChange={(_, value) => switchView(value)} aria-label={t('nav.inventory')}>
-      <Tab label={t('inventory.summary')} value="summary" />
-      <Tab label={t('inventory.byLot')} value="lots" />
-    </Tabs>}
+    <Tabs value={serials ? 'serials' : lots ? 'lots' : 'summary'} onChange={(_, value) => switchView(value)}
+      aria-label={t(history ? 'nav.inventoryTransactions' : 'nav.inventory')}>
+      <Tab label={t(history ? 'inventory.history.byMovement' : 'inventory.summary')} value="summary" />
+      {!history && <Tab label={t('inventory.byLot')} value="lots" />}
+      <Tab label={t('inventory.bySerial')} value="serials" />
+    </Tabs>
     <FilterToolbar refreshing={list.isFetching || options.isFetching} onRefresh={() => {
       void options.refetch();
+      if (lotId && lotContext.isEnabled) void lotContext.refetch();
       const alreadyDefault = history ? !filters.some(key => state.get(key)) : !activeSources && (!warehouseId || productId);
-      if (!state.applied && !sort && state.page === 0 && alreadyDefault) void list.refetch();
+      if (!state.applied && !sort && !serialStatus && state.page === 0 && alreadyDefault) void list.refetch();
       state.setSearch('');
-      state.reset(lots ? { view: 'lots', ...(productId ? Object.fromEntries(sourceContext) : {}) } : {});
+      state.reset(history ? (serials ? { view: 'serials' } : {})
+        : lots || serials ? { view: serials ? 'serials' : 'lots',
+          ...(productId ? Object.fromEntries(sourceContext) : {}), ...(lotId ? { lotId } : {}) } : {});
     }}>
       <SearchInput label={t('common.search')} placeholder={searchHint} maxLength={200}
         value={state.search} onChange={state.setSearch} sx={{ width: history ? 290 : 390, maxWidth: '100%' }} />
@@ -131,6 +163,14 @@ export function InventoryList<Row extends GridValidRowModel>({
           {warehouseId && !warehouseOptions.some(option => String(option.id) === warehouseId) && <MenuItem value={warehouseId}>—</MenuItem>}
           {warehouseOptions.map(option => <MenuItem key={option.id} value={String(option.id)}>{option.label}</MenuItem>)}
         </TextField>
+        {filterSerialStatus && <TextField select size="small" label={t('inventory.serialStatus')}
+          value={serialStatus || 'all'}
+          onChange={event => state.filter('serialStatus', event.target.value === 'all' ? '' : event.target.value)}
+          sx={{ width: 160 }}>
+          <MenuItem value="all">{t('common.all')}</MenuItem>
+          <MenuItem value="IN_STOCK">{t('inventory.serialStates.IN_STOCK')}</MenuItem>
+          <MenuItem value="RESERVED">{t('inventory.serialStates.RESERVED')}</MenuItem>
+        </TextField>}
         {history && <TextField select size="small" label={t('inventory.history.type')}
           value={['IN', 'OUT'].includes(state.get('movementType')) ? state.get('movementType') : 'all'}
           onChange={event => state.filter('movementType', event.target.value === 'all' ? '' : event.target.value)}
@@ -152,22 +192,21 @@ export function InventoryList<Row extends GridValidRowModel>({
     </FilterToolbar>
     {lots && expanded && <Stack direction="row" useFlexGap spacing={1.5}
       sx={{ flexWrap: 'wrap', '& > *': { flex: '1 1 175px', minWidth: 0 } }}>{sourceControls}</Stack>}
-    {lots && (productId || (!expanded && activeSources > 0)) && <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap' }} spacing={1}>
+    {(productId || lotId || serialId || (lots && !expanded && activeSources > 0)) && <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap' }} spacing={1}>
       {productId && <Chip size="small" label={`PN · ${firstRow?.partNumber ?? '#' + productId}`}
         aria-label={t('inventory.clearContext')} onDelete={() => state.filter('productId', '')} />}
-      {!expanded && sourceControls}
-    </Stack>}
-    {history && (productId || lotId) && <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap' }} spacing={1}>
-      {productId && <Chip size="small" label={`PN · ${firstRow?.partNumber ?? '#' + productId}`}
-        aria-label={t('inventory.clearContext')} onDelete={() => state.filter('productId', '')} />}
-      {lotId && <Chip size="small" label={t('inventory.history.lot', { id: lotId })}
+      {lotId && <Chip size="small" label={lotReceiptNumber
+        ? `${t('lots.goodsReceipt')} · ${lotReceiptNumber}` : t('inventory.lotContext')}
         onDelete={() => state.filter('lotId', '')} />}
+      {serialId && <Chip size="small" label={`SN · ${firstRow?.serialNumber ?? '#' + serialId}`}
+        onDelete={() => state.filter('serialId', '')} />}
+      {lots && !expanded && sourceControls}
     </Stack>}
     </Stack>}>
     <DataTable fill tableId={tableId} rows={list.error || invalidDates ? noRows : list.data?.items ?? noRows}
       columns={visibleColumns} error={list.error}
       loading={list.isFetching || state.searching || me.isLoading}
-      emptyHint={invalidDates ? t('inventory.history.correctDates') : state.applied || filters.some(key => state.get(key))
+      emptyHint={invalidDates ? t('inventory.history.correctDates') : state.applied || serialStatus || filters.some(key => state.get(key))
         ? t(history ? 'inventory.history.emptyFiltered' : 'inventory.emptyFiltered') : emptyHint}
       paginationMode="server" paginationModel={state.paginationModel} rowCount={invalidDates ? 0 : list.data?.total ?? 0}
       onPaginationModelChange={state.onPage}

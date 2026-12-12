@@ -214,8 +214,13 @@
 |---|---|---|
 | E01 | Hai GR khác PR cùng PN vào một kho | Tồn báo cáo cộng chung theo Kho+PN |
 | E02 | GI xuất PN từ GR của HĐ khác | Cho phép nếu PN/SN khả dụng |
-| E03 | Tìm SN đã xuất (qua dòng hàng bán hoặc dòng vật tư) | Thấy trạng thái đã xuất; GR, GRR, PO, PR nhập; GIR, GI xuất và HĐ của GIR; liên kết chỉ mở chứng từ đọc được |
-| E04 | Người không có quyền kho tìm SN chỉ có ở kho đó | Không trả thông tin tiết lộ SN |
+| E03a · INV3.3 · BA PASS | Tìm SN đã xuất (qua dòng hàng bán hoặc dòng vật tư) tại Lịch sử giao dịch → Theo SN | Thấy trạng thái đã xuất, giao dịch nhập/xuất còn hiệu lực và liên kết trực tiếp PNK/PXK. Màn đích kiểm quyền đọc và phạm vi theo COMMON-DOC-REF-001. |
+| E03b · INV3.4 · OPEN | Tìm SN đã xuất từ dòng hàng bán hoặc vật tư trong Tra cứu SN | Thấy thông tin hàng hóa, thông tin gần nhất có căn cứ và luồng PXK/ĐNXK/PNK/ĐNNK/PO/PR/HĐ từ gần nhất về nguồn gốc. Phân biệt nguồn nhập và đích xuất. Giữ các ca truy vết theo dòng PR (I-TR-*). E03 tổng thể vẫn mở đến khi E03b đạt. |
+| E03b.1 · INV3.4 | Truy vết SN có nhánh, đổi hàng, đổi nguồn hoặc thiếu liên kết, mở từ Inventory rồi quay lại | Chỉ thấy quan hệ xác thực, nhánh đúng dữ liệu, mã trùng được phân biệt bằng PN. SN được chọn kế thừa, Back phục hồi ngữ cảnh. |
+| E03b.2 · INV3.4 | Mở workflow các loại chứng từ, gồm chứng từ thu hồi/duyệt lại và nút ngoài quyền | Đúng workflow và trạng thái từng bước, người thực xử lý và thời điểm thuộc vòng hiện hành. Nút ngoài quyền chỉ có mã/trạng thái theo TRACE-04, không gửi thông tin người xử lý, dữ liệu chi tiết hay tài chính ngoài quyền. |
+| I-CUR-01 · INV3.5 | Cập nhật vị trí trong cùng kho hoặc bảo hành ở màn Inventory phù hợp, gồm Tra cứu SN | Người đủ quyền cập nhật được thông tin hiện tại, có lịch sử trước/sau, người và thời điểm. Chi tiết PNK lúc nhập được giữ nguyên. Kiểm chặn ngoài quyền/kho và giữ nguyên SN, tồn, kho theo INV-CUR-01…03. |
+| E04 · INV3.3 · BA PASS | Người không có quyền kho tìm SN chỉ có ở kho đó | Không trả thông tin tiết lộ SN |
+| E03a.1 · INV3.3 đối ứng · BA PASS | Mở lô rồi lọc Trong kho/Đang giữ chỗ, tải lại và mở lịch sử SN | Bộ lọc lưu trên URL, kết quả đúng trạng thái. Chip PNK gốc hiển thị cả khi bộ lọc trả rỗng, giữ ID lô để giới hạn kết quả. Lịch sử theo SN gọi trạng thái là Trạng thái hiện tại. Ngoài scope kho không trả mã PNK của lô. |
 | E05 | Người tạo Gửi duyệt chứng từ của mình và tự Duyệt | Tự Duyệt bị chặn |
 | E06 | Người có quyền duyệt nhưng không có quyền sửa | Duyệt/Từ chối được, sửa nội dung không được |
 | E07 | GR hoặc GI Đã duyệt có ghi chú bổ sung | Cho phép thêm ghi chú đúng quyền, không sửa dữ liệu chính |

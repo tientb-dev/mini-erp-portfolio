@@ -366,7 +366,7 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-REF-02 | Mở link tới chứng từ không có VIEW hoặc ngoài scope | 403, không lộ dữ liệu chi tiết |
 | I-PG-03 | Danh sách ĐNNK/PNK liên quan trên tab Nhập kho của PO; PNK hiện hành trên Thông tin chung của ĐNNK (tham chiếu, I-REF-01) | Chỉ chứng từ người xem đọc được; không có quyền đọc loại chứng từ nào thì ẩn nhóm đó, không hiện "chưa có". PNK không đọc được vẫn chặn Thu hồi/Hủy ĐNNK |
 | I-INV-01 | Tồn và lô có GI Chờ duyệt giữ chỗ | Hiển thị riêng thực tế, giữ chỗ, khả dụng |
-| I-INV-02 | Lịch sử giao dịch sau Thu hồi PNK | Không còn giao dịch của lần duyệt đã thu hồi; lịch sử PNK ghi Thu hồi |
+| I-INV-02 | Lịch sử giao dịch sau Thu hồi PNK | Không còn giao dịch của lần duyệt đã thu hồi; lịch sử PNK ghi Thu hồi. Dữ liệu kiểm và các ca Kho + PN, lô, PXK, phân quyền tại [runbook INV3.2](runbooks/inv3.2-inventory-transactions.md#ba-uat-trên-test) |
 | I-INV-03 | Tra SN trong kho, đang giữ, đã xuất; SN ở kho không được xem | Đúng trạng thái; SN ngoài quyền không được tiết lộ |
 | I-INV-04 | Người thiếu `INVENTORY.VIEW` tra SN | 403; không có quyền `SN_HISTORY.VIEW` riêng |
 | I-TR-01 | Một dòng PR có 2 dòng PO, 3 ĐNNK, 2 PNK | Luồng phân nhánh đúng theo liên kết dòng; số dự kiến/đang xử lý/thực tế đúng |

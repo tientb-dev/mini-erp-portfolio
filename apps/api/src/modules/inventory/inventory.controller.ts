@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Query, Req } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Header, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
@@ -23,7 +23,8 @@ function integer(value: unknown, max: number) {
 }
 
 async function page(m: EntityManager, source: string, params: unknown[], query: Record<string, unknown>,
-  filters: readonly string[], searchFields: string[], sorts: string[], projection: string) {
+  filters: readonly string[], searchFields: string[], sorts: string[], projection: string,
+  defaultOrder = '"warehouseId", "productId", id') {
   const conditions: string[] = [];
   const bind = (value: unknown) => '$' + params.push(value);
   for (const field of filters) {
@@ -43,8 +44,17 @@ async function page(m: EntityManager, source: string, params: unknown[], query: 
   const limit = bind(size);
   const skip = bind(offset);
   const items = await m.query(`SELECT ${projection} ${from}
-    ORDER BY ${order}"warehouseId", "productId", id LIMIT ${limit} OFFSET ${skip}`, params);
+    ORDER BY ${order}${defaultOrder} LIMIT ${limit} OFFSET ${skip}`, params);
   return { items, total };
+}
+
+function transactionDay(value: unknown) {
+  if (value === undefined || value === '') return undefined;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000')) {
+    const date = new Date(value + 'T00:00:00Z');
+    if (!Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value) return value;
+  }
+  throw new BadRequestException('Invalid transaction date');
 }
 
 function balanceSource(canViewPrice: boolean) {
@@ -103,6 +113,54 @@ export class InventoryController {
         json_build_object('id', "productId", 'partNumber', "partNumber", 'name', "productName", 'uom', uom) AS product,
         "onHandQuantity", "reservedQuantity", "availableQuantity"${priced ? ', "stockValue"' : ''}`),
     }));
+  }
+
+  @Get('transactions')
+  @Header('Cache-Control', 'private, no-store')
+  transactions(@Req() req: AuthedRequest, @Query() query: Record<string, unknown>) {
+    const from = transactionDay(query.from);
+    const to = transactionDay(query.to);
+    if (from && to && from > to) throw new BadRequestException('Invalid transaction date range');
+    const lotId = integer(query.lotId, 2147483647);
+    if (query.lotId !== undefined && lotId === undefined) throw new BadRequestException('Invalid lot');
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, req.user.id);
+      const params: unknown[] = [scope.warehouseIds];
+      const bind = (value: unknown) => '$' + params.push(value);
+      const conditions = ['x.warehouse_id = ANY($1)', '(gr.id IS NOT NULL OR gi.id IS NOT NULL)'];
+      if (query.movementType === 'IN' || query.movementType === 'OUT') {
+        conditions.push('x.movement_type = ' + bind(query.movementType));
+      }
+      if (from) conditions.push(`x.created_at >= (${bind(from)}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
+      if (to) conditions.push(`x.created_at < ((${bind(to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
+      let lotJoins = '';
+      let quantity = 'x.quantity';
+      if (lotId !== undefined) {
+        const lot = bind(lotId);
+        lotJoins = `JOIN inventory_lots l ON l.id = ${lot} AND l.warehouse_id = x.warehouse_id AND l.product_id = x.product_id
+          LEFT JOIN goods_issue_line_allocations a ON a.inventory_lot_id = l.id AND a.goods_issue_line_id = gil.id`;
+        conditions.push('(l.goods_receipt_line_id = grl.id OR a.inventory_lot_id IS NOT NULL)');
+        quantity = 'coalesce(a.quantity, x.quantity)';
+      }
+      const source = `SELECT x.id, x.created_at AS "createdAt", x.warehouse_id AS "warehouseId", w.code AS "warehouseCode",
+        w.name AS "warehouseName", x.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName",
+        u.code AS uom, x.movement_type AS "movementType", ${quantity} AS quantity,
+        x.source_document_type AS "sourceDocumentType", coalesce(gr.document_number, gi.document_number) AS "documentNumber",
+        coalesce(gr.id, gi.id) AS "documentId"
+        FROM inventory_transactions x
+        JOIN warehouses w ON w.id = x.warehouse_id
+        JOIN products p ON p.id = x.product_id
+        JOIN units_of_measure u ON u.id = p.unit_of_measure_id
+        LEFT JOIN goods_receipt_lines grl ON x.source_document_type = 'GR' AND grl.id = x.source_line_id
+        LEFT JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id AND gr.approval_status = 'APPROVED'
+        LEFT JOIN goods_issue_lines gil ON x.source_document_type = 'GI' AND gil.id = x.source_line_id
+        LEFT JOIN goods_issues gi ON gi.id = gil.goods_issue_id AND gi.approval_status = 'APPROVED'
+        ${lotJoins}
+        WHERE ${conditions.join(' AND ')}`;
+      return page(m, source, params, query, ['warehouseId', 'productId'], ['partNumber', 'productName'],
+        ['createdAt', 'warehouseCode', 'partNumber', 'productName', 'movementType', 'quantity', 'documentNumber'],
+        '*', '"createdAt" DESC, id DESC');
+    });
   }
 
   @Get('lots')

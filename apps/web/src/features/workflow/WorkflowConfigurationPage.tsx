@@ -15,7 +15,7 @@ import { GridText } from '../../shared/components/GridText';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import { ConflictAlert } from '../../shared/components/ConflictAlert';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api-client';
+import { api, isVersionConflict } from '../../services/api-client';
 import { ActionResult, ActionResultDialog } from '../../shared/components/ActionResultDialog';
 import { ActivityEntry, ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
 import { ActionButton } from '../../shared/components/ActionButton';
@@ -296,10 +296,11 @@ function GroupEditor({ initial, path, onClose, onResult }: {
     for (const member of added) if (!merged.has(key(member))) merged.set(key(member), member);
     setMembers([...merged.values()]); setBase(value); setReconciled(true); save.reset();
   } });
-  const conflict = [save.error, candidates.error].some(error => (error as { status?: number })?.status === 409);
+  const conflict = [save.error, candidates.error].some(isVersionConflict);
   return <>
     <FormDialog title={t('workflowConfig.editorTitle')} width={960} dirty={dirty} submitAction="save" submitLabel={t('workflowConfig.save')}
-      pending={save.isPending} canSubmit={dirty && !conflict && !reload.isPending && candidates.isSuccess && !candidates.isFetching} error={reload.error ?? (conflict ? null : save.error)} onClose={onClose}
+      pending={save.isPending} canSubmit={dirty && !conflict && !reload.isPending && candidates.isSuccess && !candidates.isFetching}
+      error={reload.error ?? (conflict ? null : save.error ?? candidates.error)} onClose={onClose}
       onSubmit={() => setConfirm(true)}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
       <ReadOnlyField label={t('workflowConfig.groupName')} value={groupName(t, base)} />

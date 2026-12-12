@@ -45,6 +45,9 @@ export function InventoryLotsPage() {
     quantityColumn('reservedQuantity', t('inventory.reserved'), locale),
     quantityColumn('availableQuantity', t('inventory.available'), locale),
     quantityColumn('receivedQuantity', t('lots.received'), locale),
+    { field: 'history', headerName: t('inventory.history.lookup'), width: 115, sortable: false,
+      renderCell: p => <GridText value={t('inventory.history.lookup')} tabIndex={p.tabIndex}
+        to={`/inventory-transactions?warehouseId=${p.row.warehouseId}&productId=${p.row.productId}&lotId=${p.row.id}`} /> },
     {
       field: 'sourceSalesContractNumber', headerName: t('lots.sourceContract'), width: 148,
       renderCell: p => {

@@ -1015,6 +1015,7 @@ describe('Inbound chain and GR (integration)', () => {
       const b = await receiveImport('25001.54');
       const balancePath = `/inventories?warehouseId=${warehouseId}&q=pn-bulk`;
       const lotsPath = `/inventories/lots?warehouseId=${warehouseId}&q=pn-bulk&sort=goodsReceiptNumber&dir=desc`;
+      const historyPath = `/inventories/transactions?warehouseId=${warehouseId}&q=PN-BULK`;
       const list = async (url: string, token = creator) => (await get(token, url).expect(200)).body;
       const lots = await list(lotsPath);
       expect(lots).toMatchObject({ total: 2, canViewPrice: true, items: [
@@ -1023,8 +1024,18 @@ describe('Inbound chain and GR (integration)', () => {
       ] });
       expect(await list(lotsPath + '&page=2')).toMatchObject({ items: [], total: 2 });
       expect(await list(balancePath)).toMatchObject({ total: 1, items: [{ onHandQuantity: '6', stockValue: '1500799' }] });
+      const movements = await list(historyPath);
+      expect(movements).toMatchObject({ total: 2, items: [
+        { documentId: b, movementType: 'IN', sourceDocumentType: 'GR', quantity: '3' },
+        { documentId: a, movementType: 'IN', sourceDocumentType: 'GR', quantity: '3' },
+      ] });
+      expect(await list(historyPath + '&page=2')).toEqual({ total: 2, items: [] });
+      expect(await list(historyPath + '&sort=documentNumber&dir=asc')).toMatchObject({ items: [{ documentId: a }, { documentId: b }] });
+      expect(await list(historyPath + '&from=2000-01-01&to=2000-01-01')).toEqual({ total: 0, items: [] });
+      await get(creator, historyPath + '&to=2026-02-31').expect(400);
 
       const staff = await login(app, 'warehouse-staff', 'role-users-test');
+      expect(await list(historyPath, staff)).toEqual({ total: 0, items: [] });
       expect(await list(lotsPath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
       expect(await list(balancePath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
       await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
@@ -1040,11 +1051,21 @@ describe('Inbound chain and GR (integration)', () => {
       const chief = await login(app, 'chief-accountant', 'role-users-test');
       await get(chief, lotsPath).expect(403);
       await get(chief, balancePath).expect(403);
+      await get(chief, historyPath).expect(403);
+      const staffHistory = await list(historyPath, staff);
+      expect(staffHistory).toMatchObject({ total: 2, items: [{ documentId: b }, { documentId: a }] });
+      for (const row of staffHistory.items) {
+        expect(Object.keys(row).sort()).toEqual(['createdAt', 'documentId', 'documentNumber', 'id', 'movementType',
+          'partNumber', 'productId', 'productName', 'quantity', 'sourceDocumentType', 'uom', 'warehouseCode',
+          'warehouseId', 'warehouseName'].sort());
+      }
 
       await ok(grAct(creator, b, 'recall', { reason: 'I-IVF-05' }));
       expect(await list(lotsPath)).toMatchObject({ total: 1, items: [{ goodsReceiptId: a, stockValue: '750385' }] });
       expect(await list(balancePath)).toMatchObject({ items: [{ onHandQuantity: '3', stockValue: '750385' }] });
       expect((await get(creator, `/goods-receipts/${b}`).expect(200)).body.history[0]).toMatchObject({ action: 'RECALL' });
+      expect(await list(historyPath)).toMatchObject({ total: 1, items: [{ documentId: a }] });
+      expect(await list(historyPath + '&lotId=' + lots.items[0].id)).toEqual({ total: 0, items: [] });
       expect(await ds.query('SELECT movement_type FROM inventory_transactions WHERE warehouse_id = $1', [warehouseId]))
         .toEqual([{ movement_type: 'IN' }]);
     });

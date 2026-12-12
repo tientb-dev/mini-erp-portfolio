@@ -99,10 +99,12 @@ describe('Lot traceability (UAT-2, C71)', () => {
     });
     wrap(<InventoryPage />, '/inventory?q=SW&sort=partNumber');
     const pn = await screen.findByRole('link', { name: 'SW-24P' });
+    expect(screen.getByRole('link', { name: 'Lịch sử' }).getAttribute('href')).toBe('/inventory-transactions?warehouseId=1&productId=5');
     expect(pn.getAttribute('href')).toBe('/inventory?view=lots&warehouseId=1&productId=5');
     fireEvent.click(pn);
     expect(await screen.findByText('PN · SW-24P')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Theo lô' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Lịch sử' }).getAttribute('href')).toBe('/inventory-transactions?warehouseId=1&productId=5&lotId=1');
   });
 
 });

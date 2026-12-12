@@ -1,7 +1,28 @@
 import { expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { me, mockApi, wrap } from '../../test/helpers/api';
-import { WorkflowConfigurationPage } from '.';
+import { DocActionDialog, WorkflowConfigurationPage } from '.';
+
+it.each(['GR_LINKED_TO_GOODS_ISSUE', 'STALE_VERSION', 'STALE_WORKFLOW_CONTEXT', 'VERSION_CONFLICT'])(
+  'shows the appropriate inline response for workflow conflict %s',
+  async code => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code, detail: 'Conflict' }), { status: 409 }));
+    const reload = vi.fn(async () => true);
+    wrap(<DocActionDialog basePath="/goods-receipts/1" action="recall" onClose={vi.fn()} onDone={vi.fn()} onReload={reload} />);
+    const dialog = within(screen.getByRole('dialog'));
+    const reason = dialog.getByRole('textbox', { name: /Lý do/ });
+    fireEvent.change(reason, { target: { value: 'Kiểm UAT' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Thu hồi' }));
+    if (code === 'GR_LINKED_TO_GOODS_ISSUE') {
+      expect(await dialog.findByText(/đã có phiếu xuất kho chưa hủy/)).toBeTruthy();
+      expect(dialog.queryByRole('button', { name: 'Tải lại dữ liệu' })).toBeNull();
+    } else {
+      fireEvent.click(await dialog.findByRole('button', { name: 'Tải lại dữ liệu' }));
+      await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    }
+    expect((reason as HTMLTextAreaElement).value).toBe('Kiểm UAT');
+  },
+);
 
 const group = (id: number, code: string, name: string) =>
   ({ id, code, name, documentType: 'PR', processPermission: code === 'PR_RECEIVE' ? 'PR.RECEIVE' : 'PR.APPROVE', version: 1 });

@@ -21,18 +21,29 @@ import { env } from './env';
  *  - PR → PO (DONE: approved, then confirmed by its creator) → GRR (APPROVED) ready for a GR in the UI,
  *  - plus a second GRR received by an APPROVED GR (stock + SNs in HCM), ready for GIR → GI in the UI.
  * --inventory-uat seeds a distinct PN and two priced import lots for INV3.1 on the Test database.
+ * --inventory-recall-uat seeds one independent bulk receipt for INV3.2 on the Test database.
  */
 async function main() {
+  const recallUat = process.argv.includes('--inventory-recall-uat');
+  if (recallUat) {
+    const databaseUrl = env('DATABASE_URL');
+    const target = new URL(databaseUrl);
+    if (databaseUrl !== env('TEST_DATABASE_URL') || target.pathname !== '/mini_erp_test'
+      || !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+      throw new Error('Inventory recall fixtures require the local PostgreSQL Test database');
+    }
+  }
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
     const ds = app.get(DataSource);
     const [{ database }] = await ds.query('SELECT current_database() AS database');
     if (database !== 'mini_erp_test') throw new Error('Demo fixtures require mini_erp_test');
     const inventoryUat = process.argv.includes('--inventory-uat');
-    const cablePn = inventoryUat ? 'CB-INV31-CAT6' : 'CB-CAT6-305';
-    const cableName = inventoryUat ? 'Cáp mạng Cat6 lõi đồng dùng cho hệ thống mạng văn phòng (thùng 305m)' : 'Cáp mạng Cat6 (thùng 305m)';
-    if (inventoryUat && (await ds.query('SELECT 1 FROM products WHERE part_number = $1', [cablePn])).length) {
-      throw new Error('The INV3.1 fixture is already present. Use the existing UAT data.');
+    const cablePn = recallUat ? 'CB-INV32-RECALL' : inventoryUat ? 'CB-INV31-CAT6' : 'CB-CAT6-305';
+    const cableName = recallUat ? 'Cáp mạng Cat6 kiểm thu hồi PNK' : inventoryUat
+      ? 'Cáp mạng Cat6 lõi đồng dùng cho hệ thống mạng văn phòng (thùng 305m)' : 'Cáp mạng Cat6 (thùng 305m)';
+    if ((inventoryUat || recallUat) && (await ds.query('SELECT 1 FROM products WHERE part_number = $1', [cablePn])).length) {
+      throw new Error(`Fixture ${cablePn} already exists. Use the existing UAT data.`);
     }
     const identity = app.get(IdentityService);
     const proc = app.get(ProcurementService);
@@ -129,7 +140,7 @@ async function main() {
       ] });
     const scLines = await ds.query(`SELECT id FROM sales_contract_lines WHERE sales_contract_id = $1 ORDER BY id`, [sc.id]);
     const pr = await proc.createPurchaseRequisition(salesUser, sc.id, [
-      { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
+      ...(recallUat ? [] : [{ ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 }]),
       { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: 2 },
     ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates });
     await processPr(pr.id);
@@ -137,24 +148,6 @@ async function main() {
     const po = await proc.createPurchaseOrder(creator, supplier, prLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), poHeader);
     await completePo(po.id);
     const poLines = await ds.query(`SELECT id, quantity FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id`, [po.id]);
-    const grr = await approvedGrr(po.id, poLines);
-
-    // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
-    const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
-      { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
-      { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: inventoryUat ? 6 : 2,
-        ...(inventoryUat && { unitPrice: '10.0049' }) },
-    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates, ...(usd && { currencyId: usd.id }) });
-    await processPr(stockPr.id);
-    const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
-    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
-      { ...poHeader, ...(inventoryUat && { purchaseType: 'IMPORT' as const }) });
-    await completePo(stockPo.id);
-    const sol: { id: number; quantity: string; product_id: number }[] = await ds.query(`SELECT pol.id, pol.quantity, prl.product_id
-      FROM purchase_order_lines pol JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
-      WHERE pol.purchase_order_id = $1 ORDER BY pol.id`, [stockPo.id]);
-    const stockGrr = await approvedGrr(stockPo.id, inventoryUat
-      ? sol.map(line => line.product_id === cable ? { ...line, quantity: '3' } : line) : sol, inventoryUat ? '25000.54' : undefined);
     const receive = async (grrId: number) => {
       const gr = await inbound.create(creator, grrId);
       const details: { id: number }[] = await ds.query(
@@ -175,13 +168,36 @@ async function main() {
       return gr;
     };
 
+    const grr = await approvedGrr(po.id, poLines);
+    if (recallUat) {
+      const receipt = await receive(grr.id);
+      console.log('INV3.2 recall fixture:', cablePn, receipt.documentNumber, receipt.id);
+      return;
+    }
+
+    // A second chain (PR → PO → GRR → GR APPROVED) puts stock + SNs in HCM for GIR → GI; the first GRR stays open for the GR UI.
+    const stockPr = await proc.createPurchaseRequisition(salesUser, sc.id, [
+      { ...prPricing, salesContractLineId: scLines[0].id, productId: router, quantity: 3 },
+      { ...prPricing, salesContractLineId: scLines[1].id, productId: cable, quantity: inventoryUat ? 6 : 2,
+        ...(inventoryUat && { unitPrice: '10.0049' }) },
+    ], undefined, undefined, undefined, { name: 'Demo purchase requisition', ...prDates, ...(usd && { currencyId: usd.id }) });
+    await processPr(stockPr.id);
+    const spl = await ds.query(`SELECT id, quantity FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [stockPr.id]);
+    const stockPo = await proc.createPurchaseOrder(creator, supplier, spl.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) })),
+      { ...poHeader, ...(inventoryUat && { purchaseType: 'IMPORT' as const }) });
+    await completePo(stockPo.id);
+    const sol: { id: number; quantity: string; product_id: number }[] = await ds.query(`SELECT pol.id, pol.quantity, prl.product_id
+      FROM purchase_order_lines pol JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
+      WHERE pol.purchase_order_id = $1 ORDER BY pol.id`, [stockPo.id]);
+    const stockGrr = await approvedGrr(stockPo.id, inventoryUat
+      ? sol.map(line => line.product_id === cable ? { ...line, quantity: '3' } : line) : sol, inventoryUat ? '25000.54' : undefined);
     const gr = await receive(stockGrr.id);
     console.log(`Demo ready: ${sc.documentNumber} (ACTIVE, PM + file); ${grr.documentNumber} APPROVED for a GR; ${gr.documentNumber} APPROVED (stock in HCM)`);
     if (inventoryUat) {
       const bulk = sol.find(line => line.product_id === cable)!;
       const next = await approvedGrr(stockPo.id, [{ id: bulk.id, quantity: '3' }], '25001.54');
       const second = await receive(next.id);
-      console.log(`INV3.1: HCM · ${cablePn} · ${gr.documentNumber} (${gr.id}) · ${second.documentNumber} (${second.id}, recall candidate)`);
+      console.log(`INV3.1: HCM · ${cablePn} · ${gr.documentNumber} (${gr.id}) · ${second.documentNumber} (${second.id})`);
     }
   } finally {
     await app.close();

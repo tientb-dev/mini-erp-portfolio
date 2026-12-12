@@ -119,7 +119,11 @@ function build(locale: 'vi' | 'en'): Theme {
               '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: 1.5 },
               '&.Mui-disabled': { backgroundColor: tokens.surfaceAlt },
             },
-            input: { paddingBlock: 9.5, paddingInline: 12 },
+            input: ({ ownerState }) => ({
+              paddingBlock: ownerState.multiline ? 0 : 9.5,
+              paddingInlineStart: ownerState.multiline || ownerState.startAdornment ? 0 : 12,
+              paddingInlineEnd: ownerState.multiline || ownerState.endAdornment ? 0 : 12,
+            }),
             // Text starts at the top of a textarea, never vertically centred (AO3.2 F14).
             multiline: { paddingBlock: 9.5, paddingInline: 12, alignItems: 'flex-start' },
           },
@@ -137,9 +141,19 @@ function build(locale: 'vi' | 'en'): Theme {
             },
           },
         },
-        // AO3.2 F14: Autocomplete text sits at the same 12px inset and 40px height as TextField/Select.
-        MuiAutocomplete: { styleOverrides: { inputRoot: { '&.MuiInputBase-sizeSmall:not(.MuiInputBase-multiline)': { paddingBlock: 0, paddingLeft: 12 },
-          '& .MuiAutocomplete-input.MuiInputBase-inputSizeSmall': { paddingBlock: 9.5, paddingLeft: 0 } } } },
+        // AO3.2 F14: the outlined wrapper owns the 12px leading inset.
+        MuiAutocomplete: {
+          styleOverrides: {
+            inputRoot: {
+              '&.MuiOutlinedInput-root': {
+                paddingLeft: 12,
+                '&.MuiInputBase-sizeSmall': { paddingBlock: 0 },
+                '& .MuiAutocomplete-input': { paddingLeft: 0 },
+                '& > .MuiAutocomplete-tag:first-of-type': { marginLeft: 0 },
+              },
+            },
+          },
+        },
         MuiFormHelperText: { styleOverrides: { root: { marginInline: 0, marginTop: 4, fontSize: '0.75rem' } } },
         MuiMenuItem: { styleOverrides: { root: { fontSize: '0.875rem', minHeight: 36 } } },
         MuiChip: { styleOverrides: { root: { borderRadius: 6, height: 24, fontWeight: 600, fontSize: '0.75rem' }, label: { paddingInline: 8 } } },

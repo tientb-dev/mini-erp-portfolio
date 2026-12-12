@@ -491,7 +491,7 @@ const vi = {
     label: 'Điều hướng chính', collapseSidebar: 'Thu gọn menu', expandSidebar: 'Mở rộng menu', headerLabel: 'Danh mục và hệ thống', searchFunction: 'Tìm chức năng', noFunction: 'Không có chức năng phù hợp', open: 'Mở menu', masterData: 'Danh mục', warehouseOps: 'Kho vận',
     sales: 'Bán hàng', purchasing: 'Mua hàng', salesContracts: 'Hợp đồng bán', purchaseRequisitions: 'Đề nghị mua hàng (PR)', purchaseOrders: 'Đơn đặt hàng (PO)', purchaseNeeds: 'Danh sách hàng cần mua',
     goodsReceiptRequests: 'Đề nghị nhập kho', customers: 'Khách hàng', suppliers: 'Nhà cung cấp',
-    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventoryModule: "Tồn kho", inventory: "Tồn hiện tại", inventoryTransactions: "Lịch sử giao dịch",
+    products: "Mã chính", branches: 'Chi nhánh', warehouses: "Kho", storageLocations: 'Vị trí lưu', goodsReceipts: "Phiếu nhập kho", goodsIssueRequests: "Đề nghị xuất kho", goodsIssues: "Phiếu xuất kho", inventoryModule: "Tồn kho", serialLookup: "Tra cứu SN", inventory: "Tồn hiện tại", inventoryTransactions: "Lịch sử giao dịch",
   },
   errorPage: {
     403: { title: 'Không có quyền truy cập', message: 'Bạn không có quyền truy cập chức năng này. Liên hệ quản trị viên nếu cần cấp quyền.' },
@@ -918,6 +918,13 @@ const vi = {
     empty: { customers: 'Chưa có khách hàng. Bấm "Thêm khách hàng".', suppliers: 'Chưa có nhà cung cấp. Bấm "Thêm nhà cung cấp".' },
   },
   inventory: {
+    trace: {
+      search: 'Số serial (SN)', noMatches: 'Không tìm thấy SN', enterSerial: 'Nhập SN để tra cứu',
+      source: 'HĐ nguồn', target: 'HĐ đích', warranty: 'Bảo hành', lastKnown: 'Thông tin hàng hóa gần nhất',
+      item: 'Thông tin hàng hóa', documents: 'Luồng chứng từ', line: 'Truy vết dòng PR', lineHint: 'Xem toàn bộ luồng mua, nhập và xuất của dòng đề nghị mua hàng', planned: 'Dự kiến', processing: 'Đang xử lý', actual: 'Thực tế', receivedLot: 'Lô nhập', allocatedLot: 'Lô phân bổ', serialCount: '{{count}} SN', quantity: 'Số lượng', missingDocuments: 'Chưa xác định được chứng từ liên quan.', workflow: 'Quy trình xử lý', direction: 'Từ chứng từ gần nhất về nguồn gốc', traceRoot: 'Gốc truy vết', purchaseReceipt: 'Mua và nhập kho', issueBranch: 'Xuất kho', relatedContracts: 'Hợp đồng liên quan', inbound: 'Nguồn nhập', outbound: 'Đích xuất',
+      steps: { CREATE: 'Lập', APPROVE: 'Duyệt', REVIEW: 'Xem xét', RECEIVE: 'Tiếp nhận', CONFIRM_ORDER: 'Xác nhận', ACTIVATE: 'Chốt' },
+      activated: 'Đã chốt',
+    },
     history: {
       byMovement: 'Theo giao dịch', lookup: 'Lịch sử', time: 'Thời điểm', type: 'Giao dịch', IN: 'Nhập kho', OUT: 'Xuất kho',
       quantity: 'Số lượng', document: 'Chứng từ nguồn', from: 'Từ ngày', to: 'Đến ngày',
@@ -1491,7 +1498,7 @@ const en: typeof vi = {
     label: 'Main navigation', collapseSidebar: 'Collapse menu', expandSidebar: 'Expand menu', headerLabel: 'Master data and system', searchFunction: 'Find a function', noFunction: 'No matching function', open: 'Open menu', masterData: 'Master data', warehouseOps: 'Warehouse',
     sales: 'Sales', purchasing: 'Purchasing', salesContracts: 'Sales contracts', purchaseRequisitions: 'Purchase requisitions', purchaseOrders: 'Purchase orders', purchaseNeeds: 'Purchase needs',
     goodsReceiptRequests: 'Receipt requests', customers: 'Customers', suppliers: 'Suppliers',
-    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventoryModule: "Inventory", inventory: "Current stock", inventoryTransactions: "Transaction history",
+    products: "Main products", branches: 'Branches', warehouses: "Warehouses", storageLocations: 'Storage locations', goodsReceipts: "Goods receipts", goodsIssueRequests: "Issue requests", goodsIssues: "Goods issues", inventoryModule: "Inventory", serialLookup: "Serial lookup", inventory: "Current stock", inventoryTransactions: "Transaction history",
   },
   errorPage: {
     403: { title: 'Access denied', message: 'You do not have access to this function. Contact an administrator if you need it.' },
@@ -1918,6 +1925,13 @@ const en: typeof vi = {
     empty: { customers: 'No customers yet. Select "New customer".', suppliers: 'No suppliers yet. Select "New supplier".' },
   },
   inventory: {
+    trace: {
+      search: 'Serial number (SN)', noMatches: 'No serial numbers found', enterSerial: 'Enter a serial number',
+      source: 'Source contract', target: 'Destination contract', warranty: 'Warranty', lastKnown: 'Last known item information',
+      item: 'Item information', documents: 'Document trace', line: 'Trace PR line', lineHint: 'View the full procurement, receipt and issue trace for this requisition line', planned: 'Planned', processing: 'In progress', actual: 'Actual', receivedLot: 'Received lot', allocatedLot: 'Allocated lot', serialCount: '{{count}} SN', quantity: 'Quantity', missingDocuments: 'No linked documents could be verified.', workflow: 'Workflow', direction: 'From the latest document to the source', traceRoot: 'Trace origin', purchaseReceipt: 'Purchasing and receipt', issueBranch: 'Issue', relatedContracts: 'Related contracts', inbound: 'Receipt source', outbound: 'Issue destination',
+      steps: { CREATE: 'Create', APPROVE: 'Approve', REVIEW: 'Review', RECEIVE: 'Receive', CONFIRM_ORDER: 'Confirm', ACTIVATE: 'Activate' },
+      activated: 'Active',
+    },
     history: {
       byMovement: 'By movement', lookup: 'History', time: 'Time', type: 'Movement', IN: 'Receipt', OUT: 'Issue',
       quantity: 'Quantity', document: 'Source document', from: 'From date', to: 'To date',

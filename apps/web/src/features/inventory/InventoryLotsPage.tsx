@@ -10,6 +10,7 @@ import { GridText } from '../../shared/components';
 import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocumentDialog';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { InventoryList, quantityColumn } from './InventoryList';
+import { LineTraceButton } from '../../shared/components/DocumentTrace';
 
 export interface LotRow {
   id: number; warehouseId: number; warehouseCode: string; warehouseName: string;
@@ -42,6 +43,8 @@ export function InventoryLotsPage() {
     {
       field: 'goodsReceiptNumber', headerName: t('lots.goodsReceipt'), width: 158,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex}
+        trailing={<LineTraceButton entry="LOT" id={p.row.id} compact tabIndex={p.tabIndex}
+          partNumber={p.row.partNumber} productName={p.row.productName} reference={p.row.goodsReceiptNumber} />}
         onActivate={can('GR.VIEW') ? () => open('goodsReceipts', p.row.goodsReceiptId) : undefined} />,
     },
     quantityColumn('onHandQuantity', t('inventory.onHand'), locale),

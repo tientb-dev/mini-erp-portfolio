@@ -6,6 +6,7 @@ import { canViewPrice } from '../identity/authorization';
 import { loadDataScope } from '../identity/data-scope';
 import { InboundFacade } from '../inbound/inbound.service';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
+import { findTraceSerials, tracePrLine, traceSerial } from './inventory-trace';
 
 const warehouseFilters = ['warehouseId'] as const;
 const lotFilters = [...warehouseFilters, 'productId', 'lotId', 'sourceSalesContractId', 'ownerUserId', 'goodsReceiptId'] as const;
@@ -104,6 +105,27 @@ async function lotScope(m: EntityManager, req: AuthedRequest) {
 @RequirePermissions('INVENTORY.VIEW')
 export class InventoryController {
   constructor(private readonly ds: DataSource) {}
+
+  @Get('line-trace')
+  @RequirePermissions()
+  @Header('Cache-Control', 'private, no-store')
+  traceLine(@Req() req: AuthedRequest, @Query('entry') entry: unknown, @Query('id') value: unknown) {
+    const id = integer(value, 2147483647);
+    if (!id || typeof entry !== 'string') throw new BadRequestException('Invalid trace entry');
+    return readSnapshot(this.ds, m => tracePrLine(m, req.user.id, entry, id));
+  }
+
+  @Get('serial-lookup')
+  @Header('Cache-Control', 'private, no-store')
+  lookupSerial(@Req() req: AuthedRequest, @Query('q') query: unknown, @Query('serialId') value: unknown) {
+    if (value !== undefined) {
+      const id = integer(value, 2147483647);
+      if (id === undefined) throw new BadRequestException('Invalid serial');
+      return readSnapshot(this.ds, m => traceSerial(m, req.user.id, id));
+    }
+    const keyword = typeof query === 'string' ? query.trim().slice(0, 200) : '';
+    return keyword ? readSnapshot(this.ds, m => findTraceSerials(m, req.user.id, keyword)) : [];
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')

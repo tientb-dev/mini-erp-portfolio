@@ -25,7 +25,8 @@ import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import WorkOutline from '@mui/icons-material/WorkOutlined';
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import { JobTitlesPage, OrgUnitsPage, RolesPage, UsersPage } from '../features/administration';
-import { InventoryPage, InventoryTransactionsPage } from '../features/inventory';
+import { InventoryPage, InventoryTransactionsPage, SerialLookupPage } from '../features/inventory';
+import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, StorageLocationsPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
 import { GoodsReceiptRequestsPage, GoodsReceiptsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
@@ -47,6 +48,7 @@ export const PAGES = {
   goodsIssues: [GoodsIssuesPage, 'GI.VIEW', OutboxOutlined],
   inventory: [InventoryPage, 'INVENTORY.VIEW', Inventory2Outlined],
   inventoryTransactions: [InventoryTransactionsPage, 'INVENTORY.VIEW', HistoryOutlined],
+  serialLookup: [SerialLookupPage, 'INVENTORY.VIEW', SearchOutlined],
   products: [ProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   temporaryProducts: [TemporaryProductsPage, 'PRODUCT.VIEW', CategoryOutlined],
   brands: [BrandsPage, 'PRODUCT.VIEW', StorefrontOutlined],
@@ -84,7 +86,7 @@ export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; hea
   { group: 'nav.sales', icon: WorkOutline, items: ['salesContracts'] },
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues'] },
-  { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory', 'inventoryTransactions'] },
+  { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory', 'inventoryTransactions', 'serialLookup'] },
   { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouses', 'storageLocations', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
   { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

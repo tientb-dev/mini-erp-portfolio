@@ -1,3 +1,4 @@
+import { LineTraceButton } from '../../shared/components/DocumentTrace';
 import { QUANTITY_PRECISION, quantityIssue } from '../../shared/utils/quantity';
 import { useState } from 'react';
 import { Checkbox, Chip, IconButton, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
@@ -159,7 +160,9 @@ export function PoLineGrid({ lines, currency, scale, taxes = [], issues, onChang
           <TableCell data-grid-left={leftCell} sx={{ left: identityOffset }}>
             <GridText value={line.ref ?? '—'} to={line.prId ? `/purchase-requisitions/${line.prId}` : undefined} />
           </TableCell>
-          <TableCell data-grid-left={leftCell} sx={{ left: prWidth + identityOffset }}><GridText value={line.pendingProduct?.code ?? line.partNumber} /></TableCell>
+          <TableCell data-grid-left={leftCell} sx={{ left: prWidth + identityOffset }}><GridText value={line.pendingProduct?.code ?? line.partNumber}
+            trailing={!onChange && line.savedId ? <LineTraceButton entry="PO" id={line.savedId} compact
+              partNumber={line.partNumber} productName={line.productName} /> : undefined} /></TableCell>
           <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} /></TableCell>
           <TableCell><Chip size="small" variant="outlined" color={temporary ? 'secondary' : 'primary'}
             label={t(temporary ? 'needs.type.TEMPORARY' : 'needs.type.MAIN')} /></TableCell>

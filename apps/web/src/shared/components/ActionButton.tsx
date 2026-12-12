@@ -11,11 +11,13 @@ import Refresh from '@mui/icons-material/Refresh';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import Send from '@mui/icons-material/Send';
 import Upload from '@mui/icons-material/Upload';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 
 export const actionIcons = {
   add: Add, save: SaveOutlined, cancel: Close, edit: EditOutlined, confirm: Check,
   refresh: Refresh, delete: DeleteOutlined, submit: Send, upload: Upload, download: Download,
   replace: Refresh, void: Block, reject: CancelOutlined,
+  trace: AccountTreeOutlined,
 };
 
 export function ActionButton({ action, startIcon, variant, color, sx, ...props }: Omit<ButtonProps, 'action'> & {

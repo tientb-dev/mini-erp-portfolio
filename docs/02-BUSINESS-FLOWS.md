@@ -94,7 +94,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 - Trạng thái hiện tại: trong kho, đang giữ chỗ (GI Chờ duyệt) hoặc đã xuất (03 §5a).
 - Nguồn nhập: PR → PO → GRR → GR → SN; kèm kho, vị trí lịch sử, bảo hành nếu có.
 - Nguồn xuất: GIR → GI → HĐ (GIR gắn HĐ ở cấp chứng từ; dòng hàng bán thêm dòng HĐ).
-- **Phạm vi nghiệm thu INV3.3/3.4 (BA 12/12/2026).** INV3.3 tra SN còn tồn và SN đã xuất, hiển thị giao dịch nhập/xuất còn hiệu lực với liên kết PNK/PXK. Chuỗi chứng từ nguồn đầy đủ thuộc INV3.4, tích hợp vào Inventory hiện có. Xem E03a/E03b trong [Acceptance Tests](05-ACCEPTANCE-TESTS.md).
+- **Phạm vi nghiệm thu INV3.3/3.4 (BA 12/12/2026).** INV3.3 tra SN còn tồn và SN đã xuất, hiển thị giao dịch nhập/xuất còn hiệu lực với liên kết PNK/PXK. Chuỗi chứng từ nguồn đầy đủ thuộc INV3.4, tích hợp vào Inventory hiện có. BA đã nghiệm thu INV3.4 cùng UI-01–06 và đóng E03b, E03 tổng thể. Xem E03a/E03b trong [Acceptance Tests](05-ACCEPTANCE-TESTS.md).
 - Không còn mặc định 'PO yêu cầu xuất' ở hai loại GIR; PO nhập vẫn được truy xuất.
 - Chỉ hiển thị SN thuộc phạm vi kho được phép xem tồn kho.
 - MVP chỉ hiển thị lịch sử Inventory còn hiệu lực; lần nhập đã bị Thu hồi GR không xuất hiện ở lịch sử SN (lịch sử Duyệt/Thu hồi xem ở GR).

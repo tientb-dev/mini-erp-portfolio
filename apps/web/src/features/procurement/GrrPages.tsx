@@ -154,8 +154,9 @@ const lineIssue = (line: GrrLine) => {
   return issue ? `qty.${issue}` : line.max != null && Number(line.quantity) > Number(line.max) ? 'grr.overRemaining' : undefined;
 };
 
-export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validation, price, notice, importValues }: {
+export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validation, price, notice, importValues, lineAction }: {
   lines: GrrLine[]; onChange?: (lines: GrrLine[]) => void; removed?: GrrLine[]; onRestore?: () => void; validation?: string;
+  lineAction?: (line: GrrLine) => React.ReactNode;
   /** Finance columns (GRR.VIEW_PRICE); `editable` = canEditFinance in the editor. */ price?: { type: PurchaseType; decimals: number; editable: boolean };
   /** GRR-FIN-08 reset warning shown above the lines. */ notice?: string;
   /** Editor: value previewed from the data being typed, by source line (null = not computable yet). */ importValues?: Map<number, string | null>;
@@ -205,7 +206,7 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
           return <TableRow key={line.sourceLineId}>
             <TableCell><GridText value={line.ref ?? '—'} to={line.prId ? `/purchase-requisitions/${line.prId}` : undefined} /></TableCell>
             <TableCell><GridText value={line.pendingProduct?.code ?? line.partNumber} /></TableCell>
-            <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} />
+            <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} trailing={lineAction?.(line)} />
               {(line.pendingProduct?.reason ?? line.productChangeReason) && <Typography variant="caption" color="text.secondary" component="div">
                 {line.pendingProduct?.reason ?? line.productChangeReason}</Typography>}</TableCell>
             <TableCell>{line.uom}</TableCell>

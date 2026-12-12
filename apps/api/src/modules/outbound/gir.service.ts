@@ -8,6 +8,7 @@ import { DataScope, hasPermission, loadDataScope } from '../identity/data-scope'
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
+import { canReadIssueRequest } from './outbound-read';
 import { assertSerialQuantities, quantityHundredths } from '../../common/quantity';
 
 const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
@@ -224,7 +225,7 @@ export class GirService {
         [id],
       );
       if (!gir) throw new NotFoundException();
-      if (!user.warehouseIds.includes(gir.warehouseId) && ![gir.createdBy, gir.assignedApproverId].includes(user.id)) {
+      if (!canReadIssueRequest(user.id, user.warehouseIds, gir)) {
         throw new ForbiddenException('Warehouse is outside your scope');
       }
       const lines = await m.query(

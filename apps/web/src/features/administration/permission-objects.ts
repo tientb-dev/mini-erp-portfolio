@@ -13,7 +13,7 @@ export const OBJECT_ORDER = [
 
 /** Actions in the order the business performs them: read, create/edit, document steps, decisions, administration. */
 export const ACTION_ORDER = [
-  'VIEW', 'VIEW_PRICE', 'CREATE', 'UPDATE', 'ASSIGN_PM', 'DECLARE_DETAILS', 'DOSSIER_MANAGE',
+  'VIEW', 'VIEW_PRICE', 'CREATE', 'UPDATE', 'UPDATE_INFO', 'ASSIGN_PM', 'DECLARE_DETAILS', 'DOSSIER_MANAGE',
   'REVIEW', 'APPROVE', 'RECEIVE', 'COMPLETE', 'REASSIGN', 'MANAGE', 'CONFIGURE',
 ] as const;
 

@@ -23,9 +23,9 @@ import { PersonPickerField, useSelectedPerson } from '../../shared/components/Pe
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { StatusChip } from '../../shared/components/StatusChip';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
-import { fmtDate, trimDecimal } from '../../shared/utils/format';
+import { fmtDate, fmtDay, trimDecimal } from '../../shared/utils/format';
 import { useServerList } from '../../shared/utils/server-list';
 import { useMe } from '../identity';
 import { DocActionDialog, DocumentActivityDialog, DocumentHistoryTable, type DocAction, type HistoryEntry, type WorkflowActionContext } from '../workflow';
@@ -57,7 +57,7 @@ function GrBreadcrumbs({ current, onList }: { current?: string; onList?: () => v
 
 /** INV2.7: GR list as the GRR list (ListPageLayout fill + FilterToolbar + server paging, filters in the URL). */
 function GrList() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe();
   const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching } = useListParams();
@@ -80,7 +80,7 @@ function GrList() {
     { ...text('supplierName', t('po.supplier'), 140), flex: 1, minWidth: 140 },
     { ...text('warehouseName', t('grr.warehouse'), 130), flex: 0.4, minWidth: 130, valueGetter: (_v, row) => warehouseLabel(row) },
     { ...text('createdByName', t('gr.createdBy'), 130), flex: 0.3, minWidth: 130 },
-    { ...text('createdAt', t('pr.createdAt'), 100), valueFormatter: value => value ? formatDocumentDate(new Intl.DateTimeFormat('sv-SE').format(new Date(String(value))), i18n.language) : '—' },
+    { ...text('createdAt', t('pr.createdAt'), 100), valueFormatter: value => value ? fmtDay(String(value)) : '—' },
     { ...text('assignedApproverName', t('gr.assignee'), 130), flex: 0.3, minWidth: 130 },
     rowActionColumn(t('common.actions'), actions, row => row.documentNumber),
   ];
@@ -137,7 +137,7 @@ const missingSerial = (line: GrLine | undefined, value: string | null | undefine
 function DetailsTab({ d, editable, edits, onChange, fieldError }: {
   d: GrDoc; editable: boolean; edits: Map<number, Edit>; onChange: (id: number, field: Field, value: string) => void; fieldError?: FieldError;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [onlyMissing, setOnlyMissing] = useState(false);
   // GR-DET-04: Active locations of the receiving warehouse; a stored inactive one stays shown from the detail row.
   const locations = useQuery({ queryKey: ['storage-locations', 'gr', d.warehouseId], enabled: editable,
@@ -185,7 +185,7 @@ function DetailsTab({ d, editable, edits, onChange, fieldError }: {
               if (!canEdit) {
                 const display = field === 'serialNumber' ? line?.isSerialTracked ? shown : t('gr.noSerial')
                   : field === 'storageLocationId' ? locationLabel(t, { code: row.storageLocationCode, name: row.storageLocationName, active: row.storageLocationActive })
-                  : formatDocumentDate(shown, i18n.language);
+                  : displayDocumentDate(shown);
                 return <TableCell key={field}><GridText value={display || '—'} /></TableCell>;
               }
               if (field === 'storageLocationId') {

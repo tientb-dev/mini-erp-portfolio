@@ -14,7 +14,7 @@ import { FileAttachmentCell } from '../../shared/components/FileAttachmentCell';
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { defaultOwnerOrgUnit, OwnerOrgUnitField, useMe } from '../identity';
 import { downloadContractFile, fileSize, openContractFile, stageContractFile, type ContractFile } from './contract-file';
 import { cellId, firstIssue, lineIssues, ScLineGrid, type LineField, type LineIssues, type ScDraftLine, type Uom } from './ScLineGrid';
@@ -95,7 +95,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
   detail?: ScDetail; permissions: string[]; units: { id: number; code: string; name: string; isPrimary: boolean }[];
   onSaved: (result: ActionResult, id: number) => void | Promise<void>; onResult: (result: ActionResult) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const router = useContext(UNSAFE_DataRouterContext);
@@ -286,7 +286,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
   const readonly = (label: string, value: string | null | undefined, multiline = false, id?: string) =>
     <ReadOnlyField id={id} label={label} value={value ?? ''} multiline={multiline} minRows={multiline ? 2 : undefined} />;
   const err = (field: string) => ({ error: Boolean(headerErrors[field]), helperText: headerErrors[field] });
-  const date = (v: string | null | undefined) => (v ? formatDocumentDate(v, i18n.language) : '');
+  const date = (v: string | null | undefined) => (v ? displayDocumentDate(v) : '');
   const dateField = (field: 'contractDate' | 'expectedDeliveryDate', required: boolean) => editable
     ? <Stack spacing={0.25}><DocumentDatePicker id={FIELD_IDS[field]} label={t(`scDoc.${field}`) + (required ? ' *' : '')} value={form[field]} error={Boolean(headerErrors[field])}
         onChange={value => change({ [field]: value })} onValidityChange={valid => setValidDates(v => ({ ...v, [field]: valid }))} />

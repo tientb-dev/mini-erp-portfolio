@@ -9,6 +9,9 @@ export function formatDocumentDate(value: string, locale: string) {
   return (locale.startsWith('vi') ? [day, month, year] : [month, day, year]).join('/');
 }
 
+/** Display of a `YYYY-MM-DD` document date: `dd/MM/yyyy` in every language (COMMON-DATETIME-001). Input keeps `formatDocumentDate`. */
+export const displayDocumentDate = (value: string) => formatDocumentDate(value, 'vi');
+
 export function parseDocumentDate(value: string, locale: string) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
   if (!match) return null;

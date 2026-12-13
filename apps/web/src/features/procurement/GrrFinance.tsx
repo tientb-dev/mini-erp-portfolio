@@ -7,7 +7,7 @@ import { DocumentNumericInput, displayDocumentNumber } from '../../shared/compon
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { DocumentFinanceRow } from '../../shared/components/DocumentFinanceLayout';
 import { decimalFromMinor, parseVnd, previewConvertedVat, previewConvertedVnd } from '../../shared/utils/document-money';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 
 /**
  * INV2.6d (03 §2d, FRONTEND COMMON-PRICE-001, INV-UI-001): invoice/customs data in the business area (every reader, PQ05),
@@ -87,7 +87,7 @@ export function useMoney() {
 export function GrrDocInfoSection({ type, info, onChange, errors = [], span = 3 }: {
   type: PurchaseType; info: GrrDocInfo; onChange?: (info: GrrDocInfo) => void; errors?: (keyof GrrDocInfo)[]; span?: number;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const domestic = type === 'DOMESTIC';
   const label = (key: keyof GrrDocInfo) => t(`grrFin.${domestic && key.startsWith('invoice') ? key + 'Vat' : key}`);
   const set = (fields: Partial<GrrDocInfo>) => onChange?.({ ...info, ...fields });
@@ -99,7 +99,7 @@ export function GrrDocInfoSection({ type, info, onChange, errors = [], span = 3 
   const date = (key: 'invoiceDate' | 'customsDeclarationDate') => onChange
     ? <DocumentDatePicker fullWidth id={`grr-${key}`} label={label(key)} value={info[key]} error={errors.includes(key)}
       helperText={helper(key)} onChange={value => set({ [key]: value ?? '' })} />
-    : <ReadOnlyField label={label(key)} value={info[key] ? formatDocumentDate(info[key], i18n.language) : ''} />;
+    : <ReadOnlyField label={label(key)} value={info[key] ? displayDocumentDate(info[key]) : ''} />;
   const cell = (node: ReactNode, width = span) => <DocumentFormCell span={width}>{node}</DocumentFormCell>;
   return <Stack spacing={1}>
     <Typography variant="subtitle2" sx={{ color: 'text.secondary' }}>{t(domestic ? 'grrFin.invoiceVat' : 'grrFin.invoiceImport')}

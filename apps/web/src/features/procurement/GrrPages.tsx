@@ -19,8 +19,7 @@ import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/compo
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { SearchInput } from '../../shared/components/SearchInput';
-import { formatDocumentDate } from '../../shared/utils/document-date';
-import { fmtDate, trimDecimal } from '../../shared/utils/format';
+import { fmtDate, fmtDay, trimDecimal } from '../../shared/utils/format';
 import { QUANTITY_PRECISION, quantityIssue } from '../../shared/utils/quantity';
 import { useServerList } from '../../shared/utils/server-list';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
@@ -57,7 +56,7 @@ const text = (field: string, headerName: string, width: number): GridColDef<DocR
  * flag whatever the filters. COMMON-ROW-ACTION-001: Xem chi tiết · Tạo PNK · Thu hồi, Hủy chứng từ.
  */
 export function GrrList() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
   const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching } = useListParams();
@@ -85,7 +84,7 @@ export function GrrList() {
     { ...text('warehouseName', t('grr.warehouse'), 150), flex: 0.5, minWidth: 150, valueGetter: (_v, row) => warehouseLabel(row) },
     { ...text('purchaseType', t('po.purchaseType'), 136), valueFormatter: (value: string) => value ? t(`purchaseType.${value}`) : '—' },
     { ...text('createdByName', t('gr.createdBy'), 160), flex: 0.5, minWidth: 160 },
-    { ...text('createdAt', t('pr.createdAt'), 100), valueFormatter: value => value ? formatDocumentDate(new Intl.DateTimeFormat('sv-SE').format(new Date(String(value))), i18n.language) : '—' },
+    { ...text('createdAt', t('pr.createdAt'), 100), valueFormatter: value => value ? fmtDay(String(value)) : '—' },
     { ...text('assignedApproverName', t('gr.approver'), 160), flex: 0.5, minWidth: 160 },
     rowActionColumn(t('common.actions'), actions, row => row.documentNumber),
   ];

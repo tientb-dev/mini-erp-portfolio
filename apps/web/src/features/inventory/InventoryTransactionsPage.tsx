@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { GridText } from '../../shared/components';
 import { formatQuantity } from '../../shared/utils/quantity';
+import { fmtDateIn } from '../../shared/utils/format';
 import { InventoryList, quantityColumn } from './InventoryList';
 
 interface TransactionRow {
@@ -27,10 +28,6 @@ interface TransactionRow {
   serialStatus?: 'IN_STOCK' | 'RESERVED' | 'ISSUED';
 }
 
-const time = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
-});
-
 export function InventoryTransactionsPage() {
   const { t, i18n } = useTranslation();
   const [params] = useSearchParams();
@@ -46,7 +43,7 @@ export function InventoryTransactionsPage() {
   ];
   const columns: GridColDef<TransactionRow>[] = [
     ...(serials ? serialColumns : []),
-    { field: 'createdAt', headerName: t('inventory.history.time'), width: serials ? 142 : 145, valueFormatter: value => time.format(new Date(value)) },
+    { field: 'createdAt', headerName: t('inventory.history.time'), width: serials ? 142 : 145, valueFormatter: value => fmtDateIn(value, 'Asia/Ho_Chi_Minh') },
     { field: 'warehouseCode', headerName: t('inventory.warehouse'), width: serials ? 64 : 91,
       renderCell: p => <Tooltip title={p.row.warehouseName} describeChild><span tabIndex={p.tabIndex}>{p.value}</span></Tooltip> },
     { field: 'partNumber', headerName: t('product.partNumber'), width: serials ? 123 : 148,

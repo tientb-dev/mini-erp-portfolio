@@ -6,7 +6,7 @@ import { api } from '../../services/api-client';
 import { ErrorAlert } from '../../shared/components/ErrorAlert';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { fmtDate } from '../../shared/utils/format';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { openContractFile, fileSize, type ContractFile } from './contract-file';
 import type { ScDetail } from './types';
 
@@ -90,10 +90,10 @@ const DATE_FIELDS = new Set(['contractDate', 'expectedDeliveryDate']);
 const HIDDEN = new Set(['id', 'customerId', 'responsibleSalesUserId', 'responsiblePmUserId', 'unitOfMeasureId', 'status', 'contractFile', 'version']);
 
 function Changes({ entry, contract }: { entry: Entry; contract: ScDetail }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const m = entry.metadata ?? {};
   const value = (field: string, v: unknown) => v === null || v === undefined || v === '' ? '—'
-    : DATE_FIELDS.has(field) ? formatDocumentDate(String(v), i18n.language) : String(v);
+    : DATE_FIELDS.has(field) ? displayDocumentDate(String(v)) : String(v);
   const label = (field: string) => t(`scDoc.history.fields.${field}`, { defaultValue: field });
   const fieldLines = (before: Values | undefined, after: Values | undefined) => [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
     // A snapshot (no before) lists only the values that were set.

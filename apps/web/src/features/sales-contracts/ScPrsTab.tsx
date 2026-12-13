@@ -6,7 +6,7 @@ import { GridColDef } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { useServerList } from '../../shared/utils/server-list';
 import { pagePath } from '../../shared/navigation';
 
@@ -28,7 +28,7 @@ export function ScPrsTab({ contractId, documentNumber, canCreate }: { contractId
   const prs = useServerList<PrRow>('/purchase-requisitions', params);
   // A value the PR does not have yet reads as a muted dash, not as data.
   const dash = <Box component="span" sx={{ color: 'text.disabled' }}>—</Box>;
-  const date = (v: string | null) => (v ? formatDocumentDate(v, i18n.language) : dash);
+  const date = (v: string | null) => (v ? displayDocumentDate(v) : dash);
   const columns: GridColDef<PrRow>[] = [
     { field: 'documentNumber', headerName: t('scDoc.prCode'), width: 160, sortable: false,
       renderCell: p => <Link component={RouterLink} to={pagePath('purchaseRequisitions', p.row.id)}>{p.value}</Link> },

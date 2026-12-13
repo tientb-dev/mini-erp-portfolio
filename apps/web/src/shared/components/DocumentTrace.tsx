@@ -8,6 +8,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api-client';
 import { formatQuantity } from '../utils/quantity';
+import { fmtDateIn } from '../utils/format';
 import { DocumentWorkflowStepper, type WorkflowStepState } from './DocumentWorkflow';
 import { ReadOnlyDocumentDialog } from './ReadOnlyDocumentDialog';
 import { ActionButton } from './ActionButton';
@@ -44,10 +45,6 @@ const pending: Record<string, string> = {
   WAITING_FOR_RECEIPT: 'RECEIVE', WAITING_FOR_CONFIRMATION: 'CONFIRM_ORDER',
 };
 
-const displayTime = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
-});
-
 function TraceWorkflow({ node }: { node: Extract<TraceNode, { readable: true }> }) {
   const { t } = useTranslation();
   const steps = workflow[node.kind].map(key => {
@@ -63,7 +60,7 @@ function TraceWorkflow({ node }: { node: Extract<TraceNode, { readable: true }> 
       {steps.map(({ key, activity }) => <Stack key={key} sx={{ flex: 1, minWidth: 0, textAlign: 'center', px: 0.5 }}>
         {activity && <>
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{activity.actorName}</Typography>
-          <Typography variant="caption" color="text.secondary">{displayTime.format(new Date(activity.createdAt))}</Typography>
+          <Typography variant="caption" color="text.secondary">{fmtDateIn(activity.createdAt, 'Asia/Ho_Chi_Minh')}</Typography>
         </>}
       </Stack>)}
     </Stack>

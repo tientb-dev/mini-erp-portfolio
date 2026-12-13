@@ -36,6 +36,8 @@
 
 Chỉ luồng A (hàng bán) và C (vật tư) theo PR còn hiệu lực. Bảng và mô tả luồng B/D dưới đây là lịch sử, không áp dụng.
 
+**INV5.1 (14/12/2026):** ĐNXK thuộc **Nhóm kho dự án** (tự xác định, chỉ đọc), không chọn kho vật lý; một ĐNXK có nhiều PXK tại các kho vật lý thuộc nhóm, mỗi PXK một kho (03 §3, §3b, §4). Câu "chọn HĐ `ACTIVE` và một kho" ở đoạn Chung dưới đây bị thay thế. Luồng tạo: §B.5.
+
 Hai luồng chính trước OA6.3b (lịch sử, cập nhật 2026-11-13, ADR-0013):
 - **Mua HĐ nào xuất HĐ đó** (luồng A/C): chọn hàng từ các PR của chính HĐ đã `PO done`; khi thực xuất (GI) chỉ dùng tồn có HĐ nguồn là chính HĐ đó.
 - **Hàng có sẵn trong kho** (luồng B/D, `AVAILABLE_STOCK`): được dùng tồn thuộc HĐ/Sales khác; cần Sales quản lý nguồn đồng ý và Quản lý kho (Trưởng kho) duyệt. Hoàn bù (nếu có) là quyết định thủ công, không tự động.
@@ -54,7 +56,7 @@ Chung: PM tạo GIR, chọn HĐ `ACTIVE` và một kho; một GIR chỉ một ph
 ### B.1 Luồng A/C — theo PR
 1. Chỉ PR đã `PO done` của HĐ xuất hiện để chọn: mọi dòng PR đã được đặt mua đủ đúng số lượng trên các PO `DONE`, kể cả dòng mã tạm (có thể qua nhiều PO, cộng theo dòng PR). `PO done` không có nghĩa là đã nhập kho; có thể lập và duyệt GIR khi hàng chưa về.
 1b. `PO done` được kiểm tra lại khi Gửi duyệt GIR (kể cả GIR `REJECTED` Gửi duyệt lại); mất `PO done` → chặn Gửi duyệt. GIR đã Gửi duyệt hợp lệ tiếp tục theo workflow, không bị hồi tố (03 §3).
-1a. Luồng C: mục đích sử dụng chỉ là thông tin tham khảo, có thể kế thừa từ PR nếu PR có; không bắt buộc nhập lại tại GIR; không ảnh hưởng hạn mức hay phê duyệt. Luồng A/C lưu `issue_type = PURCHASE_REQUISITION` (CT10).
+1a. Luồng C: mục đích sử dụng chỉ là thông tin tham khảo, có thể kế thừa từ PR nếu PR có; không bắt buộc nhập lại tại GIR; không ảnh hưởng hạn mức hay phê duyệt. *Superseded (OA6.3b):* "Luồng A/C lưu `issue_type = PURCHASE_REQUISITION` (CT10)" — cột đã bỏ, phân loại ở `category`.
 2. Mỗi dòng GIR tham chiếu đúng một cặp (dòng PR, mã chính thực tế). Một dòng PR có thể xuất hiện nhiều lần với các mã khác nhau. Dòng hàng bán giữ `sales_contract_line_id` từ dòng PR.
 3. Số lượng đề nghị không vượt hạn mức còn lại của dòng PR; luồng A còn không vượt hạn mức giao còn lại của dòng HĐ. Hạn mức được kiểm tra khi Gửi duyệt và Duyệt; GIR `DRAFT` không chiếm hạn mức (03 §10.1).
 4. UI hiển thị lượng đã nhập thực tế theo cặp dòng PR và mã thực tế (dòng PR → PO → GRR → GR `APPROVED`, cộng nhiều đợt nhập; chưa nhập = 0). Chỉ để tham khảo, không phải hạn mức.
@@ -83,7 +85,14 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 **OA6.3c (D01, D11-N):** mỗi lô ghi `purchase_requisition_line_id` khi Duyệt GR (chuỗi GR → GRR → PO → PR), cùng HĐ nguồn và Sales phụ trách như trước. GI chỉ xuất lô **của đúng dòng PR** của dòng GIR, cùng kho và Product; người dùng **chọn lô và số lượng** cho hàng không SN (một lô hợp lệ thì UI tự điền, người dùng xác nhận; nhiều lô thì chia số lượng), hàng SN chọn SN thuộc lô của dòng PR đó. **Không còn FIFO**, không tự lấy lô khác khi lô đã chọn thiếu. Giữ chỗ, giải phóng, khóa và đối soát dùng nguyên cơ chế `goods_issue_line_allocations`. Lô đang được GI chưa hủy chọn chặn Thu hồi GR (`GR_STOCK_IN_USE`) như SN. Migration `1734566400000-LotPurchaseRequisitionLine`.
 1. Quản lý kho lập GI: chọn dòng GIR cần xuất và số lượng; kiểm tra tồn khả dụng tại GI (03 §4). Chỉ xuất lô của đúng dòng PR của dòng GIR, cùng kho và Product; hàng không SN người dùng chọn lô và số lượng (OA6.3c, không FIFO).
 2. Với PN quản lý SN, chọn đúng số SN khả dụng; Gửi duyệt GI giữ chỗ; Duyệt GI trừ tồn thực tế.
-3. Nhiều GI có thể xuất từng phần của một GIR. Quản lý kho "Xác nhận hoàn thành xuất" (từ màn hình GI, hiệu lực cho cả GIR) → GIR `COMPLETED`, giải phóng phần chưa xuất khỏi hạn mức (03 §10.3).
+3. Nhiều GI có thể xuất từng phần của một GIR, tại nhiều kho thuộc Nhóm kho của GIR. Người có `GIR.COMPLETE` thuộc nhóm ứng viên phụ trách Nhóm kho "Xác nhận hoàn thành xuất" (hiệu lực cho cả GIR, xét mọi GI ở mọi kho) → GIR `COMPLETED`, giải phóng phần chưa xuất khỏi hạn mức (03 §10.3). *Superseded (INV5.1):* "Quản lý kho … từ màn hình GI"; mục 1 "Quản lý kho lập GI" thay bởi nhân viên kho tại kho được phân công.
+
+### B.5 Luồng tạo ĐNXK và PXK theo Common (INV5.1)
+
+1. **ĐNXK:** HĐ List → Row Action Menu **Xuất hàng cho HĐ** → popup chọn dòng PR đủ điều kiện (PR `PO done`, còn hạn mức dòng PR; một phân loại A hoặc C) → **Create ĐNXK**. Popup chỉ chọn dòng; tại Create số lượng mặc định = số lượng còn được đề nghị xuất, sửa được. Nhóm kho dự án hiển thị chỉ đọc. Không tạo bản ghi trước khi Lưu/Gửi.
+2. Duyệt ĐNXK theo ứng viên Nhóm kho, được thực hiện khi chưa có ĐNNK/PNK. Trang chi tiết ĐNXK hiển thị kho thực tế, PNK nguồn và tiến độ nhập/xuất theo dòng và theo kho, cập nhật khi đọc; chưa nhập thì để trống.
+3. **PXK:** danh sách ĐNXK Đã duyệt đủ điều kiện (Common List Source Selection) → chọn ĐNXK và kho (thuộc Nhóm kho của ĐNXK, thuộc kho được phân công, có dòng đủ điều kiện) → **Create PXK** chỉ nạp dòng có tồn khả dụng đúng nguồn tại kho và còn hạn mức, số lượng mặc định = min(tồn khả dụng, hạn mức còn lại) → chọn lô/SN (Nháp được lưu khi chưa chọn xong) → Gửi giữ chỗ → Duyệt theo ứng viên Chi nhánh của kho → trừ tồn.
+4. Ví dụ: dòng PR 10 nhập 6 ở HCM và 4 ở HN → một ĐNXK 10 → PXK HCM 6 và PXK HN 4 → Hoàn thành xuất.
 
 ## D. Dùng chung hàng tồn giữa các khách hàng (lịch sử)
 **OA6.3b:** xuất tồn cho HĐ khác ngoài MVP; hàng nhập theo dòng PR của HĐ A chỉ xuất cho GIR theo đúng dòng PR đó. Đoạn sau là lịch sử: Hàng nhập từ PR của HĐ khách A thuộc trách nhiệm Sales phụ trách HĐ A. GIR theo PR (A/C) của HĐ khách B **không** được xuất hàng đó; chỉ GIR `AVAILABLE_STOCK` (B/D) được dùng, khi Sales quản lý nguồn đồng ý và Quản lý kho duyệt (§B.2). Hoàn bù giữa HĐ/Sales là quyết định thủ công, không tự động. Lịch sử SN phải thể hiện nguồn nhập thực tế và nguồn xuất riêng biệt.
@@ -102,7 +111,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 ## F. Giao diện chứng từ
 Mọi chứng từ dùng cùng cấu trúc tab: **Thông tin chung**, **Người phê duyệt**, **Hồ sơ đính kèm**, **Ghi chú**. GR có thêm tab **Chi tiết hàng nhập kho** (SN và thông tin nhập thực tế). MVP chỉ cần file đính kèm và ghi chú cơ bản.
 
-PR, PO, ĐNNK và PNK (INV1) dùng thứ tự tab **Thông tin chung**, **Hồ sơ**, **Người phê duyệt**, **Ghi chú**, **Lịch sử** theo Common Document Page; PNK thêm **Chi tiết hàng nhập kho**. ĐNXK/PXK chuyển ở milestone xuất kho. PR mới chụp danh sách loại hồ sơ khi lưu lần đầu. Người có quyền quản lý chuẩn bị hồ sơ trong Create/Edit và lưu cùng PR, hoặc dùng **Lưu hồ sơ** trong View. Có bản giấy và file đính kèm độc lập. Người có quyền quản lý có thể nhập metadata chung của hồ sơ với cả hai giá trị của Có bản giấy. PR cũ giữ hồ sơ trống. Xem [DOSSIER-001 đến DOSSIER-009](03-BUSINESS-RULES.md#hồ-sơ-chứng-từ).
+PR, PO, ĐNNK và PNK (INV1) dùng thứ tự tab **Thông tin chung**, **Hồ sơ**, **Người phê duyệt**, **Ghi chú**, **Lịch sử** theo Common Document Page; PNK thêm **Chi tiết hàng nhập kho**. ĐNXK/PXK chuyển ở milestone xuất kho; INV5.1 chốt áp dụng cùng thứ tự tab (03 §12). PR mới chụp danh sách loại hồ sơ khi lưu lần đầu. Người có quyền quản lý chuẩn bị hồ sơ trong Create/Edit và lưu cùng PR, hoặc dùng **Lưu hồ sơ** trong View. Có bản giấy và file đính kèm độc lập. Người có quyền quản lý có thể nhập metadata chung của hồ sơ với cả hai giá trị của Có bản giấy. PR cũ giữ hồ sơ trống. Xem [DOSSIER-001 đến DOSSIER-009](03-BUSINESS-RULES.md#hồ-sơ-chứng-từ).
 
 ## G. Truy vết luồng hàng hóa (INV1 BA-06)
 1. Gốc là dòng PR. Luồng: HĐ → dòng PR → dòng PO → dòng ĐNNK → dòng PNK → lô/SN → dòng ĐNXK → PXK; phân nhánh khi một dòng PR có nhiều PO hoặc nhiều đợt nhập/xuất (03 §5a TRACE-01…06).

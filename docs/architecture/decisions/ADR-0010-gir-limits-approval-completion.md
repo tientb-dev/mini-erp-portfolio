@@ -2,6 +2,8 @@
 
 > **OA6.3b (D01, D09-N, D12-N):** GIR chỉ lập theo PR nguồn (A hàng bán, C vật tư). Luồng B/D (`AVAILABLE_STOCK`, xuất tồn cho HĐ khác) đã gỡ cùng nguồn HĐ/Sales, duyệt hai bước, quyền `GIR.SALES_CONFIRM`, cờ kho `allow_available_stock_issue` và cột `issue_type` (phân loại hàng bán/vật tư giữ ở `category`, lấy từ PR). GI chỉ dùng lô có HĐ nguồn = HĐ của GIR. Các mô tả B/D còn lại trong mục này là lịch sử. Migration `1734480000000-RetireAvailableStockIssue`.
 
+> **Superseded một phần (INV5.1, [ADR-0021](ADR-0021-outbound-common-warehouse-group.md)):** mục "Duyệt hai bước `AVAILABLE_STOCK`", các câu về `AVAILABLE_STOCK` ở Hạn mức và Bổ sung (kho bảo hành) là lịch sử. GIR theo Nhóm kho, GI theo kho vật lý; người "Hoàn thành xuất" là người có `GIR.COMPLETE` thuộc nhóm ứng viên Nhóm kho (03 §10.3). Hạn mức, `execution_status`, điều kiện hoàn thành và Thu hồi GIR giữ nguyên, xét GI ở mọi kho.
+
 - **Trạng thái:** Đã chấp nhận — 2026-11-13
 - **Đóng:** U1, U3, U6, U8, W1 (một phần), W2 (phần GIR)
 

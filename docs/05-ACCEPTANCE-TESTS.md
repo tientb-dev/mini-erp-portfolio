@@ -68,6 +68,8 @@
 | B26 | Thu hồi GR Đã duyệt đồng thời với lưu GI Nháp chọn SN của GR đó | Chỉ một thao tác thành công; không còn GI tham chiếu SN đã bị xóa khỏi Inventory |
 
 ## C. GIR theo HĐ (chung cho hai loại nếu không ghi khác)
+
+**INV5.1:** ĐNXK thuộc Nhóm kho, PXK thuộc kho vật lý. Trong §C/§D, "kho của GIR" đọc là kho của PXK; "Quản lý kho" lập GI/hoàn thành xuất đọc theo vai trò ở 04 §Quyền ĐNXK và PXK. Các ca B/D (C23, C70, C85, C88, C91 và ca khác nhắc `AVAILABLE_STOCK`) là **Superseded (OA6.3b)**, giữ để tra cứu. Ca mới: §J.
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | C01 | Dòng GIR chọn dòng HĐ thuộc HĐ khác | Không cho phép |
@@ -178,7 +180,7 @@
 
 **OA6.3c:** ca FIFO (C73 và các ca phân bổ tự động) thay bằng chọn lô: lô sai dòng PR/HĐ/Product/kho bị từ chối (`STOCK_OUT_OF_SCOPE`), tổng lô ≠ số lượng xuất (`GI_LOT_SELECTION_MISMATCH`), lô thiếu tồn không tự bù (`INSUFFICIENT_AVAILABLE_STOCK`), nhiều lô trên một dòng, xuất nhiều đợt, SN đúng nguồn gốc, tranh chấp đồng thời trên một lô.
 
-**OA6.3b:** các ca GIR hàng có sẵn (B/D, `AVAILABLE_STOCK`, duyệt hai bước, nguồn HĐ/Sales) đã gỡ; ca GI giữ nguyên cho GIR theo PR. Ca mới: tạo GIR với `issueType`, nguồn hoặc Product/dòng HĐ nhập tay bị từ chối (400).
+**Superseded (OA6.3b, đánh dấu INV5.1):** D01, D02, D09, D12–D27. **OA6.3b:** các ca GIR hàng có sẵn (B/D, `AVAILABLE_STOCK`, duyệt hai bước, nguồn HĐ/Sales) đã gỡ; ca GI giữ nguyên cho GIR theo PR. Ca mới: tạo GIR với `issueType`, nguồn hoặc Product/dòng HĐ nhập tay bị từ chối (400).
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | D01 | GIR `AVAILABLE_STOCK` không chọn HĐ, hoặc dòng hàng bán (luồng B) không chọn dòng HĐ | Không cho phép; không cần PR/PO. Luồng D (vật tư) không cần dòng HĐ (C23) |
@@ -470,6 +472,102 @@ Nguồn: 03 §5a INV-FIN. Không phải giá vốn kế toán.
 | I-IVF-04 | Người có `INVENTORY.VIEW` không có `INVENTORY.VIEW_PRICE`; hoặc kho ngoài `INVENTORY.VIEW` | Không có trường giá / không thấy lô |
 | I-IVF-05 | Thu hồi PNK đã tạo lô | Lô và giá trị biến mất khỏi tồn; lịch sử thu hồi ở Activity History chứng từ; không có bản ghi đảo |
 | I-IVF-06 | Grant mặc định `INVENTORY.VIEW_PRICE` | ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; không cấp `WAREHOUSE_STAFF` |
+
+## J. Xuất kho theo Common và Nhóm kho (INV5.1)
+
+Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3; 04 §Quyền ĐNXK và PXK; 02 §B.5. Ví dụ chung: Nhóm kho dự án DA gồm HCM, HN; kho DN thuộc nhóm khác.
+
+### J.1 Nhóm kho và lifecycle
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-WG-01 | Tạo Nhóm kho trùng mã (khác hoa thường) | Chặn |
+| J-WG-02 | Đổi tên Nhóm kho | Cho phép; lịch sử ghi nhận |
+| J-WG-03 | Gán Nhóm kho lần đầu cho kho legacy đã có chứng từ | Cho phép |
+| J-WG-04 | Đổi Nhóm kho của kho đã có ĐNNK/PNK/PXK (kể cả Nháp, Đã hủy) | Chặn; UI khóa trường kèm lý do |
+| J-WG-05 | Ngừng Nhóm kho còn kho Active, hoặc đang là Nhóm kho dự án | Chặn |
+| J-WG-06 | Chưa cấu hình Nhóm kho dự án; lập ĐNNK/ĐNXK | Chặn; không fallback |
+| J-WG-07 | Ngừng kho còn tồn dương hoặc còn ĐNNK/PNK/PXK mở | Chặn (03 §1d) |
+| J-WG-08 | Ngừng kho HN không tồn, không chứng từ mở, khi có ĐNXK DA đang mở | Cho phép; ĐNXK tiếp tục xuất tại HCM |
+| J-WG-09 | Nhóm kho và Chi nhánh: HCM thuộc DA và Chi nhánh Nam, HN thuộc DA và Chi nhánh Bắc | Hai chiều độc lập; ứng viên PXK theo Chi nhánh của từng kho |
+| J-WG-10 | Thiết lập Nhóm kho dự án lần đầu; đổi sang nhóm khác khi chưa có ĐNNK/PNK/ĐNXK/PXK liên quan | Cho phép (BA O1) |
+| J-WG-11 | Đổi Nhóm kho dự án khi đã có chứng từ nhập/xuất liên quan, kể cả chỉ có chứng từ Đã hủy | Chặn; đổi tên Nhóm kho vẫn được |
+
+### J.2 Inbound
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-IN-01 | Lập ĐNNK (A hoặc C) chọn kho DN | Không có trong picker; API chặn (OUT-INV-08) |
+| J-IN-02 | Lập ĐNNK chọn kho chưa có Nhóm kho | Chặn |
+| J-IN-03 | Dòng PR 10 nhập 6 qua ĐNNK/PNK tại HCM và 4 tại HN | Cho phép; không ép cùng kho |
+| J-IN-04 | PNK kế thừa kho của ĐNNK | Không đổi kho trên PNK |
+
+### J.3 ĐNXK
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-GIR-01 | HĐ List → Xuất hàng cho HĐ → popup chỉ chọn dòng → Create | Chỉ dòng PR `PO done` còn hạn mức; số lượng mặc định = còn được đề nghị, sửa được; chưa có bản ghi đến khi Lưu |
+| J-GIR-02 | Chọn dòng A và C cùng lúc | Chặn |
+| J-GIR-03 | Nhóm kho trên ĐNXK | Tự xác định DA, chỉ đọc; không có trường kho vật lý |
+| J-GIR-04 | PM không thuộc kho nào lập và Gửi ĐNXK | Cho phép |
+| J-GIR-05 | ĐNXK được Gửi và Duyệt khi chưa có ĐNNK/PNK | Cho phép; kho thực tế/PNK nguồn trống |
+| J-GIR-06 | Sau J-GIR-05, PNK HCM được duyệt rồi PNK HN được duyệt | Refetch: PNK nguồn = PNK HCM đầu tiên; tiến độ theo kho HCM/HN cập nhật; trạng thái, vòng, người duyệt, số lượng ĐNXK không đổi |
+| J-GIR-07 | List ĐNXK | Chỉ tiến độ tổng thể, không chi tiết theo kho |
+| J-GIR-08 | Duyệt ĐNXK | Chỉ ứng viên `GIR_APPROVE` của DA; không ứng viên → chặn Gửi |
+| J-GIR-09 | Chuyển giao bước đang chờ; Thu hồi; Từ chối; Gửi lại | Theo Common Workflow; thông báo theo 04 §6 |
+| J-GIR-10 | Hồ sơ, ghi chú, lịch sử ĐNXK | Theo Common Document; không có dữ liệu giá |
+
+### J.4 PXK
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-GI-01 | Lập PXK khi ĐNXK chưa có hàng đủ điều kiện ở mọi kho | ĐNXK không có trong Source Selection; API chặn |
+| J-GI-02 | Lưu PXK rỗng hoặc mọi dòng số lượng 0 | Chặn |
+| J-GI-03 | Nhân viên kho HCM chọn kho HN | Không có trong lựa chọn; API chặn |
+| J-GI-04 | Chọn kho DN cho ĐNXK DA | Chặn (OUT-INV-03) |
+| J-GI-05 | Create PXK HCM | Chỉ dòng có tồn khả dụng đúng dòng PR + mã + HCM; mặc định = min(tồn khả dụng, hạn mức còn lại); không tự chọn lô |
+| J-GI-06 | Lưu Nháp chưa chọn đủ lô/SN | Cho phép; không giữ chỗ; Gửi bị chặn đến khi đủ |
+| J-GI-07 | Một ĐNXK 10: PXK HCM 6 và PXK HN 4 | Cả hai duyệt được; tồn mỗi kho trừ đúng |
+| J-GI-08 | ĐNXK còn 5; PXK HCM 5 và PXK HN 5 Gửi đồng thời | Chỉ một thành công; không vượt hạn mức (OUT-INV-02) |
+| J-GI-09 | Hai PXK cùng kho Gửi đồng thời giành tồn cuối | Không giữ chỗ vượt tồn (OUT-INV-04) |
+| J-GI-10 | Duyệt PXK HN | Ứng viên `GI_APPROVE` của Chi nhánh HN; người tạo không tự duyệt |
+| J-GI-11 | Từ chối / Thu hồi PXK Chờ duyệt | Giải phóng giữ chỗ; hạn mức ĐNXK trả lại |
+| J-GI-12 | Lô/SN của dòng PR khác hoặc kho khác | Chặn (OUT-INV-01) |
+
+### J.5 Hoàn thành, lifecycle và truy vết
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-LC-01 | Hoàn thành xuất khi PXK HN còn Nháp, PXK HCM đã duyệt | Chặn (OUT-INV-07) |
+| J-LC-02 | Người có `GIR.COMPLETE` thuộc nhóm `GIR_APPROVE` của DA, không phải người duyệt ĐNXK, hoàn thành | Cho phép; thiếu so với ĐNXK thì bắt buộc lý do |
+| J-LC-02a | Người có `GIR.COMPLETE` nhưng không thuộc nhóm `GIR_APPROVE` của DA | Chặn (BA O2) |
+| J-LC-07 | Hoàn thành đủ, rồi một ĐNXK khác hoàn thành thiếu | Người lập ĐNXK nhận Common Notification phân biệt đủ/thiếu (kèm lý do), mở tới chi tiết ĐNXK (BA O5) |
+| J-LC-03 | Thu hồi ĐNXK có PXK chưa Hủy ở bất kỳ kho | Chặn (03 §10.4) |
+| J-LC-04 | Thu hồi PNK HCM là PNK nguồn của dòng ĐNXK chưa Hủy | Chặn theo 03 §2.2 (giữ nguyên) |
+| J-LC-05 | Truy vết dòng PR → hai PNK → lô HCM/HN → dòng ĐNXK → hai PXK | Hiển thị đủ nhánh; nút ngoài quyền chỉ mã + trạng thái |
+| J-LC-06 | Tra cứu SN đã xuất qua PXK HN | Hiển thị PXK HN, ĐNXK và HĐ đích theo quyền |
+
+### J.6 Phân quyền
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-AU-01 | Nhân viên kho chỉ thuộc HN, `GIR.VIEW` W, xem ĐNXK DA khi hàng chỉ ở HCM | Đọc được, gồm tiến độ theo kho (B5) |
+| J-AU-02 | Như J-AU-01, mở PXK HCM, tồn/lô/SN HCM | 403/404 theo quyền; mã PXK chỉ hiện mã + trạng thái |
+| J-AU-03 | Nhân viên kho chỉ thuộc DN, `GIR.VIEW` W | Không đọc được ĐNXK DA |
+| J-AU-04 | Người tạo/người được giao không có VIEW + scope | Không đọc ngầm |
+| J-AU-05 | `GI.VIEW_PRICE` | Thấy giá trị xuất trên PXK đọc được; ĐNXK không có giá với mọi role |
+| J-AU-06 | Bộ quyền mặc định PM, Nhân viên kho, Thủ kho | Khớp bảng 04 §Quyền ĐNXK và PXK |
+| J-AU-07 | Seed sạch: SALES | Không có `GIR.CREATE`/`GIR.VIEW`; PM có cả hai scope CREATOR (BA O4) |
+| J-AU-08 | Hệ thống có grant `GIR.VIEW` không scope cũ và role tùy chỉnh | Không tự chuyển thành ALL; grant tùy chỉnh giữ nguyên; xử lý theo runbook INV5.2 |
+| J-AU-09 | `GI.VIEW_PRICE` mặc định | ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; thiếu `GI.VIEW` + scope thì không thấy PXK (BA O3) |
+
+### J.7 Migration và E2E
+
+| ID | Tình huống | Kết quả mong đợi |
+|---|---|---|
+| J-MG-01 | Migration Nhóm kho | `warehouse_group_id` nullable; Admin gán qua UI; không suy đoán theo tên/mã; bắt buộc ở bản sau khi không còn kho chưa gán |
+| J-MG-02 | PROD preflight phát hiện GIR/GI hiện có, kho chưa có Nhóm kho, hoặc ĐNNK/PNK/lô còn tồn ở kho ngoài Nhóm kho dự án | Dừng, báo BA; không di chuyển tồn, không sửa chứng từ lịch sử |
+| J-E2E-01 | Duyệt ĐNXK trước khi nhập → nhập HCM và HN → ĐNXK cập nhật nguồn hàng động → PXK HCM và PXK HN → Hoàn thành ĐNXK | Đạt toàn bộ; đối soát tồn, lịch sử giao dịch, truy vết khớp (gate INV5.6) |
 
 ## G. HĐ bán
 | ID | Tình huống | Kết quả mong đợi |

@@ -640,7 +640,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | PR · `PR.DOSSIER_MANAGE` | Hồ sơ PR | A C R G O T | ADMIN |
 | PO · Grant lịch sử OA3 | | A (P1) | Grant hiệu lực theo [Permissions §Quyền PO](../04-PERMISSIONS.md#quyền-po) và ghi chú bên dưới |
 | Kho · `GRR.*`, `GR.*` | | Theo [04 §Quyền ĐNNK và PNK](../04-PERMISSIONS.md#quyền-đnnk-và-pnk) | INV1: Data Scope A/C/G/W, bỏ đọc ngầm; grant mặc định đã chốt (INV-Q05/Q06) |
-| Kho · `GIR/GI.*`, `GIR.COMPLETE` | | W (P1) | Như baseline đến milestone xuất kho. `GIR.SALES_CONFIRM` đã gỡ (OA6.3b) |
+| Kho · `GIR/GI.*`, `GIR.COMPLETE` | | W (P1) | Như baseline đến milestone xuất kho (*Superseded INV5.1:* A/C/G/W theo [04 §Quyền ĐNXK và PXK](../04-PERMISSIONS.md#quyền-đnxk-và-pxk)). `GIR.SALES_CONFIRM` đã gỡ (OA6.3b) |
 | Tồn kho · `INVENTORY.VIEW` | | W | Như baseline |
 | `SN_HISTORY.VIEW` | | – | Phase kho (BA-SCOPE-05) |
 
@@ -651,7 +651,7 @@ Ký hiệu scope: A = ALL, C = CREATOR, R = RESPONSIBLE, G = ASSIGNED, O = ORG_U
 | ADR-0014: Sales phụ trách đọc PR qua `SALES_CONTRACT.VIEW` | Bỏ. Cần `PR.VIEW` scope R |
 | PR: có `PR.CREATE`/`APPROVE`/`RECEIVE` thì đọc PR tạo, được giao, phụ trách | Bỏ. Cần `PR.VIEW` C/G/R |
 | PR: Notes, History, File theo quyền đọc PR | Giữ; chuyển sang `assertCanRead` chung |
-| Kho: người tạo, người được giao đọc chứng từ ngoài kho; `GR.DECLARE_DETAILS` | ĐNNK/PNK: bỏ ở INV2 theo ADR-0019; `GR.DECLARE_DETAILS` giữ, kết hợp `GR.VIEW` + kho (INV-Q03). ĐNXK/PXK: giữ tạm đến milestone xuất kho |
+| Kho: người tạo, người được giao đọc chứng từ ngoài kho; `GR.DECLARE_DETAILS` | ĐNNK/PNK: bỏ ở INV2 theo ADR-0019; `GR.DECLARE_DETAILS` giữ, kết hợp `GR.VIEW` + kho (INV-Q03). ĐNXK/PXK: giữ tạm đến milestone xuất kho (*Superseded INV5.1:* bỏ đọc ngầm; chỉ PXK yêu cầu người lập thuộc kho) |
 | Tab PR trên HĐ (H-13) | Hiển thị khi có `PR.VIEW` với bất kỳ scope nào; API lọc theo scope |
 | Picker HĐ nguồn khi tạo PR | Cần `SALES_CONTRACT.VIEW` scope khớp **và** invariant người phụ trách |
 

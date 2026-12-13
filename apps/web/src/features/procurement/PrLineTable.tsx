@@ -22,7 +22,7 @@ import { ContractLine, PrLine, fromPickedProduct, prLineErrors } from './pr-line
 type Choice = { id: number; name: string; code?: string; rate?: string };
 type Field = keyof PrLine;
 type RowErrors = ReturnType<typeof prLineErrors>;
-const widths = [48, 105, 154, 200, 205, 145, 180, 108, 115, 135, 140, 115, 140, 150, 265];
+const widths = [48, 105, 184, 200, 205, 145, 180, 108, 115, 135, 140, 115, 140, 150, 265];
 
 /** Price columns (unit price … line total), hidden without PR.VIEW_PRICE (COMMON-PRICE-001). */
 const priceColumns = new Set([9, 10, 11, 12, 13]);
@@ -87,11 +87,11 @@ export function PrLineTable({ lines, scale = 0, currency = 'VND', official, sele
             <TableCell data-grid-left style={{ left: firstLeft + widths[0] }}><Chip size="small" variant="outlined" color={line.temporaryProductId ? 'secondary' : 'primary'}
               label={t(line.temporaryProductId ? 'prPhase.temporary' : 'prPhase.main')} /></TableCell>
             <TableCell data-grid-left style={{ left: firstLeft + widths[0] + widths[1] }}><GridText value={line.partNumber}
-              trailing={duplicates.length > 0 && <Tooltip title={t('prPhase.duplicates', { rows: duplicates.join(', ') })}>
+              trailing={<>{duplicates.length > 0 && <Tooltip title={t('prPhase.duplicates', { rows: duplicates.join(', ') })}>
                 <Box component="span" tabIndex={0} sx={{ display: 'flex', ml: 0.5 }}><Warning fontSize="small" color="warning" /></Box>
-              </Tooltip>} /></TableCell>
-            <TableCell><GridText value={line.productName} trailing={!editable && line.id ? <LineTraceButton entry="PR" id={line.id} compact
-              partNumber={line.partNumber} productName={line.productName} /> : undefined} /></TableCell>
+              </Tooltip>}{!editable && line.id && <LineTraceButton entry="PR" id={line.id} compact
+                partNumber={line.partNumber} productName={line.productName} />}</>} /></TableCell>
+            <TableCell><GridText value={line.productName} /></TableCell>
             <TableCell>{field(line, 'requirementDescription', line.requirementDescription)}</TableCell>
             <TableCell>{field(line, 'brandId', line.brandName ?? '')}</TableCell>
             <TableCell>{field(line, 'supplierId', line.supplierName ?? '')}</TableCell>

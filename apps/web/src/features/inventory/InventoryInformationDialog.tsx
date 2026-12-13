@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Autocomplete, Box, LinearProgress, Snackbar, Stack, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, LinearProgress, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api-client';
 import { ErrorAlert } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
+import { ActionResultDialog, type ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTable';
 import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocumentDialog';
@@ -46,12 +47,13 @@ export function InventoryInformationHistory({ target, reference, onClose }: { ta
   </ReadOnlyDocumentDialog>;
 }
 
-export function InventoryInformation({ target, dialog, issued }: { target: Target; dialog?: Dialog; issued?: boolean }) {
+/** `reference` names the item (SN or lot) in the result popup when shown inline. */
+export function InventoryInformation({ target, dialog, issued, reference }: { target: Target; dialog?: Dialog; issued?: boolean; reference?: string }) {
   const { t } = useTranslation();
   const path = informationPath(target);
   const item = useQuery({ queryKey: [path], queryFn: () => api<Information>(path) });
   if (item.data?.canUpdate && !issued) {
-    return <InformationEditor key={path} item={item.data} path={path} dialog={dialog} />;
+    return <InformationEditor key={path} item={item.data} path={path} dialog={dialog} reference={dialog?.reference ?? reference} />;
   }
   const warranty = [item.data?.warrantyStartDate, item.data?.warrantyEndDate]
     .flatMap(date => date ? [displayDocumentDate(date)] : []).join(' – ');
@@ -76,13 +78,14 @@ export function InventoryInformation({ target, dialog, issued }: { target: Targe
   </ReadOnlyDocumentDialog> : <Stack spacing={1}>{content}</Stack>;
 }
 
-function InformationEditor({ item, path, dialog }: { item: Information; path: string; dialog?: Dialog }) {
+function InformationEditor({ item, path, dialog, reference }: { item: Information; path: string; dialog?: Dialog; reference?: string }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext);
   const locationInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<Draft>();
-  const [saved, setSaved] = useState(false);
+  // UAT-08: the outcome uses the Common result popup (UI-15), not a toast the sidebar can cover.
+  const [result, setResult] = useState<ActionResult>();
   const inDialog = Boolean(dialog);
   useEffect(() => {
     if (!inDialog) return;
@@ -125,12 +128,14 @@ function InformationEditor({ item, path, dialog }: { item: Information; path: st
         ...(datesChanged && { warrantyStartDate: startDate, warrantyEndDate: endDate }),
       }));
       setDraft(undefined);
-      setSaved(true);
+      setResult({ success: true, title: t('inventory.info.savedTitle'), message: t('inventory.info.savedMessage', { reference: reference ?? '' }) });
       void qc.invalidateQueries({ queryKey: [path] });
       if (!dialog) void qc.invalidateQueries({ queryKey: ['serial-lookup'] });
     },
   });
   const pending = mutation.isPending;
+  const failed = mutation.error;
+  useEffect(() => { if (failed) setResult({ success: false, error: failed, title: t('inventory.info.failedTitle') }); }, [failed, t]);
   const shouldWarn = !dialog && (dirty || pending);
   useEffect(() => {
     if (!shouldWarn) return;
@@ -141,7 +146,7 @@ function InformationEditor({ item, path, dialog }: { item: Information; path: st
 
   const reset = () => { setDraft(undefined); mutation.reset(); };
   const change = (next: Partial<Draft>) => setDraft({ ...fields, ...next });
-  const error = mutation.error ?? locations.error;
+  const error = locations.error;
   const updateLabel = t('inventory.info.apply');
   const inputs = <>
     <Autocomplete options={location && !options.some(option => option.id === location.id) ? [location, ...options] : options}
@@ -157,28 +162,31 @@ function InformationEditor({ item, path, dialog }: { item: Information; path: st
         onChange={() => undefined} onTextChange={value => change({ end: value })} error={missingEnd || reversed}
         helperText={!validEnd ? t('inventory.info.invalidDate') : (missingEnd && t('inventory.info.datePair')) || (reversed && t('inventory.info.dateOrder'))} />
     </Box>
-    <Snackbar open={saved} autoHideDuration={3000} onClose={() => setSaved(false)}>
-      <Alert severity="success" onClose={() => setSaved(false)}>{t('inventory.info.saved')}</Alert>
-    </Snackbar>
   </>;
   return <>
     {dialog ? <FormDialog title={t('inventory.info.title')} description={dialog.reference} error={error}
       pending={pending} canSubmit={canSubmit} dirty={dirty} onReset={reset}
-      submitAction="save" submitLabel={updateLabel} onSubmit={() => mutation.mutate()} onClose={dialog.onClose}>
+      submitAction="save" submitLabel={updateLabel} onSubmit={() => mutation.mutate()} onClose={dialog.onClose}
+      // UAT-09 (lot dialog): the same "no changes" hint as the inline editor, in FormDialog's footer slot.
+      footerAside={!dirty && !pending ? <Typography component="span" variant="body2" color="text.secondary">{t('inventory.info.noChanges')}</Typography> : undefined}>
       {inputs}
     </FormDialog> : <>
       <Stack component="form" spacing={1.5} onSubmit={event => {
         event.preventDefault();
         if (canSubmit && !pending) mutation.mutate();
       }}>
+        <Typography variant="subtitle2">{t('inventory.info.editable')}</Typography>
         <ErrorAlert error={error} />
         {inputs}
-        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+          {/* UAT-09: say why both buttons are off, so a user with the right does not read it as no right. */}
+          {!dirty && !pending && <Typography variant="body2" color="text.secondary" sx={{ mr: 'auto' }}>{t('inventory.info.noChanges')}</Typography>}
           <ActionButton action="cancel" disabled={!dirty || pending} onClick={reset}>{t('common.cancel')}</ActionButton>
           <ActionButton action="save" type="submit" disabled={!canSubmit || pending}>{updateLabel}</ActionButton>
         </Stack>
       </Stack>
       {router && <RouteDiscardGuard dirty={dirty} pending={pending} />}
     </>}
+    {result && <ActionResultDialog result={result} onClose={() => { setResult(undefined); if (!result.success) mutation.reset(); }} />}
   </>;
 }

@@ -23,7 +23,7 @@ export function PrNotes({ id, notes, nextCursor, onSaved, basePath = '/purchase-
   return (
     <Stack spacing={2} component="form" onSubmit={submit}>
       {save.error && <Alert severity="error">{save.error.message}</Alert>}
-      <TextField label={t('pr.note')} value={body} onChange={e => setBody(e.target.value)} multiline slotProps={{ htmlInput: { maxLength: 4000 } }} />
+      <TextField label={t('pr.note')} value={body} onChange={e => setBody(e.target.value)} multiline minRows={3} maxRows={6} slotProps={{ htmlInput: { maxLength: 4000 } }} />
       <Button type="submit" variant="contained" disabled={!body.trim() || save.isPending} sx={{ alignSelf: 'flex-end' }}>{t('pr.sendNote')}</Button>
       <DocumentRecordList key={`${id}-${notes[0]?.id ?? 0}`} path={`${basePath}/${id}/notes`} items={notes} nextCursor={nextCursor}
         render={items => items.map(note => (

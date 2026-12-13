@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { CustomersPage } from '.';
 import { CatalogPage } from './CatalogPage';
-import { catalogs } from './catalogs';
+import { activationBlocker, catalogs } from './catalogs';
 
 it.each(Object.values(catalogs))('opens Create, View and direct Edit in the expected layout for $key', async catalog => {
   const path = '/' + catalog.path;
@@ -131,4 +131,14 @@ it('STORAGE-LOC-001: a location used on a GR keeps its warehouse read-only; a ne
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(posts).toEqual([{ url: '/storage-locations/3', body: expect.objectContaining({ name: 'Kệ A1 mới', warehouseId: 1 }) }]));
   view.unmount();
+});
+
+it('I-BR-14: activating a warehouse of an Inactive branch is blocked with its cause; a locked branch is not offered to change', async () => {
+  const { default: i18n } = await import('../../config/i18n');
+  const t = i18n.getFixedT('vi');
+  const row = { id: 1, code: 'KHO', name: 'Kho', isActive: false, branchId: 2, branchCode: 'HN', branchName: 'Chi nhánh HN', branchActive: false };
+  expect(activationBlocker(t, { ...row, branchActive: true })).toBeUndefined();
+  expect(activationBlocker(t, { ...row, branchLocked: true })).toBe('Chưa thể kích hoạt: chi nhánh HN · Chi nhánh HN đang ngừng hoạt động. '
+    + 'Hãy kích hoạt lại chi nhánh trước. Kho đã được dùng trên chứng từ kho nên không đổi được chi nhánh.');
+  expect(activationBlocker(t, { ...row, branchLocked: false })).toContain('hoặc chỉnh sửa kho để chọn chi nhánh đang hoạt động');
 });

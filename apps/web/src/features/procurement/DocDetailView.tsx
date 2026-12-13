@@ -131,7 +131,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
       details: (editor?: PrEditorModel) => {
         const assignment = index === 1 ? editor?.approver : index === 2 ? editor?.receiver : undefined;
         return <>
-        <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : isPo ? 'po.confirmer' : 'pr.receiver')}
+        <WorkflowCardField person label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.approver' : isPo ? 'po.confirmer' : 'pr.receiver')}
           control={assignment?.control} alignControl={(isPo || isGrr) && Boolean(editor)}
           value={index === 0 || (isPo && index === 2 && !node) ? d.createdByName : (isPo || isGrr) && index === 1 && status === 'DRAFT' ? d.draftApproverName : node?.actorName ?? node?.assigneeName} />
         {index === 0 && d.creatorRoute && <WorkflowCardField label={t('pr.route')} value={d.creatorRoute === 'SALES' ? 'Sales' : 'PM'} />}

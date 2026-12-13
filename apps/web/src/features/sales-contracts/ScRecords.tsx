@@ -33,7 +33,7 @@ export function ScNotes({ id }: { id: number }) {
   };
   return <Stack spacing={2} component="form" onSubmit={submit}>
     <ErrorAlert error={save.error ?? notes.error} />
-    <TextField label={t('scDoc.noteLabel')} value={body} onChange={e => setBody(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 4000 } }} />
+    <TextField label={t('scDoc.noteLabel')} value={body} onChange={e => setBody(e.target.value)} multiline minRows={3} maxRows={6} slotProps={{ htmlInput: { maxLength: 4000 } }} />
     <Button type="submit" variant="contained" disabled={!body.trim() || save.isPending} sx={{ alignSelf: 'flex-end' }}>{t('scDoc.sendNote')}</Button>
     {notes.data && (notes.data.items.length ? <DocumentRecordList key={`${id}-${notes.data.items[0]?.id ?? 0}`} path={path} items={notes.data.items}
       nextCursor={notes.data.nextCursor} render={items => items.map(note => <div key={note.id}>

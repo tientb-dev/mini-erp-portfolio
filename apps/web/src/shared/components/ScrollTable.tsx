@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, Ref } from 'react';
 import { Box, Table, TableCell, TableContainer, TableRow, Typography } from '@mui/material';
 import { fillMedia, tokens } from '../../config/theme';
 
@@ -14,10 +14,11 @@ export const documentScrollbar = {
  * box, natural height for a few rows. On fill screens it is the region that shrinks and scrolls vertically, so the page
  * header, tabs and footer stay put; elsewhere the main area scrolls as a whole.
  */
-export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths, stickyLeftWidth, stickyRightWidth, visibleScrollbar }: { label: string; minWidth?: number; children: ReactNode; maxHeight?: string; columnWidths?: (number | string | undefined)[]; stickyLeftWidth?: number; stickyRightWidth?: number; visibleScrollbar?: boolean }) {
+/** `containerRef`: the scroll container, for a virtualized body (UAT-06). */
+export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths, stickyLeftWidth, stickyRightWidth, visibleScrollbar, containerRef }: { label: string; minWidth?: number; children: ReactNode; maxHeight?: string; columnWidths?: (number | string | undefined)[]; stickyLeftWidth?: number; stickyRightWidth?: number; visibleScrollbar?: boolean; containerRef?: Ref<HTMLDivElement> }) {
   const width = columnWidths?.reduce<number>((total, column) => total + (typeof column === 'number' ? column : 0), 0);
   return (
-    <TableContainer data-fill-grow tabIndex={visibleScrollbar ? 0 : undefined} role={visibleScrollbar ? 'region' : undefined}
+    <TableContainer ref={containerRef} data-fill-grow tabIndex={visibleScrollbar ? 0 : undefined} role={visibleScrollbar ? 'region' : undefined}
       aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, containerType: 'inline-size', isolation: stickyLeftWidth ? 'isolate' : undefined,
       ...(visibleScrollbar && documentScrollbar),
       scrollPaddingLeft: stickyLeftWidth, scrollPaddingRight: stickyRightWidth ?? (stickyLeftWidth ? 96 : undefined), scrollPaddingTop: stickyLeftWidth ? 44 : undefined,

@@ -30,14 +30,24 @@ Bộ đếm rate limit và phần giữ chỗ upload đồng thời nằm trong 
 
 ## 2. Tạo tài khoản demo (script PROD4.1)
 
-| Mã NV | Username | Vai trò (role code) | Nhóm ứng viên | Việc trong luồng HĐ → PR → PO |
+| Mã NV | Username | Vai trò (role code) | Nhóm ứng viên | Việc trong luồng HĐ → PR → PO → ĐNNK → PNK → Inventory |
 |---|---|---|---|---|
 | DEMO001 | `demo.sales` | `SALES` | `SC_RESPONSIBLE_SALES` | Lập HĐ bán (kèm file hợp đồng), chốt HĐ, tạo và gửi duyệt PR |
 | DEMO002 | `demo.sales-head` | `SALES_HEAD` | `PR_APPROVE_SALES` | Duyệt PR do Sales gửi |
 | DEMO003 | `demo.pm` | `PM` | `SC_RESPONSIBLE_PM` | Theo dõi HĐ được phân công làm PM, lập PR cho dự án |
 | DEMO004 | `demo.pm-head` | `PM_HEAD` | `PR_APPROVE_PM` | Duyệt PR do PM gửi |
-| DEMO005 | `demo.purchaser` | `PURCHASING` | `PR_RECEIVE` | Tiếp nhận PR đã duyệt, lập PO, gửi duyệt, xác nhận đặt hàng |
+| DEMO005 | `demo.purchaser` | `PURCHASING` | `PR_RECEIVE` | Tiếp nhận PR đã duyệt, lập PO, gửi duyệt, xác nhận đặt hàng; lập và gửi duyệt ĐNNK (INV4: dùng lại tài khoản) |
 | DEMO006 | `demo.director` | `DIRECTOR` | `PO_APPROVE` | Duyệt PO |
+| DEMO007 | `demo.warehouse-manager` | `WAREHOUSE_MANAGER` | `GRR_APPROVE`, `GR_REVIEW` tại Chi nhánh | Duyệt ĐNNK, xem xét PNK, cập nhật thông tin hàng trong kho (kho được gán) |
+| DEMO008 | `demo.warehouse-staff` | `WAREHOUSE_STAFF` | — | Lập PNK, khai báo SN, gửi xem xét; tra cứu tồn, lô, SN, lịch sử (kho được gán) |
+| DEMO009 | `demo.chief-accountant` | `CHIEF_ACCOUNTANT` | `GR_APPROVE` tại Chi nhánh | Duyệt cuối PNK |
+
+**INV4 (BA Q1).** Ba vai trò kho dùng role mặc định và bộ quyền INV2.5 nguyên trạng; script không cấp thêm quyền. Nhóm
+`GRR_APPROVE`/`GR_REVIEW`/`GR_APPROVE` là nhóm theo Chi nhánh: tài khoản được thêm vào nhóm tại Chi nhánh ghi trong
+cấu hình (`branch`). Thủ kho và Nhân viên kho có scope W nên cần `warehouses` (mã kho Active); thiếu, thừa hoặc sai
+→ dừng. Tài khoản đã có không được sửa: thiếu kho đã cấu hình → dừng, Admin gán qua Quản trị người dùng rồi chạy lại.
+Kế toán trưởng có `INVENTORY.VIEW_PRICE` nhưng không có `INVENTORY.VIEW` theo 04, nên không xem Tồn kho; Nhân viên kho
+xem Tồn kho không có giá (INV-FIN-03).
 
 Script `dist/database/provision-demo.js` (có trong API image từ release PROD4.1) tạo các tài khoản trên bằng chính
 service Quản trị người dùng (`UserAdminService.create`, audit `EMPLOYEE_CREATED`/`ACCOUNT_CREATED` ghi tên người chạy)
@@ -69,7 +79,10 @@ Thứ tự khóa = thứ tự tạo: đặt người quản lý (`manager`, tùy
     "demo.pm-head":    { "orgUnit": "<…>", "jobTitle": "<…>" },
     "demo.sales":      { "orgUnit": "<…>", "jobTitle": "<…>", "manager": "demo.sales-head" },
     "demo.pm":         { "orgUnit": "<…>", "jobTitle": "<…>", "manager": "demo.pm-head" },
-    "demo.purchaser":  { "orgUnit": "<…>", "jobTitle": "<…>" }
+    "demo.purchaser":  { "orgUnit": "<…>", "jobTitle": "<…>" },
+    "demo.warehouse-manager": { "orgUnit": "<…>", "jobTitle": "<…>", "branch": "<mã Chi nhánh>", "warehouses": ["<mã kho>"] },
+    "demo.warehouse-staff":   { "orgUnit": "<…>", "jobTitle": "<…>", "manager": "demo.warehouse-manager", "warehouses": ["<mã kho>"] },
+    "demo.chief-accountant":  { "orgUnit": "<…>", "jobTitle": "<…>", "branch": "<mã Chi nhánh>" }
   }
 }
 ```
@@ -89,6 +102,9 @@ khi BA nghiệm thu). Dry-run không ghi dữ liệu nhưng có thể làm tăng
 Người xem đi trọn luồng: Sales lập và chốt HĐ, tạo PR, gửi duyệt → đăng xuất, chọn Trưởng bộ phận Sales, duyệt → Mua hàng
 tiếp nhận PR, lập PO, gửi Giám đốc → Giám đốc duyệt → Mua hàng xác nhận đặt hàng (PO Hoàn tất). Đã kiểm chứng trên Test
 (`docs/screenshots/prod4/04-…09-…`) và tự động trong `apps/api/src/public-demo-flow.int.spec.ts`.
+INV4 nối tiếp: Mua hàng lập ĐNNK, gửi Thủ kho → Thủ kho duyệt → Nhân viên kho lập PNK, khai báo SN, gửi xem xét → Thủ kho
+xem xét → Kế toán trưởng duyệt → Nhân viên kho xem tồn, lô, SN và lịch sử. Kiểm chứng tự động cùng file test, kể cả Thu hồi
+và duyệt lại PNK. Kịch bản BA: [INV4 §8](inv4-integration-readiness.md#8-ba-uat--kịch-bản-e2e-theo-vai-trò).
 
 ## 3. Bật / tắt
 
@@ -96,7 +112,7 @@ Trong `deploy/.env.prod` (server, `chmod 600`):
 
 ```dotenv
 PUBLIC_DEMO_ENABLED=true
-PUBLIC_DEMO_ACCOUNTS='[{"username":"demo.sales","label":"Nhân viên Sales","description":"Lập hợp đồng bán (HĐ), tạo và gửi duyệt đề nghị mua hàng (PR)"},{"username":"demo.sales-head","label":"Trưởng bộ phận Sales","description":"Duyệt PR do Sales gửi"},{"username":"demo.pm","label":"Quản lý dự án (PM)","description":"Theo dõi HĐ được phân công, lập PR cho dự án"},{"username":"demo.pm-head","label":"Trưởng bộ phận PM","description":"Duyệt PR do PM gửi"},{"username":"demo.purchaser","label":"Nhân viên Mua hàng","description":"Nhận PR đã duyệt, lập và xác nhận đơn đặt hàng (PO)"},{"username":"demo.director","label":"Giám đốc","description":"Duyệt đơn đặt hàng (PO)"}]'
+PUBLIC_DEMO_ACCOUNTS='[{"username":"demo.sales","label":"Nhân viên Sales","description":"Lập hợp đồng bán (HĐ), tạo và gửi duyệt đề nghị mua hàng (PR)"},{"username":"demo.sales-head","label":"Trưởng bộ phận Sales","description":"Duyệt PR do Sales gửi"},{"username":"demo.pm","label":"Quản lý dự án (PM)","description":"Theo dõi HĐ được phân công, lập PR cho dự án"},{"username":"demo.pm-head","label":"Trưởng bộ phận PM","description":"Duyệt PR do PM gửi"},{"username":"demo.purchaser","label":"Nhân viên Mua hàng","description":"Nhận PR đã duyệt, lập và xác nhận đơn đặt hàng (PO)"},{"username":"demo.director","label":"Giám đốc","description":"Duyệt đơn đặt hàng (PO)"},{"username":"demo.warehouse-manager","label":"Thủ kho","description":"Duyệt đề nghị nhập kho (ĐNNK), xem xét phiếu nhập kho (PNK), cập nhật thông tin hàng trong kho"},{"username":"demo.warehouse-staff","label":"Nhân viên kho","description":"Lập phiếu nhập kho (PNK), khai báo SN, tra cứu tồn kho và SN"},{"username":"demo.chief-accountant","label":"Kế toán trưởng","description":"Duyệt phiếu nhập kho (PNK)"}]'
 ```
 
 Áp dụng: `erp up -d api` (tạo lại container api để đọc env). Tắt: `PUBLIC_DEMO_ENABLED=false` rồi `erp up -d api`;

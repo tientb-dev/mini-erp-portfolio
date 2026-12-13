@@ -64,14 +64,18 @@ export function DocumentWorkflowNodes({ steps, compact }: { steps: WorkflowStep[
     <Stack direction={{ xs: 'column', md: 'row' }} spacing={compact ? 1 : 2}>
       {steps.map(step => (
         <Paper key={step.key} variant="outlined" sx={{ flex: 1, p: compact ? 1.25 : 2, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <Typography sx={{ fontSize: 16, fontWeight: 600, mb: compact ? 0.75 : 1.5 }}>{step.label}</Typography>
-          <Stack spacing={compact ? 0.5 : 1.5} sx={{ flexGrow: 1 }}>{step.details}</Stack>
-          {(hasActions || step.status) && <Stack direction="row" useFlexGap spacing={0.5}
-            sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', minHeight: hasActions ? 36 : undefined,
-              // AO3.3 F30: step-card badge 26px, 13px/600, 10px sides, 6px radius; scoped here (DataTable chips stay 24px).
-              '& > .MuiChip-root': { height: 26, fontSize: 13, fontWeight: 600, borderRadius: '6px', '& .MuiChip-label': { px: '10px' } } }}>
+          {/* UAT-03: the step status sits beside the step title on every card, so it is found in one place. */}
+          <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: compact ? 1 : 1.5,
+            // INV4 follow-up: a hairline separates the step header from the people fields.
+            pb: compact ? 1 : 1.5, borderBottom: 1, borderColor: 'divider',
+            // AO3.3 F30: step-card badge 26px, 13px/600, 10px sides, 6px radius; scoped here (DataTable chips stay 24px).
+            '& > .MuiChip-root': { ml: 'auto', height: 26, fontSize: 13, fontWeight: 600, borderRadius: '6px', '& .MuiChip-label': { px: '10px' } } }}>
+            <Typography sx={{ fontSize: 16, fontWeight: 600 }}>{step.label}</Typography>
             {step.status}
-            {step.action && <Box sx={{ ml: 'auto', '& .MuiButton-root': { minHeight: 32 } }}>{step.action}</Box>}
+          </Stack>
+          <Stack spacing={compact ? 0.75 : 1.25} sx={{ flexGrow: 1 }}>{step.details}</Stack>
+          {hasActions && <Stack direction="row" sx={{ mt: 1, alignItems: 'center', justifyContent: 'flex-end', minHeight: 36 }}>
+            {step.action && <Box sx={{ '& .MuiButton-root': { minHeight: 32 } }}>{step.action}</Box>}
           </Stack>}
         </Paper>
       ))}
@@ -79,8 +83,12 @@ export function DocumentWorkflowNodes({ steps, compact }: { steps: WorkflowStep[
   );
 }
 
-export function WorkflowCardField({ label, value, control, badge, alignControl }: {
-  label: string; value?: string | null; control?: ReactNode; badge?: ReactNode; alignControl?: boolean;
+/**
+ * UAT-03: `person` (who acts: Người tạo/duyệt/tiếp nhận…) puts the label above a prominent name; every other field reads
+ * "label  value" on one row. A long value stays on one line with a tooltip only when cut.
+ */
+export function WorkflowCardField({ label, value, control, badge, alignControl, person }: {
+  label: string; value?: string | null; control?: ReactNode; badge?: ReactNode; alignControl?: boolean; person?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [truncated, setTruncated] = useState(false);
@@ -94,12 +102,15 @@ export function WorkflowCardField({ label, value, control, badge, alignControl }
     observer.observe(el);
     return () => observer.disconnect();
   }, [value, control]);
-  return <Box sx={{ minWidth: 0, minHeight: alignControl ? 64 : undefined }}>
+  const inline = !person && !control;
+  return <Box sx={{ minWidth: 0, minHeight: alignControl && person ? 64 : undefined,
+    ...(inline && { display: 'grid', gridTemplateColumns: 'minmax(84px, max-content) minmax(0, 1fr)', columnGap: 1, alignItems: 'baseline' }) }}>
     {control ?? <>
-    <Typography component="div" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: 'text.secondary' }}>{label}</Typography>
+    <Typography component="div" sx={{ fontSize: 13, fontWeight: inline ? 400 : 600, lineHeight: 1.5, color: 'text.secondary',
+      ...(inline && { '&::after': { content: '":"' } }) }}>{label}</Typography>
     {badge ?? <Tooltip title={truncated ? value : ''} describeChild>
-      <Typography ref={ref} component="span" tabIndex={truncated ? 0 : undefined}
-        noWrap sx={{ fontSize: 14, display: 'block' }}>{value || '—'}</Typography>
+      <Typography ref={ref} component="span" tabIndex={truncated ? 0 : undefined} noWrap
+        sx={{ display: 'block', lineHeight: 1.5, ...(person ? { fontSize: 15, fontWeight: 600, color: 'text.primary' } : { fontSize: 14 }) }}>{value || '—'}</Typography>
     </Tooltip>}
     </>}
   </Box>;

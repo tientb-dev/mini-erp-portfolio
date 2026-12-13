@@ -106,7 +106,7 @@ export function SerialLookupPage() {
           </Stack>)}
         </Stack>
         <Stack sx={{ mt: 1.5 }}>
-          <InventoryInformation target={{ kind: 'serials', id: Number(serialId) }} issued={serial.serialStatus === 'ISSUED'} />
+          <InventoryInformation target={{ kind: 'serials', id: Number(serialId) }} issued={serial.serialStatus === 'ISSUED'} reference={serial.serialNumber} />
         </Stack>
       </Paper>
       <Stack key={serialId} spacing={1} sx={{ flex: 1, minWidth: 0, width: '100%' }}>

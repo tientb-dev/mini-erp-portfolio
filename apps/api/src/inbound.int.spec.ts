@@ -5,9 +5,11 @@ import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource, QueryRunner } from 'typeorm';
 import { ProcurementFacade } from './modules/procurement/procurement.service';
 import { RECONCILE_SQL } from './database/migrations/1732060800000-LotAllocations';
+import { GrrCommonWorkflow1736035200000 } from './database/migrations/1736035200000-GrrCommonWorkflow';
+import { GrCommonWorkflow1736208000000 } from './database/migrations/1736208000000-GrCommonWorkflow';
 import { bootTestApp, login, PCS_UOM_ID as pcs, revertTo, migrationNames } from './test-utils';
 import { grAssigneeAt, grContext, grrContext, prContext, prSubmission, prFixturePrice } from './test-utils';
 
@@ -1590,6 +1592,197 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await count(grr)).toBe(0);
       const res = await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr, submitReviewerId: approverId, submitApproverId: approverId }).expect(201);
       expect((await http().get(`/goods-receipts/${res.body.id}`).set(as(creator))).body.approvalStatus).toBe('WAITING_FOR_REVIEW');
+    });
+  });
+
+  /** INV4 G5: acceptance cases that only had indirect evidence (content check of the unmapped 05 §I IDs). */
+  describe('INV4 acceptance traceability (05 §I I-GRR-01/02, I-GR-01/09/15/16/19, I-AU-08)', () => {
+    it('I-GRR-01/02: a ĐNNK needs a warehouse; it is not sent without an approver', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const lines = poLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) }));
+      await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, lines }).expect(400);
+      const grr = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines }).expect(201)).body.id;
+      expect((await post(creator, `/goods-receipt-requests/${grr}/submit`, await grrContext(ds, grr))).status).toBe(400);
+      expect((await ds.query('SELECT approval_status FROM goods_receipt_requests WHERE id = $1', [grr]))[0].approval_status).toBe('DRAFT');
+    });
+
+    it('I-GR-01: the PNK inherits lines, quantities and warehouse; the API accepts none of them', async () => {
+      const grr = await approvedGrr(2, 3);
+      await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr, warehouseId: hcmId + 1 }).expect(400);
+      await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr, lines: [] }).expect(400);
+      const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+      const [source, copy] = [await ds.query(`SELECT warehouse_id AS w, (SELECT array_agg(quantity::text ORDER BY id) FROM goods_receipt_request_lines WHERE goods_receipt_request_id = $1) AS q
+        FROM goods_receipt_requests WHERE id = $1`, [grr]), await ds.query(`SELECT warehouse_id AS w, (SELECT array_agg(quantity::text ORDER BY goods_receipt_request_line_id) FROM goods_receipt_lines WHERE goods_receipt_id = $1) AS q
+        FROM goods_receipts WHERE id = $1`, [gr])];
+      expect(copy).toEqual(source);
+    });
+
+    it('I-GR-15/16/09: reject at review notifies the creator; recall from either step returns to Draft and a resubmit reviews again; a stale review is 409', async () => {
+      const gr = await grWithSerials(['TC-1'], 1);
+      await ok(submitGr(gr));
+      await ok(grAct(approver, gr, 'reject', { reason: 'Thiếu SN' }));
+      expect(await status(gr)).toBe('REJECTED');
+      expect(JSON.stringify((await http().get('/gr-notifications').set(as(creator)).expect(200)).body)).toContain('Thiếu SN');
+
+      await ok(submitGr(gr));
+      await ok(grAct(creator, gr, 'recall', { reason: 'Từ Chờ xem xét' }));
+      expect(await status(gr)).toBe('DRAFT');
+      await ok(toApproval(gr));
+      expect(await status(gr)).toBe('WAITING_FOR_APPROVE');
+      const stale = await grContext(ds, gr);
+      await ok(grAct(creator, gr, 'recall', { reason: 'Từ Chờ duyệt' }));
+      await ok(submitGr(gr));
+      expect(await status(gr)).toBe('WAITING_FOR_REVIEW'); // the new round runs Xem xét again
+      expect((await post(approver, `/goods-receipts/${gr}/review`, { ...stale, details: [] })).status).toBe(409);
+      expect(await status(gr)).toBe('WAITING_FOR_REVIEW');
+    });
+
+    it('I-GR-19: two simultaneous Xem xét and two simultaneous Duyệt on one PNK: one succeeds each time, stock written once', async () => {
+      const gr = await grWithSerials(['TC-19'], 2);
+      await ok(submitGr(gr));
+      const reviews = await Promise.all([0, 1].map(async () => grAct(approver, gr, 'review', { details: [] })));
+      expect(reviews.map(r => r.status).sort()).toEqual([204, 409]);
+      const approvals = await Promise.all([0, 1].map(async () => grAct(approver, gr, 'approve')));
+      expect(approvals.map(r => r.status).sort()).toEqual([204, 409]);
+      const [{ lots, movements }] = await ds.query(`SELECT (SELECT count(*)::int FROM inventory_lots l JOIN goods_receipt_lines r ON r.id = l.goods_receipt_line_id WHERE r.goods_receipt_id = $1) AS lots,
+        (SELECT count(*)::int FROM inventory_transactions t JOIN goods_receipt_lines r ON r.id = t.source_line_id WHERE t.source_document_type = 'GR' AND r.goods_receipt_id = $1) AS movements`, [gr]);
+      expect([lots, movements]).toEqual([2, 2]);
+    });
+
+    it('I-AU-08: list, detail, notes, history and dossier of ĐNNK/PNK answer as the read permission does', async () => {
+      const gr = await grWithSerials(['TC-08'], 1);
+      const [{ grr }] = await ds.query('SELECT goods_receipt_request_id AS grr FROM goods_receipts WHERE id = $1', [gr]);
+      const codes = async (token: string, base: string, id: number) =>
+        Promise.all(['', '/notes', '/history', '/dossier'].map(async sub => (await http().get(`/${base}/${id}${sub}`).set(as(token))).status));
+      const [staff, pm] = [await login(app, 'warehouse-staff', 'role-users-test'), await login(app, 'pm', 'role-users-test')];
+      expect(await codes(staff, 'goods-receipts', gr)).toEqual([200, 200, 200, 200]); // GR.VIEW W at HCM
+      expect(await codes(staff, 'goods-receipt-requests', grr)).toEqual([200, 200, 200, 200]); // GRR.VIEW W at HCM
+      for (const base of ['goods-receipts', 'goods-receipt-requests']) {
+        const id = base === 'goods-receipts' ? gr : grr;
+        const denied = await codes(pm, base, id);
+        expect(new Set(denied).size).toBe(1); // same answer everywhere
+        expect([403, 404]).toContain(denied[0]);
+        expect((await http().get(`/${base}?size=100`).set(as(pm))).body.items ?? []).not.toContainEqual(expect.objectContaining({ id }));
+      }
+    });
+  });
+
+  /**
+   * INV4 G5: INV3.4 trace evidence was manual REST on Test; this keeps I-TR-02/05/06 in the regression suite. Two PR lines
+   * of one product run through one PO, ĐNNK and PNK.
+   */
+  describe('INV4 line trace regression (05 §I I-TR-02/05/06)', () => {
+    it('two PR lines of one product trace apart; PR, PO, PNK, lot and SN entries reach the same root; unreadable roots are 404', async () => {
+      const cust = (await post(creator, '/customers', { code: `C-TR-${Date.now()}`, name: 'Khách truy vết' }).expect(201)).body.id;
+      const sc = (await post(creator, '/sales-contracts', scBody({ customerId: cust, responsibleSalesUserId: salesUserId,
+        lines: [{ itemCode: 'TR-A', itemName: 'Router A', unitOfMeasureId: pcs, quantity: 5 }, { itemCode: 'TR-B', itemName: 'Router B', unitOfMeasureId: pcs, quantity: 5 }] })).expect(201)).body.id;
+      await attachContractFile(ds, sc);
+      await activateContract(app, ds, creator, sc);
+      const scLines = (await http().get(`/sales-contracts/${sc}/lines`).set(as(creator))).body;
+      const pr = (await post(creator, '/purchase-requisitions', { salesContractId: sc, lines: [
+        { salesContractLineId: scLines[0].id, productId: snProductId, quantity: 1 },
+        { salesContractLineId: scLines[1].id, productId: snProductId, quantity: 2 }] }).expect(201)).body.id;
+      await approveDoc('purchase-requisitions', pr);
+      const prLines: { id: number; quantity: string }[] = (await http().get(`/purchase-requisitions/${pr}/lines`).set(as(creator))).body;
+      const po = (await post(creator, '/purchase-orders', { supplierId: prFixturePrice.supplierId,
+        lines: prLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) }).expect(201)).body.id;
+      await approveDoc('purchase-orders', po);
+      const poLines: { id: number; quantity: string }[] = (await http().get(`/purchase-orders/${po}/lines`).set(as(creator))).body;
+      const grr = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId,
+        lines: poLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) }).expect(201)).body.id;
+      await approveDoc('goods-receipt-requests', grr);
+      const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+      const detail = (await http().get(`/goods-receipts/${gr}`).set(as(creator))).body;
+      const serials = ['TR-A-1', 'TR-B-1', 'TR-B-2'];
+      await http().patch(`/goods-receipts/${gr}/details`).set(as(creator))
+        .send({ version: detail.version, details: detail.details.map((d: { id: number }, i: number) => ({ id: d.id, serialNumber: serials[i] })) }).expect(204);
+      await ok(toApproval(gr));
+      await ok(grAct(approver, gr, 'approve'));
+
+      type Node = { node: { kind: string; id: number; quantity: string | null }; stock?: { id: number; serials: { id: number; serialNumber: string }[] }[] };
+      const trace = async (entry: string, id: number, token = creator) =>
+        (await http().get('/inventories/line-trace').query({ entry, id }).set(as(token)).expect(200)).body as Node[];
+      const summary = (nodes: Node[]) => nodes.map(n => `${n.node.kind}:${n.node.id}:${Number(n.node.quantity)}`
+        + (n.stock ? `:${n.stock.flatMap(l => l.serials.map(sn => sn.serialNumber)).sort().join('+')}` : ''));
+
+      // I-TR-02: one product, two PR lines → two flows, each with its own quantity and its own SNs.
+      const [a, b] = [await trace('PR', prLines[0].id), await trace('PR', prLines[1].id)];
+      expect(summary(a)).toEqual(expect.arrayContaining([`PO:${po}:1`, `GRR:${grr}:1`, `GR:${gr}:1:TR-A-1`]));
+      expect(summary(b)).toEqual(expect.arrayContaining([`PO:${po}:2`, `GRR:${grr}:2`, `GR:${gr}:2:TR-B-1+TR-B-2`]));
+
+      // I-TR-05: PO line, PNK line, lot and SN of the second flow lead to the same PR-line root.
+      const [grLine] = await ds.query(`SELECT grl.id FROM goods_receipt_lines grl JOIN goods_receipt_request_lines rl ON rl.id = grl.goods_receipt_request_line_id
+        WHERE grl.goods_receipt_id = $1 AND rl.purchase_order_line_id = $2`, [gr, poLines[1].id]);
+      const lot = b.find(n => n.node.kind === 'GR')!.stock![0];
+      for (const [entry, id] of [['PO', poLines[1].id], ['GR', grLine.id], ['LOT', lot.id], ['SN', lot.serials[0].id]] as const) {
+        expect(summary(await trace(entry, id))).toEqual(summary(b));
+      }
+
+      // I-TR-06: a reader who cannot open the PR (or the PO) behind the entry gets 404, not a partial flow.
+      const staff = await login(app, 'warehouse-staff', 'role-users-test');
+      await http().get('/inventories/line-trace').query({ entry: 'PR', id: prLines[0].id }).set(as(staff)).expect(404);
+      await http().get('/inventories/line-trace').query({ entry: 'PO', id: poLines[0].id }).set(as(staff)).expect(404);
+      await http().get('/inventories/line-trace').query({ entry: 'XX', id: 1 }).set(as(creator)).expect(404);
+    });
+  });
+
+  /**
+   * INV4 G3: release rehearsal on the representative data this suite leaves (HĐ, PR, PO, ĐNNK, PNK, stock, lots, SNs,
+   * current information). Upgrade and rollback are told apart: M6 preflights stop on pending legacy documents; the INV3.5
+   * down guard refuses while current information exists (contract: restore the M0 backup); otherwise down/up keeps figures.
+   */
+  describe('INV4 release rehearsal (05 §I I-MG-02/03/04, M6, M9)', () => {
+    const figures = async () => ({
+      counts: (await ds.query(`SELECT (SELECT count(*) FROM sales_contracts)::int AS sc, (SELECT count(*) FROM purchase_requisitions)::int AS pr,
+        (SELECT count(*) FROM purchase_orders)::int AS po, (SELECT count(*) FROM goods_receipt_requests)::int AS grr,
+        (SELECT count(*) FROM goods_receipts)::int AS gr, (SELECT count(*) FROM goods_receipt_details)::int AS details,
+        (SELECT count(*) FROM inventory_lots)::int AS lots, (SELECT count(*) FROM inventory_serials)::int AS serials,
+        (SELECT count(*) FROM inventory_transactions)::int AS movements,
+        (SELECT COALESCE(sum(on_hand_quantity), 0)::text FROM inventories) AS on_hand,
+        (SELECT COALESCE(sum(reserved_quantity), 0)::text FROM inventories) AS reserved,
+        (SELECT string_agg(approval_status || ':' || n, ',' ORDER BY approval_status) FROM (SELECT approval_status, count(*) AS n FROM goods_receipts GROUP BY 1) x) AS gr_status`))[0],
+      unreconciled: await ds.query(RECONCILE_SQL),
+    });
+    /** Runs a migration's up() in a transaction that is always rolled back: only its preflight is observed. */
+    const upRolledBack = async (migration: { up(q: QueryRunner): Promise<void> }) => {
+      const q = ds.createQueryRunner();
+      await q.startTransaction();
+      try { await migration.up(q); return 'no error'; } catch (e) { return (e as Error).message; } finally { await q.rollbackTransaction(); await q.release(); }
+    };
+
+    it('I-MG-03: the M6 preflights stop on a pending ĐNNK or PNK and change nothing', async () => {
+      const { po, poLines } = await donePo(1, 1);
+      const grr = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId,
+        lines: poLines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })) }).expect(201)).body.id;
+      await post(creator, `/goods-receipt-requests/${grr}/submit`, { ...await grrContext(ds, grr), approverId }).expect(204);
+      const gr = await grWithSerials(['RH-M6-1'], 1);
+      await ok(toApproval(gr));
+      expect(await status(gr)).toBe('WAITING_FOR_APPROVE');
+      const before = await figures();
+      expect(await upRolledBack(new GrrCommonWorkflow1736035200000())).toBe('GRR workflow migration requires no GRR in WAITING_FOR_APPROVE (M6, Q10: reset Dev/Test)');
+      expect(await upRolledBack(new GrCommonWorkflow1736208000000())).toBe('GR workflow migration requires no GR in WAITING_FOR_APPROVE (M6, Q10: reset Dev/Test)');
+      expect(await figures()).toEqual(before);
+      await ok(grAct(approver, gr, 'approve'));
+    });
+
+    it('I-MG-02/04, M9: INV3 down refuses while current information exists; without it down → up keeps HĐ…SN figures and reconciles', async () => {
+      // Representative INV3.5 state: the warranty of an SN in stock updated at Inventory (I-CUR-02).
+      const [{ id: serialId }] = await ds.query(`SELECT id FROM inventory_serials WHERE serial_number = 'RH-M6-1'`);
+      await http().patch(`/inventories/serials/${serialId}/information`).set(as(creator))
+        .send({ warrantyStartDate: '2026-12-13', warrantyEndDate: '2027-12-13' }).expect(204);
+      const before = await figures();
+      expect(before.unreconciled).toEqual([]);
+      expect(before.counts.serials).toBeGreaterThan(0);
+      const { before: inv3 } = await migrationNames('InventoryViewPrice1736553600000');
+      await expect(ds.undoLastMigration()).rejects.toThrow(/restore a backup instead/);
+      expect(await figures()).toEqual(before);
+
+      // Rehearsal copy only (a released system restores M0): drop the INV3.5 records, then roll both INV3 migrations back.
+      await ds.query('DELETE FROM inventory_current_information; DELETE FROM storage_location_usage u WHERE NOT EXISTS (SELECT 1 FROM goods_receipt_details d WHERE d.storage_location_id = u.location_id)');
+      await revertTo(ds, inv3.at(-1)!);
+      expect(await figures()).toEqual(before);
+      expect((await ds.runMigrations()).map(m => m.name)).toEqual(['InventoryViewPrice1736553600000', 'InventoryCurrentInformation1736640000000']);
+      expect(await figures()).toEqual(before);
     });
   });
 });

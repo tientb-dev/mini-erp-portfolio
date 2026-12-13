@@ -66,7 +66,7 @@ const header = ['needs.prNumber', 'needs.partNumber', 'needs.productName', 'need
 const progressHints: Record<string, string> = { 'po.received': 'po.hintReceived', 'po.remainingReceipt': 'po.hintRemainingReceipt',
   'po.holding': 'po.hintHolding', 'po.remainingToRequest': 'po.hintRemainingToRequest' };
 const prWidth = 152;
-const partNumberWidth = 137;
+const partNumberWidth = 184; // INV4 follow-up: PN + trace button, one width on PR, PO, ĐNNK/PNK
 const minTextWidth = 156;
 const widths = [prWidth, partNumberWidth, undefined, 96, 108, 62, undefined, 130, 88, 168, 132, 90, 126, 126, 135, 112, 132, 160, 160, 164];
 const rightAligned = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);

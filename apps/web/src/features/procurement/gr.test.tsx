@@ -1,9 +1,18 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { choosePerson } from '../../test/helpers/people';
 import { GoodsReceiptsPage } from '.';
 
+// jsdom has no layout: give the virtualized details grid a viewport and 44px rows (UAT-06).
+const rect = (height: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 1300, bottom: height, width: 1300, height, toJSON: () => ({}) });
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return rect(this.tagName === 'TR' ? 44 : 800); });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.tagName === 'TR' ? 44 : 800; });
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1300);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1300);
+});
 afterEach(() => vi.restoreAllMocks());
 
 const gr = (overrides: Record<string, unknown> = {}) => ({
@@ -27,7 +36,11 @@ const routes = (doc: object) => ({
   '/storage-locations': [{ id: 7, code: 'A-01', name: 'Kệ A1' }],
   '/goods-receipts/5/candidates': { reviewers: [{ id: 2, fullName: 'Reviewer' }], approvers: [{ id: 3, fullName: 'Approver' }], reviewerTotal: 1, approverTotal: 1 },
 });
-const detailsTab = async () => fireEvent.click(await screen.findByRole('tab', { name: /Chi tiết hàng nhập kho/ }));
+/** Opens the details tab: a local loading state paints first, then the grid builds (INV4 follow-up). */
+const detailsTab = async () => {
+  fireEvent.click(await screen.findByRole('tab', { name: /Chi tiết hàng nhập kho/ }));
+  await screen.findByRole('region', { name: 'Chi tiết hàng nhập kho' });
+};
 
 it('BA07–BA10: declares SN, an active location of the warehouse and warranty dates; a stored inactive location stays shown', async () => {
   const posts = mockApi(routes(gr()));
@@ -130,4 +143,61 @@ it('R03: read-only details without missing rows hide the "missing only" filter a
   expect(screen.getByText('Z-OLD · Kệ cũ (Ngừng hoạt động)')).toBeTruthy();
   expect(screen.getByText('01/12/2026')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
+});
+
+it('UAT-06/07: 3,000 details mount only the rows in view; edits survive scrolling away and back; the filter and Lưu cover every row', async () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ({ id: 1000 + i, lineId: 11, quantity: '1', serialNumber: null, storageLocationId: null,
+    storageLocationCode: null, storageLocationName: null, storageLocationActive: null, warrantyStartDate: null, warrantyEndDate: null }));
+  const posts = mockApi(routes(gr({ lines: [{ id: 11, partNumber: 'PN-SN', productName: 'Router', isSerialTracked: true, uom: 'PCS', quantity: '3000' }], details: many })));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  const region = screen.getByRole('region', { name: 'Chi tiết hàng nhập kho' });
+  const mounted = () => region.querySelectorAll('tbody tr:not([aria-hidden])').length;
+  expect(mounted()).toBeGreaterThan(0);
+  expect(mounted()).toBeLessThan(60);
+  fireEvent.change(screen.getByRole('textbox', { name: 'SN #1' }), { target: { value: 'FIRST' } });
+  const scrollTo = async (top: number) => { region.scrollTop = top; fireEvent.scroll(region); };
+  await scrollTo(3000 * 44);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'SN #3000' }), { target: { value: 'LAST' } });
+  expect(screen.queryByRole('textbox', { name: 'SN #1' })).toBeNull(); // row 1 is unmounted
+  expect(mounted()).toBeLessThan(60);
+  await scrollTo(0);
+  expect((await screen.findByRole('textbox', { name: 'SN #1' }) as HTMLInputElement).value).toBe('FIRST');
+  expect(screen.getByText(/Chỉ hiện dòng còn thiếu/).textContent).toContain('2998');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/goods-receipts/5/details', body: { version: 3, details: [
+    { id: 1000, serialNumber: 'FIRST' }, { id: 3999, serialNumber: 'LAST' },
+  ] } }]));
+});
+
+it('INV4 follow-up: the details tab answers the click with a local loading state, then keeps its state across tab switches', async () => {
+  mockApi(routes(gr()));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Chi tiết hàng nhập kho/ }));
+  expect(screen.getByRole('status').textContent).toContain('Đang tải 2 dòng chi tiết');
+  await screen.findByRole('region', { name: 'Chi tiết hàng nhập kho' });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chỉ hiện dòng còn thiếu/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Thông tin chung/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Chi tiết hàng nhập kho/ }));
+  expect(screen.queryByRole('status')).toBeNull(); // already built: no second loading
+  expect((screen.getByRole('checkbox', { name: /Chỉ hiện dòng còn thiếu/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+it('INV4 final: a compact SN toolbar replaces the heading and banners; it hides when no line is serial tracked', async () => {
+  mockApi(routes(gr()));
+  const { unmount } = wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  expect(screen.getByText('Còn 1 dòng thiếu SN')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Chi tiết hàng nhập kho', { selector: 'h6, .MuiTypography-subtitle2' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'SN #1' }), { target: { value: 'SN-1' } });
+  expect(screen.getByText('Đã khai báo đủ SN')).toBeTruthy();
+  unmount();
+  vi.restoreAllMocks();
+  mockApi(routes(gr({ lines: [{ id: 12, partNumber: 'PN-BULK', productName: 'Cable', isSerialTracked: false, uom: 'PCS', quantity: '3' }],
+    details: [gr().details[1]] })));
+  wrap(<GoodsReceiptsPage initialId={5} />);
+  await detailsTab();
+  expect(screen.queryByText(/thiếu SN|Đã khai báo đủ SN/)).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Chỉ hiện dòng còn thiếu/ })).toBeNull();
 });

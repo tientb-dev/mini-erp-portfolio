@@ -160,6 +160,32 @@ describe('Authentication state', () => {
     expect(screen.queryByText('Đổi mật khẩu')).toBeNull();
   });
 
+  it('UAT-01: signing in at /login (demo or account) lands on the default page; /login while signed in redirects', async () => {
+    const me = { id: 9, username: 'demo.sales', fullName: 'Demo Sales', permissions: ['PR.VIEW'], warehouseIds: [], isDemo: true };
+    serve({
+      '/auth/demo-accounts': () => json(200, [{ username: 'demo.sales', label: 'Nhân viên Sales', description: 'Lập hợp đồng bán' }]),
+      '/auth/demo-login': () => json(200, { accessToken: 'demo', mustChangePassword: false }),
+      '/auth/login': () => json(200, { accessToken: 'acc', mustChangePassword: false }),
+      '/auth/me': () => json(200, me),
+      '/auth/logout': () => json(204, null),
+    });
+    renderApp('/login');
+    fireEvent.click(await screen.findByRole('button', { name: /Nhân viên Sales/ }));
+    await waitFor(() => expect(['/login', '/']).not.toContain(router.state.location.pathname));
+    expect(screen.queryByText('404')).toBeNull();
+    const landing = router.state.location.pathname;
+    void router.navigate('/login');
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tài khoản' }));
+    fireEvent.click(await screen.findByText('Đăng xuất'));
+    await screen.findByRole('button', { name: 'Đăng nhập' });
+    void router.navigate('/login');
+    fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), { target: { value: 'an' } });
+    fireEvent.change(screen.getByLabelText(/Mật khẩu/), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing));
+  });
+
   it('PROD4: without demo roles Login shows only the account form', async () => {
     serve({ '/auth/demo-accounts': () => json(200, []) });
     renderApp();

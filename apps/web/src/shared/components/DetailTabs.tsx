@@ -1,4 +1,5 @@
 import { ReactNode, useId, useState } from 'react';
+import Box from '@mui/material/Box';
 import type { SxProps, Theme } from '@mui/material';
 import { fillMedia } from '../../config/theme';
 import { Paper, Stack, Tab, Tabs } from '@mui/material';
@@ -6,11 +7,13 @@ import { Paper, Stack, Tab, Tabs } from '@mui/material';
 export interface DetailTab {
   key: string; label: string; content: ReactNode; invalid?: boolean;
   /** Feature-side condition (permission, status); hidden tabs are not rendered. */ hidden?: boolean;
+  /** Once opened, stays mounted (hidden while another tab is shown) so a costly tab keeps its state (INV4 follow-up). */
+  keepMounted?: boolean;
 }
 
 /**
  * Tabs for a document detail. Uncontrolled by default; pass `value`/`onChange` (tab keys) to drive it from outside,
- * e.g. a route later. Only the active tab's content is mounted.
+ * e.g. a route later. Only the active tab's content is mounted, except `keepMounted` tabs already opened.
  */
 export function DetailTabs({ tabs, value, onChange, below, compact }: {
   tabs: DetailTab[]; value?: string; onChange?: (key: string) => void; below?: ReactNode; compact?: boolean;
@@ -18,9 +21,12 @@ export function DetailTabs({ tabs, value, onChange, below, compact }: {
   const id = useId();
   const visible = tabs.filter((x) => !x.hidden);
   const [own, setOwn] = useState(visible[0]?.key);
+  const [opened, setOpened] = useState<string[]>([]);
   const wanted = value ?? own;
   const active = visible.find((x) => x.key === wanted) ?? visible[0];
   if (!active) return null;
+  if (active.keepMounted && !opened.includes(active.key)) setOpened([...opened, active.key]); // render-time update: no extra frame
+  const kept = visible.filter(x => x.keepMounted && (x.key === active.key || opened.includes(x.key)));
   const select = (key: string) => { setOwn(key); onChange?.(key); };
   return (
     // data-fill-grow: on fill screens the tab box takes the remaining height and its panel's table scrolls inside.
@@ -35,7 +41,9 @@ export function DetailTabs({ tabs, value, onChange, below, compact }: {
         // A sticky panel header must sit flush with the scroller's top edge: with padding above it, scrolled rows show through.
         sx={{ px: 2, py: compact ? 1.25 : 2, '&:has([data-sticky-panel-header])': { pt: 0 },
           [fillMedia]: { flex: '0 1 auto', minHeight: 0, overflowY: 'auto', '& > :not([data-fill-grow])': { flexShrink: 0 } } }}>
-        {active.content}
+        {!active.keepMounted && active.content}
+        {/* display: contents keeps the panel's fill layout as if the content were its direct child. */}
+        {kept.map(x => <Box key={x.key} hidden={x.key !== active.key} sx={x.key === active.key ? { display: 'contents' } : undefined}>{x.content}</Box>)}
       </Stack>
       {below}
     </Paper>

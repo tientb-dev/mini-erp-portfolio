@@ -1,14 +1,16 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { measureElement, observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { Link, Navigate, UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, FormControlLabel, MenuItem, Stack, TableBody, TableCell,
-  TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, Stack, TableBody, TableCell,
+  TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
+import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api } from '../../services/api-client';
 import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
@@ -134,81 +136,156 @@ const locationLabel = (t: (key: string) => string, row: { code: string | null; n
 /** GR-DET-01/02: a detail is missing while its line is serial tracked and has no SN. */
 const missingSerial = (line: GrLine | undefined, value: string | null | undefined) => Boolean(line?.isSerialTracked && !value?.trim());
 
+type Location = { id: number; code: string; name: string };
+/** The error shown on one row: the cell the API named, or its SN while every missing SN is marked. */
+const rowIssue = (fieldError: FieldError | undefined, id: number, lacks: boolean) =>
+  fieldError && (fieldError.id === id || fieldError.allMissing && lacks) ? fieldError : undefined;
+const ROW_HEIGHT = 44;
+const INITIAL_RECT = { width: 1300, height: 600 };
+/** While the tab is hidden (kept mounted) the scroller measures 0: keep the last size so the rows stay built. Module level: a new
+ * function per render would make the virtualizer re-subscribe on every render (update loop). */
+const observeVisibleRect: typeof observeElementRect = (instance, cb) => observeElementRect(instance, rect => { if (rect.height > 0) cb(rect); });
+/** Same for rows: a hidden row measures 0, which would let every row fit the viewport and build all of them. */
+const measureVisibleRow: typeof measureElement = (element, entry, instance) => measureElement(element, entry, instance) || ROW_HEIGHT;
+
+/**
+ * UAT-06: one row of the details grid, memoized so typing in one row re-renders only that row. Values live in the page's
+ * `edits`, so a row unmounted by scrolling shows the same data when it comes back.
+ */
+const DetailRow = memo(function DetailRow({ row, line, index, edit, editable, locations, issue, onChange, measure }: {
+  row: GrDetailRow; line: GrLine | undefined; index: number; edit: Edit | undefined; editable: boolean; locations: Location[] | undefined;
+  issue: FieldError | undefined; onChange: (id: number, field: Field, value: string) => void; measure: (el: Element | null) => void;
+}) {
+  const { t } = useTranslation();
+  const value = (field: Field) => edit?.[field] ?? saved(row, field);
+  const lacks = missingSerial(line, value('serialNumber'));
+  return <TableRow ref={measure} data-index={index - 1}
+    sx={lacks ? { '& td:first-of-type': { boxShadow: theme => `inset 3px 0 0 ${theme.palette.warning.main}` } } : undefined}>
+    <TableCell align="right">{index}</TableCell>
+    <TableCell><GridText value={line?.partNumber ?? ''} /></TableCell>
+    <TableCell><GridText value={line?.productName ?? ''} /></TableCell>
+    <TableCell align="right">{trimDecimal(row.quantity)} {line?.uom}</TableCell>
+    {FIELDS.map(field => {
+      const canEdit = editable && (field !== 'serialNumber' || Boolean(line?.isSerialTracked));
+      const shown = value(field);
+      const marked = issue && (issue.id === row.id && issue.field === field || field === 'serialNumber' && issue.allMissing && lacks);
+      const props = { size: 'small' as const, fullWidth: true, id: `gr-${field}-${row.id}`, error: Boolean(marked),
+        helperText: marked && issue.id === row.id ? issue.message : undefined,
+        sx: { '& .MuiFormHelperText-root': { whiteSpace: 'normal', mx: 0 }, '& .MuiInputBase-input': { px: 1 }, '& .MuiInputBase-root': { pr: 0.5 } } };
+      const aria = `${t(`gr.field.${field}`)} #${index}`;
+      if (!canEdit) {
+        const display = field === 'serialNumber' ? line?.isSerialTracked ? shown : t('gr.noSerial')
+          : field === 'storageLocationId' ? locationLabel(t, { code: row.storageLocationCode, name: row.storageLocationName, active: row.storageLocationActive })
+          : displayDocumentDate(shown);
+        return <TableCell key={field}><GridText value={display || '—'} /></TableCell>;
+      }
+      if (field === 'storageLocationId') {
+        const options = [...(locations ?? [])];
+        if (row.storageLocationId && !options.some(o => o.id === row.storageLocationId)) {
+          options.push({ id: row.storageLocationId, code: locationLabel(t, { code: row.storageLocationCode, name: row.storageLocationName, active: false }), name: '' });
+        }
+        return <TableCell key={field}><TextField {...props} select value={options.some(o => String(o.id) === shown) ? shown : ''}
+          slotProps={{ htmlInput: { 'aria-label': aria } }} onChange={e => onChange(row.id, field, e.target.value)}>
+          <MenuItem value=""><em>{t('gr.noLocation')}</em></MenuItem>
+          {options.map(o => <MenuItem key={o.id} value={String(o.id)}>{o.name ? `${o.code} · ${o.name}` : o.code}</MenuItem>)}
+        </TextField></TableCell>;
+      }
+      if (field === 'serialNumber') {
+        return <TableCell key={field}><TextField {...props} value={shown} placeholder={t('gr.serialPlaceholder')}
+          slotProps={{ htmlInput: { maxLength: 100, 'aria-label': aria } }} onChange={e => onChange(row.id, field, e.target.value)} /></TableCell>;
+      }
+      return <TableCell key={field}><DocumentDatePicker {...props} inputLabel={aria} value={shown} onChange={next => onChange(row.id, field, next)} /></TableCell>;
+    })}
+  </TableRow>;
+});
+
 function DetailsTab({ d, editable, edits, onChange, fieldError }: {
   d: GrDoc; editable: boolean; edits: Map<number, Edit>; onChange: (id: number, field: Field, value: string) => void; fieldError?: FieldError;
 }) {
   const { t } = useTranslation();
   const [onlyMissing, setOnlyMissing] = useState(false);
+  // INV4 follow-up: the first open paints a local loading state, then builds the grid after that frame (rAF → task), so the
+  // click is answered at once. No delay is added: the grid builds in the next task after paint.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let task: ReturnType<typeof setTimeout>;
+    const frame = requestAnimationFrame(() => { task = setTimeout(() => setReady(true)); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(task); };
+  }, []);
   // GR-DET-04: Active locations of the receiving warehouse; a stored inactive one stays shown from the detail row.
   const locations = useQuery({ queryKey: ['storage-locations', 'gr', d.warehouseId], enabled: editable,
-    queryFn: () => api<{ id: number; code: string; name: string }[]>(`/storage-locations?warehouseId=${d.warehouseId}&activeOnly=true`) });
-  const lines = new Map(d.lines.map(line => [line.id, line as unknown as GrLine]));
-  const value = (row: GrDetailRow, field: Field) => edits.get(row.id)?.[field] ?? saved(row, field);
-  const missing = d.details.filter(row => missingSerial(lines.get(row.lineId), value(row, 'serialNumber')));
+    queryFn: () => api<Location[]>(`/storage-locations?warehouseId=${d.warehouseId}&activeOnly=true`) });
+  const lines = useMemo(() => new Map(d.lines.map(line => [line.id, line as unknown as GrLine])), [d.lines]);
+  const numbers = useMemo(() => new Map(d.details.map((row, i) => [row.id, i + 1])), [d.details]);
+  const lacking = (row: GrDetailRow) => missingSerial(lines.get(row.lineId), edits.get(row.id)?.serialNumber ?? saved(row, 'serialNumber'));
+  const missing = d.details.filter(lacking);
   const rows = onlyMissing ? missing : d.details;
+  // The parent passes a new callback on every render; rows keep one stable callback so memo holds.
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const change = useCallback((id: number, field: Field, value: string) => latest.current(id, field, value), []);
+  // UAT-06: only the rows in view (plus overscan) are mounted; heights are measured, so a row with an error message fits.
+  const scroller = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_HEIGHT, overscan: 10,
+    getItemKey: i => rows[i].id, initialRect: INITIAL_RECT, observeElementRect: observeVisibleRect,
+    measureElement: measureVisibleRow });
+  const items = virtual.getVirtualItems();
+  // BA05: the wrong cell may be out of view (not mounted): scroll its row in, then focus it.
+  useEffect(() => {
+    if (!fieldError) return;
+    const index = rows.findIndex(row => fieldError.id !== undefined ? row.id === fieldError.id : lacking(row));
+    if (index < 0) return;
+    virtual.scrollToIndex(index, { align: 'center' });
+    const id = `gr-${fieldError.field}-${rows[index].id}`;
+    const timer = setTimeout(() => document.getElementById(id)?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [fieldError]); // once per new error
   // GR12: code, SN and storage location get fixed widths that fit their content; the product name (read only) takes what is left;
-  // quantity and warranty dates fit their header and dd/mm/yyyy. Below the minimum the Common horizontal scrollbar takes over.
-  const widths = [40, 160, undefined, 96, 220, 240, 168, 168];
+  // quantity and warranty dates fit their header and dd/mm/yyyy. UAT-07: # fits 4 digits (3.000 rows). Below the minimum the
+  // Common horizontal scrollbar takes over.
+  const widths = [64, 160, undefined, 96, 220, 240, 168, 168];
+  const top = items[0]?.start ?? 0;
+  const bottom = items.length ? virtual.getTotalSize() - items[items.length - 1].end : 0;
+  // Spacer rows keep zebra striping in step with the row number (ScrollTable stripes by nth-of-type).
+  const spacers = (items[0]?.index ?? 0) % 2 === 0 ? [top, 0] : [top];
   return <Stack spacing={1.5} sx={{ minWidth: 0 }}>
-    {missing.length > 0 ? <Alert severity="warning" icon={<WarningAmberOutlined />}>{t('gr.missingBanner', { count: missing.length })}</Alert>
-      : d.details.length > 0 && editable && <Alert severity="success">{t('gr.detailsComplete')}</Alert>}
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 38 }}>
-      <Typography variant="subtitle2">{t('gr.tabDetails')}</Typography>
+    {/* INV4 final: one compact toolbar instead of a heading and banners (the tab already names the content). Hidden when no
+        line is serial tracked; one fixed height in every state, so the grid does not shift. */}
+    {d.lines.some(line => (line as unknown as GrLine).isSerialTracked) && <Stack direction="row" spacing={1}
+      sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 38, height: 38 }}>
+      <Tooltip title={t('gr.serialRule')} describeChild>
+        <Stack direction="row" spacing={0.75} tabIndex={0}
+          sx={{ alignItems: 'center', color: missing.length ? 'warning.dark' : 'success.dark' }}>
+          {missing.length ? <WarningAmberOutlined fontSize="small" /> : <CheckCircleOutline fontSize="small" />}
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {missing.length ? t('gr.missingCount', { count: missing.length }) : t('gr.serialComplete')}</Typography>
+        </Stack>
+      </Tooltip>
       {/* R03: the filter only helps while something is missing or the user can still declare. */}
-      {(editable || missing.length > 0) && <FormControlLabel label={t('gr.onlyMissing', { count: missing.length })} control={<Checkbox size="small" checked={onlyMissing}
-        disabled={!missing.length && !onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />} />}
-    </Stack>
-    <ScrollTable label={t('gr.tabDetails')} maxHeight="55dvh" visibleScrollbar minWidth={1300} columnWidths={widths}>
+      {(editable || missing.length > 0) && <FormControlLabel label={t('gr.onlyMissing', { count: missing.length })} sx={{ mr: 0 }}
+        control={<Checkbox size="small" checked={onlyMissing} disabled={!missing.length && !onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />} />}
+    </Stack>}
+    {!ready ? <Stack data-gr-details-loading role="status" spacing={1} sx={{ py: 3, alignItems: 'center' }}>
+      <CircularProgress size={28} /><Typography variant="body2" color="text.secondary">{t('gr.loadingDetails', { count: d.details.length })}</Typography>
+    </Stack> : <ScrollTable label={t('gr.tabDetails')} maxHeight="55dvh" visibleScrollbar minWidth={1300} columnWidths={widths} containerRef={scroller}>
       <TableHead><TableRow>
         {['#', 'needs.partNumber', 'needs.productName', 'gr.quantity', ...FIELDS.map(field => `gr.field.${field}`)]
-          .map((key, index) => <TableCell key={key} scope="col" align={index === 3 ? 'right' : 'left'}><GridText value={key === '#' ? '#' : t(key)} /></TableCell>)}
+          .map((key, index) => <TableCell key={key} scope="col" align={index === 0 || index === 3 ? 'right' : 'left'}><GridText value={key === '#' ? '#' : t(key)} /></TableCell>)}
       </TableRow></TableHead>
       <TableBody>
         {!rows.length && <TableRow><TableCell colSpan={8}><Typography variant="body2" color="text.secondary">{t(onlyMissing ? 'gr.noMissing' : 'gr.noDetails')}</Typography></TableCell></TableRow>}
-        {rows.map(row => {
+        {rows.length > 0 && spacers.map((height, i) => <tr key={`top-${i}`} aria-hidden style={{ height, border: 0, padding: 0 }} />)}
+        {items.map(item => {
+          const row = rows[item.index];
           const line = lines.get(row.lineId);
-          const lacks = missingSerial(line, value(row, 'serialNumber'));
-          const index = d.details.indexOf(row) + 1;
-          return <TableRow key={row.id} sx={lacks ? { '& td:first-of-type': { boxShadow: theme => `inset 3px 0 0 ${theme.palette.warning.main}` } } : undefined}>
-            <TableCell>{index}</TableCell>
-            <TableCell><GridText value={line?.partNumber ?? ''} /></TableCell>
-            <TableCell><GridText value={line?.productName ?? ''} /></TableCell>
-            <TableCell align="right">{trimDecimal(row.quantity)} {line?.uom}</TableCell>
-            {FIELDS.map(field => {
-              const canEdit = editable && (field !== 'serialNumber' || Boolean(line?.isSerialTracked));
-              const shown = value(row, field);
-              const issue = fieldError && (fieldError.id === row.id && fieldError.field === field || field === 'serialNumber' && fieldError.allMissing && lacks);
-              const props = { size: 'small' as const, fullWidth: true, id: `gr-${field}-${row.id}`, error: Boolean(issue),
-                helperText: issue && fieldError.id === row.id ? fieldError.message : undefined,
-                sx: { '& .MuiFormHelperText-root': { whiteSpace: 'normal', mx: 0 }, '& .MuiInputBase-input': { px: 1 }, '& .MuiInputBase-root': { pr: 0.5 } } };
-              const aria = `${t(`gr.field.${field}`)} #${index}`;
-              if (!canEdit) {
-                const display = field === 'serialNumber' ? line?.isSerialTracked ? shown : t('gr.noSerial')
-                  : field === 'storageLocationId' ? locationLabel(t, { code: row.storageLocationCode, name: row.storageLocationName, active: row.storageLocationActive })
-                  : displayDocumentDate(shown);
-                return <TableCell key={field}><GridText value={display || '—'} /></TableCell>;
-              }
-              if (field === 'storageLocationId') {
-                const options = [...(locations.data ?? [])];
-                if (row.storageLocationId && !options.some(o => o.id === row.storageLocationId)) {
-                  options.push({ id: row.storageLocationId, code: locationLabel(t, { code: row.storageLocationCode, name: row.storageLocationName, active: false }), name: '' });
-                }
-                return <TableCell key={field}><TextField {...props} select value={options.some(o => String(o.id) === shown) ? shown : ''}
-                  slotProps={{ htmlInput: { 'aria-label': aria } }} onChange={e => onChange(row.id, field, e.target.value)}>
-                  <MenuItem value=""><em>{t('gr.noLocation')}</em></MenuItem>
-                  {options.map(o => <MenuItem key={o.id} value={String(o.id)}>{o.name ? `${o.code} · ${o.name}` : o.code}</MenuItem>)}
-                </TextField></TableCell>;
-              }
-              if (field === 'serialNumber') {
-                return <TableCell key={field}><TextField {...props} value={shown} placeholder={t('gr.serialPlaceholder')}
-                  slotProps={{ htmlInput: { maxLength: 100, 'aria-label': aria } }} onChange={e => onChange(row.id, field, e.target.value)} /></TableCell>;
-              }
-              return <TableCell key={field}><DocumentDatePicker {...props} inputLabel={aria} value={shown} onChange={next => onChange(row.id, field, next)} /></TableCell>;
-            })}
-          </TableRow>;
+          const edit = edits.get(row.id);
+          return <DetailRow key={row.id} row={row} line={line} index={numbers.get(row.id)!} edit={edit} editable={editable}
+            locations={locations.data} onChange={change} measure={virtual.measureElement}
+            issue={rowIssue(fieldError, row.id, missingSerial(line, edit?.serialNumber ?? saved(row, 'serialNumber')))} />;
         })}
+        {bottom > 0 && <tr aria-hidden style={{ height: bottom }} />}
       </TableBody>
-    </ScrollTable>
+    </ScrollTable>}
     <Typography variant="body2" color="text.secondary">{t('gr.detailCount', { count: d.details.length })}</Typography>
   </Stack>;
 }
@@ -290,11 +367,8 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     const field = (FIELDS as readonly string[]).includes(error.fieldIssue?.field ?? '') ? error.fieldIssue!.field as Field : 'serialNumber';
     const target = !error.fieldIssue ? undefined : creating ? sent.current[error.fieldIssue.index]
       : doc.data.details.find(row => row.id === error.fieldIssue!.index);
-    const first = target ?? doc.data.details.find(row => missingSerial(doc.data!.lines.find(line => line.id === row.lineId) as unknown as GrLine,
-      edits.get(row.id)?.serialNumber ?? row.serialNumber));
     setTab('details');
     setFieldError({ id: target?.id, field, message: t(`errors.${error.code}`, { defaultValue: error.message }), allMissing: error.code === 'GR_SERIAL_MISSING' });
-    if (first) setTimeout(() => document.getElementById(`gr-${field}-${first.id}`)?.focus(), 50);
     return true;
   }, [creating, doc.data, edits, t]);
   const sent = useRef<GrDetailRow[]>([]);
@@ -415,7 +489,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     return {
       key, label: t(`pr.step.${key}`), state,
       details: () => <>
-        <WorkflowCardField label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.reviewer' : 'gr.approver')} alignControl={canPick}
+        <WorkflowCardField person label={t(index === 0 ? 'gr.createdBy' : index === 1 ? 'gr.reviewer' : 'gr.approver')} alignControl={canPick}
           control={canPick && index > 0 ? picker(index === 1 ? 'reviewer' : 'approver') : undefined}
           value={index === 0 ? d.createdByName : node?.actorName ?? node?.assigneeName} />
         <WorkflowCardField label={t('pr.workflowRole')} value={index === 0 ? d.creatorRole : canPick ? picked[index === 1 ? 'reviewer' : 'approver'] : node?.assigneeRoleLabel} />
@@ -466,7 +540,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
           price={price ? { type: d.purchaseType as PurchaseType, decimals: price.currencyDecimalPlaces, editable: false } : undefined} /> : undefined}
         tabs={[
           { key: 'general', label: t('gr.tabGeneral'), content: <GrGeneral d={d} /> },
-          { key: 'details', label: t('gr.tabDetails'), invalid: fieldError !== undefined,
+          { key: 'details', label: t('gr.tabDetails'), invalid: fieldError !== undefined, keepMounted: true,
             content: <DetailsTab d={d} editable={editable} edits={edits} fieldError={fieldError} onChange={(detailId, field, value) => {
               setFieldError(undefined);
               setEdits(previous => {

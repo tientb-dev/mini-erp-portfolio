@@ -165,7 +165,7 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
   const qty = (value?: string) => value == null ? '—' : displayDocumentNumber(trimDecimal(value), i18n.language, QUANTITY_PRECISION, true);
   const update = (line: GrrLine, fields: Partial<GrrLine>) => onChange?.(lines.map(row => row.sourceLineId === line.sourceLineId ? { ...row, ...fields } : row));
   // Name takes the remaining width (undefined = flexible, at least 156px), as PoLineGrid.
-  const columns: [string, number | undefined, boolean?][] = [['needs.prNumber', 160], ['needs.partNumber', 136], ['needs.productName', undefined], ['needs.uom', 64],
+  const columns: [string, number | undefined, boolean?][] = [['needs.prNumber', 160], ['needs.partNumber', 184], ['needs.productName', undefined], ['needs.uom', 64],
     ...(lines.some(line => line.ordered != null) ? [['grr.ordered', 80, true] as [string, number, boolean]] : []), ...(onChange ? [['grr.remaining', 116, true] as [string, number, boolean]] : []), ['grr.quantity', 132, true],
     ...(price ? [['grrFin.unitPrice', 120, true], [price.type === 'IMPORT' ? 'grrFin.importDuty' : 'grrFin.taxRate', price.type === 'IMPORT' ? 140 : 124, true],
       ['grrFin.importValueShort', 164, true]] as [string, number, boolean][] : [])];
@@ -204,8 +204,9 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
           const issue = onChange ? lineIssue(line) : undefined;
           return <TableRow key={line.sourceLineId}>
             <TableCell><GridText value={line.ref ?? '—'} to={line.prId ? `/purchase-requisitions/${line.prId}` : undefined} /></TableCell>
-            <TableCell><GridText value={line.pendingProduct?.code ?? line.partNumber} /></TableCell>
-            <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} trailing={lineAction?.(line)} />
+            {/* UAT-04: line trace sits on the part number on every goods grid (as PO). */}
+            <TableCell><GridText value={line.pendingProduct?.code ?? line.partNumber} trailing={lineAction?.(line)} /></TableCell>
+            <TableCell><GridText value={line.pendingProduct?.name ?? line.productName} />
               {(line.pendingProduct?.reason ?? line.productChangeReason) && <Typography variant="caption" color="text.secondary" component="div">
                 {line.pendingProduct?.reason ?? line.productChangeReason}</Typography>}</TableCell>
             <TableCell>{line.uom}</TableCell>

@@ -5,30 +5,47 @@ import { demoAccounts, demoAllowed, isDemoDeniedPermission } from '../modules/id
 import { UserAdminService } from '../modules/identity/user-admin';
 import { CandidateGroupsService } from '../modules/workflow/candidate-groups';
 import { loadCandidateAccess } from '../modules/workflow/candidate-eligibility';
+import { CANDIDATE_GROUPS, CandidateGroupCode } from '../modules/workflow/candidate-group-registry';
 
 /**
- * PROD4.1: the six Public Demo accounts (BA list). Each gets one existing role, the workflow candidate group its step of
- * HĐ → PR → PO needs, and the label shown on the sign-in screen.
+ * PROD4.1 + INV4 (BA Q1): the Public Demo accounts. Each gets one existing role, the workflow candidate groups its step of
+ * HĐ → PR → PO → ĐNNK → PNK needs, and the label shown on the sign-in screen. Branch groups are joined at the branch named
+ * in the mapping; `warehouseScope` roles (scope W) get the warehouses named in the mapping. ĐNNK is created by
+ * `demo.purchaser` (existing account reused, BA Q1).
  */
 export const DEMO_ACCOUNTS = [
-  { employeeCode: 'DEMO001', fullName: 'Demo Sales', username: 'demo.sales', role: 'SALES', group: 'SC_RESPONSIBLE_SALES',
+  { employeeCode: 'DEMO001', fullName: 'Demo Sales', username: 'demo.sales', role: 'SALES', groups: ['SC_RESPONSIBLE_SALES'],
     label: 'Nhân viên Sales', description: 'Lập hợp đồng bán (HĐ), tạo và gửi duyệt đề nghị mua hàng (PR)' },
-  { employeeCode: 'DEMO002', fullName: 'Demo Trưởng Sales', username: 'demo.sales-head', role: 'SALES_HEAD', group: 'PR_APPROVE_SALES',
+  { employeeCode: 'DEMO002', fullName: 'Demo Trưởng Sales', username: 'demo.sales-head', role: 'SALES_HEAD', groups: ['PR_APPROVE_SALES'],
     label: 'Trưởng bộ phận Sales', description: 'Duyệt PR do Sales gửi' },
-  { employeeCode: 'DEMO003', fullName: 'Demo PM', username: 'demo.pm', role: 'PM', group: 'SC_RESPONSIBLE_PM',
+  { employeeCode: 'DEMO003', fullName: 'Demo PM', username: 'demo.pm', role: 'PM', groups: ['SC_RESPONSIBLE_PM'],
     label: 'Quản lý dự án (PM)', description: 'Theo dõi HĐ được phân công, lập PR cho dự án' },
-  { employeeCode: 'DEMO004', fullName: 'Demo Trưởng PM', username: 'demo.pm-head', role: 'PM_HEAD', group: 'PR_APPROVE_PM',
+  { employeeCode: 'DEMO004', fullName: 'Demo Trưởng PM', username: 'demo.pm-head', role: 'PM_HEAD', groups: ['PR_APPROVE_PM'],
     label: 'Trưởng bộ phận PM', description: 'Duyệt PR do PM gửi' },
-  { employeeCode: 'DEMO005', fullName: 'Demo Mua hàng', username: 'demo.purchaser', role: 'PURCHASING', group: 'PR_RECEIVE',
+  { employeeCode: 'DEMO005', fullName: 'Demo Mua hàng', username: 'demo.purchaser', role: 'PURCHASING', groups: ['PR_RECEIVE'],
     label: 'Nhân viên Mua hàng', description: 'Nhận PR đã duyệt, lập và xác nhận đơn đặt hàng (PO)' },
-  { employeeCode: 'DEMO006', fullName: 'Demo Giám đốc', username: 'demo.director', role: 'DIRECTOR', group: 'PO_APPROVE',
+  { employeeCode: 'DEMO006', fullName: 'Demo Giám đốc', username: 'demo.director', role: 'DIRECTOR', groups: ['PO_APPROVE'],
     label: 'Giám đốc', description: 'Duyệt đơn đặt hàng (PO)' },
+  { employeeCode: 'DEMO007', fullName: 'Demo Thủ kho', username: 'demo.warehouse-manager', role: 'WAREHOUSE_MANAGER',
+    groups: ['GRR_APPROVE', 'GR_REVIEW'], warehouseScope: true,
+    label: 'Thủ kho', description: 'Duyệt đề nghị nhập kho (ĐNNK), xem xét phiếu nhập kho (PNK), cập nhật thông tin hàng trong kho' },
+  { employeeCode: 'DEMO008', fullName: 'Demo Nhân viên kho', username: 'demo.warehouse-staff', role: 'WAREHOUSE_STAFF',
+    groups: [], warehouseScope: true,
+    label: 'Nhân viên kho', description: 'Lập phiếu nhập kho (PNK), khai báo SN, tra cứu tồn kho và SN' },
+  { employeeCode: 'DEMO009', fullName: 'Demo Kế toán trưởng', username: 'demo.chief-accountant', role: 'CHIEF_ACCOUNTANT',
+    groups: ['GR_APPROVE'],
+    label: 'Kế toán trưởng', description: 'Duyệt phiếu nhập kho (PNK)' },
 ] as const;
+type DemoAccount = { username: string; employeeCode: string; fullName: string; role: string;
+  groups: readonly CandidateGroupCode[]; warehouseScope?: boolean };
 
-/** Operator-supplied mapping by code (never guessed): who acts, and each account's unit, job title and optional manager. */
+/**
+ * Operator-supplied mapping by code (never guessed): who acts, and each account's unit, job title and optional manager;
+ * `branch` for accounts in branch groups and `warehouses` for scope-W roles (required there, refused elsewhere).
+ */
 export interface ProvisionConfig {
   actor: string;
-  organization: Record<string, { orgUnit: string; jobTitle: string; manager?: string | null }>;
+  organization: Record<string, { orgUnit: string; jobTitle: string; manager?: string | null; branch?: string; warehouses?: string[] }>;
 }
 
 export const publicDemoAccountsValue = () =>
@@ -59,9 +76,20 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
       const unknown = Object.keys(config.organization).filter(u => !DEMO_ACCOUNTS.some(a => a.username === u));
       if (unknown.length) fail(`Not a demo account: ${unknown.join(', ')}`);
       // Processed in the order of the mapping, so a manager listed first already exists for the accounts it manages.
-      const ordered = Object.keys(config.organization).map(u => DEMO_ACCOUNTS.find(a => a.username === u)!);
+      const ordered = Object.keys(config.organization).map(u => DEMO_ACCOUNTS.find(a => a.username === u)! as DemoAccount);
 
       for (const a of ordered) {
+        const org = config.organization[a.username];
+        const branchScoped = a.groups.some(g => CANDIDATE_GROUPS[g].branchScoped);
+        if (branchScoped !== !!org.branch) fail(`Branch ${branchScoped ? 'missing' : 'not applicable'} (${a.username})`);
+        if (!!a.warehouseScope !== !!org.warehouses?.length) fail(`Warehouses ${a.warehouseScope ? 'missing' : 'not applicable'} (${a.username})`);
+        const branch = org.branch ? await one('SELECT id, is_active FROM branches WHERE lower(code) = lower($1)', [org.branch])
+          ?? fail(`Branch ${org.branch} not found (${a.username})`) : null;
+        if (branch && !branch.is_active) fail(`Branch ${org.branch} is inactive (${a.username})`);
+        const warehouses: { id: number; code: string }[] = org.warehouses?.length ? await m.query(
+          'SELECT id, code FROM warehouses WHERE lower(code) = ANY($1) AND is_active ORDER BY code', [org.warehouses.map(w => w.toLowerCase())]) : [];
+        const absent = (org.warehouses ?? []).filter(w => !warehouses.some(r => r.code.toLowerCase() === w.toLowerCase()));
+        if (absent.length) fail(`Active warehouse not found: ${absent.join(', ')} (${a.username})`);
         const role = await one('SELECT id, is_active FROM roles WHERE code = $1', [a.role]) ?? fail(`Role ${a.role} not found`);
         if (!role.is_active) fail(`Role ${a.role} is inactive`);
         const denied = (await m.query(`SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
@@ -72,7 +100,6 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
         const byCode = await one('SELECT id, username FROM users WHERE lower(employee_code) = lower($1)', [a.employeeCode]);
         let id: number;
         if (!byName && !byCode) {
-          const org = config.organization[a.username];
           const unit = await one(`SELECT id FROM org_units WHERE lower(code) = lower($1)`, [org.orgUnit]) ?? fail(`Org unit ${org.orgUnit} not found (${a.username})`);
           const title = await one(`SELECT id FROM job_titles WHERE lower(code) = lower($1)`, [org.jobTitle]) ?? fail(`Job title ${org.jobTitle} not found (${a.username})`);
           const manager = org.manager ? (await one('SELECT id FROM users WHERE lower(username) = lower($1)', [org.manager])
@@ -80,13 +107,18 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
           ({ id } = await users.create({ id: actor.id }, {
             profile: { employeeCode: a.employeeCode, fullName: a.fullName },
             account: { username: a.username, initialPassword: randomBytes(32).toString('base64url') },
-            roleIds: [role.id], memberships: [{ orgUnitId: unit.id, jobTitleId: title.id, managerUserId: manager, isPrimary: true }],
+            roleIds: [role.id], warehouseIds: warehouses.map(w => w.id), memberships: [{ orgUnitId: unit.id, jobTitleId: title.id, managerUserId: manager, isPrimary: true }],
           }));
           // Nobody holds the random password, so the first-sign-in change cannot happen; Public Demo needs it cleared.
           await m.query('UPDATE users SET must_change_password = false WHERE id = $1', [id]);
           report.push(`CREATED ${a.username} (${a.employeeCode}, ${a.role}, ${org.orgUnit}/${org.jobTitle})`);
         } else if (byName && byCode && byName.id === byCode.id) {
           id = byName.id;
+          // Never changed: an existing account must already hold the mapped warehouses.
+          const held: number[] = (await m.query('SELECT warehouse_id FROM user_warehouses WHERE user_id = $1', [id]))
+            .map((r: { warehouse_id: number }) => r.warehouse_id);
+          const lacking = warehouses.filter(w => !held.includes(w.id)).map(w => w.code);
+          if (lacking.length) fail(`${a.username} exists without warehouses ${lacking.join(', ')}; an existing account is not changed`);
           report.push(`EXISTS  ${a.username} (unchanged)`);
         } else {
           fail(`Conflict for ${a.username}/${a.employeeCode}: username and employee code belong to different or partial users`);
@@ -105,14 +137,16 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
           for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
         }
 
-        if (!(await loadCandidateAccess(m, a.group, id!)).candidate?.eligible) {
-          const group = await one('SELECT id, version FROM workflow_candidate_groups WHERE code = $1', [a.group]) ?? fail(`Workflow group ${a.group} not found`);
+        for (const code of a.groups) {
+          const at: number | null = CANDIDATE_GROUPS[code].branchScoped ? branch!.id : null;
+          if ((await loadCandidateAccess(m, code, id!, false, at)).candidate?.eligible) continue;
+          const group = await one('SELECT id, version FROM workflow_candidate_groups WHERE code = $1', [code]) ?? fail(`Workflow group ${code} not found`);
           const members: { role_id: number | null; user_id: number | null }[] = await m.query(
-            'SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NULL', [group.id]);
-          await groups.update({ id: actor.id }, group.id, { version: group.version,
+            'SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NOT DISTINCT FROM $2', [group.id, at]);
+          await groups.update({ id: actor.id }, group.id, { version: group.version, ...(at === null ? {} : { branchId: at }),
             roleIds: members.flatMap(r => r.role_id ?? []), userIds: [...members.flatMap(r => r.user_id ?? []), id!] });
-          if (!(await loadCandidateAccess(m, a.group, id!)).candidate?.eligible) fail(`${a.username} is not eligible in ${a.group}`);
-          report.push(`GROUP   ${a.username} → ${a.group}`);
+          if (!(await loadCandidateAccess(m, code, id!, false, at)).candidate?.eligible) fail(`${a.username} is not eligible in ${code}`);
+          report.push(`GROUP   ${a.username} → ${code}${at === null ? '' : ` @ ${org.branch}`}`);
         }
       }
       if (demoAccounts({ PUBLIC_DEMO_ENABLED: 'true', PUBLIC_DEMO_ACCOUNTS: publicDemoAccountsValue() }).length !== DEMO_ACCOUNTS.length) {

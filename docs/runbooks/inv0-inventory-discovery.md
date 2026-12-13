@@ -206,7 +206,7 @@ Nhận định:
 | B08 | DocumentTotals trên mobile | Deferred R-01 | **DEFERRED** (ĐNNK/PNK không có tiền) | P3 | |
 | B09 | Helper text và PR toolbar | Deferred R-05 + toolbar Làm mới PR 1366 | **SEPARATE BACKLOG** | P3 | |
 | B10 | Giới hạn tìm kiếm/lọc document picker | Còn (PO6.2b chấp nhận). ĐNNK chọn PO bằng `select` không tìm kiếm, tải toàn bộ PO rồi lọc client | **RESOLVED INV2.7** — bỏ picker/trang nguồn: chọn nguồn ngay trên List PO (`eligibleFor=GRR`) và List ĐNNK (`eligibleFor=GR`), tìm kiếm + lọc + phân trang server (COMMON-LIST-SOURCE-001, GRR-SRC-01) | — | inv2.7 runbook §9, §10 (UI01–UI03: scrollbar Common DataTable, độ rộng cột, toolbar), §11 (BD01 thứ tự cột, empty state lọc) |
-| B11 | Fixture tiếng Việt có dấu | Một phần: fixture GRR `seed-grr-uat.ts` (INV2.6c) | **FIX WITH INVENTORY** — cần fixture kho cho UAT | P2 | po0-gap-analysis |
+| B11 | Fixture tiếng Việt có dấu | Fixture GRR `seed-grr-uat.ts` (INV2.6c); fixture kho theo từng checkpoint INV3. INV4: kịch bản E2E tạo dữ liệu tiếng Việt qua Public Demo, không thêm seed | **CLOSED với INV4** (BA PASS) | P2 | [INV4](inv4-integration-readiness.md) |
 | B12 | Vite bundle warning | Còn; không có `manualChunks`/`chunkSizeWarningLimit` | **SEPARATE BACKLOG** | P3 | oa7.3 §6 |
 | B13 | Kiến trúc picker và MUI overlay | Deferred (BA-05 CSS variable khi nâng MUI) | **DEFERRED** | P3 | |
 | B14 | Hint ĐNNK “PO đã duyệt” | Đã sửa “PO đã hoàn tất” | **ALREADY RESOLVED** | — | `i18n.ts:820-821` |
@@ -312,6 +312,7 @@ Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. [Closure IN
 
 ### INV4 — Nghiệm thu nhập kho end-to-end
 - PR → PO → ĐNNK → PNK → Tồn/Lô/SN → (PXK hiện có) trên Test; regression API/Web; UAT theo vai trò Public Demo (cập nhật danh sách quyền demo).
+- **Trạng thái (13/12/2026): CLOSED · BA PASS.** Triển khai xong G1–G6; BA UAT trên Dev đạt luồng chính, 9 finding UAT-01…09 đã đối ứng ([§12](inv4-integration-readiness.md#12-ba-uat-trên-dev-và-đối-ứng-uat-01-09)), refinement cuối toolbar SN ([§12.2](inv4-integration-readiness.md#122-refinement-cuối-và-ba-acceptance)). UAT-02 không phải gap (DEC-19-02, A33). Hiệu năng grid chi tiết PNK (3.000 dòng) đóng bằng virtualization; follow-up: chuyển tab phản hồi ngay (loading cục bộ, giữ tab đã mở), validation dòng ngoài viewport kiểm trên trình duyệt ([§12.1](inv4-integration-readiness.md#121-follow-up-sau-ba-kiểm-tra-lại)). Kết quả, acceptance mapping và readiness trước Outbound ở [runbook INV4](inv4-integration-readiness.md).
 
 ### Tiếp theo — ĐNXK, PXK, nghiệm thu tổng thể
 - Áp cùng mẫu INV2 cho GIR/GI (scope, assignment, Common UI, dossier/notes), quyết định BA-07; nghiệm thu tổng thể tồn kho.

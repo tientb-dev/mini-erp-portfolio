@@ -38,12 +38,12 @@ export const ROLES: Record<string, { name: string; username: string; fullName: s
   },
   WAREHOUSE_MANAGER: {
     name: 'Quản lý kho', username: 'warehouse', fullName: 'Quản lý kho HCM',
-    permissions: [...COMMON, 'INVENTORY.VIEW', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
+    permissions: [...COMMON, 'INVENTORY.VIEW', 'INVENTORY.UPDATE_INFO', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
       'GI.CREATE', 'GI.APPROVE'],
   },
   WAREHOUSE_STAFF: {
     name: 'Nhân viên kho', username: 'warehouse-staff', fullName: 'Nhân viên kho HCM',
-    permissions: [...COMMON, 'INVENTORY.VIEW', 'GR.DECLARE_DETAILS', ...scoped('WAREHOUSE_STAFF')],
+    permissions: [...COMMON, 'INVENTORY.VIEW', 'INVENTORY.UPDATE_INFO', 'GR.DECLARE_DETAILS', ...scoped('WAREHOUSE_STAFF')],
   },
   CHIEF_ACCOUNTANT: {
     name: 'Kế toán trưởng', username: 'chief-accountant', fullName: 'Kế toán trưởng', permissions: [...COMMON, ...PRICE_ALL, ...scoped('CHIEF_ACCOUNTANT')],

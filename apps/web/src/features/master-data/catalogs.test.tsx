@@ -126,7 +126,7 @@ it('STORAGE-LOC-001: a location used on a GR keeps its warehouse read-only; a ne
   const warehouse = await dialog.findByRole<HTMLInputElement>('textbox', { name: 'Kho' });
   expect(warehouse.readOnly).toBe(true);
   expect(warehouse.value).toBe('HCM · Kho HCM');
-  expect(dialog.getByText(/vị trí lưu đã được dùng trên phiếu nhập kho/)).toBeTruthy();
+  expect(dialog.getByText(/vị trí lưu đã được sử dụng/)).toBeTruthy();
   fireEvent.change(dialog.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'Kệ A1 mới' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(posts).toEqual([{ url: '/storage-locations/3', body: expect.objectContaining({ name: 'Kệ A1 mới', warehouseId: 1 }) }]));

@@ -11,10 +11,12 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 
 **INV2.6a — Quyền xem giá, loại mua hàng, tài chính ĐNNK/Inventory** ([runbook](../runbooks/inv2.6a-price-and-import-specification.md)). PQ01–PQ16 và IF-Q1–IF-Q6 **BA đã chốt** (INV2.6a Final BA Closure); không còn câu hỏi nghiệp vụ mở. Quyết định ghi tại [03 §1g, §2d, §5a INV-FIN](../03-BUSINESS-RULES.md) và [runbook §2](../runbooks/inv2.6a-price-and-import-specification.md#2-quyết-định-ba-đã-chốt).
 
+**Outbound discovery.** Xem xét kho khách hàng (kho ảo) cho hàng đã xuất. BA dành quyết định nghiệp vụ và thiết kế cho discovery Outbound. INV3.5 giữ kho hiện hành của SN.
+
 ## 2. Ghi chú (không phải mâu thuẫn)
 | # | Nhận xét |
 |---|---|
-| I3 | "Bảo hành" trong lịch sử SN là trường thông tin trên chi tiết GR; quy trình bảo hành ngoài phạm vi. |
+| I3 | Tra cứu SN đọc bảo hành của vòng nhập theo INV-CUR-01…03. Quy trình xử lý bảo hành nằm ngoài MVP. |
 | I8 | GIR `REJECTED` vẫn chiếm hạn mức dòng HĐ và dòng PR (CT2); người dùng phải Hủy để giải phóng — UI cần nhắc rõ. |
 | I9 | Trạng thái đề xuất Product dùng `PENDING`; đây là trạng thái đề xuất, khác `approval_status` (dùng `WAITING_FOR_APPROVE`). |
 

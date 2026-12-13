@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Header, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, ParseIntPipe, Patch, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
@@ -7,6 +7,13 @@ import { loadDataScope } from '../identity/data-scope';
 import { InboundFacade } from '../inbound/inbound.service';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import { findTraceSerials, tracePrLine, traceSerial } from './inventory-trace';
+import { informationHistory, informationLocations, InventoryInformationDto, readInformation, updateInformation,
+  UPDATE_INVENTORY_INFO } from './inventory-information';
+
+function informationTarget(value: string) {
+  if (value === 'lots' || value === 'serials') return value;
+  throw new BadRequestException('Invalid inventory information target');
+}
 
 const warehouseFilters = ['warehouseId'] as const;
 const lotFilters = [...warehouseFilters, 'productId', 'lotId', 'sourceSalesContractId', 'ownerUserId', 'goodsReceiptId'] as const;
@@ -105,6 +112,33 @@ async function lotScope(m: EntityManager, req: AuthedRequest) {
 @RequirePermissions('INVENTORY.VIEW')
 export class InventoryController {
   constructor(private readonly ds: DataSource) {}
+
+  @Get(':kind/:id/information')
+  @Header('Cache-Control', 'private, no-store')
+  information(@Req() req: AuthedRequest, @Param('kind') kind: string, @Param('id', ParseIntPipe) id: number) {
+    return readSnapshot(this.ds, m => readInformation(m, informationTarget(kind), id, req.user.id));
+  }
+
+  @Get(':kind/:id/information/history')
+  @Header('Cache-Control', 'private, no-store')
+  informationHistory(@Req() req: AuthedRequest, @Param('kind') kind: string, @Param('id', ParseIntPipe) id: number) {
+    return readSnapshot(this.ds, m => informationHistory(m, informationTarget(kind), id, req.user.id));
+  }
+
+  @Get(':kind/:id/information/locations')
+  @RequirePermissions('INVENTORY.VIEW', UPDATE_INVENTORY_INFO)
+  @Header('Cache-Control', 'private, no-store')
+  informationLocations(@Req() req: AuthedRequest, @Param('kind') kind: string, @Param('id', ParseIntPipe) id: number) {
+    return readSnapshot(this.ds, m => informationLocations(m, informationTarget(kind), id, req.user.id));
+  }
+
+  @Patch(':kind/:id/information')
+  @RequirePermissions('INVENTORY.VIEW', UPDATE_INVENTORY_INFO)
+  @HttpCode(204)
+  async updateInformation(@Req() req: AuthedRequest, @Param('kind') kind: string, @Param('id', ParseIntPipe) id: number,
+    @Body() dto: InventoryInformationDto) {
+    await this.ds.transaction(m => updateInformation(m, informationTarget(kind), id, req.user.id, dto));
+  }
 
   @Get('line-trace')
   @RequirePermissions()

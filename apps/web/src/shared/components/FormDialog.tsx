@@ -16,6 +16,8 @@ export function FormDialog(props: {
   /** Unsaved input: closing asks for confirmation. */ dirty?: boolean;
   /** One short line under the title (what to enter, what happens). */ description?: ReactNode;
   submitAction?: keyof typeof actionIcons;
+  /** Restore saved values while keeping the dialog open. */
+  onReset?: () => void;
   footerAside?: ReactNode;
   compact?: boolean;
   pageGuardsNavigation?: boolean;
@@ -63,7 +65,9 @@ export function FormDialog(props: {
         </DialogContent>
         <DialogActions>
           {props.footerAside && <Typography variant="body2" sx={{ mr: 'auto' }}>{props.footerAside}</Typography>}
-          <ActionButton action="cancel" onClick={requestClose} disabled={props.pending}>{props.closeLabel ?? t('common.cancel')}</ActionButton>
+          {props.onReset ? <ActionButton action="cancel" onClick={props.onReset} disabled={!props.dirty || props.pending}>
+            {t('common.cancel')}
+          </ActionButton> : <ActionButton action="cancel" onClick={requestClose} disabled={props.pending}>{props.closeLabel ?? t('common.cancel')}</ActionButton>}
           {props.submitLabel && <ActionButton action={props.submitAction ?? 'confirm'}
             type="submit" disabled={!props.canSubmit || props.pending}>{props.submitLabel}</ActionButton>}
         </DialogActions>

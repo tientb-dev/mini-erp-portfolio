@@ -456,6 +456,13 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand, reserved: before.r.reserved + 2 });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand, reserved: before.c.reserved + 3 });
     expect(await serialStatus(details[0])).toBe('RESERVED');
+    const invAdmin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+    const [{ id: locationId }] = await ds.query(`INSERT INTO storage_locations (warehouse_id, code, name, created_by, updated_by)
+      SELECT $1, 'INV35-ISSUE', 'Issue test shelf', id, id FROM users WHERE username = $2 RETURNING id`, [hcm, process.env.SEED_ADMIN_USERNAME]);
+    const info = `/inventories/serials/${serial.id}/information`;
+    const dates = { warrantyStartDate: '2026-12-13', warrantyEndDate: '2027-12-13' };
+    const patchInfo = (path: string, body: object) => request(app.getHttpServer()).patch(path).set('Authorization', 'Bearer ' + invAdmin).send(body);
+    await patchInfo(info, { storageLocationId: locationId, ...dates }).expect(204);
     expect(await current()).toMatchObject({ total: 1, items: [expect.objectContaining({ serialStatus: 'RESERVED' })] });
     expect(await history()).toMatchObject({ total: 1, items: [expect.objectContaining({
       movementType: 'IN', serialStatus: 'RESERVED', quantity: '1', sourceDocumentType: 'GR',
@@ -469,11 +476,21 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(reservedLots).toMatchObject({ total: 1, items: [expect.objectContaining({
       onHandQuantity: '4', reservedQuantity: '3', availableQuantity: '1',
     })] });
+    const lotInfo = `/inventories/lots/${reservedLots.items[0].id}/information`;
+    await patchInfo(lotInfo, dates).expect(204);
 
     await post(sales, `/goods-issues/${gi}/approve`).expect(204);
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand - 2, reserved: before.r.reserved });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand - 3, reserved: before.c.reserved });
     expect(await serialStatus(details[0])).toBe('ISSUED');
+    expect(await get(pm, `/inventories/serial-lookup?serialId=${serial.id}`)).toMatchObject({
+      serialStatus: 'ISSUED', storageLocation: null, ...dates,
+    });
+    expect(await get(pm, info + '/history')).toHaveLength(1);
+    expect(await get(pm, lotInfo)).toMatchObject(dates);
+    await patchInfo(info, { storageLocationId: null }).expect(409);
+    expect(await ds.query('SELECT storage_location_id FROM inventory_current_information WHERE serial_id = $1', [serial.id]))
+      .toEqual([{ storage_location_id: locationId }]);
     expect(await current()).toEqual({ total: 0, items: [] });
     const issued = await history();
     expect(issued).toMatchObject({ total: 2, items: [
@@ -618,6 +635,9 @@ describe('Outbound: GIR → GI (integration)', () => {
     await post(pm, `/goods-issues/${gi2}/submit`, { approverId: salesId }).expect(204);
     await post(sales, `/goods-issues/${gi2}/approve`).expect(204);
     expect(await lotsOf(wh)).toEqual(expect.arrayContaining([{ id: lot1, onHand: 0, reserved: 0 }, { id: lot2, onHand: 1, reserved: 0 }]));
+    const depleted = `/inventories/lots/${lot1}/information`;
+    expect(await get(pm, depleted)).toMatchObject({ canUpdate: false });
+    await patch(pm, depleted, { storageLocationId: null }).expect(409);
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
   });
 
@@ -1465,6 +1485,9 @@ describe('Outbound: GIR → GI (integration)', () => {
     const saved: Record<string, { id: number; quantity: string }[]> = {};
     for (const t of fractional) saved[t] = await ds.query(`SELECT id, quantity FROM ${t} WHERE quantity <> trunc(quantity)`);
     // Down widens back without loss but refuses to restore the whole-number GI CHECKs over a fractional issue.
+    await ds.query(`DELETE FROM inventory_current_information;
+      DELETE FROM storage_location_usage WHERE location_id IN (SELECT id FROM storage_locations WHERE code = 'INV35-ISSUE');
+      DELETE FROM storage_locations WHERE code = 'INV35-ISSUE'`); // remove INV3.5 fixture before exercising earlier migrations
     await ds.query(`DELETE FROM gr_notifications; DELETE FROM gr_workflow_nodes; UPDATE goods_receipts SET approval_status = 'DRAFT', assigned_approver_id = NULL WHERE approval_status IN ('WAITING_FOR_REVIEW', 'WAITING_FOR_APPROVE');
       UPDATE goods_receipts SET approval_round = 0;
       DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,

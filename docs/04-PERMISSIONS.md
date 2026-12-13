@@ -163,6 +163,7 @@ Danh mục hãng, mã tạm, tiền tệ và thuế dùng `PRODUCT.VIEW` để �
 - Danh sách chứng từ liên quan (tab PR trên HĐ, tab Nhập kho trên PO) vẫn chỉ liệt kê chứng từ người xem đọc được.
 
 ## 5. SN và GR
+- **INV3.5.** `INVENTORY.VIEW` + kho trong `user_warehouses` cho phép đọc thông tin hiện tại, giá trị khởi tạo và lịch sử cập nhật, kể cả khi thiếu `GR.VIEW`. Ghi yêu cầu thêm `INVENTORY.UPDATE_INFO` (mặc định ADMIN, WAREHOUSE_MANAGER, WAREHOUSE_STAFF), cùng điều kiện kho và trạng thái tồn. API trả 403 khi thiếu permission, 404 khi mục tiêu nằm ngoài kho được xem. Hyperlink PNK luôn hiện khi có nguồn. Màn PNK kiểm quyền đọc và trả 403 theo COMMON-DOC-REF-001.
 - Xem chi tiết PNK theo `GR.VIEW` + scope (§Quyền ĐNNK và PNK). Sửa chi tiết: người lập ở Nháp/Bị từ chối; người được giao xem xét ở Chờ xem xét; khóa từ Chờ duyệt (03 §2b).
 - Tồn kho, lô, lịch sử giao dịch và SN (03 §5a) đọc theo `INVENTORY.VIEW` + kho trong `user_warehouses`. SN chỉ tìm thấy khi thuộc kho được xem; không tiết lộ sự tồn tại của SN ngoài quyền. Không thêm `SN_HISTORY.VIEW` (INV-Q11); nếu khi triển khai thấy cơ chế này không đủ, báo BA trước khi mở rộng model.
 - Lịch sử có thể cho xem chuỗi tham chiếu chứng từ, nhưng mở toàn bộ chứng từ cần quyền tương ứng.

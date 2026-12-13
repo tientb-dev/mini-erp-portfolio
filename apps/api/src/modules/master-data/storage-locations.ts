@@ -20,8 +20,8 @@ class StorageLocationQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) includeId?: number;
 }
 
-/** A location counts as used from its first GR detail in any status, Canceled included (STORAGE-LOC-001). */
-export const storageLocationUsedSql = (id: string) => `EXISTS (SELECT 1 FROM goods_receipt_details WHERE storage_location_id = ${id})`;
+/** First use locks warehouse ownership, including after a receipt or inventory record releases the location. */
+export const storageLocationUsedSql = (id: string) => `EXISTS (SELECT 1 FROM storage_location_usage WHERE location_id = ${id})`;
 
 /**
  * GR-DET-04: the location of a GR detail is Active and belongs to the GR's warehouse. FOR SHARE serializes with
@@ -95,9 +95,8 @@ export class StorageLocationController {
       const fields = (Object.keys(next) as (keyof typeof next)[]).filter(key => next[key] !== row[key]);
       if (!fields.length) return;
       if (next.warehouseId !== row.warehouseId) {
-        // STORAGE-LOC-001: from its first GR detail a location keeps its warehouse.
         const [{ used }] = await m.query(`SELECT ${storageLocationUsedSql('$1')} AS used`, [id]);
-        if (used) throw new BusinessError('STORAGE_LOCATION_WAREHOUSE_LOCKED', 'This location is used on a goods receipt and keeps its warehouse');
+        if (used) throw new BusinessError('STORAGE_LOCATION_WAREHOUSE_LOCKED', 'This location has been used and keeps its warehouse');
         await this.assertActiveWarehouse(m, next.warehouseId);
       }
       await m.query(`UPDATE storage_locations SET warehouse_id = $2, code = $3, name = $4, description = $5, updated_at = now(), updated_by = $6

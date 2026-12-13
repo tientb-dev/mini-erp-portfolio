@@ -28,7 +28,7 @@ Mã chính, Mã tạm, Hãng, Đơn vị tính, Chi nhánh, Kho, Vị trí lưu,
 - Backend bắt buộc kiểm các ràng buộc trên dưới khóa hàng phù hợp; UI hiển thị trường Chi nhánh bị khóa kèm lý do.
 - Chi nhánh của chứng từ nhập kho luôn suy ra từ kho; người dùng không chọn Chi nhánh độc lập trên chứng từ.
 
-**Vị trí lưu (STORAGE-LOC-001, BA07–BA09 INV2.7).** Mỗi vị trí thuộc đúng một kho; mã bắt buộc, duy nhất trong kho (không phân biệt hoa thường); tên bắt buộc; mô tả tùy chọn; trạng thái Active/Inactive. Từ lần đầu được chọn trên chi tiết PNK (mọi trạng thái, kể cả Đã hủy), vị trí không đổi kho và không xóa (Master Data không xóa). Ngừng hoạt động không làm mất thông tin trên chứng từ đã ghi; vị trí Inactive không được chọn mới. Tồn kho vẫn quản lý theo kho: không có số dư theo vị trí, không điều chuyển vị trí nội bộ.
+**Vị trí lưu (STORAGE-LOC-001, BA07–BA09 INV2.7 và INV3.5 Q5).** Mỗi vị trí thuộc đúng một kho, có mã và tên bắt buộc, mô tả tùy chọn và trạng thái Active/Inactive. Mã duy nhất trong kho, không phân biệt hoa thường. Từ lần đầu được chọn trên chi tiết PNK (mọi trạng thái, kể cả Đã hủy) hoặc Inventory, vị trí giữ nguyên kho trực thuộc, kể cả khi bỏ tham chiếu hoặc thu hồi PNK. Master Data không xóa vị trí. Vị trí Inactive tiếp tục hiển thị trên dữ liệu đã ghi và chỉ vị trí Active được chọn mới. Số dư tồn được quản lý theo kho.
 
 Hãng và NCC là hai danh mục độc lập. PR và Danh sách hàng cần mua chọn NCC đang hoạt động, không lọc hay gợi ý theo Hãng (Q-PO3-1).
 
@@ -408,8 +408,9 @@ Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Sco
 - **INV-CUR-01.** Phân biệt thông tin **tại thời điểm nhập kho** (chi tiết PNK: SN, vị trí lưu, bảo hành) và thông tin **hiện tại** của hàng trong kho. PNK Đã duyệt giữ nguyên thông tin lúc nhập; quản lý tồn kho phản ánh thông tin hiện tại.
 - **INV-CUR-02.** Chức năng quản lý tồn kho sau nhập cho phép bổ sung/đổi vị trí lưu **trong cùng kho** và bổ sung/điều chỉnh bảo hành, theo permission và scope phù hợp, ghi lịch sử (người thực hiện, thời gian, giá trị trước/sau). Không cần Thu hồi PNK chỉ để bổ sung vị trí hoặc bảo hành.
 - **INV-CUR-03.** Chức năng này không đổi SN, số lượng tồn hay kho (các thay đổi đó đi qua chứng từ nghiệp vụ).
-- INV3.5 tích hợp cập nhật tại các màn Inventory phù hợp, gồm Tra cứu SN. Phân biệt thông tin hiện tại của hàng trong kho và thông tin gần nhất có căn cứ đối với SN đã xuất.
-- Hiện tại vị trí lưu và bảo hành chỉ nằm ở chi tiết PNK (`goods_receipt_details`), lô/SN tồn tham chiếu chi tiết đó; "không quản lý tồn theo vị trí" (§5) vẫn giữ: vị trí là thuộc tính hàng, không phải sổ tồn theo vị trí. Thiết kế kỹ thuật, quyền và màn hình chốt ở checkpoint INV3.5 (Gap B24), sau INV3.4 và trước INV4.
+- **INV3.5 · BA chốt.** Mỗi SN `IN_STOCK` hoặc `RESERVED` cập nhật độc lập. Lô không SN có tồn thực tế dương cập nhật cho toàn bộ lượng còn tồn, gồm lượng giữ chỗ. Lô hết tồn và SN đã xuất chỉ đọc. Cho phép xóa vị trí hoặc xóa cả cặp ngày bảo hành. Vị trí mới phải Active và cùng kho. Hai ngày bảo hành cùng trống hoặc cùng có giá trị, ngày kết thúc không trước ngày bắt đầu. Lịch sử chỉ ghi trường thay đổi, mới nhất trước.
+- SN đã xuất hiển thị bảo hành tại thời điểm xuất và lịch sử cập nhật. Vị trí hiển thị dấu —. Dữ liệu vị trí đã ghi và kho hiện hành được giữ. Vị trí là thuộc tính hàng hóa. Số dư tồn vẫn theo kho.
+- Khi Duyệt PNK, thông tin ban đầu của vòng nhập lấy từ chi tiết PNK. Thu hồi tiếp tục áp dụng điều kiện hiện hành và xóa thông tin tồn cùng lịch sử cập nhật của vòng đó trong cùng transaction. Giữ chi tiết PNK và lịch sử workflow. Duyệt lại lấy thông tin từ chi tiết PNK của lần duyệt mới, với lịch sử cập nhật trống.
 
 ## 6. Vòng đời chứng từ — đã chốt chung
 - Nháp → Chờ duyệt → Đã duyệt; Chờ duyệt có thể Bị từ chối hoặc được người tạo Thu hồi về Nháp. Thu hồi luôn đưa chứng từ về `DRAFT`; muốn tiếp tục phải Gửi duyệt và duyệt lại.

@@ -217,8 +217,9 @@ Nhận định:
 | B22 | Điều kiện Hủy PR (lý do chỉ khi DONE, lệch Common) | Lệch có từ trước | **BA DECISION REQUIRED** | P2 | inv2.7 runbook §8 |
 | B20 | Thu hồi PNK đã duyệt: ảnh hưởng tồn kho | PRE-INV3 xác nhận luồng thu hồi theo 03 §2.2. INV3.1 bổ sung kiểm chứng I-IVF-05 trên API tồn/lô, giao dịch còn hiệu lực và Lịch sử PNK | **CLOSED · BA PASS** trong phạm vi INV3.1 | P2 | [PRE-INV3 §3](pre-inv3-readiness.md#3-đánh-giá-b20), [INV3.1](inv3.1-stock-and-lots.md) |
 | B23 | Common Document Save: PO, ĐNNK chưa lưu người duyệt dự kiến khi Lưu Nháp (chỉ gửi kèm Gửi duyệt); mở lại Nháp mất lựa chọn | PR, HĐ, PNK đã đúng (INV2.7 GR14) | **CLOSED** — [checkpoint B23](b23-common-document-save.md) | P2 | FRONTEND COMMON-DOC-SAVE-001 |
-| B24 | Quản lý thông tin hiện tại của hàng trong kho (đổi vị trí trong kho, bảo hành, có lịch sử) | Chưa có; vị trí/bảo hành chỉ ở chi tiết PNK | **FIX WITH INVENTORY** — INV3.5 (sau INV3.4, trước INV4) | P2 | 03 §5b INV-CUR-01…03 |
+| B24 | Quản lý thông tin hiện tại của hàng trong kho (đổi vị trí trong kho, bảo hành, có lịch sử) | BA chấp nhận UAT01–04, UI03–05, bằng chứng kỹ thuật và giới hạn migration. | **INV3.5 · CLOSED · BA PASS** | P2 | INV-CUR-01…03 · I-CUR-01…03 · [Runbook INV3.5](inv3.5-current-inventory-information.md) |
 | B27 | Common Input Double Padding | Đã sửa tại MUI Theme cho textarea, input có adornment và Autocomplete outlined | **CLOSED · BA PASS** sau hai lượt đối ứng. BA chấp nhận kết quả kiểm chứng các biến thể Common còn lại của agent. | P3 | Phản hồi BA INV3.2 · [Runbook B27](b27-common-input-padding.md) |
+| B28 | Common DateTime Display Format | Chuẩn hóa toàn hệ thống theo thứ tự ngày trước, giờ sau. Date dùng `dd/MM/yyyy`, DateTime dùng `dd/MM/yyyy HH:mm`. | **SEPARATE BACKLOG** — khi triển khai, audit và chuẩn hóa tại Common formatter, cập nhật FRONTEND.md. Giữ nguyên timezone, dữ liệu lưu trữ và API contract. | Chưa phân mức | Yêu cầu INV3.5, 13/12/2026 |
 | B18 | Scope/Reassign cho PO/kho (oa7.3 §6 “Tính năng”) | Chưa | Gộp vào BA-01/BA-02 | P1 | oa7.3 §6 |
 | B19 | Bảo mật/vận hành (Swagger, headers, rate-limit store, argon2), Orval | Chưa | **SEPARATE BACKLOG** | — | oa7.3 §6 |
 
@@ -298,7 +299,9 @@ Nguyên tắc: không tách ĐNNK/PNK thành hai phase vì cùng engine, quyền
 - **Dependencies:** INV1.
 - **Acceptance:** 05 §B giữ PASS; test mới cho quyền/scope, assignment, đồng thời Σ ĐNNK (R4); Quality Gate UI skill `mini-erp-ui-ux`; Chromium 1366×768.
 
-### INV3 — Tồn kho: lịch sử biến động và SN
+### INV3 — Tồn kho: lịch sử biến động và SN · CLOSED · BA PASS
+
+Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. [Closure INV3.5](inv3.5-current-inventory-information.md#ba-acceptance-và-closure)
 - **INV3.1 · CLOSED · BA PASS:** đã xử lý gap định giá tham khảo, bảo vệ giá và Common List. Fixture Test có hai lô nhập khẩu cùng PN để kiểm B11 trong phạm vi INV3.1. BA nghiệm thu cả 8/8 ca bổ sung sau lượt chỉnh Tồn hiện tại. Xem [runbook INV3.1](inv3.1-stock-and-lots.md).
 - **INV3.2 · CLOSED · BA PASS:** BA trực tiếp kiểm UAT-01–06 và chấp nhận UAT-07–10 do agent kiểm trên ứng dụng/Test DB. BA nghiệm thu Common Error Handling, hyperlink chứng từ và dấu +/−. Xem [runbook INV3.2](inv3.2-inventory-transactions.md).
 - **INV3.3 · CLOSED · BA PASS:** BA nghiệm thu 6/6 ca UAT, đối ứng UI/UX và chấp nhận bằng chứng kỹ thuật. E03a đạt. BA chốt menu Tra cứu SN, workflow hai cấp và truy vết đầy đủ cho INV3.4, giữ phạm vi truy vết dòng PR. Cập nhật thông tin hiện tại trong Inventory thuộc INV3.5. Xem [runbook INV3.3](inv3.3-serial-history.md) và [INV-UI-001](../architecture/FRONTEND.md#inv-ui-001).

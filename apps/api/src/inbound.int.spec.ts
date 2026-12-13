@@ -709,7 +709,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 4); // M4, P2, M5 and the INV3.1 price grant
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 5); // M4, P2, M5, INV3.1 price and INV3.5 update
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([
@@ -1308,6 +1308,80 @@ describe('Inbound chain and GR (integration)', () => {
       const version = (await http().get(`/goods-receipts/${gr}`).set(as(creator))).body.version;
       return http().patch(`/goods-receipts/${gr}/details`).set(as(creator)).send({ version, details });
     }
+
+    it('INV3.5 I-CUR-01–03 separates current information from PNK and removes it with the recalled round', async () => {
+      const gr = await grWithSerials(['INV35-STOCK-1', 'INV35-STOCK-2'], 3);
+      const getGr = () => http().get(`/goods-receipts/${gr}`).set(as(creator)).expect(200);
+      const original = (await getGr()).body.details.find((row: { serialNumber: string }) => row.serialNumber === 'INV35-STOCK-1');
+      expect((await saveDetails(gr, [{ id: original.id, storageLocationId: a1 }])).status).toBe(204);
+      await ok(toApproval(gr));
+      await ok(grAct(approver, gr, 'approve'));
+      const lookup = async (serial: string) => (await http().get('/inventories/serial-lookup').query({ q: serial }).set(as(admin)).expect(200)).body[0].id as number;
+      const serialId = await lookup('INV35-STOCK-1');
+      const otherSerialId = await lookup('INV35-STOCK-2');
+      const [{ id: lotId }] = await ds.query(`SELECT l.id FROM inventory_lots l JOIN goods_receipt_lines r ON r.id = l.goods_receipt_line_id
+        WHERE r.goods_receipt_id = $1 AND l.product_id = $2`, [gr, bulkProductId]);
+      const snPath = `/inventories/serials/${serialId}/information`;
+      const lotPath = `/inventories/lots/${lotId}/information`;
+      const get = (path: string, user = admin) => http().get(path).set(as(user));
+      const patch = (path: string, body: object, user = admin) => http().patch(path).set(as(user)).send(body);
+      const pm = await login(app, 'pm', 'role-users-test');
+      const staff = await login(app, 'warehouse-staff', 'role-users-test');
+      const [{ warehouse_id: outside }] = await ds.query('SELECT warehouse_id FROM storage_locations WHERE id = $1', [other]);
+      const originalStock = (await get(`/inventories/lots?lotId=${lotId}`).expect(200)).body;
+      const receiptBefore = (await getGr()).body.details;
+      const trace = `/inventories/serial-lookup?serialId=${serialId}`;
+      const location = (await post(admin, '/storage-locations', { warehouseId: hcmId, code: 'INV35-ONLY', name: 'Vị trí tồn' }).expect(201)).body.id;
+      await get(`/goods-receipts/${gr}`, pm).expect(403);
+      expect((await get(trace, pm).expect(200)).body).toMatchObject({ storageLocation: 'Kệ A1', goodsReceipt: { id: gr } });
+      await patch(snPath, { storageLocationId: location }, pm).expect(403);
+      await patch(snPath, { storageLocationId: other }, staff).expect(422);
+      await patch(snPath, { storageLocationId: off }, staff).expect(422);
+      await patch(snPath, { warrantyEndDate: '2026-12-01' }, staff).expect(422);
+      await patch(snPath, { warrantyStartDate: '2026-02-30' }, staff).expect(400);
+      await patch(snPath, { quantity: 3 }, staff).expect(400);
+      expect((await get(snPath + '/history', pm).expect(200)).body).toEqual([]);
+      const dates = { warrantyStartDate: '2026-12-13', warrantyEndDate: '2027-12-13' };
+      await Promise.all([patch(snPath, { storageLocationId: location }, staff).expect(204), patch(snPath, dates, staff).expect(204)]);
+      await patch(lotPath, { storageLocationId: a2, ...dates }, staff).expect(204);
+      await patch(snPath, dates, staff).expect(204); // retry is a no-op
+      expect((await get(trace, pm).expect(200)).body).toMatchObject({ storageLocation: 'Vị trí tồn', ...dates });
+      expect((await get(`/inventories/serial-lookup?serialId=${otherSerialId}`, pm).expect(200)).body).toMatchObject({ warrantyStartDate: null });
+      const entries = (await get(snPath + '/history', pm).expect(200)).body;
+      expect(entries).toHaveLength(2);
+      expect(entries[0].id).toBeGreaterThan(entries[1].id);
+      expect(entries.flatMap((entry: { changes: unknown[] }) => entry.changes)).toContainEqual({
+        field: 'storageLocationId', before: 'A-01 · Kệ A1', after: 'INV35-ONLY · Vị trí tồn',
+      });
+      expect((await get(`/inventories/lots?lotId=${lotId}`).expect(200)).body).toEqual(originalStock);
+      expect((await getGr()).body.details).toEqual(receiptBefore);
+
+      const [{ id: staffId }] = await ds.query("SELECT id FROM users WHERE username = 'warehouse-staff'");
+      await ds.query('DELETE FROM user_warehouses WHERE user_id = $1 AND warehouse_id = $2', [staffId, hcmId]);
+      try {
+        await get(snPath + '/history', staff).expect(404);
+        await patch(snPath, { storageLocationId: null }, staff).expect(404);
+      } finally {
+        await ds.query('INSERT INTO user_warehouses VALUES ($1, $2)', [staffId, hcmId]);
+      }
+      await patch(snPath, { storageLocationId: null, warrantyStartDate: null, warrantyEndDate: null }, staff).expect(204);
+      expect((await get(trace, pm).expect(200)).body).toMatchObject({ storageLocation: null, warrantyStartDate: null, warrantyEndDate: null });
+
+      await ok(grAct(creator, gr, 'recall', { reason: 'INV3.5 kiểm vòng nhập' }));
+      await get(snPath + '/history').expect(404);
+      await get(lotPath + '/history').expect(404);
+      expect(await ds.query('SELECT id FROM inventory_information_history WHERE id = ANY($1)', [entries.map((entry: { id: number }) => entry.id)])).toEqual([]);
+      expect((await getGr()).body.details).toEqual(receiptBefore);
+      expect((await patch(`/storage-locations/${location}`, { warehouseId: outside, code: 'INV35-ONLY', name: 'Vị trí tồn' })).body.code)
+        .toBe('STORAGE_LOCATION_WAREHOUSE_LOCKED');
+      expect((await saveDetails(gr, [{ id: original.id, storageLocationId: a2 }])).status).toBe(204);
+      await ok(toApproval(gr));
+      await ok(grAct(approver, gr, 'approve'));
+      const newSerialId = await lookup('INV35-STOCK-1');
+      expect(newSerialId).not.toBe(serialId);
+      expect((await get(`/inventories/serial-lookup?serialId=${newSerialId}`, pm).expect(200)).body).toMatchObject({ storageLocation: 'Kệ A2', warrantyStartDate: null });
+      expect((await get(`/inventories/serials/${newSerialId}/information/history`, pm).expect(200)).body).toEqual([]);
+    });
 
     it('validates location and warranty on save, records before/after and locks the warehouse of a used location', async () => {
       const gr = await grWithSerials(['SN-LOC-1'], 2);

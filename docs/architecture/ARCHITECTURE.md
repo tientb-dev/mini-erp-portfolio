@@ -136,6 +136,10 @@ Tồn theo HĐ nguồn/Sales phụ trách/dòng PR/GR: ADR-0013 (đã triển kh
 
 Ba điểm vào Inventory theo lộ trình là **Tồn hiện tại**, **Lịch sử giao dịch** và **Tra cứu SN** tại INV3.4. Thiết kế Tra cứu SN đọc quan hệ chứng từ và lịch sử workflow theo vòng hiệu lực, giữ truy vết dòng PR và áp dụng TRACE-04 tại backend cho từng nút. INV3.5 cập nhật thuộc tính hiện tại ở màn Inventory phù hợp theo INV-CUR-01…03. Xem [INV-UI-001](FRONTEND.md#inv-ui-001) và [roadmap Inventory](../runbooks/inv1-inventory-specification.md#10-roadmap).
 
+INV3.5 dùng chi tiết PNK làm giá trị khởi tạo của vòng nhập. Mỗi lô không SN hoặc SN có tối đa một dòng `inventory_current_information` với đúng một khóa ngoại `lot_id` hoặc `serial_id`. Dòng chứa vị trí và cả cặp ngày, kể cả giá trị null do người dùng xóa. `inventory_information_history` thuộc dòng thông tin, lưu người thực hiện, thời điểm và các trường thay đổi. Khóa ngoại cascade xóa thông tin và lịch sử khi thu hồi xóa lô hoặc SN. `storage_location_usage` ghi dấu từng vị trí đã sử dụng và độc lập với vòng nhập.
+
+GET `/inventories/{lots|serials}/:id/information` trả vị trí, cặp ngày và `canUpdate`. PATCH nhận các trường tùy chọn `storageLocationId`, `warrantyStartDate`, `warrantyEndDate` và trả 204. Bỏ trường giữ giá trị, null xóa giá trị, ngày dùng `YYYY-MM-DD`. GET hậu tố `/history` trả danh sách mới nhất trước với `id`, `actorName`, `createdAt` và `changes[]` gồm `field`, `before`, `after`. GET hậu tố `/locations` phục vụ người có quyền cập nhật chọn vị trí Active cùng kho, trả `id`, `code`, `name`. PATCH dùng transaction khóa đối tượng tồn, kiểm scope và trạng thái, ghi giá trị trước/sau cùng thay đổi. Khi xuất SN, trạng thái khóa cập nhật và giá trị bảo hành cuối cùng tiếp tục phục vụ tra cứu.
+
 ---
 
 ## 4. Master Data — [ADR-0005](decisions/ADR-0005-master-data-and-i18n.md)

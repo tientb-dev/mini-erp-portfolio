@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
+import History from '@mui/icons-material/History';
 import { useQuery } from '@tanstack/react-query';
 import { Autocomplete, Chip, Divider, LinearProgress, Link, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -7,6 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api-client';
 import { ErrorAlert, ListPageLayout } from '../../shared/components';
 import { LineTraceButton, TraceTimelineItem, TraceDocumentCard, type TraceNode } from '../../shared/components/DocumentTrace';
+import { ActionButton } from '../../shared/components/ActionButton';
+import { InventoryInformation, InventoryInformationHistory } from './InventoryInformationDialog';
 
 const sourceKind: Partial<Record<TraceNode['kind'], TraceNode['kind']>> = {
   GI: 'GIR', GR: 'GRR', GRR: 'PO', PO: 'PR', PR: 'SALES_CONTRACT',
@@ -21,14 +24,15 @@ type Option = { id: number; serialNumber: string; partNumber: string };
 type Contract = { id: number; documentNumber: string } | null;
 type Serial = Omit<Option, 'id'> & {
   productName: string; serialStatus: string; warehouseName: string;
-  storageLocation: string | null; warrantyStartDate: string | null; warrantyEndDate: string | null;
   sourceContract: Contract; targetContract: Contract; nodes: TraceNode[]; hasPrTrace: boolean;
+  goodsReceipt?: Contract;
 };
 
 export function SerialLookupPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const [input, setInput] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<number | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const serialId = params.get('serialId');
@@ -56,8 +60,8 @@ export function SerialLookupPage() {
     [t('inventory.warehouse'), serial.warehouseName],
     [t('inventory.trace.source'), contract(serial.sourceContract)],
     [t('inventory.trace.target'), contract(serial.targetContract)],
-    [t('nav.storageLocations'), serial.storageLocation],
-    [t('inventory.trace.warranty'), [serial.warrantyStartDate, serial.warrantyEndDate].filter(Boolean).join(' – ')],
+    ...(serial.goodsReceipt ? [[t('lots.goodsReceipt'), <Link component={RouterLink}
+      to={`/goods-receipts/${serial.goodsReceipt.id}`}>{serial.goodsReceipt.documentNumber}</Link>]] as const : []),
   ] as const : [];
   const traceGroups = [
     { label: 'outbound', nodes: serial?.nodes.filter(node => node.kind === 'GI' || node.kind === 'GIR' ||
@@ -73,6 +77,7 @@ export function SerialLookupPage() {
       onInputChange={(_event, value, reason) => { if (reason === 'input' || reason === 'clear') setInput(value); }}
       onChange={(_event, row) => {
         setInput(null);
+        if (row && String(row.id) === serialId) return;
         setParams(row ? { serialId: String(row.id) } : {}, { state: location.state });
       }}
       filterOptions={rows => rows} getOptionLabel={row => row.serialNumber}
@@ -87,12 +92,21 @@ export function SerialLookupPage() {
       <Paper variant="outlined" sx={{ width: { xs: '100%', md: '37%' }, p: 2,
         '@media (min-width: 900px) and (min-height: 700px)': { position: 'sticky', top: 16 },
       }}>
-        <Typography variant="h6" sx={{ mb: 1 }}>{t(serial.serialStatus === 'ISSUED' ? 'inventory.trace.lastKnown' : 'inventory.trace.item')}</Typography>
+        <Stack direction="row" useFlexGap sx={{ mb: 1, gap: 1, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="h6">{t(serial.serialStatus === 'ISSUED' ? 'inventory.trace.lastKnown' : 'inventory.trace.item')}</Typography>
+          <ActionButton action="edit" startIcon={<History />} variant="outlined" size="small"
+            onClick={() => setHistoryId(Number(serialId))}>
+            {t('inventory.info.history')}
+          </ActionButton>
+        </Stack>
         <Stack component="dl" divider={<Divider />} sx={{ m: 0 }}>
           {fields.map(([label, value]) => <Stack key={label} direction="row" sx={{ py: 0.75, gap: 1 }}>
             <Typography component="dt" sx={{ flex: '0 0 42%' }} color="text.secondary">{label}</Typography>
             <Typography component="dd" sx={{ m: 0, overflowWrap: 'anywhere' }}>{value || '—'}</Typography>
           </Stack>)}
+        </Stack>
+        <Stack sx={{ mt: 1.5 }}>
+          <InventoryInformation target={{ kind: 'serials', id: Number(serialId) }} issued={serial.serialStatus === 'ISSUED'} />
         </Stack>
       </Paper>
       <Stack key={serialId} spacing={1} sx={{ flex: 1, minWidth: 0, width: '100%' }}>
@@ -117,5 +131,7 @@ export function SerialLookupPage() {
         </Stack> : null)}
       </Stack>
     </Stack>}
+    {historyId !== null && serial && String(historyId) === serialId && <InventoryInformationHistory
+      target={{ kind: 'serials', id: historyId }} reference={serial.serialNumber} onClose={() => setHistoryId(null)} />}
   </ListPageLayout>;
 }

@@ -4,6 +4,8 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { Box, Stack, Tooltip } from '@mui/material';
 import { useMe } from '../identity';
 import { NavContext } from '../../shared/navigation';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import History from '@mui/icons-material/History';
 import { fmtDate } from '../../shared/utils/format';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
 import { GridText } from '../../shared/components';
@@ -11,6 +13,8 @@ import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocument
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { InventoryList, quantityColumn } from './InventoryList';
 import { LineTraceButton } from '../../shared/components/DocumentTrace';
+import { rowActionColumn } from '../../shared/components/RowActionMenu';
+import { InventoryInformation, InventoryInformationHistory } from './InventoryInformationDialog';
 
 export interface LotRow {
   id: number; warehouseId: number; warehouseCode: string; warehouseName: string;
@@ -27,10 +31,17 @@ export function InventoryLotsPage() {
   const { t, i18n } = useTranslation();
   const { data: me } = useMe();
   const open = useContext(NavContext);
+  const [information, setInformation] = useState<{ row: LotRow; mode: 'information' | 'history' } | null>(null);
   const [detail, setDetail] = useState<LotRow | null>(null);
   const can = (permission: string) => Boolean(me?.permissions.includes(permission));
   const locale = i18n.language;
   const money = (value: string | null | undefined) => formatDocumentAmount(value, 0, locale);
+  const actions = rowActionColumn<LotRow>(t('common.actions'), row => [
+    { key: 'information', label: t('inventory.info.title'), icon: InfoOutlined, group: 'view',
+      onClick: () => setInformation({ row, mode: 'information' }) },
+    { key: 'history', label: t('inventory.info.history'), icon: History, group: 'view',
+      onClick: () => setInformation({ row, mode: 'history' }) },
+  ], row => `${row.partNumber} · ${row.goodsReceiptNumber}`);
   const columns: GridColDef<LotRow>[] = [
     { field: 'partNumber', headerName: t('product.partNumber'), width: 144,
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex} to={p.row.isSerialTracked
@@ -45,7 +56,7 @@ export function InventoryLotsPage() {
       renderCell: p => <GridText value={p.value} tabIndex={p.tabIndex}
         trailing={<LineTraceButton entry="LOT" id={p.row.id} compact tabIndex={p.tabIndex}
           partNumber={p.row.partNumber} productName={p.row.productName} reference={p.row.goodsReceiptNumber} />}
-        onActivate={can('GR.VIEW') ? () => open('goodsReceipts', p.row.goodsReceiptId) : undefined} />,
+        to={`/goods-receipts/${p.row.goodsReceiptId}`} />,
     },
     quantityColumn('onHandQuantity', t('inventory.onHand'), locale),
     quantityColumn('reservedQuantity', t('inventory.reserved'), locale),
@@ -70,6 +81,7 @@ export function InventoryLotsPage() {
       valueGetter: (_v, r) => r.isSerialTracked
         ? t('lots.serialStates', { inStock: r.serialsInStock, reserved: r.serialsReserved, issued: r.serialsIssued }) : '—',
     },
+    { ...actions, renderCell: params => params.row.isSerialTracked ? null : actions.renderCell?.(params) },
   ];
   const decimal = (value: string | null | undefined) => formatDocumentAmount(value, value?.split('.')[1]?.length ?? 0, locale);
   return <>
@@ -94,5 +106,11 @@ export function InventoryLotsPage() {
         <ReadOnlyField label={t('inventory.stockValue')} value={money(detail.stockValue)} />
       </Stack>
     </ReadOnlyDocumentDialog>}
+    {information && (information.mode === 'information' ? <InventoryInformation
+      target={{ kind: 'lots', id: information.row.id }} dialog={{
+        reference: `${information.row.partNumber} · ${information.row.goodsReceiptNumber}`,
+        onClose: () => setInformation(null),
+      }} /> : <InventoryInformationHistory target={{ kind: 'lots', id: information.row.id }}
+      reference={`${information.row.partNumber} · ${information.row.goodsReceiptNumber}`} onClose={() => setInformation(null)} />)}
   </>;
 }

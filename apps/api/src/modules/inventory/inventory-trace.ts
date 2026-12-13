@@ -6,6 +6,7 @@ import { PO_SOURCE, PR_SOURCE } from '../procurement/procurement.service';
 import { SalesContractFacade } from '../sales-contracts/sales-contracts.service';
 import { DocumentTarget, legacyActivityList } from '../document-records/document-records';
 import { canReadIssue, canReadIssueRequest } from '../outbound/outbound-read';
+import { effectiveInformation } from './inventory-information';
 
 type TraceDocument = {
   id: number;
@@ -93,12 +94,18 @@ export async function traceSerial(m: EntityManager, userId: number, serialId: nu
   if (!hasPermission(scope, 'INVENTORY.VIEW')) throw new ForbiddenException();
   const [serial] = await m.query(`SELECT sn.serial_number AS "serialNumber", sn.status AS "serialStatus",
     p.part_number AS "partNumber", p.name AS "productName", w.name AS "warehouseName",
-    sl.name AS "storageLocation", d.warranty_start_date AS "warrantyStartDate", d.warranty_end_date AS "warrantyEndDate",
+    CASE WHEN sn.status <> 'ISSUED' THEN sl.name END AS "storageLocation",
+    to_char(${effectiveInformation('warranty_start_date')}, 'YYYY-MM-DD') AS "warrantyStartDate",
+    to_char(${effectiveInformation('warranty_end_date')}, 'YYYY-MM-DD') AS "warrantyEndDate",
     d.goods_receipt_line_id AS "receiptLineId", d.id AS "receiptDetailId", sn.warehouse_id AS "warehouseId",
-    lot.source_sales_contract_id AS "sourceContractId"
+    lot.source_sales_contract_id AS "sourceContractId",
+    gr.id AS "receiptId", gr.document_number AS "receiptNumber"
     FROM inventory_serials sn JOIN products p ON p.id = sn.product_id JOIN warehouses w ON w.id = sn.warehouse_id
     LEFT JOIN goods_receipt_details d ON d.id = sn.goods_receipt_detail_id
-    LEFT JOIN storage_locations sl ON sl.id = d.storage_location_id
+    LEFT JOIN goods_receipt_lines grl ON grl.id = d.goods_receipt_line_id
+    LEFT JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
+    LEFT JOIN inventory_current_information info ON info.serial_id = sn.id
+    LEFT JOIN storage_locations sl ON sl.id = ${effectiveInformation('storage_location_id')}
     LEFT JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id
       AND lot.warehouse_id = sn.warehouse_id AND lot.product_id = sn.product_id
     WHERE sn.id = $1 AND sn.warehouse_id = ANY($2)`, [serialId, scope.warehouseIds]);
@@ -139,16 +146,16 @@ export async function traceSerial(m: EntityManager, userId: number, serialId: nu
     const node = nodes.find(node => node.kind === 'SALES_CONTRACT' && node.readable && node.id === id);
     return node ? { id, documentNumber: node.documentNumber } : null;
   }
-  const receiptReadable = nodes.some(node => node.kind === 'GR' && node.readable);
   return {
     serialNumber: serial.serialNumber,
     serialStatus: serial.serialStatus,
     partNumber: serial.partNumber,
     productName: serial.productName,
     warehouseName: serial.warehouseName,
-    storageLocation: receiptReadable ? serial.storageLocation : null,
-    warrantyStartDate: receiptReadable ? serial.warrantyStartDate : null,
-    warrantyEndDate: receiptReadable ? serial.warrantyEndDate : null,
+    storageLocation: serial.storageLocation,
+    warrantyStartDate: serial.warrantyStartDate,
+    warrantyEndDate: serial.warrantyEndDate,
+    goodsReceipt: serial.receiptId ? { id: serial.receiptId, documentNumber: serial.receiptNumber } : null,
     sourceContract: visibleContract(serial.sourceContractId),
     targetContract: visibleContract(outbound?.targetContractId),
     hasPrTrace: rows.some(row => row.kind === 'PR'),

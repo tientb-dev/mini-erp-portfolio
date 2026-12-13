@@ -11,7 +11,7 @@ export interface ActivityEntry { id: number; action: string; createdAt: string; 
  * `before`/`after` objects (field changes), arrays of codes or `{ username|code, name|fullName }` refs (added/removed items),
  * `copiedFrom` (source object). No raw JSON is shown. Document workflows keep DocumentHistoryTable (rounds and statuses).
  */
-export function ActivityHistoryTable({ entries, actionLabel, fieldLabel, listLabel, formatItem, scalarFields = [], withSeconds, actorLabel }: {
+export function ActivityHistoryTable({ entries, actionLabel, fieldLabel, listLabel, formatItem, scalarFields = [], withSeconds, actorLabel, hideAction }: {
   entries: ActivityEntry[];
   /** Label of a structured list item the default `{code|username, name|fullName}` reading does not cover (e.g. a membership). */
   formatItem?: (item: unknown) => string | undefined;
@@ -19,6 +19,8 @@ export function ActivityHistoryTable({ entries, actionLabel, fieldLabel, listLab
   /** Times to the second (security events). */ withSeconds?: boolean;
   /** Display name of the actor (e.g. an automatic event); the stored actor is unchanged. */ actorLabel?: (entry: ActivityEntry) => string;
   actionLabel: (action: string) => string;
+  /** For histories where every row describes the same action. */
+  hideAction?: boolean;
   /** Label of a `before`/`after` field. */ fieldLabel: (field: string) => string;
   /** Label of an item list (`permissions`, `users`…) for this action. */ listLabel: (key: string, action: string) => string;
 }) {
@@ -30,14 +32,14 @@ export function ActivityHistoryTable({ entries, actionLabel, fieldLabel, listLab
         <TableHead><TableRow>
           <TableCell sx={{ width: 170 }}>{t('activity.time')}</TableCell>
           <TableCell sx={{ width: 200 }}>{t('activity.actor')}</TableCell>
-          <TableCell sx={{ width: 200 }}>{t('activity.action')}</TableCell>
+          {!hideAction && <TableCell sx={{ width: 200 }}>{t('activity.action')}</TableCell>}
           <TableCell>{t('activity.change')}</TableCell>
         </TableRow></TableHead>
         <TableBody>{entries.map(entry => (
           <TableRow key={entry.id} sx={{ verticalAlign: 'top' }}>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{withSeconds ? fmtDateTime(entry.createdAt) : fmtDate(entry.createdAt)}</TableCell>
             <TableCell sx={{ overflowWrap: 'anywhere' }}>{actorLabel?.(entry) ?? entry.actorName}</TableCell>
-            <TableCell>{actionLabel(entry.action)}</TableCell>
+            {!hideAction && <TableCell>{actionLabel(entry.action)}</TableCell>}
             <TableCell><Changes entry={entry} fieldLabel={fieldLabel} listLabel={listLabel} formatItem={formatItem} scalarFields={scalarFields} /></TableCell>
           </TableRow>
         ))}</TableBody>

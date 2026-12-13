@@ -9,7 +9,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, rowActionColumn, type RowAction } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { SearchInput } from '../../shared/components/SearchInput';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
 import { useServerList } from '../../shared/utils/server-list';
 import { useListParams } from '../../shared/utils/list-params';
@@ -57,7 +57,7 @@ export function PoList() {
     renderCell: p => <GridText value={String(p.formattedValue)} tabIndex={p.tabIndex} />,
   });
   const date = (field: string, label: string): GridColDef<DocRow> => ({
-    ...text(field, label, 150), valueFormatter: value => value ? formatDocumentDate(String(value), i18n.language) : '—',
+    ...text(field, label, 150), valueFormatter: value => value ? displayDocumentDate(String(value)) : '—',
   });
   const columns: GridColDef<DocRow>[] = [
     { ...text('documentNumber', 'po.number', 154), renderCell: p =>

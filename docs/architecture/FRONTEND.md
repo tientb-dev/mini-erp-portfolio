@@ -17,7 +17,7 @@ apps/web/src/
 │   ├── components/           # PageHeader, StatusChip, ErrorAlert, DataTable, FormDialog, Field,
 │   │                         # ListPageLayout, DetailPageLayout, DetailTabs, PageBreadcrumbs (+ index.ts)
 │   ├── navigation.ts         # NavContext (mở chứng từ ở trang khác), pagePath (URL theo page key)
-│   └── utils/format.ts       # fmtDate, num
+│   └── utils/format.ts       # fmtDate, fmtDateIn, fmtDay, num
 ├── features/<feature>/       # một thư mục cho mỗi module nghiệp vụ backend
 │   ├── index.ts              # public API của feature — nơi DUY NHẤT feature khác/app được import
 │   ├── *Page.tsx, *DetailView.tsx, Create*Dialog.tsx
@@ -269,6 +269,8 @@ Common Product Picker dùng chung API server-side cho hai tab mã chính/mã t�
 Đặt thông báo lỗi ở vùng cố định cạnh toolbar khi còn đủ chỗ. Giữa toolbar và grid header dùng khoảng cách 8px. Với bảng rộng, ưu tiên dữ liệu cần xử lý ở vùng nhìn đầu tiên. Khai báo chiều rộng cột sticky để ScrollTable chừa đủ khoảng khi cuộn tới ô cần focus. Giữ nguyên chiều cao vùng validation khi nội dung xuất hiện hoặc biến mất.
 
 **COMMON-DOC-TOTAL-001.** Một hàng dưới grid, bên trái là số dòng, bên phải là tổng trước thuế, tổng thuế và tổng thanh toán. Mã tiền tệ theo sau tổng thanh toán. Preview dùng số nguyên theo đơn vị tiền nhỏ nhất, làm tròn mỗi dòng theo DEC-19-07. Chứng từ đã lưu dùng số tiền do backend trả.
+
+**COMMON-DATETIME-001 (B28, BA PASS).** Mọi hiển thị thời điểm dùng formatter Common trong `shared/utils/format.ts`: Date `dd/MM/yyyy` (`fmtDay`), DateTime `dd/MM/yyyy HH:mm` (`fmtDate`, hoặc `fmtDateIn` khi màn hình cố định múi giờ nghiệp vụ `Asia/Ho_Chi_Minh`). Ngày trước, giờ sau, năm 4 chữ số, 24 giờ, không dấu phẩy, giống nhau ở mọi ngôn ngữ. Ngày chứng từ `YYYY-MM-DD` ở chế độ hiển thị (List, Detail, ReadOnlyField, lịch sử) dùng `displayDocumentDate` trong `shared/utils/document-date.ts`, cũng `dd/MM/yyyy`. `formatDocumentDate(value, locale)` chỉ dành cho văn bản trong ô nhập của DocumentDatePicker, nơi tiếng Anh vẫn nhập `mm/dd/yyyy`. Lịch sử bảo mật dùng `fmtDateTime` (`dd/MM/yyyy HH:mm:ss`). Không tạo `Intl.DateTimeFormat`/`toLocaleString` cục bộ để hiển thị; serialization, API và giá trị ngày `YYYY-MM-DD` giữ nguyên.
 
 **Nhập ngày và số trên chứng từ.** DocumentDatePicker hiển thị ngày và placeholder theo locale, dùng `dd/mm/yyyy` cho tiếng Việt và trao đổi chuỗi `YYYY-MM-DD` với API. Nhập và kiểm tra ngày theo lịch trực tiếp trên chuỗi để giữ nguyên ngày qua các múi giờ. DocumentNumericInput hiển thị phân cách hàng nghìn theo locale, giữ chuỗi thập phân chính xác và để nguyên phần vượt precision cho validation DEC-19-07. Nút lịch mở lịch tháng chung của ứng dụng (không dùng lịch native của trình duyệt): tên tháng, thứ theo ngôn ngữ đang chọn, tuần bắt đầu thứ Hai, nút Hôm nay; phím mũi tên chuyển ngày, PageUp/PageDown chuyển tháng, Enter chọn, Esc đóng (PROD UAT R12).
 

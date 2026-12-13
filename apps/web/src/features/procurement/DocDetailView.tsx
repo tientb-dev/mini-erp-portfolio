@@ -22,7 +22,7 @@ import type { HistoryEntry, WorkflowActionContext } from '../workflow';
 import { DocAction, DocActionDialog, DocumentActivityDialog, DocumentHistoryTable, HistoryList } from '../workflow';
 import { DocConfig, DocDetail, DocLine } from './types';
 import { PrPageEditor, PrReadonlyField, type PrEditorModel } from './PrPageEditor';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
 import { PrLineTable } from './PrLineTable';
 import { DocumentFinanceLayout } from '../../shared/components/DocumentFinanceLayout';
@@ -224,8 +224,8 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
                   <DocumentFormCell span={4}><PrReadonlyField label={t('pr.requester')} value={String(d.requesterName ?? d.createdByName ?? '')} /></DocumentFormCell>
                   <DocumentFormCell span={4}><PrReadonlyField label={t('pr.category')} value={t(`category.${d.category}`)} /></DocumentFormCell>
                   <DocumentFormCell span={8}><PrReadonlyField label={t('gir.salesContract')} value={[d.salesContractNumber, d.customerName].filter(Boolean).join(' · ')} to={d.salesContractId ? `/sales-contracts/${d.salesContractId}` : undefined} /></DocumentFormCell>
-                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requisitionDate')} value={formatDocumentDate(String(d.requisitionDate ?? ''), i18n.language)} /></DocumentFormCell>
-                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requiredDate')} value={formatDocumentDate(String(d.requiredDate ?? ''), i18n.language)} /></DocumentFormCell>
+                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requisitionDate')} value={displayDocumentDate(String(d.requisitionDate ?? ''))} /></DocumentFormCell>
+                  <DocumentFormCell span={3}><PrReadonlyField label={t('prPhase.requiredDate')} value={displayDocumentDate(String(d.requiredDate ?? ''))} /></DocumentFormCell>
                   <DocumentFormCell span={6}><PrReadonlyField label={t('scope.owner')} value={d.ownerOrgUnitName ?? t('scope.noOwner')} /></DocumentFormCell>
                 </DocumentFormGrid>} footer={<DocumentFormGrid compact>
                   <DocumentFormCell span={6}><PrReadonlyField label={t('prPhase.purpose')} value={String(d.purpose ?? '')} multiline /></DocumentFormCell>

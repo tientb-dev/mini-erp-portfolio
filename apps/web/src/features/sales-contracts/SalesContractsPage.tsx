@@ -8,7 +8,7 @@ import { api } from '../../services/api-client';
 import { DataTable, GridText, ListPageLayout, PageBreadcrumbs } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { pagePath } from '../../shared/navigation';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { fmtDate, fmtDay } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { ScEditor } from './ScEditor';
@@ -30,7 +30,7 @@ const toDetail = (id: number) => pagePath('salesContracts', id);
  * opening a contract and coming back. No actions column (P5): the code opens Edit or View by status and permission.
  */
 function ScListView() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
   const location = useLocation();
@@ -80,7 +80,7 @@ function ScListView() {
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; code: string; name: string }[]>('/customers'), enabled: can('CUSTOMER.VIEW') });
 
   const stop = (e: MouseEvent) => e.stopPropagation();
-  const day = (v: string | null) => (v ? formatDocumentDate(v, i18n.language) : '');
+  const day = (v: string | null) => (v ? displayDocumentDate(v) : '');
   const columns: GridColDef<ScRow>[] = [
     {
       // On a phone the name moves under the code, so code, name, status fit without scrolling.

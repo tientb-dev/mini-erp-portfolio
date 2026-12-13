@@ -6,7 +6,7 @@ import { Field } from '../../shared/components';
 import { DocumentEmptyState } from '../../shared/components/DocumentEmptyState';
 import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocumentDialog';
 import { fmtDate } from '../../shared/utils/format';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { ActionButton } from '../../shared/components/ActionButton';
 import type { HistoryEntry } from './types';
 
@@ -14,7 +14,7 @@ export function DocumentActivityDialog({ entry, onClose, title }: { entry: Histo
   const { t } = useTranslation();
   const activity = entry.action === 'DOSSIER_UPDATE' ? entry.metadata : undefined;
   function dossierValues(value: NonNullable<NonNullable<HistoryEntry['metadata']>['before']>) {
-    return [t(value.hasPaper ? 'prDossier.yes' : 'prDossier.no'), formatDocumentDate(value.issuedOn ?? '', 'vi'),
+    return [t(value.hasPaper ? 'prDossier.yes' : 'prDossier.no'), displayDocumentDate(value.issuedOn ?? ''),
       value.issuer, value.note, value.file?.name];
   }
   return (

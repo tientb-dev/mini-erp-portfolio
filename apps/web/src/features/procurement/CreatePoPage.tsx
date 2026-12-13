@@ -13,7 +13,7 @@ import { DocumentNumericInput, displayDocumentNumber } from '../../shared/compon
 import { DiscardDialog, FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { trimDecimal } from '../../shared/utils/format';
 import { OwnerOrgUnitField, useMe } from '../identity';
 import { AddPoItemsDialog } from './AddPoItemsDialog';
@@ -66,8 +66,8 @@ export function PoReadonlyGeneral({ detail }: { detail: DocDetail }) {
   return <PoGeneralLayout fields={{
     supplier: field('po.supplier', 'supplierName'), owner: field('scope.owner', 'ownerOrgUnitName'),
     buyer: field('po.buyer', 'createdByName'),
-    orderDate: <ReadOnlyField label={t('po.orderDate')} value={formatDocumentDate(String(detail.orderDate ?? ''), i18n.language)} />,
-    deliveryDate: <ReadOnlyField label={t('needs.expectedDate')} value={formatDocumentDate(String(detail.expectedDeliveryDate ?? ''), i18n.language)} />,
+    orderDate: <ReadOnlyField label={t('po.orderDate')} value={displayDocumentDate(String(detail.orderDate ?? ''))} />,
+    deliveryDate: <ReadOnlyField label={t('needs.expectedDate')} value={displayDocumentDate(String(detail.expectedDeliveryDate ?? ''))} />,
     currency: field('needs.currency', 'currencyCode'),
     contract: field('po.supplierContractNumber', 'supplierContractNumber'),
     purchaseType: <ReadOnlyField label={t('po.purchaseType')} value={detail.purchaseType ? t(`purchaseType.${String(detail.purchaseType)}`) : ''} />,

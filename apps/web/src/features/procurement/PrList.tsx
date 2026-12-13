@@ -8,7 +8,7 @@ import { SearchInput } from '../../shared/components/SearchInput';
 import { GridColDef, GridSortModel } from '@mui/x-data-grid';
 import { ApprovalStatusChip, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
 import { useMe } from '../identity';
 import { DocRow } from './types';
@@ -61,8 +61,8 @@ export function PrList() {
       <GridText value={p.value} to={`/sales-contracts/${p.row.salesContractId}`} tabIndex={p.tabIndex} /> },
     { field: 'customerName', headerName: t('sc.customer'), width: 150, flex: 1.5 },
     { field: 'requesterName', headerName: t('pr.requester'), width: 140, flex: 1 },
-    { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
-    { field: 'requiredDate', headerName: t('prPhase.requiredDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), i18n.language) },
+    { field: 'requisitionDate', headerName: t('prPhase.requisitionDate'), width: 120, valueFormatter: value => displayDocumentDate(String(value ?? '')) },
+    { field: 'requiredDate', headerName: t('prPhase.requiredDate'), width: 120, valueFormatter: value => displayDocumentDate(String(value ?? '')) },
     ...(me.data?.permissions.includes('PR.VIEW_PRICE') ? [{ field: 'total', headerName: t('prPhase.total'), width: 130, align: 'right' as const, headerAlign: 'right' as const, sortable: false,
       renderCell: p => formatDocumentAmount(p.value, Number(p.row.currencyDecimalPlaces ?? 0), i18n.language) } satisfies GridColDef<DocRow>,
       { field: 'currencyCode', headerName: t('prPhase.currency'), width: 80 }] : []),

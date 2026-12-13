@@ -10,7 +10,7 @@ import { ActivityHistoryTable } from '../../shared/components/ActivityHistoryTab
 import { FormDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ReadOnlyDocumentDialog } from '../../shared/components/ReadOnlyDocumentDialog';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
-import { formatDocumentDate, parseDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate, formatDocumentDate, parseDocumentDate } from '../../shared/utils/document-date';
 
 type Location = { id: number; code: string; name: string };
 type Information = {
@@ -28,11 +28,11 @@ function informationPath({ kind, id }: Target) {
 }
 
 export function InventoryInformationHistory({ target, reference, onClose }: { target: Target } & Dialog) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const path = informationPath(target);
   const history = useQuery({ queryKey: [path, 'history'], queryFn: () => api<Entry[]>(path + '/history') });
   const shown = (field: string, value: string | null) =>
-    field === 'storageLocationId' || !value ? value : formatDocumentDate(value, i18n.language);
+    field === 'storageLocationId' || !value ? value : displayDocumentDate(value);
   return <ReadOnlyDocumentDialog title={t('inventory.info.history')} onClose={onClose} maxWidth="md">
     <Typography variant="body2" color="text.secondary">{reference}</Typography>
     <ErrorAlert error={history.error} />
@@ -47,14 +47,14 @@ export function InventoryInformationHistory({ target, reference, onClose }: { ta
 }
 
 export function InventoryInformation({ target, dialog, issued }: { target: Target; dialog?: Dialog; issued?: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const path = informationPath(target);
   const item = useQuery({ queryKey: [path], queryFn: () => api<Information>(path) });
   if (item.data?.canUpdate && !issued) {
     return <InformationEditor key={path} item={item.data} path={path} dialog={dialog} />;
   }
   const warranty = [item.data?.warrantyStartDate, item.data?.warrantyEndDate]
-    .flatMap(date => date ? [formatDocumentDate(date, i18n.language)] : []).join(' – ');
+    .flatMap(date => date ? [displayDocumentDate(date)] : []).join(' – ');
   const location = dialog && item.data?.storageLocation
     ? [item.data.storageLocationCode, item.data.storageLocation].filter(Boolean).join(' · ')
     : item.data?.storageLocation;

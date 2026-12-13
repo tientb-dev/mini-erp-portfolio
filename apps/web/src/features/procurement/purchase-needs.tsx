@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next';
 import { Link as RouterLink } from 'react-router-dom';
 import { api } from '../../services/api-client';
 import { displayDocumentNumber } from '../../shared/components/DocumentNumericInput';
-import { formatDocumentDate } from '../../shared/utils/document-date';
+import { displayDocumentDate } from '../../shared/utils/document-date';
 
 /** A DONE PR line with quantity left to order (po0-ba-specification §2). `prId` is set only when the user can read the PR. */
 export interface PurchaseNeed {
@@ -43,6 +43,6 @@ export function needColumns(t: TFunction, locale: string): GridColDef<PurchaseNe
     { field: 'unitPrice', headerName: t('needs.unitPrice'), width: 150, align: 'right', headerAlign: 'right',
       valueGetter: (_, row) => displayDocumentNumber(row.unitPrice, locale, row.decimalPlaces, true) },
     { field: 'currencyCode', headerName: t('needs.currency'), width: 80 },
-    { field: 'requiredDate', headerName: t('needs.requiredDate'), width: 120, valueFormatter: value => formatDocumentDate(String(value ?? ''), locale) },
+    { field: 'requiredDate', headerName: t('needs.requiredDate'), width: 120, valueFormatter: value => displayDocumentDate(String(value ?? '')) },
   ];
 }

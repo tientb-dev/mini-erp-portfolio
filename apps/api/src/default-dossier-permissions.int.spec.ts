@@ -69,7 +69,12 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     ]);
     const after = await allGrants();
     expect(after).toEqual(expect.arrayContaining(before)); // nothing removed or narrowed
-    expect(after).toHaveLength(before.length + 2); // SALES grant + CREATOR, PM CREATOR
+    // INV3.5 is replayed along with M5 and adds exactly the three approved unscoped grants.
+    const inventoryUpdates = after.filter((row: { permission: string }) => row.permission === 'INVENTORY.UPDATE_INFO');
+    expect(inventoryUpdates).toEqual(['ADMIN', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'].map(role => ({
+      role, permission: 'INVENTORY.UPDATE_INFO', scope: null,
+    })));
+    expect(after).toHaveLength(before.length + 2 + inventoryUpdates.length); // SALES grant + CREATOR, PM CREATOR
     // PURCHASING is bumped by M4, P2, the two inbound dossier grants, and INV3.1's Inventory price grant.
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
       .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });

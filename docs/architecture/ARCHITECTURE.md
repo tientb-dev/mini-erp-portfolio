@@ -51,9 +51,9 @@ Các đề xuất bổ trợ chưa bị thay đổi và vẫn áp dụng: class-
 | 3 | **Sales Contracts** | HĐ (`DRAFT`/`ACTIVE`/`CANCELED`, không duyệt), dòng HĐ, Product được phép giao theo dòng HĐ (đề xuất PM, xác nhận Sales), hạn mức GIR hàng bán theo dòng HĐ; dòng vật tư chỉ gắn HĐ (ADR-0009, ADR-0010, ADR-0012) |
 | 4 | **Procurement** | PR, PO; hạn mức dòng PR → dòng PO; hạn mức và tiến độ nhập trên dòng PO |
 | 5 | **Inbound** | GRR, GR, chi tiết GR; một GR chưa Hủy cho mỗi GRR |
-| 6 | **Outbound** | GIR (`PURCHASE_REQUISITION` / `AVAILABLE_STOCK`, phân loại hàng bán/vật tư; bốn luồng hàng bán/vật tư theo PR/trực tiếp, ADR-0012), GI; hạn mức dòng GIR → dòng GI; hoàn thành xuất (`COMPLETED`) (ADR-0010) |
+| 6 | **Outbound** | GIR theo PR (A hàng bán / C vật tư) thuộc Nhóm kho; GI thuộc một kho vật lý của Nhóm kho; hạn mức dòng GIR → dòng GI trên mọi kho; hoàn thành xuất (`COMPLETED`) (ADR-0010, ADR-0021). *Superseded:* `AVAILABLE_STOCK`, bốn luồng (OA6.3b), GIR một kho (INV5.1) |
 | 7 | **Inventory** | Số dư Kho + PN, giữ chỗ, SN, lịch sử biến động, lịch sử SN |
-| 8 | **Workflow & Notifications** | Vòng đời `approval_status` (một cấp; hai bước cho GIR `AVAILABLE_STOCK`), người duyệt mặc định/được chỉ định, lý do, ghi chú, đính kèm, cấp `document_number` (ADR-0011), thông báo trong ứng dụng |
+| 8 | **Workflow & Notifications** | Vòng đời `approval_status` (một cấp mặc định; ngoại lệ PR, PO, PNK; GIR `AVAILABLE_STOCK` hai bước đã gỡ OA6.3b), người duyệt mặc định/được chỉ định, lý do, ghi chú, đính kèm, cấp `document_number` (ADR-0011), thông báo trong ứng dụng |
 
 ### 2.1 Phụ thuộc cho phép (không vòng lặp)
 
@@ -81,7 +81,7 @@ Inbound ──► Procurement ──► Sales Contracts ◄── Outbound
 | Cấp `document_number` | bộ đếm (loại, năm) (ADR-0011) |
 | Sửa nội dung/Hủy HĐ vs tạo PR/GIR tham chiếu | dòng HĐ / HĐ |
 | Ngừng Chi nhánh vs tạo kho, gán/đổi Chi nhánh, kích hoạt kho (INV2.1, BRANCH-002) | `branches` `FOR UPDATE` khi ngừng; `FOR SHARE` khi chọn Chi nhánh cho kho Active — không để Chi nhánh Inactive có kho Active |
-| Đổi Chi nhánh của kho vs chứng từ kho đầu tiên (INV2.1) | `warehouses` `FOR UPDATE` khi đổi; ĐNNK/PNK/ĐNXK/PXK lấy kho `FOR SHARE` — kiểm "đã dùng" bằng EXISTS trên bốn bảng, mọi trạng thái |
+| Đổi Chi nhánh của kho vs chứng từ kho đầu tiên (INV2.1) | `warehouses` `FOR UPDATE` khi đổi; ĐNNK/PNK/ĐNXK/PXK lấy kho `FOR SHARE` — kiểm "đã dùng" bằng EXISTS trên bốn bảng, mọi trạng thái. *INV5.1:* GIR không còn tham chiếu kho; "đã dùng" xét ĐNNK/PNK/PXK. Cùng cơ chế khóa cho Nhóm kho của kho (WH-GROUP-003) |
 Thứ tự khóa khi một thao tác cần nhiều điểm: dòng HĐ → dòng PR (GIR A/C, qua `ProcurementFacade.lockLinesForIssue`) → dòng GIR → `inventories` → `inventory_lots` → `inventory_serials`. Outbound → Procurement là phụ thuộc một chiều qua facade (CT8); Procurement không phụ thuộc Outbound.
 
 ### 2.2 Procurement lấy tiến độ nhập từ Inbound — [ADR-0003](decisions/ADR-0003-procurement-inbound-progress.md)

@@ -171,7 +171,7 @@ Lưu ý: không có cấu hình hồ sơ chứng từ và vị trí lưu trữ t
 | Nhóm | Mục |
 |---|---|
 | Đã xử lý | B03, B04, B06, B07, B10, B11, B14–B18, B20, B23, B24, B27, B28; G1–G6 |
-| Deferred Outbound (INV5+) | ĐNXK/PXK theo Common (scope, assignment, hồ sơ, giá trị xuất INV-FIN-04), truy vết outbound, SG-05 |
+| Deferred Outbound (INV5+) | ĐNXK/PXK theo Common (scope, assignment, hồ sơ, giá trị xuất INV-FIN-04), truy vết outbound, SG-05. Lập kế hoạch tại [INV5.1](inv5.1-outbound-specification.md) |
 | Không blocking | B02, B05, B08, B09, B12, B13, B19, B21, B22 (BA decision riêng); test tự động I-TR-01/03/04 dạng API khi chạm truy vết lần sau |
 
 ## 12. BA UAT trên Dev và đối ứng UAT-01…09

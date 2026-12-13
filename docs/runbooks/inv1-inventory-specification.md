@@ -207,7 +207,7 @@ Mỗi checkpoint là một PR theo skill `feature-pr`. Mỗi PR chạy migration
 | [INV3.4 Truy vết và Tra cứu SN](inv3.4-serial-lookup-trace.md) · **CLOSED · BA PASS** | Thêm menu Tra cứu SN, thông tin hàng hóa và truy vết hai cấp chứng từ/workflow. Giữ phạm vi truy vết theo dòng PR, tích hợp điều hướng Inventory và kiểm quyền từng nút theo INV-UI-001. | INV3.1–3.3 | I-TR-* và E03b được BA chấp nhận, gồm UI-01–06. E03 tổng thể CLOSED sau E03a và E03b. |
 | INV3.5 Thông tin hiện tại của hàng trong kho (B24) · **CLOSED · BA PASS** | Cập nhật vị trí trong cùng kho và bảo hành tại Inventory, gồm Tra cứu SN, theo INV-CUR-01…03. | INV3.4 | I-CUR-01…03 · [Runbook INV3.5](inv3.5-current-inventory-information.md) |
 | [INV4 Tích hợp và sẵn sàng](inv4-integration-readiness.md) · *CLOSED · BA PASS* | Tích hợp, E2E, BA UAT, phát hành (diễn tập M0–M9). BA Q1: Public Demo mở rộng đến Inventory; Q2: giữ quyết định `WAREHOUSE_MANAGER`; Q3: BA chỉ UAT một kịch bản E2E | INV2, INV3 (gồm 3.5) | 05 §B, §E, §I; I-RG-01 |
-| INV5+ | Outbound theo Common, truy vết outbound | INV4 | Đặc tả riêng |
+| INV5+ | Outbound theo Common, truy vết outbound — roadmap INV5.1–INV5.6 tại [runbook INV5.1 §6](inv5.1-outbound-specification.md#6-roadmap) | INV4 | 05 §J |
 
 **INV3 · CLOSED · BA PASS.** Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. INV4 là checkpoint riêng trên roadmap.
 

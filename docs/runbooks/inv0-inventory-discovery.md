@@ -316,6 +316,7 @@ Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. [Closure IN
 
 ### Tiếp theo — ĐNXK, PXK, nghiệm thu tổng thể
 - Áp cùng mẫu INV2 cho GIR/GI (scope, assignment, Common UI, dossier/notes), quyết định BA-07; nghiệm thu tổng thể tồn kho.
+- **Cập nhật 14/12/2026:** discovery [INV5.0](inv5.0-outbound-discovery.md), [INV5.0b](inv5.0b-warehouse-group-discovery.md); đặc tả và roadmap ở [INV5.1](inv5.1-outbound-specification.md).
 
 ## 12. Verification evidence
 

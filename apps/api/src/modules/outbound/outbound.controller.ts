@@ -1,12 +1,17 @@
 import { IsQuantity } from "../../common/quantity";
-import { Body, Controller, Get, HttpCode, Param, ParseBoolPipe, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseFilePipe, ParseIntPipe,
+  ParseUUIDPipe, Patch, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayNotEmpty, IsArray, IsInt, IsOptional, IsPositive, IsString, ValidateNested } from 'class-validator';
 import { ReasonDto, SubmitDto } from "../../common/dto";
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { GiService } from './gi.service';
 import { GirService } from './gir.service';
+import { CandidatePageQuery, dossierFile, dossierIdRange, dossierUpload, dossierUploadBody, PrDecisionDto, PrNoteDto, PrReassignDto, PrRejectDto,
+  ReassignCandidateQuery } from '../procurement/procurement.controller';
+import { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
 
 class GirLineDto {
   @ApiPropertyOptional({ description: 'The PR line; product, HĐ line and category come from it (required unless id retains a line)' })
@@ -17,7 +22,9 @@ class GirLineDto {
 /** GIR from PO-done PR lines of one HĐ (A sales goods / C materials). */
 class CreateGirDto {
   @ApiProperty() @IsInt() salesContractId!: number;
-  @ApiProperty() @IsInt() warehouseId!: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() draftApproverId?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
+  @ApiPropertyOptional({ type: NewDossierUpdate }) @IsOptional() @ValidateNested() @Type(() => NewDossierUpdate) dossier?: NewDossierUpdate;
   @ApiProperty({ type: [GirLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GirLineDto) lines!: GirLineDto[];
   @ApiPropertyOptional({ description: 'Purpose of use for materials (C): optional, inherited from the PRs when empty' }) @IsOptional() @IsString() purpose?: string;
 }
@@ -27,13 +34,16 @@ class UpdateGirLineDto extends GirLineDto {
 }
 class UpdateGirDto {
   @ApiProperty() @IsInt() version!: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() draftApproverId?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
+  @ApiPropertyOptional({ type: DossierUpdate }) @IsOptional() @ValidateNested() @Type(() => DossierUpdate) dossier?: DossierUpdate;
   @ApiProperty({ type: [UpdateGirLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => UpdateGirLineDto) lines!: UpdateGirLineDto[];
   @ApiPropertyOptional() @IsOptional() @IsString() purpose?: string;
 }
-class SubmitGirDto {
-  @ApiProperty({ description: 'Approver with GIR.APPROVE in the warehouse' }) @IsInt() approverId!: number;
+class SubmitGirDto extends PrDecisionDto {
+  @ApiProperty({ description: 'Eligible GIR_APPROVE candidate in the warehouse group' }) @IsInt() @IsPositive() approverId!: number;
 }
-class CompleteDto {
+class CompleteDto extends PrDecisionDto {
   @ApiPropertyOptional({ description: 'Required when issued < requested' }) @IsOptional() @IsString() reason?: string;
 }
 class GiLotDto {
@@ -49,6 +59,7 @@ class GiLineDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => GiLotDto) lots?: GiLotDto[];
 }
 class CreateGiDto {
+  @ApiProperty() @IsInt() @IsPositive() warehouseId!: number;
   @ApiProperty() @IsInt() goodsIssueRequestId!: number;
   @ApiProperty({ type: [GiLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GiLineDto) lines!: GiLineDto[];
 }
@@ -63,12 +74,57 @@ class UpdateGiDto {
 export class OutboundController {
   constructor(private readonly gir: GirService, private readonly gi: GiService) {}
 
+  @Get('gir-notifications')
+  girNotifications(@Req() req: AuthedRequest) {
+    return this.gir.notifications(req.user);
+  }
+
+  @Patch('gir-notifications/:id/read')
+  @HttpCode(204)
+  readGirNotification(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.gir.readNotification(req.user, id);
+  }
+
   // ---------- GIR ----------
 
   @Get('goods-issue-requests')
   @RequirePermissions('GIR.VIEW')
   listGirs(@Req() req: AuthedRequest, @Query('assignedToMe', new ParseBoolPipe({ optional: true })) assignedToMe?: boolean) {
     return this.gir.list(req.user, assignedToMe ?? false);
+  }
+
+  @Get('goods-issue-requests/project-group')
+  @RequirePermissions('GIR.CREATE')
+  projectGroup(@Req() req: AuthedRequest) {
+    return this.gir.projectGroupForCreate(req.user);
+  }
+
+  @Get('goods-issue-requests/project-group/approvers')
+  @RequirePermissions('GIR.CREATE')
+  draftApprovers(@Req() req: AuthedRequest, @Query() query: CandidatePageQuery) {
+    return this.gir.draftApprovers(req.user, query);
+  }
+
+  @Get('goods-issue-requests/catalog/dossier')
+  @RequirePermissions('GIR.CREATE')
+  girDossierTemplate(@Req() req: AuthedRequest) {
+    return this.gir.dossier(req.user, null);
+  }
+
+  @Post('goods-issue-requests/dossier-staging/:session/:typeId')
+  @RequirePermissions('GIR.CREATE', 'GIR.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload) @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
+  stageNewGirDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('typeId', ParseIntPipe) typeId: number, @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.gir.stageDossier(req.user, null, typeId === 0 ? null : typeId, session, file);
+  }
+
+  @Get('goods-issue-requests/dossier-staging/:session/:fileId')
+  @RequirePermissions('GIR.CREATE', 'GIR.DOSSIER_MANAGE')
+  @Header('Cache-Control', 'private, no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async downloadStagedGirDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number) {
+    return dossierFile(await this.gir.downloadDossier(req.user, null, fileId, session));
   }
 
   @Get('goods-issue-requests/:id')
@@ -100,56 +156,119 @@ export class OutboundController {
   @HttpCode(204)
   @RequirePermissions('GIR.CREATE')
   updateGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateGirDto) {
-    return this.gir.update(req.user, id, dto.version, dto.lines, dto.purpose);
+    return this.gir.update(req.user, id, dto.version, dto.lines, dto.purpose, dto.draftApproverId, dto.submitApproverId, dto.dossier);
+  }
+
+  @Get('goods-issue-requests/:id/dossier')
+  @RequirePermissions('GIR.VIEW')
+  girDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number) {
+    return this.gir.dossier(req.user, id);
+  }
+
+  @Put('goods-issue-requests/:id/dossier')
+  @RequirePermissions('GIR.VIEW', 'GIR.DOSSIER_MANAGE')
+  saveGirDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() dto: DossierUpdate) {
+    return this.gir.saveDossier(req.user, id, dto);
+  }
+
+  @Post('goods-issue-requests/:id/dossier/files/:typeId')
+  @RequirePermissions('GIR.VIEW', 'GIR.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload) @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
+  stageSavedGirDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.gir.stageDossier(req.user, id, typeId === 0 ? null : typeId, session, file);
+  }
+
+  @Get('goods-issue-requests/:id/dossier/files/:fileId')
+  @RequirePermissions('GIR.VIEW')
+  @Header('Cache-Control', 'private, no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async downloadSavedGirDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number, @Query('session', new ParseUUIDPipe({ version: '4', optional: true })) session?: string) {
+    return dossierFile(await this.gir.downloadDossier(req.user, id, fileId, session));
+  }
+
+  @Get('goods-issue-requests/:id/notes')
+  @RequirePermissions('GIR.VIEW')
+  girNotes(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.gir.records(req.user, id, 'notes', before);
+  }
+
+  @Post('goods-issue-requests/:id/notes')
+  @HttpCode(204)
+  @RequirePermissions('GIR.VIEW')
+  addGirNote(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrNoteDto) {
+    return this.gir.note(req.user, id, dto.body);
+  }
+
+  @Get('goods-issue-requests/:id/history')
+  @RequirePermissions('GIR.VIEW')
+  girHistory(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.gir.records(req.user, id, 'history', before);
   }
 
   @Get('goods-issue-requests/:id/approvers')
   @RequirePermissions('GIR.CREATE')
-  girApprovers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gir.approvers(req.user, id);
+  girApprovers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query() query: CandidatePageQuery) {
+    return this.gir.approvers(req.user, id, query);
+  }
+
+  @Get('goods-issue-requests/:id/reassignment-candidates')
+  @RequirePermissions('GIR.VIEW', 'GIR.REASSIGN')
+  girReassignmentCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query() query: ReassignCandidateQuery) {
+    return this.gir.reassignmentCandidates(req.user, id, query, query);
+  }
+
+  @Post('goods-issue-requests/:id/reassign')
+  @HttpCode(204)
+  @RequirePermissions('GIR.VIEW', 'GIR.REASSIGN')
+  reassignGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrReassignDto) {
+    return this.gir.reassign(req.user, id, dto);
   }
 
   @Post('goods-issue-requests/:id/submit')
   @HttpCode(204)
   @RequirePermissions('GIR.CREATE')
   submitGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitGirDto) {
-    return this.gir.submit(req.user, id, dto.approverId);
+    return this.gir.submit(req.user, id, dto);
   }
 
   /** GIR.APPROVE and the assigned approver are checked in the service. */
   @Post('goods-issue-requests/:id/approve')
   @HttpCode(204)
   @RequirePermissions('GIR.VIEW')
-  approveGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gir.approve(req.user, id);
+  approveGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrDecisionDto) {
+    return this.gir.approve(req.user, id, dto);
   }
 
   @Post('goods-issue-requests/:id/reject')
   @HttpCode(204)
   @RequirePermissions('GIR.VIEW')
-  rejectGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.gir.reject(req.user, id, dto.reason);
+  rejectGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gir.reject(req.user, id, dto);
   }
 
   @Post('goods-issue-requests/:id/recall')
   @HttpCode(204)
   @RequirePermissions('GIR.CREATE')
-  recallGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.gir.recall(req.user, id, dto.reason);
+  recallGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gir.recall(req.user, id, dto);
   }
 
   @Post('goods-issue-requests/:id/cancel')
   @HttpCode(204)
   @RequirePermissions('GIR.CREATE')
-  cancelGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gir.cancel(req.user, id);
+  cancelGir(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gir.cancel(req.user, id, dto);
   }
 
   @Post('goods-issue-requests/:id/complete')
   @HttpCode(204)
   @RequirePermissions('GIR.COMPLETE')
   complete(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: CompleteDto) {
-    return this.gir.complete(req.user, id, dto.reason);
+    return this.gir.complete(req.user, id, dto);
   }
 
   // ---------- GI ----------
@@ -169,20 +288,20 @@ export class OutboundController {
   /** Lots of the GIR line's PR line with free quantity, oldest first (OA6.3c). */
   @Get('goods-issue-request-lines/:id/available-lots')
   @RequirePermissions('GI.CREATE')
-  availableLots(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gi.availableLots(req.user, id);
+  availableLots(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('warehouseId', ParseIntPipe) warehouseId: number) {
+    return this.gi.availableLots(req.user, id, warehouseId);
   }
 
   @Get('goods-issue-request-lines/:id/available-serials')
   @RequirePermissions('GI.CREATE')
-  availableSerials(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gi.availableSerials(req.user, id);
+  availableSerials(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('warehouseId', ParseIntPipe) warehouseId: number) {
+    return this.gi.availableSerials(req.user, id, warehouseId);
   }
 
   @Post('goods-issues')
   @RequirePermissions('GI.CREATE')
   createGi(@Req() req: AuthedRequest, @Body() dto: CreateGiDto) {
-    return this.gi.create(req.user, dto.goodsIssueRequestId, dto.lines);
+    return this.gi.create(req.user, dto.goodsIssueRequestId, dto.warehouseId, dto.lines);
   }
 
   @Patch('goods-issues/:id')

@@ -37,6 +37,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://mini_erp:ci-only@localhost:5432/mini_erp_test
       TEST_DATABASE_URL: postgresql://mini_erp:ci-only@localhost:5432/mini_erp_test
+      TEST_DATABASE_RESET_PORT: '5432'
       JWT_ACCESS_SECRET: ci-only-jwt-secret
       SEED_ADMIN_USERNAME: admin
       SEED_ADMIN_PASSWORD: ci-admin

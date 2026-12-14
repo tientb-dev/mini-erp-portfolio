@@ -46,7 +46,6 @@ export async function assertWarehouseCanDeactivate(m: EntityManager, id: number)
     SELECT 1 FROM goods_receipt_requests r WHERE r.warehouse_id = $1 AND r.approval_status <> 'CANCELED'
       AND NOT EXISTS (SELECT 1 FROM goods_receipts g WHERE g.goods_receipt_request_id = r.id AND g.approval_status = 'APPROVED')
     UNION ALL SELECT 1 FROM goods_receipts WHERE warehouse_id = $1 AND approval_status NOT IN ('APPROVED', 'CANCELED')
-    UNION ALL SELECT 1 FROM goods_issue_requests WHERE warehouse_id = $1 AND approval_status <> 'CANCELED' AND execution_status <> 'COMPLETED'
     UNION ALL SELECT 1 FROM goods_issues WHERE warehouse_id = $1 AND approval_status NOT IN ('APPROVED', 'CANCELED')
     LIMIT 1`, [id]);
   if (open) throw new BusinessError('WAREHOUSE_HAS_UNFINISHED_DOCUMENTS', 'This warehouse has unfinished warehouse documents');

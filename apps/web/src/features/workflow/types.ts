@@ -5,7 +5,7 @@ type DossierActivityValue = {
 export interface HistoryEntry {
   action: string; reason: string | null; createdAt: string; actorName: string;
   round?: number | null; previousStatus?: string | null; nextStatus?: string | null;
-  metadata?: { step?: string; from?: { fullName: string }; to?: { fullName: string }; code?: string; name?: string;
+  metadata?: { step?: string; role?: string; from?: { fullName: string }; to?: { fullName: string }; code?: string; name?: string;
     productChange?: { before: { partNumber: string }; after: { partNumber: string } };
     before?: DossierActivityValue; after?: DossierActivityValue; supplemental?: boolean;
     /** GR DECLARE_DETAILS (INV2.7): one entry per changed field. */ details?: { detailId: number; partNumber: string; field: string; before: string | null; after: string | null }[];

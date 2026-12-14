@@ -27,11 +27,11 @@ export async function assertActiveWarehouseGroup(m: EntityManager, id: number) {
 
 /**
  * Inbound and outbound documents related to a group (BA O1): GRR/GR/GI at one of its warehouses, any status, Canceled included.
- * shortcut: GIR still holds a physical warehouse until INV5.3 (W3); then it is matched on its own `warehouse_group_id`.
+ * A GIR references its group directly.
  */
-const groupUsedSql = `EXISTS (SELECT 1 FROM warehouses w WHERE w.warehouse_group_id = $1 AND (
+const groupUsedSql = `(EXISTS (SELECT 1 FROM goods_issue_requests WHERE warehouse_group_id = $1) OR EXISTS (SELECT 1 FROM warehouses w WHERE w.warehouse_group_id = $1 AND (
   EXISTS (SELECT 1 FROM goods_receipt_requests WHERE warehouse_id = w.id) OR EXISTS (SELECT 1 FROM goods_receipts WHERE warehouse_id = w.id)
-  OR EXISTS (SELECT 1 FROM goods_issue_requests WHERE warehouse_id = w.id) OR EXISTS (SELECT 1 FROM goods_issues WHERE warehouse_id = w.id)))`;
+  OR EXISTS (SELECT 1 FROM goods_issues WHERE warehouse_id = w.id))))`;
 
 const COLUMNS = `g.id, g.code, g.name, g.description, g.is_active AS "isActive", g.is_project AS "isProject",
   ${groupUsedSql.replaceAll('$1', 'g.id')} AS "codeLocked",

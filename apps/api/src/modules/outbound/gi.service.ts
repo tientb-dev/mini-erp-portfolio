@@ -5,9 +5,9 @@ import { InventoryFacade, IssueItem } from '../inventory/inventory.service';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
-import { assertCanRead, canAccessDraft, DataScope, hasPermission, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
+import { assertCanRead, canAccessDraft, inScope, DataScope, hasPermission, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
 import { eligibleGroupOptions } from '../workflow/candidate-eligibility';
-import { GI_SCOPE } from './outbound-read';
+import { GIR_SCOPE, GI_SCOPE, issueRequestScope } from './outbound-read';
 import { assertSerialQuantities, isQuantity, quantityHundredths, sumHundredths } from '../../common/quantity';
 
 const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1';
@@ -15,7 +15,7 @@ const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.pr
 /**
  * A GI line issues the goods bought for its GIR line's PR line ("mua cho nhu cầu nào xuất đúng nhu cầu đó", OA6.3c):
  * bulk lines name the lots and quantities (`lots`), serial lines name the serials; both must come from lots of that PR
- * line in the GIR warehouse. The warehouse is always the GIR's.
+ * line in the selected issue warehouse.
  */
 export interface GiLineInput { goodsIssueRequestLineId: number; quantity: number; goodsReceiptDetailIds?: number[]; lots?: { inventoryLotId: number; quantity: number }[] }
 
@@ -25,24 +25,26 @@ const LOT_COLUMNS = `lot.id AS "inventoryLotId", gr.document_number AS "goodsRec
 const LOT_JOINS = `JOIN goods_receipt_lines grl ON grl.id = lot.goods_receipt_line_id JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id`;
 
 /**
- * GI (03 §4): from an APPROVED, not completed GIR, same warehouse. Submit reserves quantity + SNs, approve issues
+ * GI (03 §4): from an APPROVED, not completed GIR, in one warehouse belonging to its group. Submit reserves quantity + SNs, approve issues
  * them, reject/recall releases. Every GI write locks the parent GIR row first, then inventory rows.
  */
 @Injectable()
 export class GiService {
   constructor(private readonly ds: DataSource) {}
 
-  create(user: CurrentUser, girId: number, lines: GiLineInput[]) {
+  create(user: CurrentUser, girId: number, warehouseId: number, lines: GiLineInput[]) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       const gir = await this.lockOpenGir(m, girId, scope);
-      this.assertCreate(scope, user.id, gir.warehouse_id);
+      this.assertAssignedWarehouse(scope, warehouseId);
+      this.assertCreate(scope, user.id, warehouseId);
+      await this.assertIssueWarehouse(m, gir.warehouse_group_id, warehouseId);
       const number = await wf.nextDocumentNumber(m, 'GI');
       const [gi] = await m.query(
         `INSERT INTO goods_issues (document_number, goods_issue_request_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [number, girId, gir.warehouse_id, user.id],
+        [number, girId, warehouseId, user.id],
       );
-      await this.writeLines(m, gi.id, girId, gir.warehouse_id, lines);
+      await this.writeLines(m, gi.id, girId, warehouseId, lines);
       await this.checkGirRemaining(m, gi.id, true);
       await assertSerialQuantities(m, GI_SERIAL_LINES, [gi.id]);
       return { id: gi.id as number, documentNumber: number };
@@ -56,14 +58,16 @@ export class GiService {
       const head = await this.peek(m, id);
       const gir = await this.lockOpenGir(m, head.goods_issue_request_id, scope);
       const doc = await wf.lockDocument(m, 'GI', id);
+      this.assertAssignedWarehouse(scope, head.warehouse_id);
       this.assertCreate(scope, doc.created_by, doc.warehouse_id!);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+      await this.assertIssueWarehouse(m, gir.warehouse_group_id, head.warehouse_id);
       wf.assertVersion(doc, version);
       await m.query(`DELETE FROM goods_issue_serials WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [id]);
       await m.query(`DELETE FROM goods_issue_line_lots WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [id]);
       await m.query(`DELETE FROM goods_issue_lines WHERE goods_issue_id = $1`, [id]);
-      await this.writeLines(m, id, head.goods_issue_request_id, gir.warehouse_id, lines);
+      await this.writeLines(m, id, head.goods_issue_request_id, head.warehouse_id, lines);
       await m.query(`UPDATE goods_issues SET version = version + 1, updated_at = now() WHERE id = $1`, [id]);
       await this.checkGirRemaining(m, id, true);
       await assertSerialQuantities(m, GI_SERIAL_LINES, [id]);
@@ -75,11 +79,13 @@ export class GiService {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
-      await this.lockOpenGir(m, head.goods_issue_request_id, scope);
+      const gir = await this.lockOpenGir(m, head.goods_issue_request_id, scope);
       const doc = await wf.lockDocument(m, 'GI', id);
+      this.assertAssignedWarehouse(scope, head.warehouse_id);
       this.assertCreate(scope, doc.created_by, doc.warehouse_id!);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+      await this.assertIssueWarehouse(m, gir.warehouse_group_id, head.warehouse_id);
       const items = await this.items(m, id);
       if (!items.length) throw new BusinessError('GI_EMPTY', 'The goods issue has no lines');
       for (const i of items) {
@@ -102,9 +108,11 @@ export class GiService {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
-      await this.lockGir(m, head.goods_issue_request_id);
+      const gir = await this.lockGir(m, head.goods_issue_request_id);
       const doc = await wf.lockDocument(m, 'GI', id);
+      await this.assertIssueWarehouse(m, gir.warehouse_group_id, head.warehouse_id);
       await this.assertApproval(m, scope, doc, user);
+      await this.checkGirRemaining(m, id, false);
       await wf.approve(m, 'GI', doc, user);
       await InventoryFacade.issue(m, doc.warehouse_id!, await this.items(m, id));
       await m.query(
@@ -142,8 +150,8 @@ export class GiService {
   }
 
   /** IN_STOCK serials of lots bought for the GIR line's PR line in the GIR warehouse (selection candidates). */
-  async availableSerials(user: CurrentUser, girLineId: number) {
-    const line = await this.girLine(user, girLineId);
+  async availableSerials(user: CurrentUser, girLineId: number, warehouseId: number) {
+    const line = await this.girLine(user, girLineId, warehouseId);
     return this.ds.query(
       `SELECT s.goods_receipt_detail_id AS "goodsReceiptDetailId", s.serial_number AS "serialNumber", lot.id AS "inventoryLotId",
               gr.document_number AS "goodsReceiptNumber"
@@ -152,7 +160,7 @@ export class GiService {
          JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id ${LOT_JOINS}
         WHERE s.product_id = $1 AND s.warehouse_id = $2 AND s.status = 'IN_STOCK' AND lot.purchase_requisition_line_id = $3
         ORDER BY s.serial_number`,
-      [line.product_id, line.warehouse_id, line.purchase_requisition_line_id],
+      [line.product_id, warehouseId, line.purchase_requisition_line_id],
     );
   }
 
@@ -160,27 +168,29 @@ export class GiService {
    * Lots bought for the GIR line's PR line in the GIR warehouse with free quantity (on hand − reserved), oldest first
    * (D11-N: the UI pre-fills a single lot, the user confirms). Read-only: submit re-checks under locks.
    */
-  async availableLots(user: CurrentUser, girLineId: number) {
-    const line = await this.girLine(user, girLineId);
+  async availableLots(user: CurrentUser, girLineId: number, warehouseId: number) {
+    const line = await this.girLine(user, girLineId, warehouseId);
     return this.ds.query(
       `SELECT ${LOT_COLUMNS} FROM inventory_lots lot ${LOT_JOINS}
         WHERE lot.warehouse_id = $1 AND lot.product_id = $2 AND lot.purchase_requisition_line_id = $3 AND lot.on_hand_quantity > lot.reserved_quantity
         ORDER BY lot.approved_at, lot.id`,
-      [line.warehouse_id, line.product_id, line.purchase_requisition_line_id],
+      [warehouseId, line.product_id, line.purchase_requisition_line_id],
     );
   }
 
-  private async girLine(user: CurrentUser, girLineId: number) {
+  private async girLine(user: CurrentUser, girLineId: number, warehouseId: number) {
     const [line] = await this.ds.query(
-      `SELECT l.product_id, l.purchase_requisition_line_id, g.warehouse_id
+      `SELECT l.product_id, l.purchase_requisition_line_id, g.warehouse_group_id, g.id AS gir_id
          FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id WHERE l.id = $1`,
       [girLineId],
     );
     if (!line) throw new NotFoundException();
     const scope = await loadDataScope(this.ds.manager, user.id);
-    this.assertGirReadable(scope, line);
-    this.assertCreate(scope, user.id, line.warehouse_id);
-    return line as { product_id: number; purchase_requisition_line_id: number; warehouse_id: number };
+    await this.assertGirReadable(this.ds.manager, scope, line.gir_id);
+    this.assertAssignedWarehouse(scope, warehouseId);
+    this.assertCreate(scope, user.id, warehouseId);
+    await this.assertIssueWarehouse(this.ds.manager, line.warehouse_group_id, warehouseId, false);
+    return line as { product_id: number; purchase_requisition_line_id: number };
   }
 
   async list(user: CurrentUser, assignedToMe: boolean) {
@@ -244,6 +254,10 @@ export class GiService {
     }
   }
 
+  private assertAssignedWarehouse(scope: DataScope, warehouseId: number) {
+    if (!scope.warehouseIds.includes(warehouseId)) throw new ForbiddenException('Warehouse is outside your scope');
+  }
+
   private async approvalCandidates(m: EntityManager, creatorId: number, warehouseId: number, candidateId?: number) {
     const [warehouse] = await m.query('SELECT branch_id FROM warehouses WHERE id = $1', [warehouseId]);
     if (!warehouse?.branch_id) return [];
@@ -273,27 +287,33 @@ export class GiService {
 
   private async lockGir(m: EntityManager, girId: number) {
     const [gir] = await m.query(
-      `SELECT approval_status, execution_status, warehouse_id, sales_contract_id
+      `SELECT approval_status, execution_status, warehouse_group_id, sales_contract_id
          FROM goods_issue_requests WHERE id = $1 FOR UPDATE`,
       [girId],
     );
     if (!gir) throw new NotFoundException('GIR not found');
-    return gir as { approval_status: string; execution_status: string; warehouse_id: number; sales_contract_id: number };
+    return gir as { approval_status: string; execution_status: string; warehouse_group_id: number; sales_contract_id: number };
   }
 
   /** GIR must be APPROVED and not COMPLETED to create/edit/submit GIs (03 §10.3). */
   private async lockOpenGir(m: EntityManager, girId: number, scope: DataScope) {
     const gir = await this.lockGir(m, girId);
-    this.assertGirReadable(scope, gir);
+    await this.assertGirReadable(m, scope, girId);
     if (gir.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'Goods issues need an APPROVED request');
     if (gir.execution_status === 'COMPLETED') throw new BusinessError('GIR_COMPLETED', 'The request is completed; no new goods issues', HttpStatus.CONFLICT);
     return gir;
   }
 
-  private assertGirReadable(scope: DataScope, gir: { warehouse_id: number }) {
-    // During the BA-approved transition, the warehouse test also satisfies the legacy GIR read boundary.
-    if (!scope.warehouseIds.includes(gir.warehouse_id) || !hasPermission(scope, 'GIR.VIEW')) {
+  private async assertGirReadable(m: EntityManager, scope: DataScope, girId: number) {
+    if (!(await inScope(m, await issueRequestScope(m, scope), 'GIR.VIEW', GIR_SCOPE, girId))) {
       throw new ForbiddenException('Out of scope: GIR.VIEW');
+    }
+  }
+
+  private async assertIssueWarehouse(m: EntityManager, groupId: number, warehouseId: number, lock = true) {
+    const [warehouse] = await m.query('SELECT warehouse_group_id, is_active FROM warehouses WHERE id = $1' + (lock ? ' FOR SHARE' : ''), [warehouseId]);
+    if (!warehouse?.is_active || warehouse.warehouse_group_id !== groupId) {
+      throw new BusinessError('WAREHOUSE_NOT_IN_PROJECT_GROUP', 'Choose an active warehouse from the request warehouse group');
     }
   }
 

@@ -17,7 +17,6 @@ class BranchDto {
 /** A warehouse counts as used from its first warehouse document in any status, Canceled and finished included (BRANCH-002). */
 export const warehouseUsedSql = (id: string) => `(EXISTS (SELECT 1 FROM goods_receipt_requests WHERE warehouse_id = ${id})
   OR EXISTS (SELECT 1 FROM goods_receipts WHERE warehouse_id = ${id})
-  OR EXISTS (SELECT 1 FROM goods_issue_requests WHERE warehouse_id = ${id})
   OR EXISTS (SELECT 1 FROM goods_issues WHERE warehouse_id = ${id}))`;
 
 /**

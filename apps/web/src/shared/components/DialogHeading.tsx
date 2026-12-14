@@ -7,7 +7,8 @@ export function DialogHeading({ id, children, onClose, disabled }: {
   id?: string; children: ReactNode; onClose: () => void; disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  return <DialogTitle>
+  // DialogTitle inherits the dialog's label ID by default. Reserve it for the text-only span.
+  return <DialogTitle id={id ? `${id}-container` : undefined}>
     <span id={id}>{children}</span>
     <Tooltip title={t('common.close')}><span>
       <IconButton aria-label={t('common.close')} onClick={onClose} disabled={disabled}><Close /></IconButton>

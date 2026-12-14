@@ -46,6 +46,8 @@ pnpm test                     # API: Jest (unit + integration on mini_erp_test),
 
 For browser fixtures: `pnpm test` (API) leaves `mini_erp_test` migrated, seeded with fixture users and the Test fixture (five candidate groups filled, no forced password change), then `pnpm seed:demo` with `DATABASE_URL` set to the local `mini_erp_test`. After a manual Test reset, run the migrations, `pnpm --filter api seed --fixture-users` and `pnpm seed:test-fixture` (always targets `TEST_DATABASE_URL`). Run browser fixtures and API regression sequentially because each suite recreates `mini_erp_test` from the `mini_erp_test_template` database. [Clean Reset runbook](docs/runbooks/oa3-migration-deployment.md)
 
+Before running API integration tests, verify the isolated PostgreSQL instance and set `TEST_DATABASE_URL` to its `mini_erp_test` database and `TEST_DATABASE_RESET_PORT` to its port. Jest refuses to run database setup on the configured runtime database's port when the runtime database has a different name.
+
 Dossier files follow the database (OA6.1): Dev uses `DOSSIER_STORAGE_DIR` (default `.local/dossiers`). Whenever `DATABASE_URL` equals `TEST_DATABASE_URL` (integration tests, Test UAT), the API uses `TEST_DOSSIER_STORAGE_DIR` (default `.local/dossiers-test`) and refuses to start when it resolves to the Dev directory, because storage cleanup removes files its own database does not know.
 
 ## Production

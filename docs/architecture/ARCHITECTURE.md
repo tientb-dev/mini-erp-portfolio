@@ -81,7 +81,8 @@ Inbound ──► Procurement ──► Sales Contracts ◄── Outbound
 | Cấp `document_number` | bộ đếm (loại, năm) (ADR-0011) |
 | Sửa nội dung/Hủy HĐ vs tạo PR/GIR tham chiếu | dòng HĐ / HĐ |
 | Ngừng Chi nhánh vs tạo kho, gán/đổi Chi nhánh, kích hoạt kho (INV2.1, BRANCH-002) | `branches` `FOR UPDATE` khi ngừng; `FOR SHARE` khi chọn Chi nhánh cho kho Active — không để Chi nhánh Inactive có kho Active |
-| Đổi Chi nhánh của kho vs chứng từ kho đầu tiên (INV2.1) | `warehouses` `FOR UPDATE` khi đổi; ĐNNK/PNK/ĐNXK/PXK lấy kho `FOR SHARE` — kiểm "đã dùng" bằng EXISTS trên bốn bảng, mọi trạng thái. *INV5.1:* GIR không còn tham chiếu kho; "đã dùng" xét ĐNNK/PNK/PXK. Cùng cơ chế khóa cho Nhóm kho của kho (WH-GROUP-003) |
+| Đổi Chi nhánh/Nhóm kho của kho vs chứng từ kho đầu tiên | `warehouses` `FOR UPDATE` khi đổi; ĐNNK/PNK/PXK lấy kho `FOR SHARE`. Kiểm "đã dùng" bằng ĐNNK/PNK/PXK ở mọi trạng thái. W3 lưu Nhóm kho trực tiếp trên GIR. |
+| Đổi mã hoặc cấu hình Nhóm kho dự án vs ĐNXK đầu tiên (W3) | ĐNXK lấy dòng Nhóm kho dự án `FOR SHARE` trong transaction tạo. Danh mục dùng `FOR UPDATE` rồi kiểm chứng từ theo `goods_issue_requests.warehouse_group_id`, kể cả Đã hủy. |
 Thứ tự khóa khi một thao tác cần nhiều điểm: dòng HĐ → dòng PR (GIR A/C, qua `ProcurementFacade.lockLinesForIssue`) → dòng GIR → `inventories` → `inventory_lots` → `inventory_serials`. Outbound → Procurement là phụ thuộc một chiều qua facade (CT8); Procurement không phụ thuộc Outbound.
 
 ### 2.2 Procurement lấy tiến độ nhập từ Inbound — [ADR-0003](decisions/ADR-0003-procurement-inbound-progress.md)

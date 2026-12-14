@@ -59,7 +59,10 @@ it('Hủy chứng từ from the list: the detail dialog, reason required, Action
   const posts = mockApi(grrList([grr(1, { canCancel: true })]));
   wrap(<GoodsReceiptRequestsPage />, '/goods-receipt-requests');
   fireEvent.click(within(await openMenu('GRR-2026-000001')).getByRole('menuitem', { name: 'Hủy chứng từ' }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận Hủy chứng từ' });
+  const labelId = dialog.getAttribute('aria-labelledby');
+  const labels = Array.from(document.querySelectorAll('[id]')).filter(element => element.id === labelId);
+  expect(labels.map(element => element.textContent)).toEqual(['Xác nhận Hủy chứng từ']);
   const submit = within(dialog).getByRole('button', { name: 'Hủy chứng từ' });
   expect(submit.hasAttribute('disabled')).toBe(true);
   fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Sai kho' } });

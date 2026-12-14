@@ -1,29 +1,31 @@
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, ErrorAlert, Field, PageHeader } from '../../shared/components';
+import { ApprovalStatusChip, DetailPageLayout, Field, PageHeader } from '../../shared/components';
 import { fmtDate, num } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { DocAction, DocActionDialog, HistoryList } from '../workflow';
 import { ExecutionChip } from './ExecutionChip';
 import { GiDetail } from './types';
 
-export function GiDetailView({ id, onBack }: { id: number; onBack: () => void }) {
+export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () => void; backTo?: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const me = useMe();
   const [tab, setTab] = useState(0);
   const [action, setAction] = useState<DocAction | null>(null);
   const gi = useQuery({ queryKey: ['gi', id], queryFn: () => api<GiDetail>(`/goods-issues/${id}`) });
-  if (!gi.data || !me.data) return <ErrorAlert error={gi.error ?? me.error} />;
+  if (!gi.data || !me.data) return <DetailPageLayout title={t('gi.title')} loading error={gi.error ?? me.error} />;
   const d = gi.data;
   const done = () => { setAction(null); void qc.invalidateQueries({ queryKey: ['gi', id] }); void qc.invalidateQueries({ queryKey: ['gis'] }); };
   const canComplete = me.data.permissions.includes('GIR.COMPLETE') && d.girExecutionStatus !== 'COMPLETED';
   const actions = (
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-      <Button onClick={onBack}>{t('gr.back')}</Button>
+      {backTo ? <Button component={RouterLink} to={backTo}>{t('gr.back')}</Button>
+        : <Button onClick={onBack}>{t('gr.back')}</Button>}
       {d.canEdit && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button onClick={() => setAction('cancel')}>{t('doc.cancel')}</Button>}
       {d.canEdit && d.approvalStatus === 'WAITING_FOR_APPROVE' && <Button onClick={() => setAction('recall')}>{t('doc.recall')}</Button>}
       {d.canEdit && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button variant="contained" onClick={() => setAction('submit')}>{t('doc.submit')}</Button>}

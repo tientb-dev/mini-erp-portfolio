@@ -11,6 +11,12 @@ function testUrl() {
   if (url.pathname !== `/${TEST_DATABASE}`) throw new Error(`TEST_DATABASE_URL must point at ${TEST_DATABASE}`);
   // OA7.3: DROP DATABASE … WITH (FORCE) only on a local server (developer Docker or the CI service), never a shared one.
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('Test database bootstrap runs only against a local PostgreSQL');
+  const port = url.port || '5432';
+  if (process.env.TEST_DATABASE_RESET_PORT !== port) throw new Error('Set TEST_DATABASE_RESET_PORT to the verified isolated PostgreSQL port');
+  const runtime = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : undefined;
+  if (runtime && (runtime.port || '5432') === port && runtime.pathname !== url.pathname) {
+    throw new Error('Test database bootstrap must use a different port from the runtime database');
+  }
   return url;
 }
 

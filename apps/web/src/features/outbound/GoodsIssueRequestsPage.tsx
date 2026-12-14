@@ -16,7 +16,7 @@ import { useMe } from '../identity';
 import { ExecutionChip } from './ExecutionChip';
 import { GirEditor, type GirCreateSource } from './GirEditor';
 import { GirRow } from './types';
-import { useListLeaveAction } from '../procurement/ListLeaveAction';
+import { useListLeaveAction } from '../procurement';
 
 export function GoodsIssueRequestsPage({ initialId }: { initialId?: number } = {}) {
   const location = useLocation();

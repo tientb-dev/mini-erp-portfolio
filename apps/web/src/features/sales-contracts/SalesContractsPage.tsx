@@ -8,7 +8,7 @@ import { api } from '../../services/api-client';
 import { DataTable, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn } from '../../shared/components';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
-import { GirSourcePicker } from '../outbound/GirSourcePicker';
+import { GirSourcePicker } from '../outbound';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { pagePath } from '../../shared/navigation';
 import { displayDocumentDate } from '../../shared/utils/document-date';

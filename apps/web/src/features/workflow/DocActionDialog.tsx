@@ -14,7 +14,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, singleApprover, hintNamespace, extension }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, reportValidationErrors, requireReason, singleApprover, hintNamespace, extension }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
@@ -24,7 +24,8 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   currentAssignee?: string | null;
   currentAssigneeId?: number | null;
   document?: { type: string; number: string };
-  onResult?: (result: ActionResult) => void;
+  onResult?: (result: ActionResult) => void; reportValidationErrors?: boolean;
+  requireReason?: boolean;
   /** PO (PO4): submit picks only the approver; the creator confirms the order, so there is no receiver. */ singleApprover?: boolean;
   /** i18n namespace of approveHint/confirmEffect when the document is neither PR nor PO (GRR). */ hintNamespace?: string;
   /**
@@ -59,7 +60,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
     enabled: selectApprover,
   });
   const chosen = approverId || (approvers.data?.length === 1 ? String(approvers.data[0].id) : '');
-  const needsReason = reassign || action === 'reject' || action === 'recall' || (action === 'cancel' && Boolean(approved));
+  const needsReason = reassign || action === 'reject' || action === 'recall' || (action === 'cancel' && Boolean(approved)) || requireReason;
   const run = useMutation({
     mutationFn: () => api(`${basePath}/${action}`, {
       method: 'POST',
@@ -78,7 +79,8 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
         if (reassign) void replacements.refetch();
         if (selectPrCandidates) { void approvalCheck.refetch(); void receiptCheck.refetch(); }
       }
-      if (onResult && (!(error instanceof ApiError) || ![400, 409, 422].includes(error.status))) onResult({ success: false, error });
+      if (onResult && ((reportValidationErrors && !isVersionConflict(error)) || !(error instanceof ApiError)
+        || ![400, 409, 422].includes(error.status))) onResult({ success: false, error });
     },
   });
   const reload = useMutation({ mutationFn: async () => onReload ? onReload() : (onDone(), true), onSuccess: () => run.reset() });
@@ -92,7 +94,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const hints = hintNamespace ?? (singleApprover ? 'po' : 'pr');
   const effect = action === 'approve' ? `${hints}.approveHint` : receive ? 'pr.receiveHint' : action === 'confirm' ? 'po.confirmHint' : `${hints}.confirmEffect.${action}`;
   return (
-    <FormDialog title={document ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
+    <FormDialog title={document && action !== 'complete' ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
       description={document && <>{document.type} {document.number}</>}
       submitLabel={label} submitAction={action === 'cancel' ? 'void' : action === 'reject' ? 'reject'
         : action === 'submit' ? 'submit' : action === 'recall' ? 'refresh' : 'confirm'}

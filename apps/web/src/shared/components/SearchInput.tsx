@@ -23,7 +23,7 @@ function ClearSearch({ visible, onClear }: { visible: boolean; onClear: () => vo
   </InputAdornment>;
 }
 
-type SearchProps = Pick<TextFieldProps, 'label' | 'placeholder' | 'sx'> & {
+type SearchProps = Pick<TextFieldProps, 'label' | 'placeholder' | 'sx' | 'autoFocus'> & {
   value: string;
   onChange: (value: string) => void;
   maxLength?: number;

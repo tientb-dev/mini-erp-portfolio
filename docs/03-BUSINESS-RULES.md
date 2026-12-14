@@ -332,7 +332,8 @@ Bổ sung §2a; không thay quy tắc số lượng, nguồn, workflow, Data Sco
 - **Mọi GIR bắt buộc HĐ `ACTIVE` ở cấp chứng từ** và thuộc **Nhóm kho dự án** (WH-GROUP-002), do hệ thống tự xác định, chỉ đọc, không chọn nhóm khác. PM không chọn kho vật lý và không cần thuộc kho (INV5.1). *Superseded:* "và một kho" (GIR theo một kho vật lý). Mỗi dòng GIR có phân loại tường minh hàng bán/vật tư; MVP không trộn hai loại trong một GIR.
 - Luồng hiệu lực:
   - **A. Hàng bán theo PR**: nguồn là dòng PR hàng bán thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR và hạn mức giao còn lại của dòng HĐ.
-  - **C. Vật tư theo PR**: nguồn là dòng PR vật tư thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR; không áp hạn mức dòng HĐ. Mục đích sử dụng (đã chốt, CT9): chỉ tham khảo, có thể kế thừa từ PR, không bắt buộc nhập lại, không là điều kiện hạn mức hay phê duyệt.
+  - **C. Vật tư theo PR**: nguồn là dòng PR vật tư thuộc PR đã `PO done`; giữ riêng từng dòng PR; kiểm soát hạn mức dòng PR; không áp hạn mức dòng HĐ. Mục đích sử dụng (CT9) có thể kế thừa từ PR.
+  - **Diễn giải ĐNXK (UI09):** trường `purpose` hiện hữu dùng cho diễn giải tùy chọn của A/C. Với C, khi để trống có thể kế thừa mục đích PR theo CT9 và chỉ hiển thị dữ liệu kế thừa trong phạm vi quyền đọc nguồn. Diễn giải tách khỏi Ghi chú và không tham gia tính hạn mức hay điều kiện phê duyệt.
 - Luồng B, D (`AVAILABLE_STOCK`) đã gỡ: xem khối lịch sử bên dưới.
 - **Hàng bán (A) dùng hạn mức giao của dòng HĐ** (§10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
 - **Hạn mức dòng PR (A, C):** Σ số lượng dòng GIR tham chiếu một dòng PR không vượt số lượng dòng PR Hoàn tất. Trạng thái chiếm hạn mức, thời điểm kiểm tra và đồng thời theo §10.1 (CT2).

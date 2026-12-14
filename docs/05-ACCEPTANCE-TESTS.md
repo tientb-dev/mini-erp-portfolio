@@ -518,6 +518,10 @@ Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3;
 | J-GIR-08 | Duyệt ĐNXK | Chỉ ứng viên `GIR_APPROVE` của DA; không ứng viên → chặn Gửi |
 | J-GIR-09 | Chuyển giao bước đang chờ; Thu hồi; Từ chối; Gửi lại | Theo Common Workflow; thông báo theo 04 §6 |
 | J-GIR-10 | Hồ sơ, ghi chú, lịch sử ĐNXK | Theo Common Document; không có dữ liệu giá |
+| J-GIR-UI09 | Mở Create/Edit/View với HĐ đọc được và với tài khoản chỉ đọc ĐNXK | Khách hàng, Sales, PM lấy từ HĐ trong scope. Diễn giải tùy chọn, dùng trường hiện hữu và tách Ghi chú |
+| J-GIR-UI10 | Chọn nguồn với hai dòng PR của một dòng HĐ, mã tạm chuyển mã chính, và PNK ở một/nhiều kho | Dòng PR hiển thị riêng. Tìm theo PN HĐ hoặc PN thực tế. Kho trống khi chưa nhập, cập nhật sau duyệt/thu hồi PNK. Hạn mức không phụ thuộc lượng nhập |
+| J-GIR-UI11 | Mở trực tiếp nháp của người có quyền, chứng từ chờ duyệt và chứng từ hoàn thành | Tự mở Sửa/Xem. Kết quả thao tác dùng Common Result Popup. Chuyển giao trong Approval Card, Duyệt/Từ chối trong Footer. Hoàn thành không thêm bước duyệt, chứng từ hoàn thành không có Thu hồi |
+| J-GIR-UI17–20 | Đối chiếu Tạo/Sửa/Xem với PO/PNK, kiểm PN dài, thông báo thành công và lỗi | Diễn giải nhiều dòng. PN có tooltip khi bị cắt và icon truy vết có khoảng cách. Vùng hàng hóa có khoảng đệm sau divider ở mỗi tab. Popup theo UI-15 và nêu thao tác, mã chứng từ khi có, trạng thái mới khi thay đổi. Lỗi vượt hạn mức và lỗi phiên bản dùng thông báo riêng |
 
 ### J.4 PXK
 
@@ -558,7 +562,7 @@ Tiến độ kiểm chứng INV5.2 được theo dõi trong [runbook INV5.2](run
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | J-AU-01 | Nhân viên kho chỉ thuộc HN, `GIR.VIEW` W, xem ĐNXK DA khi hàng chỉ ở HCM | Đọc được, gồm tiến độ theo kho (B5) |
-| J-AU-02 | Như J-AU-01, mở PXK HCM, tồn/lô/SN HCM | 403/404 theo quyền; mã PXK chỉ hiện mã + trạng thái |
+| J-AU-02 | Như J-AU-01, mở PXK HCM từ chi tiết ĐNXK; kiểm quyền tồn/lô/SN HCM và tham chiếu PXK khi truy vết SN/dòng PR | ĐNXK vẫn cho xem tiến độ của chính ĐNXK. Tham chiếu PXK có mã dạng hyperlink, trạng thái và định danh điều hướng; API ĐNXK không trả chi tiết PXK ngoài quyền, màn đích trả 403. Tồn/lô/SN HCM vẫn theo quyền riêng (403/404). Nút PXK ngoài quyền trên truy vết chỉ có mã và trạng thái theo TRACE-04 |
 | J-AU-03 | Nhân viên kho chỉ thuộc DN, `GIR.VIEW` W | Không đọc được ĐNXK DA |
 | J-AU-04 | Người tạo/người được giao không có VIEW + scope | Không đọc ngầm |
 | J-AU-05 | `GI.VIEW_PRICE` | Thấy giá trị xuất trên PXK đọc được; ĐNXK không có giá với mọi role |

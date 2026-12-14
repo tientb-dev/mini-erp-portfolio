@@ -5,7 +5,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, Stack, Tooltip, Typography, useMediaQuery } from '@mui/material';
 import { GridColDef, GridSortModel } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { DataTable, GridText, ListPageLayout, PageBreadcrumbs } from '../../shared/components';
+import { DataTable, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn } from '../../shared/components';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
+import { GirSourcePicker } from '../outbound/GirSourcePicker';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { pagePath } from '../../shared/navigation';
 import { displayDocumentDate } from '../../shared/utils/document-date';
@@ -27,7 +30,7 @@ const toDetail = (id: number) => pagePath('salesContracts', id);
 
 /**
  * COMMON-LIST-001/002: search, filters, date range, sort and page run on the server and live in the URL, so they survive
- * opening a contract and coming back. No actions column (P5): the code opens Edit or View by status and permission.
+ * opening a contract and coming back. The row menu includes the outbound source action for eligible users.
  */
 function ScListView() {
   const { t } = useTranslation();
@@ -41,6 +44,8 @@ function ScListView() {
   const narrow = useMediaQuery('(max-width:599.95px)');
   const can = (p: string) => Boolean(me.data?.permissions.includes(p));
   const manage = can('SALES_CONTRACT.CREATE');
+  const canIssue = can('GIR.CREATE') && can('GIR.VIEW') && can('PR.VIEW');
+  const [issueSource, setIssueSource] = useState<ScRow | null>(null);
 
   const page = Number(params.get('page') ?? 1);
   const pageSize = Number(params.get('pageSize') ?? PAGE_SIZE);
@@ -102,6 +107,11 @@ function ScListView() {
     { field: 'createdAt', headerName: t('scDoc.createdAt'), width: 120, renderCell: (p) => <Tooltip title={fmtDate(p.value)}><span>{fmtDay(p.value)}</span></Tooltip> },
     // Status stays in view on the right (common-grid-actions) and is therefore the last column.
     { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 110, sortable: false, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions', renderCell: (p) => <ScStatusChip status={p.value} /> },
+    ...(canIssue ? [rowActionColumn<ScRow>(t('common.actions'), row => [
+      { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(toDetail(row.id)) },
+      ...(row.status === 'ACTIVE' ? [{ key: 'issue', label: t('gir.issueForContract'), icon: AddOutlined,
+        group: 'create' as const, onClick: () => setIssueSource(row) }] : []),
+    ], row => row.documentNumber)] : []),
   ];
   // Stable references: DataGrid treats a new sortModel object as a sort change and jumps back to page 1 (server mode).
   const sortModel = useMemo<GridSortModel>(() => [{ field: sort, sort: order }], [sort, order]);
@@ -118,7 +128,7 @@ function ScListView() {
   );
   const error = invalidRange ? new Error(t('scDoc.invalidRange')) : list.error;
 
-  return (
+  return (<>
     <ListPageLayout fill title={t('nav.salesContracts')} toolbar={toolbar} error={error}
       breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.sales') }, { label: t('nav.salesContracts') }]} />}
       actions={manage && <ActionButton action="add" onClick={() => navigate(`${pagePath('salesContracts')}/new`)}>{t('sc.create')}</ActionButton>}>
@@ -140,5 +150,7 @@ function ScListView() {
         sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
       />
     </ListPageLayout>
+      {issueSource && <GirSourcePicker contract={issueSource} onClose={() => setIssueSource(null)} />}
+    </>
   );
 }

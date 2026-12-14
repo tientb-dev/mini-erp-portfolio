@@ -16,7 +16,7 @@ const paper = (row: PrDossierRow): Editable => ({
   hasPaper: row.hasPaper, date: formatDocumentDate(row.issuedOn ?? '', 'vi'), issuer: row.issuer ?? '', note: row.note ?? '', file: row.file,
 });
 
-export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean, type: 'pr' | 'po' | 'grr' | 'gr' = 'pr', ownerId?: number) {
+export function usePrDossier(id: number, enabled: boolean, canCreateManage: boolean, type: 'pr' | 'po' | 'grr' | 'gr' | 'gir' = 'pr', ownerId?: number) {
   const [editing, setEditing] = useState<Map<number, Editable>>(new Map());
   const [working, setWorking] = useState<Set<number>>(new Set());
   const [template, setTemplate] = useState<DossierTemplate>();
@@ -27,7 +27,8 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
   const formId = useId();
   const qc = useQueryClient();
   const sessionKey = () => session.current ??= crypto.randomUUID();
-  const basePath = type === 'po' ? '/purchase-orders' : type === 'grr' ? '/goods-receipt-requests' : type === 'gr' ? '/goods-receipts' : '/purchase-requisitions';
+  const basePath = { pr: '/purchase-requisitions', po: '/purchase-orders', grr: '/goods-receipt-requests',
+    gr: '/goods-receipts', gir: '/goods-issue-requests' }[type];
   // PO: owner unit; GR Create form (GR-CREATE-01): the source ĐNNK.
   const ownerQuery = type === 'po' && ownerId ? `?ownerOrgUnitId=${ownerId}` : type === 'gr' && ownerId ? `?grrId=${ownerId}` : '';
   const path = `${basePath}/${id}/dossier`;
@@ -117,7 +118,7 @@ export function usePrDossier(id: number, enabled: boolean, canCreateManage: bool
   return { rows, values, update, upload, download, open, pending, working, dirty, invalid, payload, save, revert, refreshTemplate,
     supplements: [...(saved?.supplements ?? []).filter(file => !removed.includes(file.id)), ...added],
     uploadSupplement, removeSupplement,
-    canManage: id ? saved?.canManage ?? false : type === 'po' ? server?.canManage ?? false : canCreateManage,
+    canManage: id ? saved?.canManage ?? false : type === 'po' || type === 'gir' ? server?.canManage ?? false : canCreateManage,
     loading: query.isLoading, error: query.error };
 }
 

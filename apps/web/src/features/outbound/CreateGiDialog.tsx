@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { SearchAutocompleteInput } from '../../shared/components/SearchInput';
-import { Autocomplete, Stack, Typography } from '@mui/material';
+import { Autocomplete, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { api } from '../../services/api-client';
 import { FormDialog } from '../../shared/components';
 import { fmtDate, num } from '../../shared/utils/format';
@@ -14,6 +14,7 @@ type LotPick = Record<number, string>; // inventory lot id → quantity typed fo
 
 export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; onClose: () => void; onCreated: (id: number) => void }) {
   const { t, i18n } = useTranslation();
+  const [warehouseId, setWarehouseId] = useState<number | ''>(() => gir.issueWarehouses?.length === 1 ? gir.issueWarehouses[0].id : '');
   const [qty, setQty] = useState<Record<number, string>>({});
   const [serials, setSerials] = useState<Record<number, { goodsReceiptDetailId: number; serialNumber: string }[]>>({});
   const [picks, setPicks] = useState<Record<number, LotPick>>({});
@@ -31,7 +32,7 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
     mutationFn: () => api<{ id: number }>('/goods-issues', {
       method: 'POST',
       body: JSON.stringify({
-        goodsIssueRequestId: gir.id,
+        goodsIssueRequestId: gir.id, warehouseId,
         lines: chosen.map((l) => (l.isSerialTracked
           ? { goodsIssueRequestLineId: l.id, quantity: num(qty[l.id]), goodsReceiptDetailIds: (serials[l.id] ?? []).map((s) => s.goodsReceiptDetailId) }
           : { goodsIssueRequestLineId: l.id, quantity: num(qty[l.id]), lots: lotsOf(l.id) })),
@@ -41,9 +42,18 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
   });
   return (
     <FormDialog title={t('gi.create')} submitLabel={t('gi.create')} submitAction="add" error={create.error} pending={create.isPending}
-      canSubmit={chosen.length > 0 && chosen.every((l) => !quantityIssue(qty[l.id], l.isSerialTracked) && (l.isSerialTracked || lotsMatch(l.id)))} onSubmit={() => create.mutate()} onClose={onClose}>
+      canSubmit={Boolean(warehouseId) && chosen.length > 0 && chosen.every((l) => !quantityIssue(qty[l.id], l.isSerialTracked) && (l.isSerialTracked || lotsMatch(l.id)))} onSubmit={() => create.mutate()} onClose={onClose}>
+      <TextField select label={t('inventory.warehouse')} value={warehouseId} onChange={e => {
+        setWarehouseId(Number(e.target.value));
+        setQty({});
+        setSerials({});
+        setPicks({});
+        setSingleLot({});
+      }}>
+        {gir.issueWarehouses?.map(warehouse => <MenuItem key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</MenuItem>)}
+      </TextField>
       <Typography variant="body2" color="text.secondary">{t('gi.createHint')}</Typography>
-      {lines.map((l) => (
+      {Boolean(warehouseId) && lines.map((l) => (
         <Stack key={l.id} spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.partNumber}: {l.productName}</Typography>
           <Typography variant="body2" color="text.secondary">{t('gi.remaining', { remaining: formatQuantity(l.remaining, i18n.language), uom: l.uom })}</Typography>
@@ -51,10 +61,10 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
             serialTracked={l.isSerialTracked} max={l.remaining} overText={t('gi.remaining', { remaining: formatQuantity(l.remaining, i18n.language), uom: l.uom })}
             onChange={(v) => setQty({ ...qty, [l.id]: v })} />
           {l.isSerialTracked && num(qty[l.id] ?? 0) > 0 && (
-            <SerialPicker girLineId={l.id} max={num(qty[l.id])} value={serials[l.id] ?? []} onChange={(v) => setSerials({ ...serials, [l.id]: v })} />
+            <SerialPicker girLineId={l.id} warehouseId={Number(warehouseId)} max={num(qty[l.id])} value={serials[l.id] ?? []} onChange={(v) => setSerials({ ...serials, [l.id]: v })} />
           )}
           {!l.isSerialTracked && num(qty[l.id] ?? 0) > 0 && (
-            <LotPicker girLineId={l.id} quantity={num(qty[l.id])} uom={l.uom} value={picks[l.id] ?? {}} mismatch={!lotsMatch(l.id)}
+            <LotPicker girLineId={l.id} warehouseId={Number(warehouseId)} quantity={num(qty[l.id])} uom={l.uom} value={picks[l.id] ?? {}} mismatch={!lotsMatch(l.id)}
               onSingle={(lot) => setSingleLot((s) => (s[l.id] === lot ? s : { ...s, [l.id]: lot }))}
               onChange={(v) => setPicks({ ...picks, [l.id]: v })} />
           )}
@@ -68,12 +78,12 @@ export function CreateGiDialog({ gir, onClose, onCreated }: { gir: GirDetail; on
  * Lots bought for the GIR line's PR line in this warehouse (OA6.3c). None: say why. One: pre-filled with the whole quantity,
  * confirmed by creating the issue. Several: the user splits the quantity over the lots; nothing is taken automatically.
  */
-function LotPicker({ girLineId, quantity, uom, value, mismatch, onSingle, onChange }: {
-  girLineId: number; quantity: number; uom: string; value: LotPick; mismatch: boolean;
+function LotPicker({ girLineId, warehouseId, quantity, uom, value, mismatch, onSingle, onChange }: {
+  girLineId: number; warehouseId: number; quantity: number; uom: string; value: LotPick; mismatch: boolean;
   onSingle: (lot: number | null) => void; onChange: (v: LotPick) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const lots = useQuery({ queryKey: ['gi-lots', girLineId], queryFn: () => api<AvailableLot[]>(`/goods-issue-request-lines/${girLineId}/available-lots`) });
+  const lots = useQuery({ queryKey: ['gi-lots', girLineId, warehouseId], queryFn: () => api<AvailableLot[]>(`/goods-issue-request-lines/${girLineId}/available-lots?warehouseId=${warehouseId}`) });
   const data = lots.data;
   const only = data?.length === 1 ? data[0].inventoryLotId : null;
   useEffect(() => onSingle(only), [only, onSingle]);
@@ -105,14 +115,14 @@ function LotPicker({ girLineId, quantity, uom, value, mismatch, onSingle, onChan
   );
 }
 
-function SerialPicker({ girLineId, max, value, onChange }: {
-  girLineId: number; max: number; value: { goodsReceiptDetailId: number; serialNumber: string }[]; onChange: (v: typeof value) => void;
+function SerialPicker({ girLineId, warehouseId, max, value, onChange }: {
+  girLineId: number; warehouseId: number; max: number; value: { goodsReceiptDetailId: number; serialNumber: string }[]; onChange: (v: typeof value) => void;
 }) {
   const { t } = useTranslation();
   const [keyword, setKeyword] = useState('');
   const options = useQuery({
-    queryKey: ['serials', girLineId],
-    queryFn: () => api<{ goodsReceiptDetailId: number; serialNumber: string }[]>(`/goods-issue-request-lines/${girLineId}/available-serials`),
+    queryKey: ['serials', girLineId, warehouseId],
+    queryFn: () => api<{ goodsReceiptDetailId: number; serialNumber: string }[]>(`/goods-issue-request-lines/${girLineId}/available-serials?warehouseId=${warehouseId}`),
   });
   return (
     <Autocomplete multiple inputValue={keyword} onInputChange={(_, value) => setKeyword(value)} clearText={t('common.clearSearch')} size="small" options={options.data ?? []} value={value} loading={options.isLoading}

@@ -107,6 +107,8 @@ Theo UI-EVIDENCE-001 trong FRONTEND.md. Vòng lặp: **chạy → nhìn → ghi 
 
 **Quality Gate** — chỉ bàn giao khi trả lời "có" cho cả hai phần, không chỉ "đúng quy chuẩn":
 
+**Đối chiếu Common:** việc dùng chung component chỉ là bước đầu. Với từng thay đổi, đối chiếu code, hình ảnh và thao tác thực tế với chứng từ BA đã nghiệm thu. Chọn fixture có dữ liệu dài, thiếu dữ liệu, nhiều dòng hoặc mapping thực tế theo rủi ro. Chạy các trạng thái và vai trò làm thay đổi UI. Kiểm vị trí action, spacing, typography, dialog, nội dung và hành vi đóng popup kết quả, dirty guard. Tự sửa sai lệch và kiểm lại trước khi báo PASS.
+
 - *Usability:* người dùng làm xong việc chính với ít bước, không phải đoán; ràng buộc đang áp lên thao tác nhìn thấy được; lỗi được báo đúng thời điểm và đúng chỗ; trạng thái loading/rỗng/lỗi/pending rõ; bàn phím (Tab, Enter, Esc) đi đúng; hiển thị theo quyền/trạng thái đúng; không mất dữ liệu.
 - *Chất lượng thị giác:* nhìn screenshot 3 giây, mắt rơi đúng chỗ; nhóm và tỷ lệ cân đối; căn chỉnh, chữ, màu, viền có hệ thống; bảng đọc nhanh; không có dấu hiệu "chưa chuyên nghiệp" trong [references/visual-design.md](references/visual-design.md) §5; cùng "họ" với HĐ/PR.
 

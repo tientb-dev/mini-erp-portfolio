@@ -70,6 +70,14 @@ Nguồn đã đọc: 02 §B/§E/§G; 03 §1, §1e, §3, §3a, §4, §5, §5a, §
 
 ## 5. Ma trận gap
 
+Ma trận ghi baseline discovery. Theo dõi các gap đã xử lý ở [INV5.2](inv5.2-outbound-permissions.md) và [INV5.3](inv5.3-gir-common-document.md#triển-khai). Luồng Common của PXK và định giá xuất nằm ở các checkpoint sau.
+
+Đợt BA UAT INV5.3 theo dõi đối ứng UI06–UI16 và evidence ở [runbook INV5.3](inv5.3-gir-common-document.md#đối-ứng-ba-uat-ui06ui16). UI07 và Source List tạo PXK chờ INV5.4.
+
+Đối ứng UI17–UI20 và điều kiện đóng checkpoint nằm trong [Final BA feedback](inv5.3-gir-common-document.md#final-ba-feedback).
+
+Ba mục Common UI cuối được theo dõi trong [Final Common UI Closure](inv5.3-gir-common-document.md#final-common-ui-closure).
+
 | # | Chủ đề | Chốt | Code | Gap / hướng |
 |---|---|---|---|---|
 | G1 | Loại A/B/C/D | A/C | A/C | Không gap. Tài liệu còn đoạn B/D chưa đánh dấu (§6) |

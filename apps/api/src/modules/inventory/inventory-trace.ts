@@ -5,7 +5,7 @@ import { GRR_SOURCE, grSource } from '../inbound/grr.service';
 import { PO_SOURCE, PR_SOURCE } from '../procurement/procurement.service';
 import { SalesContractFacade } from '../sales-contracts/sales-contracts.service';
 import { DocumentTarget, legacyActivityList } from '../document-records/document-records';
-import { canReadIssueRequest, GI_SCOPE } from '../outbound/outbound-read';
+import { GIR_SCOPE, GI_SCOPE, issueRequestScope } from '../outbound/outbound-read';
 import { effectiveInformation } from './inventory-information';
 
 type TraceDocument = {
@@ -45,11 +45,10 @@ const scopedSources = {
 };
 
 async function canRead(m: EntityManager, scope: DataScope, userId: number, row: TraceDocument) {
-  const { kind, id, warehouseId, createdBy, assignedTo } = row;
+  const { kind, id } = row;
   if (kind === 'SALES_CONTRACT') return SalesContractFacade.canRead(m, scope, id);
   if (kind === 'GI') return inScope(m, scope, 'GI.VIEW', GI_SCOPE, id);
-  if (kind === 'GIR') return hasPermission(scope, 'GIR.VIEW') &&
-    canReadIssueRequest(userId, scope.warehouseIds, { warehouseId, createdBy, assignedApproverId: assignedTo });
+  if (kind === 'GIR') return inScope(m, await issueRequestScope(m, scope), 'GIR.VIEW', GIR_SCOPE, id);
   return inScope(m, scope, kind + '.VIEW', scopedSources[kind], id);
 }
 
@@ -131,7 +130,7 @@ export async function traceSerial(m: EntityManager, userId: number, serialId: nu
   const rows: TraceDocument[] = await m.query(`
     SELECT * FROM (
       ${projection('GI', 'gi', '1', true)} ${dest}
-      UNION ALL ${projection('GIR', 'gir', '1', true)} ${dest}
+      UNION ALL ${projection('GIR', 'gir', '1')} ${dest}
       UNION ALL ${projection('GR', 'gr', '1', true, true)} ${src}
       UNION ALL ${projection('GRR', 'grr', '1', true, true)} ${src}
       UNION ALL ${projection('PO', 'po', '1', false, true)} ${src}
@@ -244,7 +243,7 @@ export async function tracePrLine(m: EntityManager, userId: number, entry: strin
     UNION ALL ${projection('GR', 'gr', 'sum(grl.quantity)', true, true, 'rl.goods_receipt_request_id')} FROM received grl
       JOIN requested rl ON rl.id = grl.goods_receipt_request_line_id
       JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id GROUP BY gr.id, rl.goods_receipt_request_id
-    UNION ALL ${projection('GIR', 'gir', 'sum(glr.quantity)', true, false, 'o.purchase_requisition_id')} FROM requested_out glr
+    UNION ALL ${projection('GIR', 'gir', 'sum(glr.quantity)', false, false, 'o.purchase_requisition_id')} FROM requested_out glr
       JOIN origin o ON o.id = glr.purchase_requisition_line_id
       JOIN goods_issue_requests gir ON gir.id = glr.goods_issue_request_id GROUP BY gir.id, o.purchase_requisition_id
     UNION ALL ${projection('GI', 'gi', 'sum(gl.quantity)', true, false, 'glr.goods_issue_request_id')} FROM issued gl

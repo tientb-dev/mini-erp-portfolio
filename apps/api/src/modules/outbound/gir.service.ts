@@ -1,17 +1,27 @@
 import { ForbiddenException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { CurrentUser } from '../identity/auth';
+import { grantRole } from '../identity/authorization';
 import { ProductUsage } from '../master-data/product-usage';
 import { InboundFacade } from '../inbound/inbound.service';
 import { LineCategory, PrLineForIssue, ProcurementFacade } from '../procurement/procurement.service';
-import { canAccessDraft, DataScope, hasPermission, loadDataScope, scopeFilter } from '../identity/data-scope';
+import { assertCanAct, assertCanRead, canAccessDraft, DataScope, inScope, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
-import { canReadIssueRequest, GI_SCOPE } from './outbound-read';
+import { GIR_SCOPE, issueRequestScope } from './outbound-read';
+import { type CandidatePage, eligibleGroupOptions } from '../workflow/candidate-eligibility';
 import { assertSerialQuantities, quantityHundredths } from '../../common/quantity';
+import { documentPage, insertNote } from '../document-records/document-records';
+import { DossierDocuments } from '../document-dossier/dossier-documents';
+import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
+import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
+import type { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
+import { ActionContext, assertActionContext } from '../workflow/action-context';
 
 const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
+const editable = ['DRAFT', 'REJECTED'];
+const stepOf = (status: string) => status === 'WAITING_FOR_APPROVE' ? 'APPROVAL' : editable.includes(status) ? 'CREATE' : 'CLOSED';
 
 /**
  * Every GIR is issued from the PR that bought the goods for this HĐ (A: sales goods, C: materials; "mua HĐ nào xuất HĐ đó").
@@ -20,11 +30,19 @@ const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.
  */
 export interface GirLineInput { id?: number; purchaseRequisitionLineId?: number; productId?: number; quantity: number }
 interface ResolvedLine { purchaseRequisitionLineId: number; salesContractLineId: number | null; productId: number; quantity: number }
+interface WarehouseProgress {
+  warehouseId: number;
+  warehouseCode: string;
+  receivedQuantity: number;
+  committedQuantity: number;
+  issuedQuantity: number;
+}
 interface GirHeader extends wf.DocHeader {
   category: LineCategory;
   purpose: string | null;
   sales_contract_id: number;
-  warehouse_id: number;
+  warehouse_group_id: number;
+  approval_round: number;
   execution_status: string;
 }
 
@@ -34,38 +52,50 @@ interface GirHeader extends wf.DocHeader {
  */
 @Injectable()
 export class GirService {
-  constructor(private readonly ds: DataSource) {}
+  constructor(private readonly ds: DataSource, private readonly dossiers: DossierDocuments) {}
 
-  create(user: CurrentUser, input: { salesContractId: number; warehouseId: number; lines: GirLineInput[]; purpose?: string }) {
-    wf.assertWarehouse(user, input.warehouseId);
+  create(user: CurrentUser, input: { salesContractId: number; lines: GirLineInput[]; purpose?: string;
+    draftApproverId?: number | null; submitApproverId?: number; dossier?: NewDossierUpdate }) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, 'GIR.CREATE')) throw new ForbiddenException();
+      const group = await this.projectGroup(m, true);
+      this.assertCreate(await issueRequestScope(m, scope), user.id, group.id);
       await SalesContractFacade.lockReadable(m, scope, [input.salesContractId]);
-      await this.assertWarehouseActive(m, input.warehouseId);
       const { lines, category } = await this.resolveLines(m, scope, input.salesContractId, input.lines);
       const purpose = await this.resolvePurpose(m, category, input.purpose, lines);
       const number = await wf.nextDocumentNumber(m, 'GIR');
       const [gir] = await m.query(
-        `INSERT INTO goods_issue_requests (document_number, category, sales_contract_id, warehouse_id, purpose, created_by)
+        `INSERT INTO goods_issue_requests (document_number, category, sales_contract_id, warehouse_group_id, purpose, created_by)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [number, category, input.salesContractId, input.warehouseId, purpose, user.id],
+        [number, category, input.salesContractId, group.id, purpose, user.id],
       );
       // A DRAFT holds no quota (CT2): it is checked at submit and at approval.
       await this.insertLines(m, gir.id, lines);
       await assertSerialQuantities(m, GIR_SERIAL_LINES, [gir.id]);
+      await this.saveApprover(m, await this.peek(m, gir.id), input.draftApproverId);
+      const template = await dossierTemplate(m, 'GIR');
+      if (input.dossier && input.dossier.revision !== template.revision) {
+        throw new BusinessError('PR_DOSSIER_TEMPLATE_CHANGED', 'The dossier template has changed', HttpStatus.CONFLICT);
+      }
+      await snapshotDocumentDossier(m, 'GIR', gir.id, user.id, template.rows);
+      if (input.dossier) {
+        await this.assertDossierAccess(m, await issueRequestScope(m, scope), gir.id);
+        await this.writeDossier(m, gir.id, user.id, input.dossier, true);
+      }
+      await wf.record(m, 'GIR', gir.id, 'CREATE', user.id, undefined, { nextStatus: 'DRAFT', round: 0 });
+      if (input.submitApproverId !== undefined) await this.submitLocked(m, await this.lockForDecision(m, gir.id), user, input.submitApproverId);
       return { id: gir.id as number, documentNumber: number };
     });
   }
 
   /** Replace lines of a DRAFT/REJECTED GIR (submitted GIRs are never edited directly, 03 §3). */
   /** The category follows the PR lines; purpose may change while DRAFT/REJECTED. */
-  update(user: CurrentUser, id: number, version: number, lines: GirLineInput[], purpose?: string) {
+  update(user: CurrentUser, id: number, version: number, lines: GirLineInput[], purpose?: string,
+    draftApproverId?: number | null, submitApproverId?: number, dossier?: DossierUpdate) {
     return this.ds.transaction(async (m) => {
       const scope = await loadDataScope(m, user.id, true);
-      if (!hasPermission(scope, 'GIR.CREATE')) throw new ForbiddenException();
+      await assertCanAct(m, await issueRequestScope(m, scope), 'GIR.VIEW', 'GIR.CREATE', GIR_SCOPE, id);
       const head = await this.peek(m, id);
-      wf.assertWarehouse(user, head.warehouse_id);
       wf.assertCreator(head, user);
       wf.assertVersion(head, version);
       const previous: (ResolvedLine & { id: number })[] = await m.query(
@@ -84,63 +114,127 @@ export class GirService {
       });
       const resolved = await this.resolveLines(m, scope, head.sales_contract_id, inputs, byId);
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
-      wf.assertWarehouse(user, doc.warehouse_id);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       wf.assertVersion(doc, version);
-      await m.query(`DELETE FROM goods_issue_request_lines WHERE goods_issue_request_id = $1`, [id]);
-      await this.insertLines(m, id, resolved.lines);
+      const previousBySource = new Map(previous.map(line => [`${line.purchaseRequisitionLineId}:${line.productId}`, line.id]));
+      const retainedIds: number[] = [];
+      const added: ResolvedLine[] = [];
+      for (const line of resolved.lines) {
+        const savedId = previousBySource.get(`${line.purchaseRequisitionLineId}:${line.productId}`);
+        if (savedId === undefined) added.push(line);
+        else {
+          retainedIds.push(savedId);
+          await m.query('UPDATE goods_issue_request_lines SET quantity = $2 WHERE id = $1', [savedId, line.quantity]);
+        }
+      }
+      await wf.deleteOmittedLines(m, 'goods_issue_request_lines', 'goods_issue_request_id', id, retainedIds);
+      await this.insertLines(m, id, added);
       await assertSerialQuantities(m, GIR_SERIAL_LINES, [id]);
       const newPurpose = await this.resolvePurpose(m, resolved.category, purpose ?? doc.purpose ?? undefined, resolved.lines);
       await m.query(`UPDATE goods_issue_requests SET category = $2, purpose = $3, version = version + 1, updated_at = now() WHERE id = $1`, [
         id, resolved.category, newPurpose,
       ]);
+      if (doc.approval_status === 'REJECTED') {
+        const sources = await ProcurementFacade.lockLinesForIssue(m, resolved.lines.map(line => line.purchaseRequisitionLineId));
+        await this.checkBeforeApproval(m, { ...doc, prLines: sources }, 'approve');
+      }
+      await this.saveApprover(m, doc, draftApproverId);
+      if (dossier) {
+        await this.assertDossierAccess(m, await issueRequestScope(m, scope), id);
+        await this.writeDossier(m, id, user.id, dossier);
+      }
+      await wf.record(m, 'GIR', id, 'EDIT', user.id, undefined, { round: doc.approval_round, nextStatus: doc.approval_status });
+      if (submitApproverId !== undefined) await this.submitLocked(m, await this.lockForDecision(m, id), user, submitApproverId);
     });
   }
 
-  /** One approver with GIR.APPROVE in the warehouse (03 §6). */
-  submit(user: CurrentUser, id: number, approverId: number) {
+  submit(user: CurrentUser, id: number, context: ActionContext & { approverId: number }) {
     return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.CREATE');
       const doc = await this.lockForDecision(m, id);
-      wf.assertWarehouse(user, doc.warehouse_id);
-      await this.checkBeforeApproval(m, doc, 'submit');
-      return wf.submit(m, 'GIR', doc, user, approverId);
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      await this.submitLocked(m, doc, user, context.approverId);
     });
+  }
+
+  private async submitLocked(m: EntityManager, doc: GirHeader & { prLines: Map<number, PrLineForIssue> }, user: CurrentUser, approverId: number) {
+    wf.assertCreator(doc, user);
+    wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
+    if (!(await this.candidates(m, doc, approverId)).length) {
+      throw new BusinessError('WORKFLOW_NO_ELIGIBLE_CANDIDATE', 'Choose an eligible approver for the warehouse group');
+    }
+    await this.checkBeforeApproval(m, doc, 'submit');
+    const round = doc.approval_round + 1;
+    await m.query(`INSERT INTO gir_workflow_nodes (gir_id, round, step, assignee_id) VALUES ($1, $2, 'APPROVAL', $3)`, [doc.id, round, approverId]);
+    await wf.setStatus(m, 'GIR', doc, 'WAITING_FOR_APPROVE',
+      ', assigned_approver_id = $3, draft_approver_id = $3, approval_round = $4', [approverId, round]);
+    await wf.record(m, 'GIR', doc.id, round === 1 ? 'SUBMIT' : 'RESUBMIT', user.id, undefined, {
+      round, previousStatus: doc.approval_status, nextStatus: 'WAITING_FOR_APPROVE',
+    });
+    await this.notify(m, doc.id, approverId, 'REQUEST_APPROVAL', round, undefined, true);
   }
 
   /** Re-checks PR-line and HĐ-line quota, then approves. */
-  approve(user: CurrentUser, id: number) {
+  approve(user: CurrentUser, id: number, context: ActionContext) {
     return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.APPROVE');
       const doc = await this.lockForDecision(m, id);
-      wf.assertAssignedApprover(doc, user);
-      if (!user.permissions.includes('GIR.APPROVE')) throw new ForbiddenException('Missing permission: GIR.APPROVE');
-      wf.assertWarehouse(user, doc.warehouse_id);
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      await this.assertDecision(m, doc, user);
       await this.checkBeforeApproval(m, doc, 'approve');
-      await wf.approve(m, 'GIR', doc, user);
+      await this.decide(m, doc, user.id, 'APPROVED');
     });
   }
 
-  reject(user: CurrentUser, id: number, reason: string) {
-    return this.ds.transaction(async (m) => wf.reject(m, 'GIR', (await wf.lockDocument(m, 'GIR', id)) as GirHeader, user, reason));
+  reject(user: CurrentUser, id: number, context: ActionContext & { reason: string }) {
+    return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.APPROVE');
+      const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      await this.assertDecision(m, doc, user);
+      await this.decide(m, doc, user.id, 'REJECTED', this.reason(context.reason));
+    });
   }
 
   /** Back to DRAFT: pending any time; APPROVED only while every GI is CANCELED (03 §10.4). */
-  recall(user: CurrentUser, id: number, reason: string) {
+  recall(user: CurrentUser, id: number, context: ActionContext & { reason: string }) {
     return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.CREATE');
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      const reason = this.reason(context.reason);
       if (doc.approval_status === 'APPROVED') {
         const [open] = await m.query(`SELECT 1 FROM goods_issues WHERE goods_issue_request_id = $1 AND approval_status <> 'CANCELED'`, [id]);
         if (open || doc.execution_status !== 'NOT_STARTED') {
           throw new BusinessError('GIR_HAS_GOODS_ISSUES', 'Cancel all goods issues of this request before recalling it', HttpStatus.CONFLICT);
         }
       }
-      await wf.recallPending(m, 'GIR', doc, user, reason, ['WAITING_FOR_APPROVE', 'APPROVED']);
-      await m.query(`UPDATE goods_issue_requests SET assigned_approver_id = NULL WHERE id = $1`, [id]);
+      wf.assertCreator(doc, user);
+      wf.assertStatus(doc, ['WAITING_FOR_APPROVE', 'APPROVED']);
+      const [[node]] = await m.query(`UPDATE gir_workflow_nodes SET invalidated_at = now()
+        WHERE gir_id = $1 AND round = $2 AND step = 'APPROVAL' RETURNING assignee_id`, [id, doc.approval_round]);
+      await this.resolveTask(m, id, doc.approval_round);
+      if (node) await this.notify(m, id, node.assignee_id, 'RECALL', doc.approval_round, reason);
+      await wf.setStatus(m, 'GIR', doc, 'DRAFT', ', assigned_approver_id = NULL');
+      await wf.record(m, 'GIR', id, 'RECALL', user.id, reason, {
+        round: doc.approval_round, previousStatus: doc.approval_status, nextStatus: 'DRAFT',
+      });
     });
   }
 
-  cancel(user: CurrentUser, id: number) {
-    return this.ds.transaction(async (m) => wf.cancel(m, 'GIR', await wf.lockDocument(m, 'GIR', id), user));
+  cancel(user: CurrentUser, id: number, context: ActionContext & { reason: string }) {
+    return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.CREATE');
+      const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      wf.assertCreator(doc, user);
+      wf.assertStatus(doc, editable);
+      const reason = this.reason(context.reason);
+      await wf.setStatus(m, 'GIR', doc, 'CANCELED');
+      await wf.record(m, 'GIR', id, 'CANCEL', user.id, reason, { round: doc.approval_round,
+        previousStatus: doc.approval_status, nextStatus: 'CANCELED' });
+    });
   }
 
   /**
@@ -148,10 +242,13 @@ export class GirService {
    * unissued part leaves the HĐ quota (quota counts issued quantity for COMPLETED GIRs). GI creation locks the
    * same GIR row, so no new GI can appear concurrently.
    */
-  complete(user: CurrentUser, id: number, reason?: string) {
+  complete(user: CurrentUser, id: number, context: ActionContext & { reason?: string }) {
     return this.ds.transaction(async (m) => {
+      await this.assertAction(m, user, id, 'GIR.COMPLETE');
       const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
-      wf.assertWarehouse(user, doc.warehouse_id);
+      assertActionContext(doc, doc.approval_round, stepOf(doc.approval_status), context);
+      const reason = context.reason;
+      if (!(await eligibleGroupOptions(m, 'GIR_APPROVE', '', user.id, doc.warehouse_group_id)).length) throw new ForbiddenException();
       wf.assertStatus(doc, ['APPROVED']);
       if (doc.execution_status === 'COMPLETED') throw new BusinessError('GIR_COMPLETED', 'This request is already completed', HttpStatus.CONFLICT);
       const [open] = await m.query(
@@ -174,36 +271,56 @@ export class GirService {
         [id, reason?.trim() || null, user.id],
       );
       await wf.record(m, 'GIR', id, 'COMPLETE', user.id, reason?.trim() || undefined);
+      await this.notify(m, id, doc.created_by, short ? 'COMPLETE_SHORT' : 'COMPLETE_FULL', doc.approval_round, reason);
     });
   }
 
-  approvers(user: CurrentUser, id: number) {
+  approvers(user: CurrentUser, id: number, query: CandidatePage & { candidateId?: number }) {
     return readSnapshot(this.ds, async m => {
       const doc = await this.peek(m, id);
-      wf.assertWarehouse(user, doc.warehouse_id);
       wf.assertCreator(doc, user);
-      return { approvers: await wf.eligibleApprovers(m, 'GIR', doc.created_by, doc.warehouse_id) };
+      await assertCanAct(m, await issueRequestScope(m, await loadDataScope(m, user.id)), 'GIR.VIEW', 'GIR.CREATE', GIR_SCOPE, id);
+      return this.approverPage(m, doc, query);
     });
   }
 
   list(user: CurrentUser, assignedToMe: boolean) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
-      const rows: { salesContractId: number }[] = await m.query(
+      const scoped = await issueRequestScope(m, scope);
+      const view = scopeFilter(scoped, 'GIR.VIEW', GIR_SCOPE.cols, 3);
+      if (!view) return [];
+      const rows: { salesContractId: number; createdBy: number; approvalStatus: string; executionStatus: string; hasLiveIssues: boolean }[] = await m.query(
         `SELECT g.id, g.document_number AS "documentNumber", g.category, g.approval_status AS "approvalStatus",
                 g.execution_status AS "executionStatus", g.sales_contract_id AS "salesContractId",
-                w.code AS "warehouseCode", c.full_name AS "createdByName", a.full_name AS "assignedApproverName", g.created_at AS "createdAt"
+                g.version, g.approval_round AS "approvalRound", g.created_by AS "createdBy",
+                EXISTS (SELECT 1 FROM goods_issues gi WHERE gi.goods_issue_request_id = g.id AND gi.approval_status <> 'CANCELED') AS "hasLiveIssues",
+                progress.total AS "lineCount", progress.fulfilled AS "fulfilledLineCount",
+                w.code AS "warehouseGroupCode", w.name AS "warehouseGroupName", c.full_name AS "createdByName", a.full_name AS "assignedApproverName", g.created_at AS "createdAt"
            FROM goods_issue_requests g
-           JOIN warehouses w ON w.id = g.warehouse_id
+           JOIN warehouse_groups w ON w.id = g.warehouse_group_id
            JOIN users c ON c.id = g.created_by
            LEFT JOIN users a ON a.id = g.assigned_approver_id
-          WHERE (g.warehouse_id = ANY($1) OR g.created_by = $2 OR g.assigned_approver_id = $2)
-            AND (NOT $3 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
+           CROSS JOIN LATERAL (
+             SELECT count(*)::int AS total, count(*) FILTER (WHERE l.quantity <= COALESCE((
+                SELECT SUM(gl.quantity) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
+                 WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED'
+             ), 0))::int AS fulfilled
+             FROM goods_issue_request_lines l WHERE l.goods_issue_request_id = g.id
+           ) progress
+          WHERE ${view.sql}
+            AND (NOT $1 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
           ORDER BY g.id DESC`,
-        [scope.warehouseIds, user.id, assignedToMe],
+        [assignedToMe, user.id, ...view.params],
       );
       const contracts = await SalesContractFacade.summaries(m, scope, rows.map(row => row.salesContractId));
-      return rows.map(({ salesContractId, ...row }) => ({ ...row, salesContractNumber: contracts.get(salesContractId)?.documentNumber ?? null }));
+      return rows.map(({ salesContractId, createdBy, hasLiveIssues, ...row }) => {
+        const owner = createdBy === user.id && matchesDraft(scoped, 'GIR.CREATE', { creatorId: createdBy });
+        return { ...row, salesContractNumber: contracts.get(salesContractId)?.documentNumber ?? null, step: stepOf(row.approvalStatus),
+          canCancel: owner && editable.includes(row.approvalStatus),
+          canRecall: owner && (row.approvalStatus === 'WAITING_FOR_APPROVE' || (row.approvalStatus === 'APPROVED'
+            && row.executionStatus === 'NOT_STARTED' && !hasLiveIssues)) };
+      });
     });
   }
 
@@ -211,26 +328,31 @@ export class GirService {
     return readSnapshot(this.ds, async m => {
       const [gir] = await m.query(
         `SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus",
-                g.execution_status AS "executionStatus", g.version, g.warehouse_id AS "warehouseId",
-                g.category, g.sales_contract_id AS "salesContractId", s.document_number AS "salesContractNumber", w.code AS "warehouseCode",
-                g.purpose, g.created_by AS "createdBy", c.full_name AS "createdByName", g.assigned_approver_id AS "assignedApproverId",
+                g.execution_status AS "executionStatus", g.version, g.warehouse_group_id AS "warehouseGroupId",
+                g.category, g.sales_contract_id AS "salesContractId", s.document_number AS "salesContractNumber", customer.name AS "customerName", sales.full_name AS "responsibleSalesName", pm.full_name AS "responsiblePmName", w.code AS "warehouseGroupCode", w.name AS "warehouseGroupName",
+                g.purpose, g.approval_round AS "approvalRound", g.draft_approver_id AS "draftApproverId", proposed.full_name AS "draftApproverName",
+                g.created_by AS "createdBy", c.full_name AS "createdByName", g.assigned_approver_id AS "assignedApproverId",
                 a.full_name AS "assignedApproverName", g.completion_reason AS "completionReason",
                 g.created_at AS "createdAt"
            FROM goods_issue_requests g
            JOIN sales_contracts s ON s.id = g.sales_contract_id
-           JOIN warehouses w ON w.id = g.warehouse_id
+           JOIN customers customer ON customer.id = s.customer_id
+           LEFT JOIN users sales ON sales.id = s.responsible_sales_user_id
+           LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id
+           JOIN warehouse_groups w ON w.id = g.warehouse_group_id
            JOIN users c ON c.id = g.created_by
            LEFT JOIN users a ON a.id = g.assigned_approver_id
+           LEFT JOIN users proposed ON proposed.id = g.draft_approver_id
           WHERE g.id = $1`,
         [id],
       );
       if (!gir) throw new NotFoundException();
-      if (!canReadIssueRequest(user.id, user.warehouseIds, gir)) {
-        throw new ForbiddenException('Warehouse is outside your scope');
-      }
+      const scope = await loadDataScope(m, user.id);
+      const scoped = await issueRequestScope(m, scope);
+      await assertCanRead(m, scoped, 'GIR.VIEW', GIR_SCOPE, id);
       const lines = await m.query(
-        `SELECT l.id, l.purchase_requisition_line_id AS "purchaseRequisitionLineId", pr.document_number AS "prNumber",
-                l.sales_contract_line_id AS "salesContractLineId", scl.item_name AS "contractItem", scl.quantity AS "contractQuantity",
+        `SELECT l.id, l.purchase_requisition_line_id AS "purchaseRequisitionLineId", pr.id AS "purchaseRequisitionId", pr.document_number AS "prNumber",
+                l.sales_contract_line_id AS "salesContractLineId", scl.item_code AS "contractItemCode", scl.item_name AS "contractItem", scl.quantity AS "contractQuantity",
                 l.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked",
                 u.code AS uom, l.quantity,
                 COALESCE((SELECT SUM(gl.quantity) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
@@ -246,42 +368,89 @@ export class GirService {
           WHERE l.goods_issue_request_id = $1 ORDER BY l.id`,
         [id],
       );
-      const scope = await loadDataScope(m, user.id);
       const targetVisible = await SalesContractFacade.canRead(m, scope, gir.salesContractId);
       if (!targetVisible) {
         gir.salesContractId = null;
         gir.salesContractNumber = null;
+        gir.customerName = null;
+        gir.responsibleSalesName = null;
+        gir.responsiblePmName = null;
       }
       const readable = await ProcurementFacade.readableLines(m, scope, lines.flatMap((line: { purchaseRequisitionLineId?: number | null }) => line.purchaseRequisitionLineId ? [line.purchaseRequisitionLineId] : []));
+      const sources = new Map<number, number | null>(lines.map((line: { id: number; purchaseRequisitionLineId: number | null }) =>
+        [line.id, line.purchaseRequisitionLineId]));
       let hiddenPr = false;
       for (const line of lines) {
         if (!targetVisible) {
           line.salesContractLineId = null;
+          line.contractItemCode = null;
           line.contractItem = null;
           line.contractQuantity = null;
         }
         if (line.purchaseRequisitionLineId && !readable.has(line.purchaseRequisitionLineId)) {
           hiddenPr = true;
           line.purchaseRequisitionLineId = null;
+          line.purchaseRequisitionId = null;
           line.prNumber = null;
         }
       }
       if (hiddenPr && gir.category === 'MATERIAL') gir.purpose = null;
       // First approved GR and received quantity of the PR line, for reference only (03 §3a; never a condition).
-      const prLineIds: number[] = lines.flatMap((l: { purchaseRequisitionLineId: number | null }) => (l.purchaseRequisitionLineId ? [l.purchaseRequisitionLineId] : []));
+      const prLineIds = [...new Set([...sources.values()].filter((source): source is number => source !== null))];
       const receipts = await InboundFacade.receiptsByActualProduct(m, prLineIds);
-      for (const l of lines as { purchaseRequisitionLineId: number | null; productId: number; firstGoodsReceipt?: unknown; receivedQuantity?: number | null }[]) {
-        const receipt = receipts.get(`${l.purchaseRequisitionLineId}:${l.productId}`);
-        l.firstGoodsReceipt = receipt?.first ?? null;
-        l.receivedQuantity = l.purchaseRequisitionLineId ? receipt?.quantity ?? 0 : null;
+      const warehouseIssues: (Omit<WarehouseProgress, 'receivedQuantity'> & { lineId: number })[] = await m.query(`
+        SELECT l.goods_issue_request_line_id AS "lineId", w.id AS "warehouseId", w.code AS "warehouseCode",
+               SUM(l.quantity)::float8 AS "committedQuantity",
+               COALESCE(SUM(l.quantity) FILTER (WHERE g.approval_status = 'APPROVED'), 0)::float8 AS "issuedQuantity"
+          FROM goods_issue_lines l JOIN goods_issues g ON g.id = l.goods_issue_id
+          JOIN warehouses w ON w.id = g.warehouse_id
+         WHERE g.goods_issue_request_id = $1 AND g.approval_status IN ('WAITING_FOR_APPROVE', 'APPROVED')
+         GROUP BY l.goods_issue_request_line_id, w.id ORDER BY w.code`, [id]);
+      const byLine = new Map<number, Map<number, WarehouseProgress>>();
+      for (const { lineId, ...issue } of warehouseIssues) {
+        const progress = byLine.get(lineId) ?? new Map<number, WarehouseProgress>();
+        progress.set(issue.warehouseId, { ...issue, receivedQuantity: 0 });
+        byLine.set(lineId, progress);
       }
-      const issueView = scopeFilter(scope, 'GI.VIEW', GI_SCOPE.cols, 2);
-      const issues = await m.query(`SELECT CASE WHEN ${issueView?.sql ?? 'FALSE'} THEN g.id END AS id,
+      for (const l of lines as { id: number; purchaseRequisitionLineId: number | null; productId: number; firstGoodsReceipt?: unknown;
+        receivedQuantity?: number | null; warehouseProgress?: WarehouseProgress[] }[]) {
+        const source = sources.get(l.id);
+        const receipt = receipts.get(`${source}:${l.productId}`);
+        l.firstGoodsReceipt = receipt ? {
+          goodsReceiptId: receipt.first.goodsReceiptId, documentNumber: receipt.first.documentNumber,
+          approvalStatus: 'APPROVED', warehouseCode: receipt.first.warehouseCode,
+        } : null;
+        l.receivedQuantity = source != null ? receipt?.quantity ?? 0 : null;
+        const progress = byLine.get(l.id) ?? new Map<number, WarehouseProgress>();
+        for (const warehouseReceipt of receipt?.warehouses ?? []) {
+          const issue = progress.get(warehouseReceipt.warehouseId);
+          progress.set(warehouseReceipt.warehouseId, { committedQuantity: 0, issuedQuantity: 0, ...issue, ...warehouseReceipt });
+        }
+        l.warehouseProgress = [...progress.values()].sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode));
+      }
+      const issues = await m.query(`SELECT g.id,
         g.document_number AS "documentNumber", g.approval_status AS "approvalStatus"
-        FROM goods_issues g WHERE g.goods_issue_request_id = $1 ORDER BY g.id`, [id, ...issueView?.params ?? []]);
-      const canCreateGi = gir.warehouseId != null && scope.warehouseIds.includes(gir.warehouseId)
-        && canAccessDraft(scope, 'GI.VIEW', 'GI.CREATE', { creatorId: user.id, warehouseId: gir.warehouseId });
-      return { ...gir, canCreateGi, lines, goodsIssues: issues, history: await wf.history(m, 'GIR', id) };
+        FROM goods_issues g WHERE g.goods_issue_request_id = $1 ORDER BY g.id`, [id]);
+      const warehouses: { id: number; code: string; name: string }[] = await m.query(
+        'SELECT id, code, name FROM warehouses WHERE warehouse_group_id = $1 AND is_active AND id = ANY($2::int[]) ORDER BY code',
+        [gir.warehouseGroupId, scope.warehouseIds]);
+      const issueWarehouses = warehouses.filter(({ id: warehouseId }) => canAccessDraft(scope, 'GI.VIEW', 'GI.CREATE', { creatorId: user.id, warehouseId }));
+      const canCreateGi = issueWarehouses.length > 0;
+      gir.issueWarehouses = issueWarehouses;
+      const isOwner = gir.createdBy === user.id && matchesDraft(scoped, 'GIR.CREATE', { creatorId: gir.createdBy });
+      const canEdit = isOwner && ['DRAFT', 'REJECTED'].includes(gir.approvalStatus);
+      const canApprove = gir.approvalStatus === 'WAITING_FOR_APPROVE' && gir.assignedApproverId === user.id
+        && (await this.candidates(m, { created_by: gir.createdBy, warehouse_group_id: gir.warehouseGroupId }, user.id)).length > 0;
+      const canReassign = gir.approvalStatus === 'WAITING_FOR_APPROVE' && await inScope(m, scoped, 'GIR.REASSIGN', GIR_SCOPE, id);
+      const canComplete = gir.approvalStatus === 'APPROVED' && gir.executionStatus !== 'COMPLETED'
+        && await inScope(m, scoped, 'GIR.COMPLETE', GIR_SCOPE, id)
+        && (await eligibleGroupOptions(m, 'GIR_APPROVE', '', user.id, gir.warehouseGroupId)).length > 0;
+      const notes = await documentPage(m, 'GIR', id, 'notes');
+      const approverId = gir.assignedApproverId ?? gir.draftApproverId;
+      const creatorRole = (await grantRole(m, gir.createdBy, 'GIR.CREATE'))?.role;
+      const approverRole = approverId ? (await grantRole(m, approverId, 'GIR.APPROVE'))?.role : undefined;
+      return { ...gir, creatorRole, approverRole, canCreateGi, canEdit, isOwner, canApprove, canReassign, canComplete, lines, goodsIssues: issues, notes: notes.items,
+        notesCursor: notes.nextCursor, history: await wf.history(m, 'GIR', id) };
     });
   }
 
@@ -293,7 +462,7 @@ export class GirService {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       await SalesContractFacade.assertReadable(m, scope, salesContractId);
-      await this.assertQuotaExclusion(m, user, salesContractId, excludeGirId);
+      await this.assertQuotaExclusion(m, scope, salesContractId, excludeGirId);
       return m.query(
         `SELECT scl.id AS "salesContractLineId", scl.quantity AS "contractQuantity",
                 COALESCE(SUM(${USED_EXPR}) FILTER (WHERE g.id <> COALESCE($2, -1)), 0) AS "usedQuantity"
@@ -316,23 +485,48 @@ export class GirService {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       await SalesContractFacade.assertReadable(m, scope, salesContractId);
-      await this.assertQuotaExclusion(m, user, salesContractId, excludeGirId);
+      await this.assertQuotaExclusion(m, scope, salesContractId, excludeGirId);
       const lines = await ProcurementFacade.poDoneLines(m, scope, salesContractId);
       if (!lines.length) return [];
+      const [contractInfo] = await m.query(`
+        SELECT customer.name AS "customerName", sales.full_name AS "responsibleSalesName", pm.full_name AS "responsiblePmName"
+        FROM sales_contracts s JOIN customers customer ON customer.id = s.customer_id
+        LEFT JOIN users sales ON sales.id = s.responsible_sales_user_id
+        LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id
+        WHERE s.id = $1`, [salesContractId]);
       const used = await this.prLineUsage(m, lines.map(line => line.id), excludeGirId ?? null);
-      return lines.map(line => ({ ...line, usedQuantity: used.get(line.id) ?? 0, remainingQuantity: (quantityHundredths(line.quantity) - quantityHundredths(used.get(line.id) ?? 0)) / 100 }));
+      const contract: { id: number; remaining: string; lineNumber: number; itemCode: string; itemName: string }[] = await m.query(`
+        SELECT scl.id, ROW_NUMBER() OVER (ORDER BY scl.id)::int AS "lineNumber",
+               scl.item_code AS "itemCode", scl.item_name AS "itemName", scl.quantity - COALESCE(SUM(${USED_EXPR}) FILTER (WHERE g.id IS NOT NULL), 0) AS remaining
+          FROM sales_contract_lines scl
+          LEFT JOIN goods_issue_request_lines l ON l.sales_contract_line_id = scl.id
+          LEFT JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id AND g.category = 'SALES_GOODS'
+            AND g.approval_status IN (${HOLDING}) AND g.id <> COALESCE($2, -1)
+         WHERE scl.sales_contract_id = $1 GROUP BY scl.id`, [salesContractId, excludeGirId ?? null]);
+      const contractLines = new Map(contract.map(row => [row.id, row]));
+      const receipts = await InboundFacade.receiptsByActualProduct(m, lines.map(line => line.id));
+      return lines.map(line => {
+        const usedQuantity = used.get(line.id) ?? 0;
+        const prRemaining = (quantityHundredths(line.quantity) - quantityHundredths(usedQuantity)) / 100;
+        const source = line.salesContractLineId == null ? undefined : contractLines.get(line.salesContractLineId);
+        const remainingQuantity = line.salesContractLineId == null ? prRemaining : Math.min(prRemaining, Number(source?.remaining ?? 0));
+        const receipt = receipts.get(line.id + ":" + line.productId);
+        return { ...line, ...contractInfo, usedQuantity, remainingQuantity, contractLineNumber: source?.lineNumber, contractItemCode: source?.itemCode, contractItem: source?.itemName,
+          approvedReceiptQuantity: receipt?.quantity, receiptWarehouseCodes: receipt?.warehouses.map(warehouse => warehouse.warehouseCode) };
+      }).filter(line => line.remainingQuantity > 0 || excludeGirId !== undefined);
     });
   }
 
-  private async assertQuotaExclusion(m: EntityManager, user: CurrentUser, contractId: number, excludeGirId?: number) {
+  private async assertQuotaExclusion(m: EntityManager, scope: DataScope, contractId: number, excludeGirId?: number) {
     if (excludeGirId === undefined) return;
     if (!Number.isSafeInteger(excludeGirId) || excludeGirId <= 0 || excludeGirId > 2147483647) throw new NotFoundException();
     const [row] = await m.query(
       `SELECT 1 FROM goods_issue_requests WHERE id = $1 AND sales_contract_id = $2
-        AND created_by = $3 AND warehouse_id = ANY($4) AND approval_status IN ('DRAFT', 'REJECTED')`,
-      [excludeGirId, contractId, user.id, user.warehouseIds],
+        AND created_by = $3 AND approval_status IN ('DRAFT', 'REJECTED')`,
+      [excludeGirId, contractId, scope.userId],
     );
     if (!row) throw new NotFoundException();
+    await assertCanAct(m, await issueRequestScope(m, scope), 'GIR.VIEW', 'GIR.CREATE', GIR_SCOPE, excludeGirId);
   }
 
   // ---------- internals ----------
@@ -376,11 +570,10 @@ export class GirService {
     return { category: prCategory, lines };
   }
 
-  /** C: purpose is an optional reference, inherited from the PRs when left empty. A: none. */
+  /** Optional description; materials may inherit the source PR purpose. */
   private async resolvePurpose(m: EntityManager, category: LineCategory, purpose: string | undefined, lines: ResolvedLine[]) {
-    if (category !== 'MATERIAL') return null;
     const text = purpose?.trim() || null;
-    if (text) return text;
+    if (text || category !== 'MATERIAL') return text;
     const inherited = await ProcurementFacade.purposesOf(m, lines.map((l) => l.purchaseRequisitionLineId));
     return inherited.length ? inherited.join('; ') : null;
   }
@@ -414,7 +607,9 @@ export class GirService {
     await SalesContractFacade.lockActiveLines(m, head.sales_contract_id, lineIds.flatMap((l) => (l.sales_contract_line_id ? [l.sales_contract_line_id] : [])));
     const prIds = lineIds.flatMap((l) => (l.purchase_requisition_line_id ? [l.purchase_requisition_line_id] : []));
     const prLines = await ProcurementFacade.lockLinesForIssue(m, prIds);
-    return { ...((await wf.lockDocument(m, 'GIR', id)) as GirHeader), prLines };
+    const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
+    wf.assertVersion(doc, head.version);
+    return { ...doc, prLines };
   }
 
   /**
@@ -456,9 +651,238 @@ export class GirService {
     }
   }
 
-  private async assertWarehouseActive(m: EntityManager, warehouseId: number) {
-    const [w] = await m.query(`SELECT is_active FROM warehouses WHERE id = $1 FOR SHARE`, [warehouseId]);
-    if (!w?.is_active) throw new BusinessError('WAREHOUSE_NOT_FOUND', 'Warehouse not found or inactive');
+  projectGroupForCreate(user: CurrentUser) {
+    return readSnapshot(this.ds, async m => {
+      const group = await this.projectGroup(m);
+      this.assertCreate(await issueRequestScope(m, await loadDataScope(m, user.id)), user.id, group.id);
+      return group;
+    });
+  }
+
+  draftApprovers(user: CurrentUser, query: CandidatePage & { candidateId?: number }) {
+    return readSnapshot(this.ds, async m => {
+      const group = await this.projectGroup(m);
+      this.assertCreate(await issueRequestScope(m, await loadDataScope(m, user.id)), user.id, group.id);
+      return this.approverPage(m, { warehouse_group_id: group.id, created_by: user.id }, query);
+    });
+  }
+
+  private async approverPage(m: EntityManager, doc: Pick<GirHeader, 'warehouse_group_id' | 'created_by'>,
+    query: CandidatePage & { candidateId?: number }) {
+    const candidates = await this.candidates(m, doc, query.candidateId, query.q);
+    const size = query.pageSize ?? 25;
+    const first = ((query.page ?? 1) - 1) * size;
+    return { approvers: candidates.slice(first, first + size), approverTotal: candidates.length };
+  }
+
+  records(user: CurrentUser, id: number, kind: 'notes' | 'history', before?: number) {
+    return readSnapshot(this.ds, async m => {
+      await assertCanRead(m, await issueRequestScope(m, await loadDataScope(m, user.id)), 'GIR.VIEW', GIR_SCOPE, id);
+      return documentPage(m, 'GIR', id, kind, before);
+    });
+  }
+
+  notifications(user: CurrentUser) {
+    return readSnapshot(this.ds, async m => {
+      const scope = scopeFilter(await issueRequestScope(m, await loadDataScope(m, user.id)), 'GIR.VIEW', GIR_SCOPE.cols, 2);
+      if (!scope) return [];
+      return m.query(`SELECT n.id, g.id AS "girId", g.document_number AS "documentNumber", n.action, n.round, n.reason,
+          n.created_at AS "createdAt", n.read_at AS "readAt", n.task_step AS "taskStep", n.resolved_at AS "resolvedAt"
+        FROM gir_notifications n JOIN goods_issue_requests g ON g.id = n.gir_id
+        WHERE n.recipient_id = $1 AND ${scope.sql} ORDER BY n.id DESC LIMIT 100`, [user.id, ...scope.params]);
+    });
+  }
+
+  async readNotification(user: CurrentUser, id: number) {
+    await this.ds.query('UPDATE gir_notifications SET read_at = COALESCE(read_at, now()) WHERE id = $1 AND recipient_id = $2', [id, user.id]);
+  }
+
+  reassignmentCandidates(user: CurrentUser, id: number, context: ActionContext, query: CandidatePage & { candidateId?: number }) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await issueRequestScope(m, await loadDataScope(m, user.id));
+      await assertCanAct(m, scope, 'GIR.VIEW', 'GIR.REASSIGN', GIR_SCOPE, id);
+      const doc = await this.peek(m, id);
+      wf.assertStatus(doc, ['WAITING_FOR_APPROVE']);
+      assertActionContext(doc, doc.approval_round, 'APPROVAL', context);
+      const [current] = await m.query('SELECT id, full_name AS "fullName" FROM users WHERE id = $1', [doc.assigned_approver_id]);
+      const needle = query.q?.trim().toLowerCase();
+      const matches = (await this.candidates(m, doc, query.candidateId)).filter(person => person.id !== doc.assigned_approver_id
+        && (!needle || `${person.employeeCode} ${person.fullName}`.toLowerCase().includes(needle)));
+      const size = query.pageSize ?? 25;
+      const first = ((query.page ?? 1) - 1) * size;
+      return { current, candidates: matches.slice(first, first + size), total: matches.length };
+    });
+  }
+
+  reassign(user: CurrentUser, id: number, context: ActionContext & { assigneeId: number; reason: string }) {
+    return this.ds.transaction(async m => {
+      await this.assertAction(m, user, id, 'GIR.REASSIGN');
+      const doc = (await wf.lockDocument(m, 'GIR', id)) as GirHeader;
+      wf.assertStatus(doc, ['WAITING_FOR_APPROVE']);
+      assertActionContext(doc, doc.approval_round, 'APPROVAL', context);
+      const reason = context.reason.trim();
+      if (!reason) throw new BusinessError('REASON_REQUIRED', 'A reason is required');
+      if (doc.assigned_approver_id === context.assigneeId || !(await this.candidates(m, doc, context.assigneeId)).length) {
+        throw new BusinessError('WORKFLOW_NO_ELIGIBLE_CANDIDATE', 'Choose a different eligible approver');
+      }
+      wf.assertLineUpdated(await m.query(`UPDATE gir_workflow_nodes SET assignee_id = $3 WHERE gir_id = $1 AND round = $2
+        AND step = 'APPROVAL' AND result IS NULL AND invalidated_at IS NULL`, [id, doc.approval_round, context.assigneeId]), id);
+      await wf.setStatus(m, 'GIR', doc, doc.approval_status, ', assigned_approver_id = $3', [context.assigneeId]);
+      await wf.record(m, 'GIR', id, 'REASSIGN', user.id, reason, { round: doc.approval_round,
+        previousStatus: doc.approval_status, nextStatus: doc.approval_status,
+        metadata: { step: 'APPROVAL', from: { id: doc.assigned_approver_id }, to: { id: context.assigneeId } },
+      });
+      await this.resolveTask(m, id, doc.approval_round);
+      if (doc.assigned_approver_id) await this.notify(m, id, doc.assigned_approver_id, 'REASSIGNED_AWAY', doc.approval_round, reason);
+      await this.notify(m, id, context.assigneeId, 'REQUEST_APPROVAL', doc.approval_round, reason, true);
+    });
+  }
+
+  note(user: CurrentUser, id: number, body: string) {
+    return this.ds.transaction(async m => {
+      await assertCanRead(m, await issueRequestScope(m, await loadDataScope(m, user.id, true)), 'GIR.VIEW', GIR_SCOPE, id);
+      if (!body.trim()) throw new BusinessError('NOTE_REQUIRED', 'A note is required');
+      await insertNote(m, 'GIR', id, user.id, body.trim());
+    });
+  }
+
+  dossier(user: CurrentUser, id: number | null) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await issueRequestScope(m, await loadDataScope(m, user.id));
+      if (id === null) {
+        const group = await this.projectGroup(m);
+        this.assertCreate(scope, user.id, group.id);
+        return { ...await dossierTemplate(m, 'GIR'), canManage: matchesDraft(scope, 'GIR.DOSSIER_MANAGE', { creatorId: user.id, warehouseId: group.id }) };
+      }
+      await assertCanRead(m, scope, 'GIR.VIEW', GIR_SCOPE, id);
+      const doc = await this.peek(m, id);
+      return this.readDossier(m, id, doc.approval_status !== 'CANCELED' && await inScope(m, scope, 'GIR.DOSSIER_MANAGE', GIR_SCOPE, id));
+    });
+  }
+
+  saveDossier(user: CurrentUser, id: number, body: DossierUpdate) {
+    return this.ds.transaction(async m => {
+      const scope = await issueRequestScope(m, await loadDataScope(m, user.id, true));
+      await this.assertDossierAccess(m, scope, id);
+      const doc = await wf.lockDocument(m, 'GIR', id);
+      if (doc.approval_status === 'CANCELED') throw new BusinessError('PO_DOSSIER_CANCELED', 'Canceled documents cannot be changed', HttpStatus.CONFLICT);
+      await this.writeDossier(m, id, user.id, body);
+      return this.readDossier(m, id, true);
+    });
+  }
+
+  async stageDossier(user: CurrentUser, id: number | null, typeId: number | null, session: string, file: IncomingDossierFile) {
+    const dossier = await this.dossier(user, id);
+    if (!dossier.canManage) throw new ForbiddenException('Missing permission: GIR.DOSSIER_MANAGE');
+    if (typeId !== null && !dossier.rows.some(row => row.dossierTypeId === typeId)) throw new NotFoundException();
+    return this.dossiers.stage(user.id, this.dossierContext(id, session), typeId, file);
+  }
+
+  downloadDossier(user: CurrentUser, id: number | null, fileId: number, session?: string) {
+    return this.ds.transaction('REPEATABLE READ', async m => {
+      const scope = await issueRequestScope(m, await loadDataScope(m, user.id));
+      let canManage: boolean;
+      if (id === null) {
+        const group = await this.projectGroup(m);
+        this.assertCreate(scope, user.id, group.id);
+        canManage = matchesDraft(scope, 'GIR.DOSSIER_MANAGE', { creatorId: user.id, warehouseId: group.id });
+        if (!canManage) throw new ForbiddenException('Missing permission: GIR.DOSSIER_MANAGE');
+      } else {
+        await assertCanRead(m, scope, 'GIR.VIEW', GIR_SCOPE, id);
+        const doc = await this.peek(m, id);
+        canManage = doc.approval_status !== 'CANCELED' && await inScope(m, scope, 'GIR.DOSSIER_MANAGE', GIR_SCOPE, id);
+      }
+      return this.dossiers.download(m, 'GIR', id, fileId, session && canManage
+        ? { actor: user.id, context: this.dossierContext(id, session) } : undefined);
+    });
+  }
+
+  private assertDossierAccess(m: EntityManager, scope: DataScope, id: number) {
+    return assertCanAct(m, scope, 'GIR.VIEW', 'GIR.DOSSIER_MANAGE', GIR_SCOPE, id);
+  }
+
+  private dossierContext(id: number | null, session?: string) { return `GIR:${id ?? 'new'}:${session?.toLowerCase() ?? ''}`; }
+
+  private async readDossier(m: EntityManager, id: number, canManage: boolean) {
+    return { rows: await this.dossiers.list(m, 'GIR', id), supplements: await this.dossiers.supplements(m, 'GIR', id), canManage };
+  }
+
+  private async writeDossier(m: EntityManager, id: number, actor: number, body: DossierUpdate, creating = false) {
+    const context = this.dossierContext(creating ? null : id, body.sessionKey);
+    await this.dossiers.save(m, 'GIR', id, actor, context, body.rows, creating);
+    if (body.added?.length || body.removed?.length) {
+      await this.dossiers.saveSupplements(m, 'GIR', id, actor, context, body.added ?? [], body.removed ?? []);
+    }
+  }
+
+  private async saveApprover(m: EntityManager, doc: GirHeader, approverId?: number | null) {
+    if (approverId === undefined) return;
+    if (approverId !== null && !(await this.candidates(m, doc, approverId)).length) {
+      throw new BusinessError('WORKFLOW_NO_ELIGIBLE_CANDIDATE', 'Choose an eligible approver for the warehouse group');
+    }
+    await m.query('UPDATE goods_issue_requests SET draft_approver_id = $2 WHERE id = $1', [doc.id, approverId]);
+  }
+
+  private async decide(m: EntityManager, doc: GirHeader, userId: number, next: 'APPROVED' | 'REJECTED', reason?: string) {
+    const role = (await grantRole(m, userId, 'GIR.APPROVE'))?.role;
+    wf.assertLineUpdated(await m.query(`UPDATE gir_workflow_nodes SET result = $3, actor_id = $4, acted_at = now()
+      WHERE gir_id = $1 AND round = $2 AND step = 'APPROVAL' AND result IS NULL AND invalidated_at IS NULL`,
+    [doc.id, doc.approval_round, next, userId]), doc.id);
+    await wf.setStatus(m, 'GIR', doc, next, ', assigned_approver_id = NULL');
+    await wf.record(m, 'GIR', doc.id, next === 'APPROVED' ? 'APPROVE' : 'REJECT', userId, reason, {
+      round: doc.approval_round, previousStatus: doc.approval_status, nextStatus: next, metadata: role ? { role } : undefined,
+    });
+    await this.resolveTask(m, doc.id, doc.approval_round);
+    await this.notify(m, doc.id, doc.created_by, next === 'APPROVED' ? 'APPROVE' : 'REJECT', doc.approval_round, reason);
+  }
+
+  private notify(m: EntityManager, id: number, recipient: number, action: string, round: number, reason?: string, task = false) {
+    return m.query(`INSERT INTO gir_notifications (gir_id, recipient_id, action, round, reason, task_step)
+      VALUES ($1, $2, $3, $4, $5, $6)`, [id, recipient, action, round, reason?.trim() || null, task ? 'APPROVAL' : null]);
+  }
+
+  private resolveTask(m: EntityManager, id: number, round: number) {
+    return m.query(`UPDATE gir_notifications SET resolved_at = now() WHERE gir_id = $1 AND round = $2
+      AND task_step IS NOT NULL AND resolved_at IS NULL`, [id, round]);
+  }
+
+  private async projectGroup(m: EntityManager, lock = false): Promise<{ id: number; code: string; name: string }> {
+    const [group] = await m.query(`SELECT id, code, name FROM warehouse_groups WHERE is_project${lock ? ' FOR SHARE' : ''}`);
+    if (!group) throw new BusinessError('PROJECT_WAREHOUSE_GROUP_REQUIRED', 'The project warehouse group is not configured');
+    return group;
+  }
+
+  private assertCreate(scope: DataScope, creatorId: number, warehouseGroupId: number) {
+    if (!canAccessDraft(scope, 'GIR.VIEW', 'GIR.CREATE', { creatorId, warehouseId: warehouseGroupId })) throw new ForbiddenException();
+  }
+
+  private async assertAction(m: EntityManager, user: CurrentUser, id: number, permission: string) {
+    const scope = await issueRequestScope(m, await loadDataScope(m, user.id, true));
+    await assertCanAct(m, scope, 'GIR.VIEW', permission, GIR_SCOPE, id);
+  }
+
+  private async candidates(m: EntityManager, doc: Pick<GirHeader, 'warehouse_group_id' | 'created_by'>, candidateId?: number, q = '') {
+    const options = (await eligibleGroupOptions(m, 'GIR_APPROVE', q, candidateId, doc.warehouse_group_id))
+      .filter(candidate => candidate.id !== doc.created_by);
+    const scopes = await loadDataScopes(m, options.map(({ id }) => id));
+    const matches = await Promise.all(scopes.map(async scope => {
+      const draft = { creatorId: doc.created_by, warehouseId: doc.warehouse_group_id, assigneeIds: [scope.userId] };
+      return matchesDraft(await issueRequestScope(m, scope), 'GIR.VIEW', draft) && matchesDraft(scope, 'GIR.APPROVE', draft);
+    }));
+    return Promise.all(options.filter((_, index) => matches[index]).map(async option => ({ ...option,
+      role: (await grantRole(m, option.id, 'GIR.APPROVE'))?.role,
+    })));
+  }
+
+  private async assertDecision(m: EntityManager, doc: GirHeader, user: CurrentUser) {
+    wf.assertAssignedApprover(doc, user);
+    if (!(await this.candidates(m, doc, user.id)).length) throw new ForbiddenException();
+  }
+
+  private reason(value: string) {
+    const reason = value.trim();
+    if (!reason) throw new BusinessError('REASON_REQUIRED', 'A reason is required');
+    return reason;
   }
 
   /**

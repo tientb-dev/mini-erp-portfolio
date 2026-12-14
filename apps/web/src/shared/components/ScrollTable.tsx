@@ -14,12 +14,13 @@ export const documentScrollbar = {
  * box, natural height for a few rows. On fill screens it is the region that shrinks and scrolls vertically, so the page
  * header, tabs and footer stay put; elsewhere the main area scrolls as a whole.
  */
-/** `containerRef`: the scroll container, for a virtualized body (UAT-06). */
+/** `containerRef`: the scroll container, for a virtualized body (UAT-06). Always its own stacking context, so sticky header and
+ * column cells (z-index 1–3) never paint over the page's sticky footer (INV5.1a UI04). */
 export function ScrollTable({ label, minWidth, children, maxHeight, columnWidths, stickyLeftWidth, stickyRightWidth, visibleScrollbar, containerRef }: { label: string; minWidth?: number; children: ReactNode; maxHeight?: string; columnWidths?: (number | string | undefined)[]; stickyLeftWidth?: number; stickyRightWidth?: number; visibleScrollbar?: boolean; containerRef?: Ref<HTMLDivElement> }) {
   const width = columnWidths?.reduce<number>((total, column) => total + (typeof column === 'number' ? column : 0), 0);
   return (
     <TableContainer ref={containerRef} data-fill-grow tabIndex={visibleScrollbar ? 0 : undefined} role={visibleScrollbar ? 'region' : undefined}
-      aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, containerType: 'inline-size', isolation: stickyLeftWidth ? 'isolate' : undefined,
+      aria-label={visibleScrollbar ? label : undefined} sx={{ overflow: 'auto', maxHeight, containerType: 'inline-size', isolation: 'isolate',
       ...(visibleScrollbar && documentScrollbar),
       scrollPaddingLeft: stickyLeftWidth, scrollPaddingRight: stickyRightWidth ?? (stickyLeftWidth ? 96 : undefined), scrollPaddingTop: stickyLeftWidth ? 44 : undefined,
       [fillMedia]: { flex: '0 1 auto', minHeight: 0 } }}>

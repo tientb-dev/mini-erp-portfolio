@@ -48,11 +48,20 @@ export class CatalogFacade {
     if (!record) throw new BusinessError(`${kind.toUpperCase()}_NOT_FOUND`, `${kind} ${id} not found or inactive`);
   }
 
-  static async assertActiveWarehouse(m: EntityManager, id: number) {
-    const [warehouse] = await m.query('SELECT branch_id FROM warehouses WHERE id = $1 AND is_active FOR SHARE', [id]);
+  /**
+   * GRR-01 (create, edit, submit): an Active warehouse with a branch, in the Project Warehouse Group (WH-GROUP-002, OUT-INV-08).
+   * The project group row is read FOR SHARE so a concurrent change of the configuration (FOR UPDATE) waits; no fallback.
+   */
+  static async assertInboundWarehouse(m: EntityManager, id: number) {
+    const [warehouse] = await m.query('SELECT branch_id, warehouse_group_id FROM warehouses WHERE id = $1 AND is_active FOR SHARE', [id]);
     if (!warehouse) throw new BusinessError('WAREHOUSE_NOT_FOUND', 'Warehouse not found or inactive');
     // INV2.1 R01: until M2d, a warehouse not yet mapped by the Admin cannot start a new inbound workflow (no fallback branch).
     if (warehouse.branch_id === null) throw new BusinessError('WAREHOUSE_BRANCH_REQUIRED', 'Map the warehouse to a branch before using it');
+    const [project] = await m.query('SELECT id FROM warehouse_groups WHERE is_project FOR SHARE');
+    if (!project) throw new BusinessError('PROJECT_WAREHOUSE_GROUP_REQUIRED', 'The project warehouse group is not configured');
+    if (warehouse.warehouse_group_id !== project.id) {
+      throw new BusinessError('WAREHOUSE_NOT_IN_PROJECT_GROUP', 'Choose a warehouse of the project warehouse group');
+    }
   }
 
   static async contractItem(m: EntityManager, productId: number | null, temporaryProductId: number | null) {

@@ -17,6 +17,7 @@ export class Warehouse {
   @Column() name!: string;
   @Column({ name: 'is_active', default: true }) isActive!: boolean;
   @Column({ name: 'branch_id', type: 'int', nullable: true }) branchId!: number | null;
+  @Column({ name: 'warehouse_group_id', type: 'int', nullable: true }) warehouseGroupId!: number | null;
 }
 
 @Entity('products')

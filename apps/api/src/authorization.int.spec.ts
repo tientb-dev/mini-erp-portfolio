@@ -363,7 +363,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       const adminKeys = [...NEW_KEYS, 'SALES_CONTRACT.CONFIGURE', 'SALES_CONTRACT.ASSIGN_PM', 'PO.REASSIGN', 'PO.DOSSIER_MANAGE', 'PO.CONFIGURE',
         'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE',
         'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'INVENTORY.UPDATE_INFO',
-        'GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE'];
+        'GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE',
+        'WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.CREATE', 'WAREHOUSE_GROUP.UPDATE'];
       // INV2.6b P2: 04 price defaults (the INV2.5 roles are created by M4 and hold no user).
       const price = [
         ...Object.entries(PRICE_DEFAULTS).flatMap(([role, list]) => list.map(p => `${role}>${p}`)),

@@ -22,6 +22,16 @@ export interface Entry {
   branchName?: string | null;
   branchActive?: boolean | null;
   branchLocked?: boolean;
+  /** Warehouse list (INV5.1a): its warehouse group, locked by the same "used" rule as the branch (`branchLocked`, WH-GROUP-003). */
+  warehouseGroupId?: number | null;
+  warehouseGroupCode?: string | null;
+  warehouseGroupName?: string | null;
+  warehouseGroupActive?: boolean | null;
+  inProjectGroup?: boolean;
+  /** Warehouse group list: the single project warehouse group (WH-GROUP-002). */
+  isProject?: boolean;
+  /** Warehouse group (INV5.1a BA): code fixed once inbound/outbound documents relate to it; name and description stay editable. */
+  codeLocked?: boolean;
   /** Storage location list (STORAGE-LOC-001): its warehouse; `warehouseLocked` once it is used on a GR detail. */
   warehouseId?: number | null;
   warehouseCode?: string | null;
@@ -32,7 +42,7 @@ export interface Entry {
   activeWarehouses?: string[];
 }
 
-export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed' | 'branchCode' | 'branchName' | 'branchActive' | 'branchLocked' | 'activeWarehouses' | 'warehouseCode' | 'warehouseName' | 'warehouseActive' | 'warehouseLocked'>;
+export type FieldKey = Exclude<keyof Entry, 'id' | 'isUsed' | 'isStockUsed' | 'branchCode' | 'branchName' | 'branchActive' | 'branchLocked' | 'warehouseGroupCode' | 'warehouseGroupName' | 'warehouseGroupActive' | 'inProjectGroup' | 'isProject' | 'activeWarehouses' | 'warehouseCode' | 'warehouseName' | 'warehouseActive' | 'warehouseLocked'>;
 export interface Catalog {
   key: string;
   path: string;
@@ -58,8 +68,10 @@ export const catalogs = {
   unitsOfMeasure: { key: 'unitsOfMeasure', path: 'units-of-measure', create: 'UOM.MANAGE', update: 'UOM.MANAGE', fields: ['code', 'name', 'description'] },
   branches: { key: 'branches', path: 'branches', create: 'BRANCH.CREATE', update: 'BRANCH.UPDATE', history: true,
     fields: ['code', 'name', 'address', 'description'] },
+  warehouseGroups: { key: 'warehouseGroups', path: 'warehouse-groups', create: 'WAREHOUSE_GROUP.CREATE', update: 'WAREHOUSE_GROUP.UPDATE', history: true,
+    fields: ['code', 'name', 'description'] },
   warehouses: { key: 'warehouses', path: 'warehouses', create: 'WAREHOUSE.CREATE', update: 'WAREHOUSE.UPDATE',
-    fields: ['code', 'name', 'branchId', 'description'], columns: ['branchId'], history: true, parent: 'branch' },
+    fields: ['code', 'name', 'branchId', 'warehouseGroupId', 'description'], columns: ['branchId', 'warehouseGroupId'], history: true, parent: 'branch' },
   storageLocations: { key: 'storageLocations', path: 'storage-locations', create: 'WAREHOUSE.UPDATE', update: 'WAREHOUSE.UPDATE',
     fields: ['code', 'name', 'warehouseId', 'description'], columns: ['warehouseId'], history: true, parent: 'warehouse' },
   customers: { key: 'customers', path: 'customers', create: 'CUSTOMER.CREATE', update: 'CUSTOMER.UPDATE', fields: ['code', 'name', 'description'] },
@@ -89,7 +101,7 @@ export function displayDecimal(value: string, locale: string) {
 /** Branch of a warehouse as one label; an inactive branch stays visible on its warehouses, marked (BRANCH-001, I-BR-03). */
 export const branchLabel = (t: TFunction, row: Pick<Entry, 'branchCode' | 'branchName' | 'branchActive'>) => parentLabel(t, 'branch', row);
 /** Parent of a record (warehouse branch, location warehouse) as one label; an inactive parent stays visible, marked. */
-export const parentLabel = (t: TFunction, kind: 'branch' | 'warehouse', row: Partial<Entry>) => {
+export const parentLabel = (t: TFunction, kind: 'branch' | 'warehouse' | 'warehouseGroup', row: Partial<Entry>) => {
   const code = row[`${kind}Code`], name = row[`${kind}Name`];
   return code ? `${code} · ${name}${row[`${kind}Active`] === false ? ` (${t('master.inactive')})` : ''}` : '';
 };
@@ -101,6 +113,8 @@ export const parentField = (catalog: Catalog) => catalog.parent && (`${catalog.p
  */
 export function activationBlocker(t: TFunction, row: Entry) {
   if (!row.branchId) return t('master.warehouseNoBranch');
-  if (row.branchActive !== false) return undefined;
+  // WH-GROUP-003: an inactive group blocks reactivation; a legacy warehouse without a group may be reactivated (API mirrors this).
+  if (row.branchActive !== false) return row.warehouseGroupActive === false
+    ? t('master.warehouseGroupInactive', { group: parentLabel(t, 'warehouseGroup', { ...row, warehouseGroupActive: true }) }) : undefined;
   return t(row.branchLocked ? 'master.branchInactiveLocked' : 'master.branchInactiveChangeable', { branch: branchLabel(t, { ...row, branchActive: true }) });
 }

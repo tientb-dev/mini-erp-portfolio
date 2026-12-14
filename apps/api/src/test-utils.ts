@@ -36,6 +36,17 @@ export async function bootTestApp({ salesAssignments = true } = {}): Promise<{ a
   await app.init();
   const ds = app.get(DataSource);
   if (!salesAssignments) await ds.query('DELETE FROM workflow_candidate_members');
+  // Test only: a rollback rehearsal that reverts past INV5.1a and runs it again drops the groups; later cases in the suite
+  // get the template state back (PROJECT project group holding every unmapped warehouse), as the seed builds it.
+  const run = ds.runMigrations.bind(ds);
+  ds.runMigrations = async (...args) => {
+    const applied = await run(...args);
+    if (applied.some(m => m.name === 'WarehouseGroups1736726400000')) {
+      await ds.query(`INSERT INTO warehouse_groups (code, name, is_project) VALUES ('PROJECT', 'Nhóm kho dự án', true);
+        UPDATE warehouses SET warehouse_group_id = (SELECT id FROM warehouse_groups WHERE is_project) WHERE warehouse_group_id IS NULL`);
+    }
+    return applied;
+  };
   return { app, ds };
 }
 
@@ -244,4 +255,9 @@ export async function approveGrAs(app: INestApplication, ds: DataSource, id: num
 export const GRR_TEST_INVOICE = { invoiceNumber: '0000123', invoiceSeries: '1C26TAA', invoiceDate: '2026-12-01' };
 export function grrInvoiced(url: string, body: object): object {
   return url === '/goods-receipt-requests' && 'purchaseOrderId' in body && !('invoiceNumber' in body) ? { ...GRR_TEST_INVOICE, ...body } : body;
+}
+
+/** INV5.1a: the template's project warehouse group (seeded PROJECT), required on every new warehouse. */
+export async function projectGroup(ds: DataSource): Promise<number> {
+  return (await ds.query('SELECT id FROM warehouse_groups WHERE is_project'))[0].id;
 }

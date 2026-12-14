@@ -289,7 +289,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   const source = useQuery({ queryKey: ['po-lines-for-grr', purchaseOrderId], retry: false,
     queryFn: () => api<Source>(`/purchase-orders/${purchaseOrderId}/lines-available-for-grr`) });
   const warehouses = useQuery({ queryKey: ['warehouses', 'selection', detail?.warehouseId],
-    queryFn: () => api<(Option & { isActive?: boolean; branchName?: string })[]>(catalogSelectionPath('/warehouses', Number(detail?.warehouseId) || undefined)) });
+    queryFn: () => api<(Option & { isActive?: boolean; branchName?: string; inProjectGroup?: boolean })[]>(catalogSelectionPath('/warehouses', Number(detail?.warehouseId) || undefined)) });
   const [warehouseId, setWarehouseId] = useState(String(detail?.warehouseId ?? ''));
   const [lines, setLinesState] = useState<GrrLine[] | null>(() => detail ? detail.lines.map(grrLineFromSaved) : null);
   const [docInfo, setDocInfo] = useState<GrrDocInfo>(() => docInfoFrom(detail ?? {}));
@@ -423,7 +423,9 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
     }
     setCheckWarehouse(false);
   }, [checkWarehouse, candidate.isSuccess, candidate.isFetching, candidate.data]);
-  const choices = (warehouses.data ?? []).filter(w => w.isActive !== false || String(w.id) === warehouseId);
+  // GRR-01: only Active warehouses of the project warehouse group; a saved one outside it stays visible so the API can explain.
+  const choices = (warehouses.data ?? []).filter(w => (w.isActive !== false && w.inProjectGroup) || String(w.id) === warehouseId);
+  const noWarehouse = warehouses.isSuccess && !choices.length;
   return <>
     {children({
       general: <GrrGeneral supplier={header?.supplierName ?? String(detail?.supplierName ?? '')} contract={header?.supplierContractNumber ?? detail?.supplierContractNumber as string | null | undefined}
@@ -436,7 +438,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
           finance={{ ...(savedFinance ?? { ...source.data!.purchaseOrder.finance!, poExchangeRate: source.data!.purchaseOrder.finance!.exchangeRate, importVatAmount: null }), ...preview.totals }}
           edit={{ rate, onRate: changeRate, vat, onVat: setVat, rateError: Boolean(attempt) && badRate }} />}
         warehouse={<TextField select fullWidth size="small" id="grr-warehouse" label={t('grr.warehouse')} required value={warehouseId}
-          error={Boolean(attempt) && !warehouseId} helperText={attempt && !warehouseId ? t('grr.warehouseRequired') : t(approverRemoved ? 'grr.approverRemoved' : 'grr.warehouseHint')}
+          error={Boolean(attempt) && !warehouseId} helperText={noWarehouse ? t('grr.noProjectWarehouse') : attempt && !warehouseId ? t('grr.warehouseRequired') : t(approverRemoved ? 'grr.approverRemoved' : 'grr.warehouseHint')}
           onChange={e => { setWarehouseId(e.target.value); setCheckWarehouse(Boolean(approver.id)); setApproverRemoved(false); }}>
           {choices.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
         </TextField>} />,

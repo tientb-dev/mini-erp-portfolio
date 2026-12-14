@@ -74,7 +74,10 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     expect(inventoryUpdates).toEqual(['ADMIN', 'WAREHOUSE_MANAGER', 'WAREHOUSE_STAFF'].map(role => ({
       role, permission: 'INVENTORY.UPDATE_INFO', scope: null,
     })));
-    expect(after).toHaveLength(before.length + 2 + inventoryUpdates.length); // SALES grant + CREATOR, PM CREATOR
+    // INV5.1a W2a is replayed too and adds the three Warehouse Group grants to ADMIN only.
+    const groupGrants = after.filter((row: { permission: string }) => row.permission.startsWith('WAREHOUSE_GROUP.'));
+    expect(groupGrants.map((row: { role: string }) => row.role)).toEqual(['ADMIN', 'ADMIN', 'ADMIN']);
+    expect(after).toHaveLength(before.length + 2 + inventoryUpdates.length + groupGrants.length); // SALES grant + CREATOR, PM CREATOR
     // PURCHASING is bumped by M4, P2, the two inbound dossier grants, and INV3.1's Inventory price grant.
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
       .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });

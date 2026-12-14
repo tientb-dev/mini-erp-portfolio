@@ -9,7 +9,7 @@ Căn cứ nghiệp vụ cao nhất: [`docs/01`–`05`](../). Tài liệu này kh
 
 ## Nguyên tắc kiến trúc đích
 
-Dữ liệu thử nghiệm có vòng đời riêng. Hệ thống dùng một schema, API, mô hình permission và bộ quy tắc nghiệp vụ đích. Không xây lớp tương thích ngược, fallback, adapter, auto-mapping hoặc backfill chỉ để giữ fixture. BA có thể duyệt reset Dev/Test sau khi xác minh đích DB và storage. Dev seed dữ liệu nền và Test giữ fixture. Migration có đường rollback phù hợp. Thao tác nghiệp vụ giữ transaction, audit và ràng buộc toàn vẹn. [Runbook Clean Reset](../runbooks/oa3-migration-deployment.md)
+Dữ liệu thử nghiệm có vòng đời riêng. Hệ thống dùng một schema, API, mô hình permission và bộ quy tắc nghiệp vụ đích. Không xây lớp tương thích ngược, fallback, adapter, auto-mapping hoặc backfill chỉ để giữ fixture. BA có thể duyệt reset Dev/Test sau khi xác minh đích DB và storage. Dev seed dữ liệu nền và Test giữ fixture. Dữ liệu mặc định do hệ thống quy định (vai trò, nhóm ứng viên, Nhóm kho dự án) nằm trong System Seeder chuẩn (`seed.ts`), chạy cả PROD: idempotent, chỉ bổ sung khi thiếu, không ghi đè dữ liệu Admin quản lý, xung đột thì báo BA; dữ liệu demo (PCS, Chi nhánh/Kho HCM) chỉ ngoài PROD. Migration có đường rollback phù hợp. Thao tác nghiệp vụ giữ transaction, audit và ràng buộc toàn vẹn. [Runbook Clean Reset](../runbooks/oa3-migration-deployment.md)
 
 ## 1. Technology stack đã chốt — [ADR-0001](decisions/ADR-0001-technology-stack.md)
 

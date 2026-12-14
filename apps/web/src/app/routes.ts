@@ -20,6 +20,7 @@ import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
 import WarehouseOutlined from '@mui/icons-material/WarehouseOutlined';
+import WorkspacesOutlined from '@mui/icons-material/WorkspacesOutlined';
 import PlaceOutlined from '@mui/icons-material/PlaceOutlined';
 import ApartmentOutlined from '@mui/icons-material/ApartmentOutlined';
 import WorkOutline from '@mui/icons-material/WorkOutlined';
@@ -27,7 +28,7 @@ import PeopleOutlined from '@mui/icons-material/PeopleOutlined';
 import { JobTitlesPage, OrgUnitsPage, RolesPage, UsersPage } from '../features/administration';
 import { InventoryPage, InventoryTransactionsPage, SerialLookupPage } from '../features/inventory';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
-import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, StorageLocationsPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehousesPage } from '../features/master-data';
+import { BranchesPage, BrandsPage, CurrenciesPage, CustomersPage, DeliveryLocationsPage, DossierTypesPage, PaymentTermsPage, ProductsPage, SuppliersPage, TaxRatesPage, StorageLocationsPage, TemporaryProductsPage, UnitsOfMeasurePage, WarehouseGroupsPage, WarehousesPage } from '../features/master-data';
 import { GoodsIssueRequestsPage, GoodsIssuesPage } from '../features/outbound';
 import { GoodsReceiptRequestsPage, GoodsReceiptsPage, PurchaseNeedsPage, PurchaseOrdersPage, PurchaseRequisitionsPage } from '../features/procurement';
 import { DossierConfigurationsPage } from '../features/document-dossier';
@@ -61,6 +62,7 @@ export const PAGES = {
   paymentTerms: [PaymentTermsPage, 'PRODUCT.VIEW', ReceiptLongOutlined],
   deliveryLocations: [DeliveryLocationsPage, 'PRODUCT.VIEW', LocalShippingOutlined],
   branches: [BranchesPage, 'BRANCH.VIEW', ApartmentOutlined],
+  warehouseGroups: [WarehouseGroupsPage, 'WAREHOUSE_GROUP.VIEW', WorkspacesOutlined],
   warehouses: [WarehousesPage, 'WAREHOUSE.VIEW', WarehouseOutlined],
   storageLocations: [StorageLocationsPage, 'WAREHOUSE.VIEW', PlaceOutlined],
   customers: [CustomersPage, 'CUSTOMER.VIEW', GroupsOutlined],
@@ -75,7 +77,7 @@ export type PageKey = keyof typeof PAGES;
 
 export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
   salesContracts: 'SALES_CONTRACT.CREATE', purchaseRequisitions: 'PR.CREATE', purchaseOrders: 'PO.CREATE', goodsReceiptRequests: 'GRR.CREATE', goodsReceipts: 'GR.CREATE', products: 'PRODUCT.CREATE', temporaryProducts: 'PROCUREMENT_CATALOG.MANAGE',
-  brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', branches: 'BRANCH.CREATE', warehouses: 'WAREHOUSE.CREATE', storageLocations: 'WAREHOUSE.UPDATE',
+  brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', branches: 'BRANCH.CREATE', warehouseGroups: 'WAREHOUSE_GROUP.CREATE', warehouses: 'WAREHOUSE.CREATE', storageLocations: 'WAREHOUSE.UPDATE',
   customers: 'CUSTOMER.CREATE', suppliers: 'SUPPLIER.CREATE', currencies: 'PROCUREMENT_CATALOG.MANAGE',
   taxRates: 'PROCUREMENT_CATALOG.MANAGE', paymentTerms: 'PROCUREMENT_CATALOG.MANAGE', deliveryLocations: 'PROCUREMENT_CATALOG.MANAGE', dossierTypes: 'DOSSIER_TYPE.MANAGE', roles: 'ROLE.MANAGE', jobTitles: 'ORGANIZATION.MANAGE', users: 'USER.MANAGE',
 };
@@ -87,6 +89,6 @@ export const NAV: { group: string; icon: SvgIconComponent; items: PageKey[]; hea
   { group: 'nav.purchasing', icon: ShoppingCartOutlined, items: ['purchaseRequisitions', 'purchaseOrders'] },
   { group: 'nav.warehouseOps', icon: StorefrontOutlined, items: ['goodsReceiptRequests', 'goodsReceipts', 'goodsIssueRequests', 'goodsIssues'] },
   { group: 'nav.inventoryModule', icon: Inventory2Outlined, items: ['inventory', 'inventoryTransactions', 'serialLookup'] },
-  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouses', 'storageLocations', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
+  { group: 'nav.masterData', icon: FolderOutlined, items: ['products', 'temporaryProducts', 'brands', 'unitsOfMeasure', 'branches', 'warehouseGroups', 'warehouses', 'storageLocations', 'customers', 'suppliers', 'currencies', 'taxRates', 'paymentTerms', 'deliveryLocations', 'dossierTypes'], header: true },
   { group: 'nav.system', icon: FolderOutlined, items: ['orgUnits', 'jobTitles', 'users', 'roles', 'dossierConfigurations', 'workflowConfiguration'], header: true },
 ];

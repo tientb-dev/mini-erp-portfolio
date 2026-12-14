@@ -40,8 +40,8 @@ async function main() {
     const pcs = (await one(`SELECT id FROM units_of_measure WHERE code = 'PCS'`)).id;
     const hcm = (await one(`SELECT id FROM warehouses WHERE code = 'HCM'`)).id;
     await ds.query(`INSERT INTO branches (code, name) VALUES ('HN', 'Chi nhánh Hà Nội') ON CONFLICT DO NOTHING`);
-    await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HN-UAT', 'Kho Hà Nội (chưa cấu hình người duyệt)', id
-      FROM branches WHERE code = 'HN' ON CONFLICT DO NOTHING`);
+    await ds.query(`INSERT INTO warehouses (code, name, branch_id, warehouse_group_id) SELECT 'HN-UAT', 'Kho Hà Nội (chưa cấu hình người duyệt)', id,
+      (SELECT id FROM warehouse_groups WHERE is_project) FROM branches WHERE code = 'HN' ON CONFLICT DO NOTHING`);
     await ds.query(`INSERT INTO brands (code, name) VALUES ('UAT-VN', 'Thương hiệu Việt Tiến') ON CONFLICT (code) DO NOTHING`);
     const brand = (await one(`SELECT id FROM brands WHERE code = 'UAT-VN'`)).id;
     await ds.query(`INSERT INTO products (part_number, name, unit_of_measure_id, is_serial_tracked, brand_id) VALUES

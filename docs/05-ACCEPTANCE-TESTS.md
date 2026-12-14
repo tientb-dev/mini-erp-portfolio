@@ -492,6 +492,8 @@ Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3;
 | J-WG-09 | Nhóm kho và Chi nhánh: HCM thuộc DA và Chi nhánh Nam, HN thuộc DA và Chi nhánh Bắc | Hai chiều độc lập; ứng viên PXK theo Chi nhánh của từng kho |
 | J-WG-10 | Thiết lập Nhóm kho dự án lần đầu; đổi sang nhóm khác khi chưa có ĐNNK/PNK/ĐNXK/PXK liên quan | Cho phép (BA O1) |
 | J-WG-11 | Đổi Nhóm kho dự án khi đã có chứng từ nhập/xuất liên quan, kể cả chỉ có chứng từ Đã hủy | Chặn; đổi tên Nhóm kho vẫn được |
+| J-WG-13 | Sửa mã Nhóm kho trước và sau khi có chứng từ nhập/xuất liên quan (kể cả chỉ có ĐNNK Đã hủy) | Trước: cho phép. Sau: chặn `WAREHOUSE_GROUP_CODE_LOCKED`, form hiển thị Mã read-only kèm lý do; tên/mô tả vẫn lưu được |
+| J-WG-12 | System Seeder: DB mới; DB hiện hữu chưa cấu hình; đã cấu hình; mã `PROJECT` thuộc nhóm thường; chạy lại | Tạo `PROJECT` làm Nhóm kho dự án ở hai trường hợp đầu; giữ nguyên cấu hình/tên/trạng thái hiện có; xung đột → không tạo, báo BA; không trùng; không gán kho |
 
 ### J.2 Inbound
 

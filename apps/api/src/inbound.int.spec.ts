@@ -743,7 +743,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 5); // M4, P2, M5, INV3.1 price and INV3.5 update
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 6); // M4, P2, M5, INV3.1 price, INV3.5 update and W4
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([

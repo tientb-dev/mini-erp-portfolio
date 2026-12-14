@@ -12,6 +12,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useMe } from '../identity';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { CatalogEditor } from './CatalogEditor';
+import { ProjectWarehouseGroup } from './ProjectWarehouseGroup';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { activationBlocker, Catalog, parentField, parentLabel, displayDecimal, Entry, entryCode, label, statusLabel } from './catalogs';
 
@@ -44,7 +45,15 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
   const branches = useQuery({ queryKey: [parentPath.slice(1), 'selection', parent && entry?.[parent]],
     queryFn: () => api<Entry[]>(catalogSelectionPath(parentPath, parent && entry?.[parent])),
     enabled: Boolean(parent) && selecting && [catalog.create, catalog.update].some(code => permissions.includes(code)) });
+  // INV5.1a: the warehouse form also picks a warehouse group (active ones plus the stored one).
+  const hasGroup = catalog.fields.includes('warehouseGroupId');
+  const warehouseGroups = useQuery({ queryKey: ['warehouse-groups', 'selection', entry?.warehouseGroupId],
+    queryFn: () => api<Entry[]>(catalogSelectionPath('/warehouse-groups', entry?.warehouseGroupId ?? undefined)),
+    enabled: hasGroup && selecting && [catalog.create, catalog.update].some(code => permissions.includes(code)) });
   const [confirmation, setConfirmation] = useState<Entry>();
+  // Same query as the Project Warehouse Group block (shared cache): a locked configuration changes the deactivation message (UI02).
+  const projectGroup = useQuery({ queryKey: ['warehouse-groups', 'project'], enabled: catalog.key === 'warehouseGroups',
+    queryFn: () => api<{ locked: boolean } | null>('/warehouse-groups/project') });
   const [activationBlocked, setActivationBlocked] = useState<Entry>();
   const qc = useQueryClient();
   const [result, setResult] = useState<ActionResult | undefined>(() =>
@@ -75,6 +84,7 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
         message: t('master.resultTarget', { name: row.name, code: entryCode(row) }),
         hint: error instanceof ApiError ? ({ CATALOG_HAS_ACTIVE_PRODUCTS: t('master.activeProductsHint'),
           BRANCH_HAS_ACTIVE_WAREHOUSE: t('master.branchActiveWarehousesHint'),
+          WAREHOUSE_GROUP_INACTIVE: activationBlocker(t, { ...row, warehouseGroupActive: false }) ?? '',
           BRANCH_INACTIVE: activationBlocker(t, { ...row, branchActive: false }) ?? '' } as Record<string, string>)[error.code] : undefined });
     },
     onSettled: () => setPending([]),
@@ -83,12 +93,18 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
   const status = params.get('status') ?? '';
   const brand = params.get('brand') ?? '';
   const branch = params.get('branch') ?? '';
+  // INV5.1a UI03: warehouse group filter, same pattern as the branch filter; `none` = not mapped yet (W2b).
+  const group = params.get('group') ?? '';
   const size = Number(params.get('size'));
   const pageSize = [25, 50, 100].includes(size) ? size : 25;
   const normalized = q.trim().toLocaleLowerCase();
   const filtered = (catalogQuery.data ?? []).filter(row =>
     (!normalized || [entryCode(row), row.name].some(value => value.toLocaleLowerCase().includes(normalized)))
-    && (!status || String(row.isActive) === status) && (!brand || String(row.brandId) === brand) && (!branch || !parent || String(row[parent]) === branch));
+    && (!status || String(row.isActive) === status) && (!brand || String(row.brandId) === brand) && (!branch || !parent || String(row[parent]) === branch)
+    && (!group || !hasGroup || (group === 'none' ? !row.warehouseGroupId : String(row.warehouseGroupId) === group)));
+  const groupOptions = hasGroup ? [...new Map((catalogQuery.data ?? []).filter(row => row.warehouseGroupId).map(row => [row.warehouseGroupId, row])).values()]
+    .sort((a, b) => parentLabel(t, 'warehouseGroup', a).localeCompare(parentLabel(t, 'warehouseGroup', b))) : [];
+  const groupValue = group === 'none' || groupOptions.some(row => String(row.warehouseGroupId) === group) ? group : 'all';
   const branchOptions = parent ? [...new Map((catalogQuery.data ?? []).filter(row => row[parent]).map(row => [row[parent], row])).values()]
     .sort((a, b) => parentLabel(t, catalog.parent!, a).localeCompare(parentLabel(t, catalog.parent!, b))) : [];
   const page = Math.max(0, Math.min(Math.trunc(Number(params.get('page'))) || 0, Math.ceil(filtered.length / pageSize) - 1));
@@ -108,11 +124,13 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
     { field: 'name', headerName: catalog.key === 'dossierTypes' ? t('dossier.typeName') : label(t, 'name'), flex: 1.5, minWidth: 200 },
     { field: 'description', headerName: label(t, 'description'), flex: 1.5, minWidth: 180 },
     ...(catalog.columns ?? []).map((field): GridColDef<Entry> => ({
-      field, headerName: label(t, field), minWidth: field === parent ? 230 : 135, flex: field === parent ? 1.5 : 1,
+      field, headerName: label(t, field), minWidth: field === parent || field === 'warehouseGroupId' ? 230 : 135,
+      flex: field === parent || field === 'warehouseGroupId' ? 1.5 : 1,
       valueGetter: (_value, row) => {
         if (field === 'brandId') return brands.data?.find(item => item.id === row.brandId)?.name ?? '';
         if (field === 'unitOfMeasureId') return uoms.data?.find(item => item.id === row.unitOfMeasureId)?.code ?? '';
         if (field === parent) return parentLabel(t, catalog.parent!, row);
+        if (field === 'warehouseGroupId') return parentLabel(t, 'warehouseGroup', row);
         return row[field];
       },
       valueFormatter: (value: string | number | boolean | null | undefined) => {
@@ -166,7 +184,7 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
   const editor = opened && (initialId === 0 && canCreate && (!copyId || copySource) || entry) && (
     <CatalogEditor catalog={catalog} key={`${initialId}:${params.get('mode')}:${copyId}`} entry={entry} copySource={copySource}
       initiallyEditing={canEdit && params.get('mode') === 'edit'} close={close} report={setResult} showingResult={Boolean(result)} permissions={permissions}
-      brands={brands} uoms={uoms} branches={branches} />
+      brands={brands} uoms={uoms} branches={branches} warehouseGroups={warehouseGroups} />
   );
   const missing = opened && !editor;
   if (catalog.fullPage && opened) return editor ? <>{editor}{resultDialog}</> : (
@@ -176,14 +194,16 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
   );
   return (
     <>
-      <ListPageLayout title={title} error={catalogQuery.error ?? brands.error ?? uoms.error}
+      <ListPageLayout title={title} error={catalogQuery.error ?? brands.error ?? uoms.error ?? warehouseGroups.error}
         actions={canCreate && <ActionButton action="add" onClick={() => openFromList(path + '/new' + listSearch)}>
           {t('master.create', { name: title.toLocaleLowerCase(i18n.language) })}
         </ActionButton>}
-        toolbar={<FilterToolbar refreshing={catalogQuery.isFetching || updateStatus.isPending}
+        toolbar={<>{catalog.key === 'warehouseGroups' && <ProjectWarehouseGroup canEdit={canEdit} groups={catalogQuery.data} report={setResult} />}<FilterToolbar refreshing={catalogQuery.isFetching || updateStatus.isPending}
           onRefresh={() => { setParams(size ? { size: String(size) } : {}, { replace: true }); void catalogQuery.refetch(); }}>
           <SearchInput label={t('master.search')} placeholder={t(`searchFields.catalog.${catalog.key}`, { defaultValue: t('searchFields.codeOrName') })}
-            value={q} onChange={value => setFilter('q', value)} sx={{ flex: { xs: '1 1 100%', sm: '0 1 420px' }, minWidth: 0 }} />
+            value={q} onChange={value => setFilter('q', value)}
+            // Two reference filters (branch + warehouse group): a narrower search keeps Làm mới on the filter row at 1366 (COMMON-LIST-002).
+            sx={{ flex: { xs: '1 1 100%', sm: hasGroup ? '0 1 320px' : '0 1 420px' }, minWidth: 0 }} />
           <TextField select size="small" label={t('common.status')} value={status || 'all'}
             onChange={event => setFilter('status', event.target.value === 'all' ? '' : event.target.value)} sx={{ width: { xs: '100%', sm: 180 } }}>
             <MenuItem value="all">{t('common.all')}</MenuItem>
@@ -197,11 +217,17 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
           </TextField>}
           {parent && <TextField select size="small" label={label(t, parent)}
             value={branchOptions.some(row => String(row[parent]) === branch) ? branch : 'all'}
-            onChange={event => setFilter('branch', event.target.value === 'all' ? '' : event.target.value)} sx={{ width: { xs: '100%', sm: 220 } }}>
+            onChange={event => setFilter('branch', event.target.value === 'all' ? '' : event.target.value)} sx={{ width: { xs: '100%', sm: hasGroup ? 200 : 220 } }}>
             <MenuItem value="all">{t('common.all')}</MenuItem>
             {parent && branchOptions.map(row => <MenuItem key={row[parent]} value={String(row[parent])}>{parentLabel(t, catalog.parent!, row)}</MenuItem>)}
           </TextField>}
-        </FilterToolbar>}>
+          {hasGroup && <TextField select size="small" label={label(t, 'warehouseGroupId')} value={groupValue}
+            onChange={event => setFilter('group', event.target.value === 'all' ? '' : event.target.value)} sx={{ width: { xs: '100%', sm: 200 } }}>
+            <MenuItem value="all">{t('common.all')}</MenuItem>
+            <MenuItem value="none">{t('master.noWarehouseGroup')}</MenuItem>
+            {groupOptions.map(row => <MenuItem key={row.warehouseGroupId} value={String(row.warehouseGroupId)}>{parentLabel(t, 'warehouseGroup', row)}</MenuItem>)}
+          </TextField>}
+        </FilterToolbar></>}>
         <DataTable tableId={`catalog.${catalog.key}`} rows={filtered} columns={columns} maxHeight="clamp(310px, calc(100dvh - 235px), 680px)" loading={catalogQuery.isPending} error={catalogQuery.error}
           sortModel={sortModel}
           onSortModelChange={model => setParams(previous => {
@@ -227,13 +253,14 @@ export function CatalogPage({ catalog, initialId }: { catalog: Catalog; initialI
       {missing && !catalogQuery.isPending && <FormDialog title={title} pending={false} canSubmit={false}
         closeLabel={t('common.close')} error={catalogQuery.error} onSubmit={() => {}} onClose={() => close()}>{t('common.notFound')}</FormDialog>}
       {confirmation && <FormDialog title={t('master.disableTitle', { code: entryCode(confirmation) })}
-        submitLabel={t('master.disable')} submitAction="confirm" pending={pending.includes(confirmation.id)}
-        canSubmit={!confirmation.activeWarehouses?.length} error={null} onClose={() => setConfirmation(undefined)}
+        submitLabel={confirmation.isProject ? undefined : t('master.disable')} closeLabel={confirmation.isProject ? t('common.close') : undefined} submitAction="confirm" pending={pending.includes(confirmation.id)}
+        canSubmit={!confirmation.activeWarehouses?.length && !confirmation.isProject} error={null} onClose={() => setConfirmation(undefined)}
         onSubmit={() => updateStatus.mutate({ row: confirmation, isActive: false })}>
-        {/* BRANCH-002: a branch with active warehouses cannot be deactivated; say which, before the user confirms. */}
-        {confirmation.activeWarehouses?.length
-          ? t('master.branchActiveWarehouses', { codes: confirmation.activeWarehouses.join(', ') })
-          : t(catalog.key === 'branches' ? 'master.branchDisableHint' : 'master.disableHint')}
+        {/* BRANCH-002 / WH-GROUP-003: say why deactivation is blocked (active warehouses, project group) before the user confirms. */}
+        {confirmation.isProject ? t(projectGroup.data?.locked ? 'master.warehouseGroupIsProjectLocked' : 'master.warehouseGroupIsProject')
+          : confirmation.activeWarehouses?.length
+            ? t(catalog.key === 'warehouseGroups' ? 'master.warehouseGroupActiveWarehouses' : 'master.branchActiveWarehouses', { codes: confirmation.activeWarehouses.join(', ') })
+            : t(catalog.key === 'branches' ? 'master.branchDisableHint' : catalog.key === 'warehouseGroups' ? 'master.warehouseGroupDisableHint' : 'master.disableHint')}
       </FormDialog>}
       {activationBlocked && <FormDialog title={t('master.activateTitle', { code: entryCode(activationBlocked) })}
         submitLabel={t('master.activate')} submitAction="confirm" pending={false} canSubmit={false} error={null}

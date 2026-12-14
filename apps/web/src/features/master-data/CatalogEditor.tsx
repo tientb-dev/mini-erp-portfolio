@@ -19,12 +19,12 @@ import { Catalog, parentField, parentLabel, displayDecimal, Entry, entryCode, Fi
 
 type Options = { data?: Entry[]; error: Error | null };
 const booleans = new Set<FieldKey>(['isSerialTracked']);
-const integers = new Set<FieldKey>(['brandId', 'unitOfMeasureId', 'branchId', 'warehouseId', 'decimalPlaces']);
+const integers = new Set<FieldKey>(['brandId', 'unitOfMeasureId', 'branchId', 'warehouseGroupId', 'warehouseId', 'decimalPlaces']);
 const defaults: Partial<Record<FieldKey, string>> = { isSerialTracked: 'true', decimalPlaces: '0', rate: '0' };
 
-export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, close, report, showingResult, permissions, brands, uoms, branches }: {
+export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, close, report, showingResult, permissions, brands, uoms, branches, warehouseGroups }: {
   catalog: Catalog; entry?: Entry; copySource?: Entry; initiallyEditing?: boolean; close: (result?: ActionResult) => void;
-  report: (result: ActionResult) => void; showingResult: boolean; permissions: string[]; brands: Options; uoms: Options; branches: Options;
+  report: (result: ActionResult) => void; showingResult: boolean; permissions: string[]; brands: Options; uoms: Options; branches: Options; warehouseGroups: Options;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -55,8 +55,9 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   });
   const inlineField = (error: unknown) => error instanceof ApiError
     ? (({ INVALID_EXCHANGE_RATE: 'exchangeRate', INVALID_TAX_RATE: 'rate', PRODUCT_UOM_LOCKED: 'unitOfMeasureId',
-        PRODUCT_IDENTITY_LOCKED: 'partNumber', SERIAL_TRACKING_LOCKED: 'isSerialTracked', INVALID_DOSSIER_CODE: 'code',
+        PRODUCT_IDENTITY_LOCKED: 'partNumber', WAREHOUSE_GROUP_CODE_LOCKED: 'code', SERIAL_TRACKING_LOCKED: 'isSerialTracked', INVALID_DOSSIER_CODE: 'code',
         BRANCH_INACTIVE: 'branchId', WAREHOUSE_BRANCH_LOCKED: 'branchId', WAREHOUSE_BRANCH_REQUIRED: 'branchId',
+        WAREHOUSE_GROUP_INACTIVE: 'warehouseGroupId', WAREHOUSE_GROUP_LOCKED: 'warehouseGroupId', WAREHOUSE_GROUP_REQUIRED: 'warehouseGroupId',
         WAREHOUSE_INACTIVE: 'warehouseId', STORAGE_LOCATION_WAREHOUSE_LOCKED: 'warehouseId',
         DUPLICATE_VALUE: catalog.key === 'products' ? 'partNumber' : 'code' }) as Record<string, FieldKey>)[error.code]
     : undefined;
@@ -99,6 +100,10 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const title = t(`nav.${catalog.key}`);
   const editorTitle = t(editing ? entry ? 'master.edit' : 'master.create' : 'master.view',
     { name: title.toLocaleLowerCase(i18n.language) });
+  // Reference fields offer the Active records plus the stored one (COMMON-MASTER-DATA-STATUS-001).
+  const optionsOf = (field: FieldKey) => field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data
+    : field === parent ? branches.data : field === 'warehouseGroupId' ? warehouseGroups.data : undefined;
+  const isReference = (field: FieldKey) => ['brandId', 'unitOfMeasureId', 'warehouseGroupId'].includes(field) || field === parent;
   const fieldErrors: Partial<Record<FieldKey, string>> = {};
   for (const field of catalog.fields) {
     const raw = value(field).trim();
@@ -107,8 +112,8 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
     if (field === 'exchangeRate' && !vnd && raw && (!/^\d{1,12}(\.\d{1,8})?$/.test(raw) || Number(raw) === 0)) fieldErrors[field] = t('master.invalidRate');
     if (field === 'decimalPlaces' && raw && !/^[0-8]$/.test(raw)) fieldErrors[field] = t('master.invalidPlaces');
     if (field === 'rate' && raw && (!/^\d{1,3}(\.\d{1,2})?$/.test(raw) || Number(raw) > 100)) fieldErrors[field] = t('master.invalidTax');
-    const reference = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : field === parent ? branches.data : undefined;
-    if ((field === 'brandId' || field === 'unitOfMeasureId' || field === parent) && raw &&
+    const reference = optionsOf(field);
+    if (isReference(field) && raw &&
       !reference?.some(item => String(item.id) === raw)) fieldErrors[field] = t('master.required');
     const maxLength = field === 'partNumber' ? 100 : field === 'code' ? catalog.key === 'unitsOfMeasure' ? 20 : catalog.key === 'temporaryProducts' ? 100 : 50
       : field === 'name' ? catalog.key === 'unitsOfMeasure' ? 100 : ['warehouses', 'branches', 'storageLocations'].includes(catalog.key) ? 200 : 300
@@ -118,27 +123,31 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
   const submitReady = Object.keys(fieldErrors).length === 0;
   const apiField = inlineField(save.error);
   const apiMessage = save.error instanceof ApiError ? t(`errors.${save.error.code}`, { defaultValue: save.error.message }) : undefined;
-  const renderField = (field: FieldKey, span: 4 | 8 | 12) => {
+  const renderField = (field: FieldKey, span: 4 | 6 | 8 | 12) => {
     const raw = value(field);
-    const options = field === 'brandId' ? brands.data : field === 'unitOfMeasureId' ? uoms.data : field === parent ? branches.data : undefined;
+    const options = optionsOf(field);
     const select = Boolean(options) || integers.has(field) && field !== 'decimalPlaces' || booleans.has(field);
     const locked = !editing || (catalog.key === 'products' && entry?.isUsed && ['name', 'partNumber', 'unitOfMeasureId'].includes(field))
       || (field === 'isSerialTracked' && entry?.isStockUsed) || (field === 'exchangeRate' && vnd)
       || (field === 'code' && entry?.code === 'VND' && catalog.key === 'currencies');
     // BRANCH-002 / STORAGE-LOC-001: a used warehouse keeps its branch, a used location its warehouse; the field says why.
     const branchLocked = field === parent && editing && Boolean(entry?.[`${catalog.parent!}Locked`] && entry[field]);
+    // WH-GROUP-003: the warehouse group follows the same "used" lock as the branch (`branchLocked`); first mapping stays open.
+    const groupLocked = field === 'warehouseGroupId' && editing && Boolean(entry?.branchLocked && entry.warehouseGroupId);
+    const codeLocked = field === 'code' && editing && catalog.key === 'warehouseGroups' && Boolean(entry?.codeLocked);
     const issue = editing ? (apiField === field ? apiMessage : submitted || touched[field] ? fieldErrors[field] : undefined) : undefined;
     const fixed = field === 'exchangeRate' && vnd ? '1' : raw;
     const shown = !editing && (field === 'exchangeRate' || field === 'rate') && fixed ? displayDecimal(fixed, i18n.language) : fixed;
     const fieldLabel = catalog.key === 'dossierTypes' && (field === 'code' || field === 'name')
       ? t(field === 'code' ? 'dossier.typeCode' : 'dossier.typeName') : label(t, field);
     const readValue = booleans.has(field) ? t(raw === 'true' ? 'common.yes' : 'common.no')
-      : field === parent && entry ? parentLabel(t, catalog.parent!, entry) : options ? options.find(item => String(item.id) === shown)?.name ?? '' : shown;
+      : field === parent && entry ? parentLabel(t, catalog.parent!, entry)
+      : field === 'warehouseGroupId' && entry ? parentLabel(t, 'warehouseGroup', entry) : options ? options.find(item => String(item.id) === shown)?.name ?? '' : shown;
     return (
       <DocumentFormCell key={field} span={span}>
         {/* View, and immutable fields in Edit (used product, VND rate, stock-used serial flag): read-only, not disabled (AO3.2 F27). */}
-        {locked || branchLocked ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
-          helperText={branchLocked ? t(catalog.parent === 'warehouse' ? 'master.warehouseLocked' : 'master.branchLocked') : undefined}
+        {locked || branchLocked || groupLocked || codeLocked ? <ReadOnlyField label={fieldLabel} value={readValue} multiline={field === 'description'}
+          helperText={codeLocked ? t('master.warehouseGroupCodeLocked') : groupLocked ? t('master.warehouseGroupLocked') : branchLocked ? t(catalog.parent === 'warehouse' ? 'master.warehouseLocked' : 'master.branchLocked') : undefined}
           minRows={field === 'description' ? 2 : undefined} /> : <TextField fullWidth size="small" label={fieldLabel}
           value={select && !booleans.has(field) && !options?.some(item => String(item.id) === shown) ? '' : shown}
           disabled={pending || Boolean(select && integers.has(field) && !options)}
@@ -157,7 +166,11 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
     );
   };
   const fieldsContent = <DocumentFormGrid>
-    {catalog.fields.map(field => renderField(field, field === 'description' || field === 'address' ? 12 : field === 'name' || field === parent ? 8 : 4))}
+    {catalog.fields.map(field => renderField(field, field === 'description' || field === 'address' ? 12
+      : catalog.key === 'warehouses' && (field === parent || field === 'warehouseGroupId') ? 6 : field === 'name' || field === parent ? 8 : 4))}
+    {catalog.key === 'warehouses' && editing && entry?.branchLocked && <DocumentFormCell span={12}>
+      <Typography variant="caption" color="text.secondary">{t('master.usedIncludesClosed')}</Typography>
+    </DocumentFormCell>}
     <DocumentFormCell span={4}>
       <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
         <Typography variant="caption">{t('common.status')}</Typography>
@@ -165,7 +178,7 @@ export function CatalogEditor({ catalog, entry, copySource, initiallyEditing, cl
       </Stack>
     </DocumentFormCell>
   </DocumentFormGrid>;
-  const error = brands.error ?? uoms.error ?? branches.error;
+  const error = brands.error ?? uoms.error ?? branches.error ?? warehouseGroups.error;
   const action = editing ? t(entry ? 'doc.saveEdit' : 'prCatalog.save') : canEdit ? t('master.editAction') : undefined;
   const submit = () => {
     if (!editing) { if (canEdit) setEditing(true); return; }

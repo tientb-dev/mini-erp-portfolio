@@ -79,6 +79,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 
 *INV2.2:* `GR.REVIEW`, `GRR.CONFIGURE`, `GR.CONFIGURE` đã có trong catalog. *INV2.5 (chờ BA):* `supported_scopes` của bảng trên và bộ quyền mặc định bên dưới đã áp ([runbook](runbooks/inv2.5-inventory-authorization.md)); `*.REASSIGN`, `*.DOSSIER_MANAGE` của ĐNNK/PNK thêm cùng INV2.6/2.7.
 | `BRANCH.VIEW`, `BRANCH.CREATE`, `BRANCH.UPDATE` | – | Danh mục Chi nhánh theo Common Master Data |
+| `WAREHOUSE_GROUP.VIEW`, `WAREHOUSE_GROUP.CREATE`, `WAREHOUSE_GROUP.UPDATE` | – | Danh mục Nhóm kho theo Common Master Data, mặc định ADMIN (BA INV5.1a P1, mẫu Chi nhánh). Cấu hình Nhóm kho dự án: `WAREHOUSE_GROUP.UPDATE`. Người có `WAREHOUSE.CREATE`/`WAREHOUSE.UPDATE` tra cứu Nhóm kho Active cho form kho (chỉ `id`, `code`, `name`) như BA R03; Nhóm kho đã lưu của kho hiển thị theo `WAREHOUSE.VIEW` |
 | (Vị trí lưu, INV2.7) | – | Danh mục Vị trí lưu (STORAGE-LOC-001) dùng quyền kho: xem với `WAREHOUSE.VIEW`, tạo/sửa/ngừng với `WAREHOUSE.UPDATE`. Người có `GR.VIEW` tra cứu vị trí Active của một kho để chọn trên PNK (chỉ `id`, `code`, `name`); backend kiểm lại khi lưu. Không thêm permission mới. |
 | (tra cứu Chi nhánh) | – | Người có `WAREHOUSE.CREATE` hoặc `WAREHOUSE.UPDATE` đọc được danh sách Chi nhánh Active cho trường Chi nhánh trên form kho mà không cần `BRANCH.VIEW` (BA R03): chỉ `id`, `code`, `name`; không có kho Active, lịch sử hay thông tin quản trị. Chi nhánh đã lưu của kho hiển thị theo quyền `WAREHOUSE.VIEW`. Lịch sử Kho: `WAREHOUSE.VIEW` |
 

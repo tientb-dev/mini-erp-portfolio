@@ -317,6 +317,7 @@ Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. [Closure IN
 ### Tiếp theo — ĐNXK, PXK, nghiệm thu tổng thể
 - Áp cùng mẫu INV2 cho GIR/GI (scope, assignment, Common UI, dossier/notes), quyết định BA-07; nghiệm thu tổng thể tồn kho.
 - **Cập nhật 14/12/2026:** discovery [INV5.0](inv5.0-outbound-discovery.md), [INV5.0b](inv5.0b-warehouse-group-discovery.md); đặc tả và roadmap ở [INV5.1](inv5.1-outbound-specification.md).
+- **INV5.1a (14/12/2026) · CLOSED · BA PASS:** danh mục Nhóm kho (khóa mã khi đã có chứng từ), Nhóm kho dự án (System Seeder `PROJECT`), GRR-01 theo Nhóm kho dự án, migration W2a (nullable, đã áp Dev); deferred đến INV5.3: "kho đã dùng" còn xét ĐNXK theo kho, concurrency đổi mã Nhóm kho với chứng từ đầu tiên. [Runbook INV5.1a](inv5.1a-warehouse-group-inbound.md).
 
 ## 12. Verification evidence
 

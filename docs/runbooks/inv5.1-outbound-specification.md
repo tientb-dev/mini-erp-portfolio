@@ -1,6 +1,6 @@
 # INV5.1 — Outbound BA Specification & Canonical Documentation
 
-**Trạng thái:** **CLOSED · BA PASS** (14/12/2026), O1–O5 đã chốt. INV5.1a chưa bắt đầu. Chỉ sửa tài liệu: không đổi code, schema, migration, test hay dữ liệu Dev/Test/PROD; không M2d.
+**Trạng thái:** **CLOSED · BA PASS** (14/12/2026), O1–O5 đã chốt. INV5.1a: **CLOSED · BA PASS** 14/12/2026 ([runbook](inv5.1a-warehouse-group-inbound.md)). Chỉ sửa tài liệu: không đổi code, schema, migration, test hay dữ liệu Dev/Test/PROD; không M2d.
 **Ngày:** 14/12/2026 · **Tiếp nối:** [INV5.0](inv5.0-outbound-discovery.md), [INV5.0b](inv5.0b-warehouse-group-discovery.md) · **Thiết kế:** [ADR-0021](../architecture/decisions/ADR-0021-outbound-common-warehouse-group.md)
 **Thuật ngữ:** ĐNXK = GIR, PXK = GI. Phương án chọn: **PA2** — ĐNXK theo Nhóm kho, PXK theo kho vật lý.
 
@@ -81,7 +81,7 @@ Mỗi checkpoint một PR theo `feature-pr`; gate: acceptance đạt + BA PASS.
 | Checkpoint | Phạm vi | Phụ thuộc | Acceptance |
 |---|---|---|---|
 | **INV5.1** BA Specification & Canonical Documentation | Tài liệu này | INV5.0, 5.0b | BA review |
-| **INV5.1a** Warehouse Group Master Data & Inbound | Danh mục Nhóm kho, trường Nhóm kho trên kho, cấu hình Nhóm kho dự án, WH-GROUP-003, GRR-01 (OUT-INV-08), W1–W2a | 5.1 | J-WG-*, J-IN-*, J-MG-01; regression 05 §I |
+| **INV5.1a** Warehouse Group Master Data & Inbound — **CLOSED · BA PASS** ([runbook](inv5.1a-warehouse-group-inbound.md)) | Danh mục Nhóm kho, trường Nhóm kho trên kho, cấu hình Nhóm kho dự án, WH-GROUP-003, GRR-01 (OUT-INV-08), W1–W2a | 5.1 | J-WG-*, J-IN-*, J-MG-01; regression 05 §I |
 | **INV5.2** Authorization & Workflow Candidates | Permission/scope ĐNXK/PXK, bỏ đọc ngầm, nhóm `GIR_APPROVE` (Nhóm kho) và `GI_APPROVE` (Chi nhánh), bộ mặc định, W4 | 5.1a | J-AU-*, J-GIR-08, J-GI-10 |
 | **INV5.3** ĐNXK Common | Common Workflow/Document, luồng Q7, GIR theo Nhóm kho (W3), thông tin động, tiến độ theo kho | 5.2 | J-GIR-*, J-LC-03/04, regression 05 §C |
 | **INV5.4** PXK Common | Common Workflow/Document, Source Selection, OUT-GI-01…05, grid lô/SN, Hoàn thành xuất | 5.3 | J-GI-*, J-LC-01/02, 05 §D (ca GI) |

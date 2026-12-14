@@ -1,5 +1,5 @@
 import { INBOUND_SCOPES, M4_ROLE_CODE_CONFLICT_SQL, M4_UNSCOPED_GRANTS_SQL, NEW_ROLES } from './database/migrations/1735862400000-InventoryAuthorization';
-import { scBody, activateContract } from './test-utils';
+import { scBody, activateContract, projectGroup } from './test-utils';
 import { grrInvoiced, GRR_TEST_INVOICE } from './test-utils';
 import { completePo, poContext } from './test-utils';
 import { pricedPr, attachContractFile } from './test-utils';
@@ -159,7 +159,8 @@ describe('Inbound chain and GR (integration)', () => {
     const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     const hcmBranch = (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id;
     const other = (await post(admin, '/branches', { code: 'BR-LOCK', name: 'Lock branch' }).expect(201)).body.id;
-    const warehouse = (await post(admin, '/warehouses', { code: 'W-LOCK', name: 'Lock warehouse', branchId: hcmBranch }).expect(201)).body.id;
+    const project = (await ds.query('SELECT id FROM warehouse_groups WHERE is_project'))[0].id;
+    const warehouse = (await post(admin, '/warehouses', { code: 'W-LOCK', name: 'Lock warehouse', branchId: hcmBranch, warehouseGroupId: project }).expect(201)).body.id;
     await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT id, $1 FROM users WHERE id IN ($2, $3)`, [warehouse, approverId, salesUserId]);
     const grr = await approvedGrr(1, 1, undefined, warehouse);
     await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'Nhầm kho' }).expect(204);
@@ -179,6 +180,37 @@ describe('Inbound chain and GR (integration)', () => {
     await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: other }).expect(200);
     expect((await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ branchId: hcmBranch }).expect(422)).body.code)
       .toBe('WAREHOUSE_BRANCH_LOCKED');
+    // J-WG-04 (WH-GROUP-003): the same "used" rule locks the warehouse group; the list says why.
+    const otherGroup = (await ds.query(`INSERT INTO warehouse_groups (code, name) VALUES ('WG-LOCK', 'Lock group') RETURNING id`))[0].id;
+    expect((await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ warehouseGroupId: otherGroup }).expect(422)).body.code)
+      .toBe('WAREHOUSE_GROUP_LOCKED');
+    await http().patch(`/warehouses/${warehouse}`).set(as(admin)).send({ name: 'Renamed again', warehouseGroupId: project }).expect(200);
+  });
+
+  it('J-WG-11 (BA O1): a project group whose only document is a Canceled GRR cannot be replaced (rename: warehouse-groups spec)', async () => {
+    const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+    const [{ id: branchId }] = await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`);
+    const [{ id: da }] = await ds.query('SELECT id FROM warehouse_groups WHERE is_project');
+    const fresh = (await ds.query(`INSERT INTO warehouse_groups (code, name) VALUES ('WG-O1', 'Nhóm O1') RETURNING id`))[0].id;
+    const w = (await post(admin, '/warehouses', { code: 'W-O1', name: 'Kho O1', branchId, warehouseGroupId: fresh }).expect(201)).body.id;
+    await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id) SELECT id, $1 FROM users WHERE id IN ($2, $3)`, [w, approverId, salesUserId]);
+    await http().put('/warehouse-groups/project').set(as(admin)).send({ warehouseGroupId: fresh }).expect(422); // PROJECT already has documents
+    // Fixture only: the empty group takes the project role directly, so one Canceled GRR is its only document.
+    await ds.query('UPDATE warehouse_groups SET is_project = false WHERE id = $1', [da]);
+    await ds.query('UPDATE warehouse_groups SET is_project = true WHERE id = $1', [fresh]);
+    try {
+      const grr = await approvedGrr(1, 1, undefined, w);
+      await post(admin, `/goods-receipt-requests/${grr}/cancel`, { ...await grrContext(ds, grr), reason: 'Nhầm' }).expect(204);
+      expect((await http().get('/warehouse-groups/project').set(as(admin)).expect(200)).body).toMatchObject({ id: fresh, locked: true });
+      expect((await http().put('/warehouse-groups/project').set(as(admin)).send({ warehouseGroupId: da }).expect(422)).body.code)
+        .toBe('PROJECT_WAREHOUSE_GROUP_LOCKED');
+      // J-WG-13: a Canceled GRR alone fixes the group code (rejected before any Activity row is written).
+      expect((await http().patch(`/warehouse-groups/${fresh}`).set(as(admin)).send({ code: 'WG-O1-NEW', name: 'Nhóm O1' }).expect(422)).body.code)
+        .toBe('WAREHOUSE_GROUP_CODE_LOCKED');
+    } finally {
+      await ds.query('UPDATE warehouse_groups SET is_project = false WHERE id = $1', [fresh]);
+      await ds.query('UPDATE warehouse_groups SET is_project = true WHERE id = $1', [da]);
+    }
   });
 
   it('protects a warehouse with unfinished GRRs even before stock arrives', async () => {
@@ -494,7 +526,7 @@ describe('Inbound chain and GR (integration)', () => {
   });
 
   it('lots are scoped to the caller warehouses (04 §1)', async () => {
-    const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HN-LOT', 'Hà Nội', id FROM branches WHERE code = 'HCM' RETURNING id`);
+    const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id, warehouse_group_id) SELECT 'HN-LOT', 'Hà Nội', id, (SELECT id FROM warehouse_groups WHERE is_project) FROM branches WHERE code = 'HCM' RETURNING id`);
     const [{ id: lotId }] = await ds.query(`SELECT id FROM inventory_lots LIMIT 1`);
     await ds.query(`UPDATE inventory_lots SET warehouse_id = $1 WHERE id = $2`, [hn, lotId]);
     try {
@@ -572,7 +604,7 @@ describe('Inbound chain and GR (integration)', () => {
     let other: number; // warehouse outside every role user's user_warehouses
     beforeAll(async () => {
       const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
-      other = (await post(admin, '/warehouses', { code: 'W-AU', name: 'Kho ngoài phạm vi', branchId: (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id }).expect(201)).body.id;
+      other = (await post(admin, '/warehouses', { code: 'W-AU', name: 'Kho ngoài phạm vi', branchId: (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id, warehouseGroupId: await projectGroup(ds) }).expect(201)).body.id;
       await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)', [approverId, other]); // approver candidate only
     });
 
@@ -788,6 +820,44 @@ describe('Inbound chain and GR (integration)', () => {
         .send({ version: d.version, lines: [{ id: d.lines[0].id, sourceLineId: d.lines[0].sourceLineId, quantity }], ...extra });
     };
 
+    it('GRR-01 / OUT-INV-08: only project group warehouses, on create, edit and submit; approve and GR unaffected (J-IN-01/02/04, J-WG-06)', async () => {
+      const { po, poLines } = await donePo(1, 4);
+      const [{ id: branchId }] = await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`);
+      // Groups by SQL here: WAREHOUSE_GROUP activity is append-only and would block this suite's rollback rehearsals.
+      const dnGroup = (await ds.query(`INSERT INTO warehouse_groups (code, name) VALUES ('DN-IN', 'Kho doanh nghiệp') RETURNING id`))[0].id;
+      const dn = (await post(creator, '/warehouses', { code: 'W-DN-IN', name: 'Kho DN', branchId, warehouseGroupId: dnGroup }).expect(201)).body.id;
+      const [{ id: legacy }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) VALUES ('W-LEGACY-IN', 'Kho chưa gán nhóm', $1) RETURNING id`, [branchId]);
+      const create = (warehouseId: number) => post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId,
+        lines: [{ sourceLineId: poLines[1].id, quantity: 1 }] });
+      expect((await create(dn).expect(422)).body.code).toBe('WAREHOUSE_NOT_IN_PROJECT_GROUP'); // J-IN-01
+      expect((await create(legacy).expect(422)).body.code).toBe('WAREHOUSE_NOT_IN_PROJECT_GROUP'); // J-IN-02
+      const picker = (await http().get('/warehouses?activeOnly=true').set(as(creator)).expect(200)).body as { id: number; inProjectGroup: boolean }[];
+      expect(picker.filter(w => w.inProjectGroup).map(w => w.id)).toEqual(expect.arrayContaining([hcmId]));
+      expect(picker.find(w => w.id === dn)?.inProjectGroup).toBe(false);
+
+      const id = (await create(hcmId).expect(201)).body.id;
+      expect((await edit(id, 1, { warehouseId: dn })).body.code).toBe('WAREHOUSE_NOT_IN_PROJECT_GROUP');
+      expect((await detail(id)).warehouseId).toBe(hcmId); // same transaction: nothing saved
+      const pending = (await create(hcmId).expect(201)).body.id;
+      await act(creator, pending, 'submit', { approverId }).then(r => expect(r.status).toBe(204));
+      // HCM leaves the project group while a draft and a pending GRR exist there (simulated: the API refuses the move once used).
+      await ds.query('UPDATE warehouses SET warehouse_group_id = $2 WHERE id = $1', [hcmId, dnGroup]);
+      try {
+        expect((await edit(id, 1)).body.code).toBe('WAREHOUSE_NOT_IN_PROJECT_GROUP'); // re-checked on edit
+        expect((await act(creator, id, 'submit', { approverId })).body.code).toBe('WAREHOUSE_NOT_IN_PROJECT_GROUP'); // and on submit
+        await act(approver, pending, 'approve').then(r => expect(r.status).toBe(204)); // existing documents carry on
+        const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: pending }).expect(201)).body.id;
+        expect((await http().get(`/goods-receipts/${gr}`).set(as(creator))).body.warehouseId).toBe(hcmId); // J-IN-04
+        // J-WG-06: no project group configured → no new GRR, no fallback.
+        await ds.query('UPDATE warehouses SET warehouse_group_id = (SELECT id FROM warehouse_groups WHERE is_project) WHERE id = $1', [hcmId]);
+        await ds.query('UPDATE warehouse_groups SET is_project = false WHERE is_project');
+        expect((await create(hcmId).expect(422)).body.code).toBe('PROJECT_WAREHOUSE_GROUP_REQUIRED');
+      } finally {
+        await ds.query(`UPDATE warehouse_groups SET is_project = true WHERE code = 'PROJECT'`);
+        await ds.query(`UPDATE warehouses SET warehouse_group_id = (SELECT id FROM warehouse_groups WHERE code = 'PROJECT') WHERE id = $1`, [hcmId]);
+      }
+    });
+
     it('B23 persists and clears the planned GRR approver without starting workflow', async () => {
       const { po, poLines } = await donePo(1, 5);
       const { id } = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId,
@@ -855,7 +925,7 @@ describe('Inbound chain and GR (integration)', () => {
 
     it('I-GRR-03, I-CD-03, I-CD-10: moving a GRR to a branch without candidates: no candidate, submit refused, draft save allowed', async () => {
       const [{ id: branch }] = await ds.query(`INSERT INTO branches (code, name) VALUES ('T-HN', 'Chi nhánh Hà Nội') RETURNING id`);
-      const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id) VALUES ('T-HN', 'Kho Hà Nội', $1) RETURNING id`, [branch]);
+      const [{ id: hn }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id, warehouse_group_id) VALUES ('T-HN', 'Kho Hà Nội', $1, (SELECT id FROM warehouse_groups WHERE is_project)) RETURNING id`, [branch]);
       const { po, poLines } = await donePo(1, 1);
       const id = (await newGrr(po, poLines, [1, 1]).expect(201)).body.id;
       expect((await edit(id, 1, { draftApproverId: approverId })).status).toBe(204);
@@ -996,8 +1066,8 @@ describe('Inbound chain and GR (integration)', () => {
       purchaseOrderId: po, warehouseId: hcmId, lines: lines.map(l => ({ sourceLineId: l.id, quantity: Number(l.quantity) })), ...extra });
 
     it('I-IVF-01…05: prices each lot from the source, sums before rounding, protects price/scope and removes value on recall', async () => {
-      const [{ id: warehouseId }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id)
-        SELECT 'INV31', 'Kho UAT tồn lô', branch_id FROM warehouses WHERE id = $1 RETURNING id`, [hcmId]);
+      const [{ id: warehouseId }] = await ds.query(`INSERT INTO warehouses (code, name, branch_id, warehouse_group_id)
+        SELECT 'INV31', 'Kho UAT tồn lô', branch_id, warehouse_group_id FROM warehouses WHERE id = $1 RETURNING id`, [hcmId]);
       await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
         SELECT id, $1 FROM users WHERE username = $2`, [warehouseId, process.env.SEED_ADMIN_USERNAME]);
       const receiveImport = async (exchangeRate: string) => {
@@ -1287,7 +1357,7 @@ describe('Inbound chain and GR (integration)', () => {
     beforeAll(async () => {
       admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
       const hcmBranch = (await ds.query(`SELECT id FROM branches WHERE code = 'HCM'`))[0].id;
-      const w2 = (await post(admin, '/warehouses', { code: 'W-LOC', name: 'Second warehouse', branchId: hcmBranch }).expect(201)).body.id;
+      const w2 = (await post(admin, '/warehouses', { code: 'W-LOC', name: 'Second warehouse', branchId: hcmBranch, warehouseGroupId: await projectGroup(ds) }).expect(201)).body.id;
       a1 = (await post(admin, '/storage-locations', { warehouseId: hcmId, code: 'A-01', name: 'Kệ A1' }).expect(201)).body.id;
       a2 = (await post(admin, '/storage-locations', { warehouseId: hcmId, code: 'A-02', name: 'Kệ A2', description: 'Tầng 2' }).expect(201)).body.id;
       off = (await post(admin, '/storage-locations', { warehouseId: hcmId, code: 'Z-OLD', name: 'Cũ' }).expect(201)).body.id;
@@ -1773,7 +1843,8 @@ describe('Inbound chain and GR (integration)', () => {
       const before = await figures();
       expect(before.unreconciled).toEqual([]);
       expect(before.counts.serials).toBeGreaterThan(0);
-      const { before: inv3 } = await migrationNames('InventoryViewPrice1736553600000');
+      const { before: inv3, after: later } = await migrationNames('InventoryViewPrice1736553600000');
+      await revertTo(ds, 'InventoryCurrentInformation1736640000000'); // newer migrations hold no INV3 data
       await expect(ds.undoLastMigration()).rejects.toThrow(/restore a backup instead/);
       expect(await figures()).toEqual(before);
 
@@ -1781,8 +1852,20 @@ describe('Inbound chain and GR (integration)', () => {
       await ds.query('DELETE FROM inventory_current_information; DELETE FROM storage_location_usage u WHERE NOT EXISTS (SELECT 1 FROM goods_receipt_details d WHERE d.storage_location_id = u.location_id)');
       await revertTo(ds, inv3.at(-1)!);
       expect(await figures()).toEqual(before);
-      expect((await ds.runMigrations()).map(m => m.name)).toEqual(['InventoryViewPrice1736553600000', 'InventoryCurrentInformation1736640000000']);
+      expect((await ds.runMigrations()).map(m => m.name)).toEqual(['InventoryViewPrice1736553600000', ...later]);
       expect(await figures()).toEqual(before);
     });
+  });
+
+  // Last on purpose: a successful group edit appends WAREHOUSE_GROUP activity, which blocks the rollback rehearsals above.
+  it('J-WG-13 (BA UAT): a used group keeps its code; name and description stay editable', async () => {
+    const admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
+    const [group] = await ds.query('SELECT id, code FROM warehouse_groups WHERE is_project');
+    const edit = (body: object) => http().patch(`/warehouse-groups/${group.id}`).set(as(admin)).send(body);
+    expect((await http().get('/warehouse-groups').set(as(admin)).expect(200)).body.find((g: { id: number }) => g.id === group.id).codeLocked).toBe(true);
+    expect((await edit({ code: `${group.code}-X`, name: 'Đổi' }).expect(422)).body.code).toBe('WAREHOUSE_GROUP_CODE_LOCKED');
+    await edit({ code: group.code, name: 'Nhóm kho dự án (đổi tên)', description: 'Mô tả mới' }).expect(204);
+    expect((await ds.query('SELECT code, name, description FROM warehouse_groups WHERE id = $1', [group.id]))[0])
+      .toEqual({ code: group.code, name: 'Nhóm kho dự án (đổi tên)', description: 'Mô tả mới' });
   });
 });

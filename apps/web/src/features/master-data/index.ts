@@ -12,6 +12,7 @@ export const TemporaryProductsPage = page(catalogs.temporaryProducts);
 export const BrandsPage = page(catalogs.brands);
 export const UnitsOfMeasurePage = page(catalogs.unitsOfMeasure);
 export const BranchesPage = page(catalogs.branches);
+export const WarehouseGroupsPage = page(catalogs.warehouseGroups);
 export const WarehousesPage = page(catalogs.warehouses);
 export const StorageLocationsPage = page(catalogs.storageLocations);
 export const CustomersPage = page(catalogs.customers);

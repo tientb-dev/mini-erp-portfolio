@@ -11,6 +11,7 @@ import { CatalogFacade } from './catalog.facade';
 import { assertWarehouseCanDeactivate, CatalogSelectionDto, selectionFilter, selectionParams, StatusDto, updateCatalogStatus } from './catalog-status';
 import { ProductUsage } from './product-usage';
 import { assertActiveBranch, warehouseUsedSql } from './branches';
+import { assertActiveWarehouseGroup } from './warehouse-groups';
 import { BusinessError } from '../workflow/workflow';
 
 class UomDto {
@@ -37,6 +38,8 @@ class CreateWarehouseDto {
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() isActive?: boolean;
   /** BRANCH-001: required; it must be Active when chosen. */
   @ApiProperty() @IsInt() @Min(1) branchId!: number;
+  /** WH-GROUP-001: required; it must be Active when chosen (INV5.1a). */
+  @ApiProperty() @IsInt() @Min(1) warehouseGroupId!: number;
 }
 class UpdateWarehouseDto extends PartialType(CreateWarehouseDto) {}
 class PartyDto extends CodeNameDto {
@@ -194,10 +197,13 @@ export class MasterDataController {
   @Get('warehouses')
   @RequirePermissions('WAREHOUSE.VIEW')
   listWarehouses(@Query() query: CatalogSelectionDto) {
-    // The branch is read with the warehouse (WAREHOUSE.VIEW is enough); `branchLocked` explains the locked field (BRANCH-002).
+    // Branch and warehouse group are read with the warehouse (WAREHOUSE.VIEW is enough); `branchLocked` explains both locked
+    // fields (BRANCH-002, WH-GROUP-003: same "used" rule); `inProjectGroup` lets the GRR picker offer only GRR-01 warehouses.
     return this.warehouses.manager.query(`SELECT w.id, w.code, w.name, w.description, w.is_active AS "isActive", w.branch_id AS "branchId",
-        b.code AS "branchCode", b.name AS "branchName", b.is_active AS "branchActive", ${warehouseUsedSql('w.id')} AS "branchLocked"
-      FROM warehouses w LEFT JOIN branches b ON b.id = w.branch_id
+        b.code AS "branchCode", b.name AS "branchName", b.is_active AS "branchActive", ${warehouseUsedSql('w.id')} AS "branchLocked",
+        w.warehouse_group_id AS "warehouseGroupId", g.code AS "warehouseGroupCode", g.name AS "warehouseGroupName",
+        g.is_active AS "warehouseGroupActive", coalesce(g.is_project, false) AS "inProjectGroup"
+      FROM warehouses w LEFT JOIN branches b ON b.id = w.branch_id LEFT JOIN warehouse_groups g ON g.id = w.warehouse_group_id
       WHERE NOT $1::boolean OR w.is_active OR w.id = $2::int ORDER BY w.code`, selectionParams(query));
   }
 
@@ -213,10 +219,12 @@ export class MasterDataController {
   createWarehouse(@Req() req: AuthedRequest, @Body() dto: CreateWarehouseDto) {
     return this.warehouses.manager.transaction(async m => {
       await assertActiveBranch(m, dto.branchId);
+      await assertActiveWarehouseGroup(m, dto.warehouseGroupId);
       const repo = m.getRepository(Warehouse);
       const saved = await repo.save(repo.create({ ...dto, description: dto.description?.trim() || null }));
       await appendActivity(m, 'WAREHOUSE', saved.id, 'WAREHOUSE_CREATED', req.user.id, undefined, { metadata: { after: {
-        code: saved.code, name: saved.name, description: saved.description, branchId: await branchRef(m, saved.branchId) } } });
+        code: saved.code, name: saved.name, description: saved.description, branchId: await ref(m, 'branches', saved.branchId),
+        warehouseGroupId: await ref(m, 'warehouse_groups', saved.warehouseGroupId) } } });
       return saved;
     });
   }
@@ -240,15 +248,29 @@ export class MasterDataController {
         if (used) throw new BusinessError('WAREHOUSE_BRANCH_LOCKED', 'The warehouse is used on warehouse documents; its branch cannot change');
       }
       if (branchChanged || (dto.isActive === true && !warehouse.isActive)) await assertActiveBranch(m, branchId);
+      const groupId = dto.warehouseGroupId ?? warehouse.warehouseGroupId;
+      // WH-GROUP-003, as for the branch: required on edit (W2b mapping in the same save), first mapping always allowed, then locked once used.
+      if (!statusOnly && groupId === null) throw new BusinessError('WAREHOUSE_GROUP_REQUIRED', 'Choose the warehouse group of the warehouse');
+      const groupChanged = groupId !== warehouse.warehouseGroupId;
+      if (groupChanged && warehouse.warehouseGroupId !== null) {
+        const [{ used }] = await m.query(`SELECT ${warehouseUsedSql('$1::int')} AS used`, [id]);
+        if (used) throw new BusinessError('WAREHOUSE_GROUP_LOCKED', 'The warehouse is used on warehouse documents; its warehouse group cannot change');
+      }
+      // A legacy warehouse without a group may still be reactivated; it cannot start a GRR until mapped (GRR-01).
+      if (groupId !== null && (groupChanged || (dto.isActive === true && !warehouse.isActive))) await assertActiveWarehouseGroup(m, groupId);
       if (dto.isActive === false && warehouse.isActive) await assertWarehouseCanDeactivate(m, id);
       if (Object.keys(dto).length) await repo.update(id, dto);
 
       // Common Activity History (BA R04), in the same transaction; nothing is written when nothing changed.
       const fields = (['code', 'name', 'description'] as const).filter(key => dto[key] !== undefined && dto[key] !== warehouse[key]);
-      if (fields.length || branchChanged) {
+      if (fields.length || branchChanged || groupChanged) {
         const before: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, warehouse[key]]));
         const after: Record<string, unknown> = Object.fromEntries(fields.map(key => [key, dto[key]]));
-        if (branchChanged) { before.branchId = await branchRef(m, warehouse.branchId); after.branchId = await branchRef(m, branchId); }
+        if (branchChanged) { before.branchId = await ref(m, 'branches', warehouse.branchId); after.branchId = await ref(m, 'branches', branchId); }
+        if (groupChanged) {
+          before.warehouseGroupId = await ref(m, 'warehouse_groups', warehouse.warehouseGroupId);
+          after.warehouseGroupId = await ref(m, 'warehouse_groups', groupId);
+        }
         await appendActivity(m, 'WAREHOUSE', id, 'WAREHOUSE_UPDATED', req.user.id, undefined, { metadata: { before, after } });
       }
       if (dto.isActive !== undefined && dto.isActive !== warehouse.isActive) {
@@ -266,9 +288,9 @@ export class MasterDataController {
   }
 }
 
-/** A branch as it reads in Activity History: `code (name)`; null while a warehouse is not mapped yet. */
-async function branchRef(m: EntityManager, id: number | null) {
+/** A branch or warehouse group as it reads in Activity History: `code (name)`; null while a warehouse is not mapped yet. */
+async function ref(m: EntityManager, table: 'branches' | 'warehouse_groups', id: number | null) {
   if (id === null) return null;
-  const [branch] = await m.query('SELECT code, name FROM branches WHERE id = $1', [id]);
-  return branch ?? null;
+  const [row] = await m.query(`SELECT code, name FROM ${table} WHERE id = $1`, [id]);
+  return row ?? null;
 }

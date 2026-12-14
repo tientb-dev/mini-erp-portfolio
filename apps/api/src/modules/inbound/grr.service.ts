@@ -115,7 +115,7 @@ export class GrrService {
       const draft = { creatorId: user.id, warehouseId: dto.warehouseId };
       // Creator need not belong to the warehouse (BA-01); the new GRR must be in their CREATE and VIEW scope.
       if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, draft)) throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
-      await CatalogFacade.assertActiveWarehouse(m, dto.warehouseId);
+      await CatalogFacade.assertInboundWarehouse(m, dto.warehouseId);
       const [po] = await m.query('SELECT approval_status, purchase_type, currency_code FROM purchase_orders WHERE id = $1 FOR SHARE', [purchaseOrderId]);
       if (po.approval_status !== 'DONE') throw new BusinessError('PO_SOURCE_NOT_DONE', 'GRR requires a DONE PO');
       fin.assertFinanceRequest(user, po.purchase_type, po.currency_code, dto, dto.lines);
@@ -163,10 +163,10 @@ export class GrrService {
         if (!canAccessDraft(s, GRR_VIEW, GRR_CREATE, { creatorId: doc.created_by, warehouseId })) {
           throw new ForbiddenException(`Missing permission: ${GRR_CREATE}`);
         }
-        await CatalogFacade.assertActiveWarehouse(m, warehouseId);
         await m.query('UPDATE goods_receipt_requests SET warehouse_id = $2 WHERE id = $1', [id, warehouseId]);
         doc.warehouse_id = warehouseId;
       }
+      await CatalogFacade.assertInboundWarehouse(m, warehouseId); // GRR-01 on every edit, changed warehouse or not
       const [{ purchase_order_id: poId }] = await m.query('SELECT purchase_order_id FROM goods_receipt_requests WHERE id = $1', [id]);
       await assertReadablePo(m, s, poId);
       await this.checkSource(m, id);
@@ -283,6 +283,8 @@ export class GrrService {
 
   private async submitLocked(m: EntityManager, user: CurrentUser, doc: flow.GrrHeader, approverId: number,
     ctx: ActionContext = { version: doc.version, round: doc.approval_round, step: 'CREATE' }) {
+    // GRR-01 re-checked on submit only: approving a GRR already submitted keeps working (existing documents, INV5.1a).
+    await CatalogFacade.assertInboundWarehouse(m, doc.warehouse_id);
     await this.checkReady(m, doc.id);
     await flow.submit(m, doc, user, { ...ctx, approverId });
   }

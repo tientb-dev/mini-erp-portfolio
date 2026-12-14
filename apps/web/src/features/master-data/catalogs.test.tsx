@@ -37,36 +37,49 @@ it('opens a customer copy in the create popup with inherited repeatable fields a
 });
 
 const hcm = { branchId: 5, branchCode: 'HCM', branchName: 'Chi nhánh HCM', branchActive: true };
+const da = { warehouseGroupId: 9, warehouseGroupCode: 'PROJECT', warehouseGroupName: 'Nhóm kho dự án', warehouseGroupActive: true };
 
-it('INV2.1: a warehouse used on documents shows its branch read-only with the reason and keeps it on save (BRANCH-002)', async () => {
+it('INV2.1/INV5.1a: a used warehouse shows its branch and warehouse group read-only with the reason and keeps them on save (BRANCH-002, WH-GROUP-003)', async () => {
   const posts = mockApi({ '/auth/me': me(['WAREHOUSE.VIEW', 'WAREHOUSE.UPDATE']),
-    '/warehouses': [{ id: 1, code: 'W1', name: 'Kho 1', isActive: true, ...hcm, branchLocked: true }],
+    '/warehouses': [{ id: 1, code: 'W1', name: 'Kho 1', isActive: true, ...hcm, ...da, branchLocked: true }],
+    '/warehouse-groups': [{ id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', isActive: true }],
     '/branches': [{ id: 5, code: 'HCM', name: 'Chi nhánh HCM', isActive: true }, { id: 6, code: 'HN', name: 'Chi nhánh HN', isActive: true }] });
   wrap(<CatalogPage catalog={catalogs.warehouses} initialId={1} />, '/warehouses/1?mode=edit');
   const dialog = within(await screen.findByRole('dialog'));
   const branch = await dialog.findByRole<HTMLInputElement>('textbox', { name: 'Chi nhánh' });
   expect(branch.readOnly).toBe(true);
   expect(branch.value).toBe('HCM · Chi nhánh HCM');
-  expect(dialog.getByText(/kho đã được dùng trên chứng từ kho/)).toBeTruthy();
+  expect(dialog.getByText('Không thể thay đổi chi nhánh vì kho đã phát sinh chứng từ nhập/xuất.')).toBeTruthy();
+  const group = dialog.getByRole<HTMLInputElement>('textbox', { name: 'Nhóm kho' });
+  expect(group.readOnly).toBe(true);
+  expect(group.value).toBe('PROJECT · Nhóm kho dự án');
+  expect(dialog.getByText('Không thể thay đổi nhóm kho vì kho đã phát sinh chứng từ nhập/xuất.')).toBeTruthy();
+  expect(dialog.getAllByText('Điều kiện này áp dụng cả với chứng từ đã hủy hoặc đã kết thúc.')).toHaveLength(1);
   fireEvent.change(dialog.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'Kho 1 mới' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
-  await waitFor(() => expect(posts).toEqual([{ url: '/warehouses/1', body: expect.objectContaining({ name: 'Kho 1 mới', branchId: 5 }) }]));
+  await waitFor(() => expect(posts).toEqual([{ url: '/warehouses/1', body: expect.objectContaining({ name: 'Kho 1 mới', branchId: 5, warehouseGroupId: 9 }) }]));
 });
 
-it('INV2.1: creating a warehouse requires a branch chosen from the active selection (I-BR-02)', async () => {
+it('INV2.1/INV5.1a: creating a warehouse requires a branch and a warehouse group from the active selection (I-BR-02, WH-GROUP-001)', async () => {
   const posts = mockApi({ '/auth/me': me(['WAREHOUSE.VIEW', 'WAREHOUSE.CREATE']), '/warehouses': [],
-    '/branches': [{ id: 5, code: 'HCM', name: 'Chi nhánh HCM', isActive: true }] });
+    '/branches': [{ id: 5, code: 'HCM', name: 'Chi nhánh HCM', isActive: true }],
+    '/warehouse-groups': [{ id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', isActive: true }] });
   wrap(<CatalogPage catalog={catalogs.warehouses} initialId={0} />, '/warehouses/new');
   const dialog = within(await screen.findByRole('dialog'));
   fireEvent.change(dialog.getByRole('textbox', { name: /^Mã/ }), { target: { value: 'W2' } });
   fireEvent.change(dialog.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'Kho 2' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu' }));
-  expect(await dialog.findByText('Vui lòng nhập trường này.')).toBeTruthy();
+  expect(await dialog.findAllByText('Vui lòng nhập trường này.')).toHaveLength(2); // branch and warehouse group
   expect(posts).toEqual([]);
   fireEvent.mouseDown(dialog.getByRole('combobox', { name: /Chi nhánh/ }));
   fireEvent.click(await screen.findByRole('option', { name: 'HCM · Chi nhánh HCM' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu' }));
-  await waitFor(() => expect(posts).toEqual([{ url: '/warehouses', body: expect.objectContaining({ code: 'W2', branchId: 5 }) }]));
+  expect(await dialog.findAllByText('Vui lòng nhập trường này.')).toHaveLength(1); // the group is still missing
+  expect(posts).toEqual([]);
+  fireEvent.mouseDown(dialog.getByRole('combobox', { name: /Nhóm kho/ }));
+  fireEvent.click(await screen.findByRole('option', { name: 'PROJECT · Nhóm kho dự án' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/warehouses', body: expect.objectContaining({ code: 'W2', branchId: 5, warehouseGroupId: 9 }) }]));
 });
 
 it('INV2.1: the warehouse list shows and filters by branch, marking an inactive one (I-BR-03)', async () => {
@@ -141,4 +154,68 @@ it('I-BR-14: activating a warehouse of an Inactive branch is blocked with its ca
   expect(activationBlocker(t, { ...row, branchLocked: true })).toBe('Chưa thể kích hoạt: chi nhánh HN · Chi nhánh HN đang ngừng hoạt động. '
     + 'Hãy kích hoạt lại chi nhánh trước. Kho đã được dùng trên chứng từ kho nên không đổi được chi nhánh.');
   expect(activationBlocker(t, { ...row, branchLocked: false })).toContain('hoặc chỉnh sửa kho để chọn chi nhánh đang hoạt động');
+});
+
+it('INV5.1a: the project warehouse group is shown apart; set when missing, locked with the reason once documents exist (WH-GROUP-002/003)', async () => {
+  const groups = [{ id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', isActive: true, isProject: false, activeWarehouses: [] },
+    { id: 10, code: 'DN', name: 'Kho doanh nghiệp', isActive: false, activeWarehouses: [] }];
+  const posts = mockApi({ '/auth/me': me(['WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.UPDATE']), '/warehouse-groups': groups, '/warehouse-groups/project': null });
+  const view = wrap(<CatalogPage catalog={catalogs.warehouseGroups} />, '/warehouse-groups');
+  expect(await screen.findByText('Chưa cấu hình')).toBeTruthy();
+  expect(screen.getByText(/Chưa lập được Đề nghị nhập kho/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.mouseDown(dialog.getByRole('combobox', { name: /Nhóm kho dự án/ }));
+  expect(screen.queryByRole('option', { name: 'DN · Kho doanh nghiệp' })).toBeNull(); // inactive groups are not offered
+  fireEvent.click(await screen.findByRole('option', { name: 'PROJECT · Nhóm kho dự án' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/warehouse-groups/project', body: { warehouseGroupId: 9 } }]));
+  view.unmount();
+
+  mockApi({ '/auth/me': me(['WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.UPDATE']), '/warehouse-groups': groups,
+    '/warehouse-groups/project': { id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', locked: true } });
+  wrap(<CatalogPage catalog={catalogs.warehouseGroups} />, '/warehouse-groups');
+  expect(await screen.findByText('Không thể chọn nhóm kho dự án khác vì đã phát sinh chứng từ nhập/xuất liên quan, kể cả chứng từ đã hủy.')).toBeTruthy();
+  expect(screen.getByText('Bạn vẫn có thể chỉnh sửa tên và mô tả của nhóm kho.')).toBeTruthy();
+  expect(screen.getByText('Đã khóa cấu hình')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Đổi Nhóm kho dự án' })).toBeNull();
+});
+
+it('INV5.1a UI02/UI03: a locked project group explains without advising a change; warehouses filter by group or unmapped', async () => {
+  const groups = [{ id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', isActive: true, isProject: true, activeWarehouses: [] }];
+  mockApi({ '/auth/me': me(['WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.UPDATE']), '/warehouse-groups': groups,
+    '/warehouse-groups/project': { id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', locked: true } });
+  const view = wrap(<CatalogPage catalog={catalogs.warehouseGroups} />, '/warehouse-groups');
+  await screen.findByText('Đã khóa cấu hình');
+  fireEvent.click(await screen.findByRole('switch', { name: 'Trạng thái PROJECT' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('Không thể ngừng hoạt động vì đây là Nhóm kho dự án và đã phát sinh chứng từ nhập/xuất liên quan.')).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Ngừng hoạt động' })).toBeNull();
+  expect(dialog.getAllByRole('button', { name: 'Đóng' })).toHaveLength(2); // title icon + footer Close
+  expect(dialog.queryByText(/cấu hình Nhóm kho dự án khác/)).toBeNull();
+  view.unmount();
+
+  mockApi({ '/auth/me': me(['WAREHOUSE.VIEW']), '/warehouses': [
+    { id: 1, code: 'W1', name: 'Kho 1', isActive: true, ...hcm, ...da },
+    { id: 2, code: 'W2', name: 'Kho 2', isActive: true, ...hcm, warehouseGroupId: null }] });
+  const list = wrap(<CatalogPage catalog={catalogs.warehouses} />, '/warehouses?group=none');
+  expect(await screen.findByText('W2')).toBeTruthy();
+  expect(screen.queryByText('W1')).toBeNull();
+  list.unmount();
+  wrap(<CatalogPage catalog={catalogs.warehouses} />, '/warehouses?group=9');
+  expect(await screen.findByText('W1')).toBeTruthy();
+  expect(screen.queryByText('W2')).toBeNull();
+});
+
+it('INV5.1a J-WG-13: a used warehouse group shows its code read-only with the reason; name and description still save', async () => {
+  const posts = mockApi({ '/auth/me': me(['WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.UPDATE']),
+    '/warehouse-groups': [{ id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', isActive: true, isProject: true, codeLocked: true, activeWarehouses: [] }],
+    '/warehouse-groups/project': { id: 9, code: 'PROJECT', name: 'Nhóm kho dự án', locked: true } });
+  wrap(<CatalogPage catalog={catalogs.warehouseGroups} initialId={9} />, '/warehouse-groups/9?mode=edit');
+  const dialog = within(await screen.findByRole('dialog'));
+  expect((await dialog.findByRole<HTMLInputElement>('textbox', { name: 'Mã' })).readOnly).toBe(true);
+  expect(dialog.getByText('Không thể thay đổi mã vì nhóm kho đã phát sinh chứng từ nhập/xuất, kể cả chứng từ đã hủy.')).toBeTruthy();
+  fireEvent.change(dialog.getByRole('textbox', { name: /^Tên/ }), { target: { value: 'Nhóm kho dự án mới' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(posts).toEqual([{ url: '/warehouse-groups/9', body: expect.objectContaining({ code: 'PROJECT', name: 'Nhóm kho dự án mới' }) }]));
 });

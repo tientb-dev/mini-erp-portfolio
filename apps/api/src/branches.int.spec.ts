@@ -11,13 +11,14 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
   let ds: DataSource;
   let admin: string;
   let warehouseManager: string;
+  let group: number; // INV5.1a: a new warehouse needs a warehouse group; the template's project group
   const http = () => request(app.getHttpServer());
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
   const get = (path: string, token = admin) => http().get(path).set(as(token));
   const post = (path: string, body: object, token = admin) => http().post(path).set(as(token)).send(body);
   const patch = (path: string, body: object, token = admin) => http().patch(path).set(as(token)).send(body);
   const branch = async (code: string, extra: object = {}) => (await post('/branches', { code, name: `Branch ${code}`, ...extra }).expect(201)).body.id as number;
-  const warehouse = async (code: string, branchId: number) => (await post('/warehouses', { code, name: `Warehouse ${code}`, branchId }).expect(201)).body.id as number;
+  const warehouse = async (code: string, branchId: number) => (await post('/warehouses', { code, name: `Warehouse ${code}`, branchId, warehouseGroupId: group }).expect(201)).body.id as number;
   const nullable = async () => (await ds.query(`SELECT is_nullable FROM information_schema.columns
     WHERE table_name = 'warehouses' AND column_name = 'branch_id'`))[0]?.is_nullable;
 
@@ -25,6 +26,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     ({ app, ds } = await bootTestApp());
     admin = await login(app, process.env.SEED_ADMIN_USERNAME!, process.env.SEED_ADMIN_PASSWORD!);
     warehouseManager = await login(app, 'warehouse', 'role-users-test');
+    [{ id: group }] = await ds.query('SELECT id FROM warehouse_groups WHERE is_project');
   });
   afterAll(async () => { await app?.close(); });
 
@@ -50,7 +52,7 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     // M2b through the normal API: editing without a branch is refused, mapping is recorded in Activity History.
     const zz = (await ds.query(`SELECT id FROM warehouses WHERE code = 'ZZ-NEW'`))[0].id;
     expect((await patch(`/warehouses/${zz}`, { name: 'Kho HCM 2' }).expect(422)).body.code).toBe('WAREHOUSE_BRANCH_REQUIRED');
-    await patch(`/warehouses/${zz}`, { branchId: await hcmBranch(ds) }).expect(200);
+    await patch(`/warehouses/${zz}`, { branchId: await hcmBranch(ds), warehouseGroupId: group }).expect(200);
     expect((await get(`/warehouses/${zz}/history`).expect(200)).body.items[0]).toMatchObject({ action: 'WAREHOUSE_UPDATED',
       metadata: { before: { branchId: null }, after: { branchId: { code: 'HCM', name: 'Chi nhánh HCM' } } } });
     await runM2d();
@@ -137,7 +139,8 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     expect(items[2]).toMatchObject({ actorName: 'Administrator', metadata: {
       before: { name: 'Warehouse W-HIST', description: null, branchId: { code: 'H-A', name: 'Chi nhánh A' } },
       after: { name: 'Kho lịch sử', description: 'Mô tả', branchId: { code: 'H-B', name: 'Chi nhánh B' } } } });
-    expect(items[3].metadata.after).toEqual({ code: 'W-HIST', name: 'Warehouse W-HIST', description: null, branchId: { code: 'H-A', name: 'Chi nhánh A' } });
+    expect(items[3].metadata.after).toEqual({ code: 'W-HIST', name: 'Warehouse W-HIST', description: null, branchId: { code: 'H-A', name: 'Chi nhánh A' },
+      warehouseGroupId: { code: 'PROJECT', name: 'Nhóm kho dự án' } });
     // A failed change writes nothing (same transaction).
     const closed = await branch('H-OFF');
     await patch(`/branches/${closed}/status`, { isActive: false }).expect(204);
@@ -167,8 +170,8 @@ describe('INV2.1 Branch master data and warehouse branch (PostgreSQL, HTTP)', ()
     const closed = await branch('CLOSED');
     await patch(`/branches/${closed}/status`, { isActive: false }).expect(204);
     await post('/warehouses', { code: 'W-NOBR', name: 'No branch' }).expect(400);
-    expect((await post('/warehouses', { code: 'W-NOBR', name: 'x', branchId: closed }).expect(422)).body.code).toBe('BRANCH_INACTIVE');
-    expect((await post('/warehouses', { code: 'W-NOBR', name: 'x', branchId: 999999 }).expect(422)).body.code).toBe('BRANCH_INACTIVE');
+    expect((await post('/warehouses', { code: 'W-NOBR', name: 'x', branchId: closed, warehouseGroupId: group }).expect(422)).body.code).toBe('BRANCH_INACTIVE');
+    expect((await post('/warehouses', { code: 'W-NOBR', name: 'x', branchId: 999999, warehouseGroupId: group }).expect(422)).body.code).toBe('BRANCH_INACTIVE');
     const w = await warehouse('W-BR2', hcm);
     expect((await patch(`/warehouses/${w}`, { branchId: closed }).expect(422)).body.code).toBe('BRANCH_INACTIVE');
     expect((await get('/branches?activeOnly=true').expect(200)).body.map((b: { code: string }) => b.code)).not.toContain('CLOSED');

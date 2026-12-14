@@ -69,6 +69,22 @@ async function upsertUser(m: EntityManager, employeeCode: string, username: stri
  * Seeds the minimum local setup. Fixture users are available only on the dedicated test database.
  * `production` (PROD2) skips the PCS unit and HCM warehouse: the owner creates real Master Data through the UI.
  */
+export const DEFAULT_PROJECT_GROUP = { code: 'PROJECT', name: 'Nhóm kho dự án' };
+
+/**
+ * INV5.1a system data: the default project warehouse group, only while none is configured. Never renames, re-activates
+ * or moves an existing configuration, never maps warehouses; a non-project group already holding the code is a conflict for BA.
+ */
+export async function seedProjectWarehouseGroup(m: EntityManager): Promise<'created' | 'kept' | 'conflict'> {
+  if ((await m.query('SELECT 1 FROM warehouse_groups WHERE is_project')).length) return 'kept';
+  if ((await m.query('SELECT 1 FROM warehouse_groups WHERE lower(code) = lower($1)', [DEFAULT_PROJECT_GROUP.code])).length) {
+    console.warn(`Seed: warehouse group ${DEFAULT_PROJECT_GROUP.code} exists but is not the project group; project group left unset for BA review`);
+    return 'conflict';
+  }
+  await m.query('INSERT INTO warehouse_groups (code, name, is_project) VALUES ($1, $2, true)', [DEFAULT_PROJECT_GROUP.code, DEFAULT_PROJECT_GROUP.name]);
+  return 'created';
+}
+
 export async function seed(ds: DataSource = dataSource, fixtureUsers = false, production = false): Promise<void> {
   if (fixtureUsers && production) throw new Error('Fixture users are not allowed in production');
   await ds.transaction(async m => {
@@ -82,10 +98,13 @@ export async function seed(ds: DataSource = dataSource, fixtureUsers = false, pr
       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::boolean[]) ON CONFLICT (code) DO NOTHING`,
     [groups.map(([code]) => code), groups.map(([, group]) => group.documentType), groups.map(([, group]) => group.processPermission),
       groups.map(([, group]) => group.configurePermission), groups.map(([, group]) => group.name), groups.map(([, group]) => group.branchScoped)]);
+    await seedProjectWarehouseGroup(m);
     if (!production) {
       await m.query(`INSERT INTO units_of_measure (code, name) VALUES ('PCS', 'Cái') ON CONFLICT (code) DO NOTHING`);
       await m.query(`INSERT INTO branches (code, name) VALUES ('HCM', 'Chi nhánh HCM') ON CONFLICT DO NOTHING`);
-      await m.query(`INSERT INTO warehouses (code, name, branch_id) SELECT 'HCM', 'Kho HCM', id FROM branches WHERE lower(code) = 'hcm'
+      // Demo warehouse only when it is created here; an existing (legacy) warehouse is never mapped (W2b).
+      await m.query(`INSERT INTO warehouses (code, name, branch_id, warehouse_group_id)
+        SELECT 'HCM', 'Kho HCM', b.id, (SELECT id FROM warehouse_groups WHERE is_project) FROM branches b WHERE lower(b.code) = 'hcm'
         ON CONFLICT (code) DO NOTHING`);
     }
     await upsertUser(m, process.env.SEED_ADMIN_EMPLOYEE_CODE || 'ADMIN', env('SEED_ADMIN_USERNAME'), env('SEED_ADMIN_PASSWORD'), 'Administrator');

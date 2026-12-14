@@ -4,11 +4,11 @@ import type { CurrentUser } from '../identity/auth';
 import { ProductUsage } from '../master-data/product-usage';
 import { InboundFacade } from '../inbound/inbound.service';
 import { LineCategory, PrLineForIssue, ProcurementFacade } from '../procurement/procurement.service';
-import { DataScope, hasPermission, loadDataScope } from '../identity/data-scope';
+import { canAccessDraft, DataScope, hasPermission, loadDataScope, scopeFilter } from '../identity/data-scope';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
-import { canReadIssueRequest } from './outbound-read';
+import { canReadIssueRequest, GI_SCOPE } from './outbound-read';
 import { assertSerialQuantities, quantityHundredths } from '../../common/quantity';
 
 const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
@@ -275,11 +275,13 @@ export class GirService {
         l.firstGoodsReceipt = receipt?.first ?? null;
         l.receivedQuantity = l.purchaseRequisitionLineId ? receipt?.quantity ?? 0 : null;
       }
-      const issues = await m.query(
-        `SELECT id, document_number AS "documentNumber", approval_status AS "approvalStatus" FROM goods_issues WHERE goods_issue_request_id = $1 ORDER BY id`,
-        [id],
-      );
-      return { ...gir, lines, goodsIssues: issues, history: await wf.history(m, 'GIR', id) };
+      const issueView = scopeFilter(scope, 'GI.VIEW', GI_SCOPE.cols, 2);
+      const issues = await m.query(`SELECT CASE WHEN ${issueView?.sql ?? 'FALSE'} THEN g.id END AS id,
+        g.document_number AS "documentNumber", g.approval_status AS "approvalStatus"
+        FROM goods_issues g WHERE g.goods_issue_request_id = $1 ORDER BY g.id`, [id, ...issueView?.params ?? []]);
+      const canCreateGi = gir.warehouseId != null && scope.warehouseIds.includes(gir.warehouseId)
+        && canAccessDraft(scope, 'GI.VIEW', 'GI.CREATE', { creatorId: user.id, warehouseId: gir.warehouseId });
+      return { ...gir, canCreateGi, lines, goodsIssues: issues, history: await wf.history(m, 'GIR', id) };
     });
   }
 

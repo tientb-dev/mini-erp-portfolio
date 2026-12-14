@@ -35,6 +35,14 @@ export const CANDIDATE_GROUPS = {
     documentType: 'GR', processPermission: 'GR.APPROVE',
     configurePermission: 'GR.CONFIGURE', branchScoped: true, name: 'Duyệt phiếu nhập kho',
   },
+  GIR_APPROVE: {
+    documentType: 'GIR', processPermission: 'GIR.APPROVE',
+    configurePermission: 'GIR.CONFIGURE', branchScoped: false, name: 'Duyệt đề nghị xuất kho',
+  },
+  GI_APPROVE: {
+    documentType: 'GI', processPermission: 'GI.APPROVE',
+    configurePermission: 'GI.CONFIGURE', branchScoped: true, name: 'Duyệt phiếu xuất kho',
+  },
 } as const;
 
 export type CandidateGroupCode = keyof typeof CANDIDATE_GROUPS;

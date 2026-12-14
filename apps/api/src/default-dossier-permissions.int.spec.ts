@@ -14,7 +14,7 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
   const allGrants = async () => ds.query(`SELECT r.code AS role, p.code AS permission, s.scope_type AS scope FROM role_permissions rp
     JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
     LEFT JOIN role_permission_scopes s ON s.role_id = rp.role_id AND s.permission_id = rp.permission_id
-    WHERE p.code !~ '^GRR?\\.' AND p.code !~ 'VIEW_PRICE$' ORDER BY 1, 2, 3`); // inbound grants: INV2.5 M4, price grants: INV2.6b P2 (re-run by runMigrations)
+    WHERE p.code !~ '^(GRR?|GIR?)\\.' AND p.code !~ 'VIEW_PRICE$' ORDER BY 1, 2, 3`); // separate inbound, outbound and price migrations replay too
   const grant = async (role: string, permission: string, scopes: string[]) => {
     await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p
       WHERE r.code = $1 AND p.code = $2 ON CONFLICT DO NOTHING`, [role, permission]);
@@ -30,11 +30,13 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
 
   it('I-DP-01: a fresh seed grants X.DOSSIER_MANAGE CREATOR to the default roles holding X.CREATE, and nothing else', async () => {
     expect(await dossierGrants()).toEqual([
+      { role: 'PM', permission: 'GIR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PM', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PURCHASING', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PURCHASING', permission: 'GRR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PURCHASING', permission: 'PO.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'SALES', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
+      { role: 'WAREHOUSE_STAFF', permission: 'GI.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'WAREHOUSE_STAFF', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
     ]);
   });
@@ -60,11 +62,13 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     expect((await ds.runMigrations()).map(m => m.name)).toEqual([name, ...(await migrationNames(name)).after]);
     expect(await dossierGrants()).toEqual([
       { role: 'INV23_NO_CREATE', permission: 'PO.DOSSIER_MANAGE', scopes: ['ORG_UNIT'] },
+      { role: 'PM', permission: 'GIR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'PM', permission: 'PR.DOSSIER_MANAGE', scopes: ['ASSIGNED', 'CREATOR'] },
       { role: 'PURCHASING', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] }, // INV2.7 M5 re-run
       { role: 'PURCHASING', permission: 'GRR.DOSSIER_MANAGE', scopes: ['CREATOR'] }, // INV2.6c M5 re-run
       { role: 'PURCHASING', permission: 'PO.DOSSIER_MANAGE', scopes: ['ALL', 'CREATOR'] },
       { role: 'SALES', permission: 'PR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
+      { role: 'WAREHOUSE_STAFF', permission: 'GI.DOSSIER_MANAGE', scopes: ['CREATOR'] },
       { role: 'WAREHOUSE_STAFF', permission: 'GR.DOSSIER_MANAGE', scopes: ['CREATOR'] },
     ]);
     const after = await allGrants();
@@ -80,13 +84,13 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     expect(after).toHaveLength(before.length + 2 + inventoryUpdates.length + groupGrants.length); // SALES grant + CREATOR, PM CREATOR
     // PURCHASING is bumped by M4, P2, the two inbound dossier grants, and INV3.1's Inventory price grant.
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
-      .toEqual({ PM: versions.PM + 2, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });
+      .toEqual({ PM: versions.PM + 3, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });
 
     // Re-run: nothing to add, no duplicate grant, no version change.
     await revertTo(ds, name);
     await ds.undoLastMigration();
     await ds.runMigrations();
     expect(await allGrants()).toEqual(after);
-    expect(await version('PM')).toBe(versions.PM + 3); // only INV2.6b P2 (down removes its grants) bumps again
+    expect(await version('PM')).toBe(versions.PM + 6); // P2 replay and W4 rollback/replay
   });
 });

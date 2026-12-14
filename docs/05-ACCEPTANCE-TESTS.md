@@ -551,6 +551,10 @@ Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3;
 
 ### J.6 Phân quyền
 
+Tiến độ kiểm chứng INV5.2 được theo dõi trong [runbook INV5.2](runbooks/inv5.2-outbound-permissions.md#kiểm-chứng-và-uat).
+
+**BA chốt phân kỳ.** J-AU-01/03, phần ĐNXK của J-AU-04 và ứng viên trên chứng từ J-GIR-08 kiểm tại INV5.3 sau W3. J-AU-02 kiểm quyền đọc PXK độc lập ở INV5.2, rồi kiểm lại luồng mở từ ĐNXK theo W ở INV5.3. J-AU-05 và J-AU-09 kiểm cùng định giá và quyền giá ở INV5.5. Các ca deferred chưa có kết quả PASS tại INV5.2.
+
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | J-AU-01 | Nhân viên kho chỉ thuộc HN, `GIR.VIEW` W, xem ĐNXK DA khi hàng chỉ ở HCM | Đọc được, gồm tiến độ theo kho (B5) |

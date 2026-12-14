@@ -12,7 +12,7 @@ import { grantRole } from './modules/identity/authorization';
 import { hashPassword } from './modules/identity/password';
 import { eligibleGroupOptions } from './modules/workflow/candidate-eligibility';
 
-const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'GR.CONFIGURE', 'GRR.CONFIGURE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PO.CONFIGURE', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
+const ADMIN_ONLY = ['DOSSIER_CONFIG.MANAGE', 'DOSSIER_TYPE.MANAGE', 'GI.CONFIGURE', 'GIR.CONFIGURE', 'GR.CONFIGURE', 'GRR.CONFIGURE', 'ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'PO.CONFIGURE', 'PR.CONFIGURE', 'ROLE.MANAGE', 'ROLE.VIEW', 'SALES_CONTRACT.CONFIGURE', 'USER.MANAGE', 'USER.VIEW'];
 const NEW_KEYS = ['ORGANIZATION.MANAGE', 'ORGANIZATION.VIEW', 'ROLE.MANAGE', 'ROLE.VIEW', 'USER.MANAGE', 'USER.VIEW'];
 
 const roleGrants = (ds: DataSource): Promise<string[]> => ds.query(`SELECT r.code || '>' || p.code AS g FROM role_permissions rp
@@ -325,8 +325,13 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       // Baseline seed (OA0): catalog by seed, ADMIN with every key, business roles, one user per role.
       // OA0 roles as seeded then (INV2.5 changed the inbound defaults and added roles; M4 adds them on upgrade).
       const INBOUND_OA0 = ['GRR.VIEW', 'GRR.CREATE', 'GRR.APPROVE', 'GR.VIEW', 'GR.CREATE', 'GR.DECLARE_DETAILS', 'GR.APPROVE'];
+      const OUTBOUND_OA0: Record<string, string[]> = {
+        SALES: ['GIR.VIEW'], PM: ['GIR.VIEW', 'GIR.CREATE'],
+        WAREHOUSE_MANAGER: ['GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW', 'GI.CREATE', 'GI.APPROVE'],
+      };
       const OA0_ROLES = Object.fromEntries(Object.entries(ROLES).filter(([code]) => !['WAREHOUSE_STAFF', 'CHIEF_ACCOUNTANT', 'COO'].includes(code))
-        .map(([code, r]) => [code, { ...r, permissions: [...r.permissions.filter(p => !/^GRR?\./.test(p) && !p.endsWith('.VIEW_PRICE') && p !== 'INVENTORY.UPDATE_INFO'), ...(code === 'WAREHOUSE_MANAGER' ? INBOUND_OA0 : [])] }]));
+        .map(([code, r]) => [code, { ...r, permissions: [...r.permissions.filter(p => !/^(GRR?|GIR?)\./.test(p) && !p.endsWith('.VIEW_PRICE') && p !== 'INVENTORY.UPDATE_INFO'),
+          ...(code === 'WAREHOUSE_MANAGER' ? INBOUND_OA0 : []), ...OUTBOUND_OA0[code] ?? []] }]));
       const baselineKeys = [...new Set(Object.values(OA0_ROLES).flatMap(r => r.permissions).concat(
         'DOSSIER_TYPE.VIEW', 'DOSSIER_TYPE.MANAGE', 'DOSSIER_CONFIG.MANAGE', 'PR.DOSSIER_MANAGE', 'PRODUCT.UPDATE', 'PROCUREMENT_CATALOG.MANAGE',
         'WAREHOUSE.CREATE', 'WAREHOUSE.UPDATE', 'CUSTOMER.UPDATE', 'SUPPLIER.UPDATE', 'UOM.MANAGE', 'PR.CONFIGURE', 'PR.REASSIGN', 'PO.APPROVE'))]
@@ -342,6 +347,9 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       await up.query(`INSERT INTO role_permissions SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'ADMIN' ON CONFLICT DO NOTHING`);
       await up.query(`INSERT INTO users (username, password_hash, full_name) SELECT lower(code), 'x', name FROM roles`);
       await up.query(`INSERT INTO user_roles SELECT u.id, r.id FROM users u JOIN roles r ON lower(r.code) = u.username`);
+      await up.query(`INSERT INTO roles (code, name) VALUES ('INV52_CUSTOM', 'Custom outbound role');
+        INSERT INTO role_permissions (role_id, permission_id)
+        SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.code = 'INV52_CUSTOM' AND p.code = 'GIR.VIEW'`);
       // Administered configuration that the old seed would have restored: SALES no longer creates customers.
       await up.query(`DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE code = 'SALES')
         AND permission_id = (SELECT id FROM permissions WHERE code = 'CUSTOMER.CREATE')`);
@@ -357,6 +365,11 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
       await up.initialize();
       await up.runMigrations();
       const after = { roles: await roleGrants(up), users: await userGrants(up) };
+      expect(await up.query(`SELECT r.code, coalesce(array_agg(s.scope_type) FILTER (WHERE s.scope_type IS NOT NULL), '{}') AS scopes
+        FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id JOIN roles r ON r.id = rp.role_id
+        LEFT JOIN role_permission_scopes s USING (role_id, permission_id)
+        WHERE r.code IN ('INV52_CUSTOM', 'PM', 'SALES') AND p.code = 'GIR.VIEW' GROUP BY r.code ORDER BY r.code`))
+        .toEqual([{ code: 'INV52_CUSTOM', scopes: [] }, { code: 'PM', scopes: ['CREATOR'] }, { code: 'SALES', scopes: [] }]);
       // OA1.2 keeps every account as it was: hash, status, no forced change.
       expect(await up.query('SELECT DISTINCT password_hash, is_active, must_change_password, failed_login_count FROM users'))
         .toEqual([{ password_hash: 'x', is_active: true, must_change_password: false, failed_login_count: 0 }]);
@@ -364,7 +377,8 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
         'BRANCH.VIEW', 'BRANCH.CREATE', 'BRANCH.UPDATE', 'GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE',
         'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'INVENTORY.UPDATE_INFO',
         'GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE',
-        'WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.CREATE', 'WAREHOUSE_GROUP.UPDATE'];
+        'WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.CREATE', 'WAREHOUSE_GROUP.UPDATE',
+        'GIR.CONFIGURE', 'GIR.REASSIGN', 'GIR.DOSSIER_MANAGE', 'GI.CONFIGURE', 'GI.REASSIGN', 'GI.DOSSIER_MANAGE'];
       // INV2.6b P2: 04 price defaults (the INV2.5 roles are created by M4 and hold no user).
       const price = [
         ...Object.entries(PRICE_DEFAULTS).flatMap(([role, list]) => list.map(p => `${role}>${p}`)),
@@ -378,12 +392,13 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
         .filter(g => !(OA0_ROLES.WAREHOUSE_MANAGER.permissions.includes(g.split('>')[1]) && g.startsWith('WAREHOUSE_MANAGER>')));
       const inboundUsers = inbound.filter(g => /^(PURCHASING|WAREHOUSE_MANAGER)>/.test(g)); // the new roles have no user yet
       const inventoryInfo = ['WAREHOUSE_MANAGER>INVENTORY.UPDATE_INFO', 'WAREHOUSE_STAFF>INVENTORY.UPDATE_INFO'];
+      const outbound = ['PM>GIR.DOSSIER_MANAGE', 'WAREHOUSE_STAFF>GIR.VIEW', 'WAREHOUSE_STAFF>GI.VIEW', 'WAREHOUSE_STAFF>GI.CREATE', 'WAREHOUSE_STAFF>GI.DOSSIER_MANAGE'];
       expect(diff(before.roles, after.roles)).toEqual({
-        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults, ...inbound, ...price, ...inventoryInfo].sort(), removed: [],
+        added: [...adminKeys.map(k => `ADMIN>${k}`), 'SALES>SALES_CONTRACT.ASSIGN_PM', ...dossierDefaults, ...inbound, ...price, ...inventoryInfo, ...outbound].sort(), removed: [],
       });
       expect(diff(before.users, after.users)).toEqual({
         added: [...adminKeys.map(k => `admin>${k}`), 'sales>SALES_CONTRACT.ASSIGN_PM',
-          ...[...dossierDefaults.filter(g => !g.startsWith('WAREHOUSE_STAFF>')), ...inboundUsers, ...priceUsers, inventoryInfo[0]].map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
+          ...[...dossierDefaults.filter(g => !g.startsWith('WAREHOUSE_STAFF>')), ...inboundUsers, ...priceUsers, inventoryInfo[0], outbound[0]].map(g => g.replace(/^[A-Z_]+/, role => role.toLowerCase()))].sort(), removed: [],
       });
 
       await seed(up);

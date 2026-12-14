@@ -18,11 +18,11 @@ const scoped = (code: string) => Object.keys(OA3_DEFAULT_SCOPES[code] ?? {});
 export const ROLES: Record<string, { name: string; username: string; fullName: string; permissions: string[] }> = {
   SALES: {
     name: 'Sales', username: 'sales', fullName: 'Nhân viên Sales',
-    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'GIR.VIEW', 'PR.VIEW_PRICE', ...scoped('SALES')],
+    permissions: [...COMMON, 'CUSTOMER.VIEW', 'CUSTOMER.CREATE', 'PR.VIEW_PRICE', ...scoped('SALES')],
   },
   PM: {
     name: 'PM', username: 'pm', fullName: 'Quản lý dự án (PM)',
-    permissions: [...COMMON, 'GIR.VIEW', 'GIR.CREATE', 'INVENTORY.VIEW', 'PR.VIEW_PRICE', ...scoped('PM')],
+    permissions: [...COMMON, 'INVENTORY.VIEW', 'PR.VIEW_PRICE', ...scoped('PM')],
   },
   PURCHASING: {
     name: 'Mua hàng', username: 'purchaser', fullName: 'Nhân viên mua hàng',
@@ -38,8 +38,7 @@ export const ROLES: Record<string, { name: string; username: string; fullName: s
   },
   WAREHOUSE_MANAGER: {
     name: 'Quản lý kho', username: 'warehouse', fullName: 'Quản lý kho HCM',
-    permissions: [...COMMON, 'INVENTORY.VIEW', 'INVENTORY.UPDATE_INFO', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'GIR.VIEW', 'GIR.APPROVE', 'GIR.COMPLETE', 'GI.VIEW',
-      'GI.CREATE', 'GI.APPROVE'],
+    permissions: [...COMMON, 'INVENTORY.VIEW', 'INVENTORY.UPDATE_INFO', ...scoped('WAREHOUSE_MANAGER'), 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE'],
   },
   WAREHOUSE_STAFF: {
     name: 'Nhân viên kho', username: 'warehouse-staff', fullName: 'Nhân viên kho HCM',

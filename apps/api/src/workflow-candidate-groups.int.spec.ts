@@ -67,7 +67,8 @@ describe('OA4.1 Candidate Group Foundation (PostgreSQL)', () => {
       expect(body).toContainEqual({ id: groups[code as CandidateGroupCode], version: 1, code, ...group });
       // INV2.2: branch-scoped groups need a branch; covered in branch-workflow-candidates.int.spec.ts.
       const path = `${base}/${groups[code as CandidateGroupCode]}/candidates`;
-      if (group.branchScoped) expect((await get(path).expect(400)).body.code).toBe('WORKFLOW_BRANCH_REQUIRED');
+      if (code === 'GIR_APPROVE') expect((await get(path).expect(400)).body.code).toBe('WORKFLOW_WAREHOUSE_GROUP_REQUIRED');
+      else if (group.branchScoped) expect((await get(path).expect(400)).body.code).toBe('WORKFLOW_BRANCH_REQUIRED');
       else expect((await get(path).expect(200)).body).toMatchObject({ items: [], total: 0 });
     }
     const id = await userId(process.env.SEED_ADMIN_USERNAME!);

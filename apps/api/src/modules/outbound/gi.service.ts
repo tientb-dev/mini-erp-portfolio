@@ -5,7 +5,9 @@ import { InventoryFacade, IssueItem } from '../inventory/inventory.service';
 import { ProductUsage } from '../master-data/product-usage';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
-import { canReadIssue } from './outbound-read';
+import { assertCanRead, canAccessDraft, DataScope, hasPermission, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
+import { eligibleGroupOptions } from '../workflow/candidate-eligibility';
+import { GI_SCOPE } from './outbound-read';
 import { assertSerialQuantities, isQuantity, quantityHundredths, sumHundredths } from '../../common/quantity';
 
 const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1';
@@ -32,7 +34,9 @@ export class GiService {
 
   create(user: CurrentUser, girId: number, lines: GiLineInput[]) {
     return this.ds.transaction(async (m) => {
-      const gir = await this.lockOpenGir(m, girId, user);
+      const scope = await loadDataScope(m, user.id, true);
+      const gir = await this.lockOpenGir(m, girId, scope);
+      this.assertCreate(scope, user.id, gir.warehouse_id);
       const number = await wf.nextDocumentNumber(m, 'GI');
       const [gi] = await m.query(
         `INSERT INTO goods_issues (document_number, goods_issue_request_id, warehouse_id, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -48,9 +52,11 @@ export class GiService {
   /** Replace lines and SN selection of a DRAFT/REJECTED GI (selection does not reserve; 03 §4). */
   update(user: CurrentUser, id: number, version: number, lines: GiLineInput[]) {
     return this.ds.transaction(async (m) => {
+      const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
-      const gir = await this.lockOpenGir(m, head.goods_issue_request_id, user);
+      const gir = await this.lockOpenGir(m, head.goods_issue_request_id, scope);
       const doc = await wf.lockDocument(m, 'GI', id);
+      this.assertCreate(scope, doc.created_by, doc.warehouse_id!);
       wf.assertCreator(doc, user);
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       wf.assertVersion(doc, version);
@@ -67,9 +73,13 @@ export class GiService {
   /** Re-checks GIR remaining, available stock and SNs, then reserves — all in one transaction (03 §7, D08). */
   submit(user: CurrentUser, id: number, approverId: number) {
     return this.ds.transaction(async (m) => {
+      const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
-      const gir = await this.lockOpenGir(m, head.goods_issue_request_id, user);
+      await this.lockOpenGir(m, head.goods_issue_request_id, scope);
       const doc = await wf.lockDocument(m, 'GI', id);
+      this.assertCreate(scope, doc.created_by, doc.warehouse_id!);
+      wf.assertCreator(doc, user);
+      wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       const items = await this.items(m, id);
       if (!items.length) throw new BusinessError('GI_EMPTY', 'The goods issue has no lines');
       for (const i of items) {
@@ -77,7 +87,10 @@ export class GiService {
           throw new BusinessError('GI_SERIAL_COUNT_MISMATCH', `Line ${i.sourceLineId}: select exactly ${i.quantity} serial number(s)`);
         }
       }
-      await wf.submit(m, 'GI', doc, user, approverId); // creator, status and approver eligibility first
+      const candidates = await this.approvalCandidates(m, doc.created_by, doc.warehouse_id!, approverId);
+      if (!candidates.length) throw new BusinessError('WORKFLOW_NO_ELIGIBLE_CANDIDATE', 'Choose an eligible approver for the warehouse branch');
+      await wf.setStatus(m, 'GI', doc, 'WAITING_FOR_APPROVE', ', assigned_approver_id = $3', [approverId]);
+      await wf.record(m, 'GI', id, 'SUBMIT', user.id);
       await this.checkGirRemaining(m, id, false);
       await assertSerialQuantities(m, GI_SERIAL_LINES, [id]);
       await InventoryFacade.reserve(m, doc.warehouse_id!, items);
@@ -87,10 +100,11 @@ export class GiService {
   /** Reservation → issue; GIR becomes IN_PROGRESS. A repeated approve fails on status (no double issue). */
   approve(user: CurrentUser, id: number) {
     return this.ds.transaction(async (m) => {
+      const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
       await this.lockGir(m, head.goods_issue_request_id);
       const doc = await wf.lockDocument(m, 'GI', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      await this.assertApproval(m, scope, doc, user);
       await wf.approve(m, 'GI', doc, user);
       await InventoryFacade.issue(m, doc.warehouse_id!, await this.items(m, id));
       await m.query(
@@ -103,10 +117,12 @@ export class GiService {
   /** reject (approver) / recall (creator) release the reservation; cancel only for DRAFT/REJECTED (nothing reserved). */
   decide(action: 'reject' | 'recall' | 'cancel', user: CurrentUser, id: number, reason?: string) {
     return this.ds.transaction(async (m) => {
+      const scope = await loadDataScope(m, user.id, true);
       const head = await this.peek(m, id);
       await this.lockGir(m, head.goods_issue_request_id);
       const doc = await wf.lockDocument(m, 'GI', id);
-      wf.assertWarehouse(user, doc.warehouse_id!);
+      if (action === 'reject') await this.assertApproval(m, scope, doc, user);
+      else this.assertCreate(scope, doc.created_by, doc.warehouse_id!);
       if (action !== 'cancel' && !reason?.trim()) throw new BusinessError('REASON_REQUIRED', 'A reason is required');
       if (action === 'cancel') return wf.cancel(m, 'GI', doc, user);
       if (action === 'reject') await wf.reject(m, 'GI', doc, user, reason!);
@@ -116,9 +132,13 @@ export class GiService {
   }
 
   async approvers(user: CurrentUser, id: number) {
-    const doc = await this.peek(this.ds.manager, id);
-    wf.assertWarehouse(user, doc.warehouse_id);
-    return wf.eligibleApprovers(this.ds.manager, 'GI', doc.created_by, doc.warehouse_id);
+    return this.ds.transaction('REPEATABLE READ', async m => {
+      const scope = await loadDataScope(m, user.id);
+      const doc = await this.peek(m, id);
+      await assertCanRead(m, scope, 'GI.VIEW', GI_SCOPE, id);
+      this.assertCreate(scope, doc.created_by, doc.warehouse_id);
+      return this.approvalCandidates(m, doc.created_by, doc.warehouse_id);
+    });
   }
 
   /** IN_STOCK serials of lots bought for the GIR line's PR line in the GIR warehouse (selection candidates). */
@@ -157,11 +177,16 @@ export class GiService {
       [girLineId],
     );
     if (!line) throw new NotFoundException();
-    wf.assertWarehouse(user, line.warehouse_id);
+    const scope = await loadDataScope(this.ds.manager, user.id);
+    this.assertGirReadable(scope, line);
+    this.assertCreate(scope, user.id, line.warehouse_id);
     return line as { product_id: number; purchase_requisition_line_id: number; warehouse_id: number };
   }
 
-  list(user: CurrentUser, assignedToMe: boolean) {
+  async list(user: CurrentUser, assignedToMe: boolean) {
+    const scope = await loadDataScope(this.ds.manager, user.id);
+    const filter = scopeFilter(scope, 'GI.VIEW', GI_SCOPE.cols, 3);
+    if (!filter) return [];
     return this.ds.query(
       `SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus", r.document_number AS "girNumber",
               w.code AS "warehouseCode", c.full_name AS "createdByName", a.full_name AS "assignedApproverName", g.created_at AS "createdAt"
@@ -170,14 +195,16 @@ export class GiService {
          JOIN warehouses w ON w.id = g.warehouse_id
          JOIN users c ON c.id = g.created_by
          LEFT JOIN users a ON a.id = g.assigned_approver_id
-        WHERE (g.warehouse_id = ANY($1) OR g.created_by = $2)
-          AND (NOT $3 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
+        WHERE ${filter.sql}
+          AND (NOT $1 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
         ORDER BY g.id DESC`,
-      [user.warehouseIds, user.id, assignedToMe],
+      [assignedToMe, user.id, ...filter.params],
     );
   }
 
   async get(user: CurrentUser, id: number) {
+    const scope = await loadDataScope(this.ds.manager, user.id);
+    await assertCanRead(this.ds.manager, scope, 'GI.VIEW', GI_SCOPE, id);
     const [gi] = await this.ds.query(
       `SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus", g.version, g.warehouse_id AS "warehouseId",
               g.goods_issue_request_id AS "goodsIssueRequestId", r.document_number AS "girNumber", r.execution_status AS "girExecutionStatus",
@@ -192,7 +219,6 @@ export class GiService {
       [id],
     );
     if (!gi) throw new NotFoundException();
-    if (!canReadIssue(user.id, user.warehouseIds, gi)) throw new ForbiddenException('Warehouse is outside your scope');
     const lines = await this.ds.query(
       `SELECT l.id, l.goods_issue_request_line_id AS "goodsIssueRequestLineId", p.part_number AS "partNumber", p.name AS "productName",
               p.is_serial_tracked AS "isSerialTracked", u.code AS uom, l.quantity,
@@ -206,7 +232,35 @@ export class GiService {
         WHERE l.goods_issue_id = $1 ORDER BY l.id`,
       [id],
     );
-    return { ...gi, lines, history: await wf.history(this.ds.manager, 'GI', id) };
+    const canEdit = gi.createdBy === user.id && matchesDraft(scope, 'GI.CREATE', { creatorId: gi.createdBy });
+    const canApprove = gi.approvalStatus === 'WAITING_FOR_APPROVE' && gi.assignedApproverId === user.id
+      && (await this.approvalCandidates(this.ds.manager, gi.createdBy, gi.warehouseId, user.id)).length > 0;
+    return { ...gi, canEdit, canApprove, lines, history: await wf.history(this.ds.manager, 'GI', id) };
+  }
+
+  private assertCreate(scope: DataScope, creatorId: number, warehouseId: number) {
+    if (!canAccessDraft(scope, 'GI.VIEW', 'GI.CREATE', { creatorId, warehouseId })) {
+      throw new ForbiddenException('Out of scope: GI.CREATE');
+    }
+  }
+
+  private async approvalCandidates(m: EntityManager, creatorId: number, warehouseId: number, candidateId?: number) {
+    const [warehouse] = await m.query('SELECT branch_id FROM warehouses WHERE id = $1', [warehouseId]);
+    if (!warehouse?.branch_id) return [];
+    const candidates = (await eligibleGroupOptions(m, 'GI_APPROVE', '', candidateId, warehouse.branch_id))
+      .filter(candidate => candidate.id !== creatorId);
+    const grants = await loadDataScopes(m, candidates.map(candidate => candidate.id));
+    return candidates.filter((candidate, index) => {
+      const projected = { creatorId, warehouseId, assigneeIds: [candidate.id] };
+      return matchesDraft(grants[index], 'GI.APPROVE', projected) && matchesDraft(grants[index], 'GI.VIEW', projected);
+    });
+  }
+
+  private async assertApproval(m: EntityManager, scope: DataScope, doc: wf.DocHeader, user: CurrentUser) {
+    wf.assertAssignedApprover(doc, user);
+    await assertCanRead(m, scope, 'GI.VIEW', GI_SCOPE, doc.id);
+    const candidates = await this.approvalCandidates(m, doc.created_by, doc.warehouse_id!, user.id);
+    if (!candidates.length) throw new ForbiddenException('Approver is no longer eligible for this goods issue');
   }
 
   // ---------- internals ----------
@@ -228,12 +282,19 @@ export class GiService {
   }
 
   /** GIR must be APPROVED and not COMPLETED to create/edit/submit GIs (03 §10.3). */
-  private async lockOpenGir(m: EntityManager, girId: number, user: CurrentUser) {
+  private async lockOpenGir(m: EntityManager, girId: number, scope: DataScope) {
     const gir = await this.lockGir(m, girId);
-    wf.assertWarehouse(user, gir.warehouse_id);
+    this.assertGirReadable(scope, gir);
     if (gir.approval_status !== 'APPROVED') throw new BusinessError('SOURCE_NOT_APPROVED', 'Goods issues need an APPROVED request');
     if (gir.execution_status === 'COMPLETED') throw new BusinessError('GIR_COMPLETED', 'The request is completed; no new goods issues', HttpStatus.CONFLICT);
     return gir;
+  }
+
+  private assertGirReadable(scope: DataScope, gir: { warehouse_id: number }) {
+    // During the BA-approved transition, the warehouse test also satisfies the legacy GIR read boundary.
+    if (!scope.warehouseIds.includes(gir.warehouse_id) || !hasPermission(scope, 'GIR.VIEW')) {
+      throw new ForbiddenException('Out of scope: GIR.VIEW');
+    }
   }
 
   private async writeLines(m: EntityManager, giId: number, girId: number, warehouseId: number, lines: GiLineInput[]) {

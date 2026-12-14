@@ -117,7 +117,8 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     const customPr = await legacyRole([['PR.CREATE', ['CREATOR']], ['PR.VIEW', ['CREATOR']]]);
     const customPo = await legacyRole([['PO.CREATE', ['CREATOR']]]);
     const scopes = () => ds.query(`SELECT role_id, permission_id, scope_type FROM role_permission_scopes
-      WHERE permission_id NOT IN (SELECT id FROM permissions WHERE code IN ('GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE')) ORDER BY 1, 2, 3`);
+      WHERE permission_id NOT IN (SELECT id FROM permissions WHERE module = 'OUTBOUND'
+        OR code IN ('GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE')) ORDER BY 1, 2, 3`);
     const before = await scopes();
     const version = async (id: number) => (await ds.query('SELECT version FROM roles WHERE id = $1', [id]))[0].version as number;
     const versions = [await version(customPr), await version(customPo)];

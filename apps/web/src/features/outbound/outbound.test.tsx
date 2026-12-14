@@ -116,7 +116,7 @@ describe('GIR without the retired available-stock flow (OA6.3b)', () => {
 describe('GI lot choice (OA6.3c)', () => {
   const girWith = (id: number) => ({ id, documentNumber: `GIR-2026-00000${id}`, category: 'SALES_GOODS', approvalStatus: 'APPROVED', executionStatus: 'NOT_STARTED',
     salesContractNumber: 'SC-1', warehouseCode: 'HCM', createdByName: 'PM', assignedApproverName: 'A', createdAt: '2026-11-14T00:00:00Z', version: 3, warehouseId: 1,
-    salesContractId: 1, createdBy: 2, assignedApproverId: 3, completionReason: null, purpose: null, goodsIssues: [], history: [],
+    salesContractId: 1, createdBy: 2, assignedApproverId: 3, completionReason: null, purpose: null, canCreateGi: true, goodsIssues: [], history: [],
     lines: [{ id: 41, prNumber: 'PR-1', salesContractLineId: 1, contractItem: 'Cable', contractQuantity: '10', productId: 5, partNumber: 'CB-1', productName: 'Cable',
       isSerialTracked: false, uom: 'PCS', quantity: '10', issuedQuantity: '0', committedQuantity: '0', firstGoodsReceipt: null, receivedQuantity: 8 }] });
   const lot = (id: number, gr: string, available: string) => ({ inventoryLotId: id, goodsReceiptNumber: gr, receivedAt: '2026-11-20T00:00:00Z', receivedQuantity: available, availableQuantity: available });

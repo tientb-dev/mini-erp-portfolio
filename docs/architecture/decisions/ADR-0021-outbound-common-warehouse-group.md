@@ -22,6 +22,8 @@ Một dòng PR có thể nhập nhiều kho. Với GIR một kho, PM phải bi�
 10. **Nhóm kho dự án** đổi được chỉ khi chưa phát sinh chứng từ nhập/xuất liên quan, kể cả Đã hủy (O1). Hoàn thành xuất gửi Common Notification phân biệt đủ/thiếu (O5). PM mặc định `GIR.CREATE`/`GIR.VIEW` C, SALES không mặc định; grant legacy xử lý ở INV5.2 (O4).
 11. **Migration:** `warehouse_group_id` theo mẫu Chi nhánh M2a–M2d (nullable → Admin gán qua UI → NOT NULL ở bản sau). PROD preflight chỉ đọc, dừng khi có dữ liệu không tương thích. Không backfill/adapter cho GIR cũ; Dev chỉ reset khi BA duyệt, Test reset theo AGENTS.
 
+**Phân kỳ BA chốt tại INV5.2.** Catalog, grant và nhóm ứng viên ĐNXK được cấu hình ở W4. API ĐNXK tiếp tục áp quyền và workflow hiện hành đến INV5.3. W3 lưu Nhóm kho trên ĐNXK trước khi áp scope và eligibility mới lên chứng từ. API PXK áp Common Authorization và kiểm ứng viên theo Chi nhánh ở INV5.2. [Roadmap INV5](../../runbooks/inv5.1-outbound-specification.md#6-roadmap).
+
 ## Phương án loại
 
 - **GIR một kho (PA1):** UX kém khi hàng phân tán; buộc chia hạn mức thủ công.

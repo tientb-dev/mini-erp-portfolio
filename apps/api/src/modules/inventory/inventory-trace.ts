@@ -5,7 +5,7 @@ import { GRR_SOURCE, grSource } from '../inbound/grr.service';
 import { PO_SOURCE, PR_SOURCE } from '../procurement/procurement.service';
 import { SalesContractFacade } from '../sales-contracts/sales-contracts.service';
 import { DocumentTarget, legacyActivityList } from '../document-records/document-records';
-import { canReadIssue, canReadIssueRequest } from '../outbound/outbound-read';
+import { canReadIssueRequest, GI_SCOPE } from '../outbound/outbound-read';
 import { effectiveInformation } from './inventory-information';
 
 type TraceDocument = {
@@ -47,7 +47,7 @@ const scopedSources = {
 async function canRead(m: EntityManager, scope: DataScope, userId: number, row: TraceDocument) {
   const { kind, id, warehouseId, createdBy, assignedTo } = row;
   if (kind === 'SALES_CONTRACT') return SalesContractFacade.canRead(m, scope, id);
-  if (kind === 'GI') return hasPermission(scope, 'GI.VIEW') && canReadIssue(userId, scope.warehouseIds, row);
+  if (kind === 'GI') return inScope(m, scope, 'GI.VIEW', GI_SCOPE, id);
   if (kind === 'GIR') return hasPermission(scope, 'GIR.VIEW') &&
     canReadIssueRequest(userId, scope.warehouseIds, { warehouseId, createdBy, assignedApproverId: assignedTo });
   return inScope(m, scope, kind + '.VIEW', scopedSources[kind], id);

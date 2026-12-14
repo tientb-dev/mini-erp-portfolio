@@ -21,12 +21,13 @@ class GroupParams {
   @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) id!: number;
 }
 
-class BranchQuery {
+class LocationQuery {
   @ApiPropertyOptional({ description: 'Required for branch-scoped groups, rejected for global ones' })
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) branchId?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) warehouseGroupId?: number;
 }
 
-class PageQuery extends BranchQuery {
+class PageQuery extends LocationQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
   @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) direction?: 'asc' | 'desc';
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) page?: number;
@@ -53,6 +54,7 @@ class HistoryQuery {
 class UpdateGroup {
   @ApiProperty() @IsInt() @Min(1) @Max(MAX_ID) version!: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(MAX_ID) branchId?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_ID) warehouseGroupId?: number;
   @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true })
   @Min(1, { each: true }) @Max(MAX_ID, { each: true }) roleIds!: number[];
   @ApiProperty({ type: [Number] }) @IsArray() @ArrayUnique() @IsInt({ each: true })
@@ -99,24 +101,35 @@ export class CandidateGroupsService {
     });
   }
 
-  detail(actor: Actor, id: number, branchId?: number) {
+  warehouseGroups(actor: Actor) {
+    return this.read(async m => {
+      const permissions = await this.permissions(m, actor);
+      if (!permissions.includes('GIR.CONFIGURE')) throw new ForbiddenException();
+      return m.query(`SELECT ${branchColumns} FROM warehouse_groups w WHERE is_active OR EXISTS
+        (SELECT 1 FROM workflow_candidate_members WHERE warehouse_group_id = w.id) ORDER BY code, id`);
+    });
+  }
+
+  detail(actor: Actor, id: number, query: LocationQuery) {
     return this.read(async m => {
       const group = await this.group(m, actor, id);
-      const branch = await this.branch(m, group, branchId);
-      return { ...group, branch, members: await this.members(m, id, branch) };
+      const branch = await this.location(m, group, query);
+      return { ...group, ...this.locationFields(group, branch), members: await this.members(m, id, group, branch) };
     });
   }
 
   memberOptions(actor: Actor, id: number, query: MemberOptionsQuery) {
     return this.read(async m => {
-      const branch = await this.branch(m, await this.group(m, actor, id), query.branchId);
+      const group = await this.group(m, actor, id);
+      const branch = await this.location(m, group, query);
+      const column = this.locationColumn(group);
       const memberColumn = query.kind === 'ROLE' ? 'role_id' : 'user_id';
       const sort = memberOrder[query.sort ?? 'code'];
       const direction = query.direction === 'desc' ? 'DESC' : 'ASC';
       const limit = query.pageSize ?? 25;
       const [{ items, total }] = await m.query(`WITH filtered AS (
         SELECT option.*, EXISTS (SELECT 1 FROM workflow_candidate_members WHERE group_id = $1
-          AND branch_id IS NOT DISTINCT FROM $5::int AND ${memberColumn} = option.id) AS "isLocked"
+          AND ${column} IS NOT DISTINCT FROM $5::int AND ${memberColumn} = option.id) AS "isLocked"
         FROM (${refs[query.kind]}) option
         WHERE ($2::text IS NULL OR option.code ILIKE $2 OR option.name ILIKE $2)
       )
@@ -131,7 +144,7 @@ export class CandidateGroupsService {
   candidates(actor: Actor, id: number, query: CandidatesQuery) {
     return this.read(async m => {
       const group = await this.group(m, actor, id);
-      return listGroupCandidates(m, group.code, (await this.branch(m, group, query.branchId))?.id ?? null, query);
+      return listGroupCandidates(m, group.code, (await this.location(m, group, query))?.id ?? null, query);
     });
   }
 
@@ -141,7 +154,7 @@ export class CandidateGroupsService {
       if (input.version !== group.version) {
         throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
       }
-      const branch = await this.branch(m, group, input.branchId);
+      const branch = await this.location(m, group, input);
       await this.resolveMembers(m, input);
       return listGroupCandidates(m, group.code, branch?.id ?? null, query, input);
     });
@@ -163,30 +176,31 @@ export class CandidateGroupsService {
       if (input.version !== group.version) {
         throw new BusinessError('VERSION_CONFLICT', 'Reload the candidate group and try again', HttpStatus.CONFLICT);
       }
-      const branch = await this.branch(m, group, input.branchId, true);
-      const before = await this.members(m, id, branch);
+      const branch = await this.location(m, group, input, true);
+      const before = await this.members(m, id, group, branch);
+      const column = this.locationColumn(group);
       const after = await this.resolveMembers(m, input);
       const key = (item: Member) => `${item.kind}:${item.id}`;
       const beforeKeys = new Set(before.map(key));
       const afterKeys = new Set(after.map(key));
       const added = after.filter(item => !beforeKeys.has(key(item)));
       const removed = before.filter(item => !afterKeys.has(key(item)));
-      if (!added.length && !removed.length) return { ...group, branch, members: before };
+      if (!added.length && !removed.length) return { ...group, ...this.locationFields(group, branch), members: before };
       if (added.length && branch && !branch.active) {
-        throw new BusinessError('BRANCH_INACTIVE', 'The branch is inactive: members can only be removed');
+        throw new BusinessError(group.branchScoped ? 'BRANCH_INACTIVE' : 'WAREHOUSE_GROUP_INACTIVE', 'The selected location is inactive: members can only be removed');
       }
 
       const branchId = branch?.id ?? null;
-      await m.query(`DELETE FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NOT DISTINCT FROM $4::int
+      await m.query(`DELETE FROM workflow_candidate_members WHERE group_id = $1 AND ${column} IS NOT DISTINCT FROM $4::int
         AND ((role_id IS NOT NULL AND NOT (role_id = ANY($2))) OR (user_id IS NOT NULL AND NOT (user_id = ANY($3))))`,
       [id, input.roleIds, input.userIds, branchId]);
-      await m.query(`INSERT INTO workflow_candidate_members (group_id, branch_id, role_id, user_id, created_by)
+      await m.query(`INSERT INTO workflow_candidate_members (group_id, ${column}, role_id, user_id, created_by)
         SELECT $1, $5::int, x.role_id, x.user_id, $2 FROM unnest($3::int[], $4::int[]) x(role_id, user_id)`,
       [id, actor.id, added.map(item => item.kind === 'ROLE' ? item.id : null), added.map(item => item.kind === 'USER' ? item.id : null), branchId]);
       const version = group.version + 1;
       await m.query('UPDATE workflow_candidate_groups SET version = $2 WHERE id = $1', [id, version]);
       await appendActivity(m, target, id, 'MEMBERS_UPDATED', actor.id, undefined, {
-        metadata: { ...(branch && { branch: { id: branch.id, code: branch.code, name: branch.name } }),
+        metadata: { ...this.locationFields(group, branch),
           before: { version: group.version, members: before }, after: { version, members: after }, added, removed },
       });
       return { ...group, version, branch, members: after };
@@ -220,7 +234,27 @@ export class CandidateGroupsService {
    * Global groups take no branch; branch-scoped groups need one (ADR-0019 §4). Writes hold the branch FOR SHARE so its
    * status cannot change before commit. Read-only callers just read it.
    */
-  private async branch(m: EntityManager, group: Group, branchId: number | undefined, lock = false): Promise<Branch | null> {
+  private locationColumn(group: Group) {
+    return group.code === 'GIR_APPROVE' ? 'warehouse_group_id' : 'branch_id';
+  }
+
+  private locationFields(group: Group, location: Branch | null) {
+    return group.code === 'GIR_APPROVE' ? { warehouseGroup: location } : { branch: location };
+  }
+
+  private async location(m: EntityManager, group: Group, query: LocationQuery, lock = false): Promise<Branch | null> {
+    const { branchId, warehouseGroupId } = query;
+    if (group.code === 'GIR_APPROVE') {
+      if (branchId !== undefined || warehouseGroupId === undefined) {
+        throw new BusinessError('WORKFLOW_WAREHOUSE_GROUP_REQUIRED', 'Choose a warehouse group for this candidate group', HttpStatus.BAD_REQUEST);
+      }
+      const [location]: Branch[] = await m.query(`SELECT ${branchColumns} FROM warehouse_groups WHERE id = $1${lock ? ' FOR SHARE' : ''}`, [warehouseGroupId]);
+      if (!location) throw new BusinessError('UNKNOWN_WAREHOUSE_GROUP', 'Choose an existing warehouse group');
+      return location;
+    }
+    if (warehouseGroupId !== undefined) {
+      throw new BusinessError('WORKFLOW_WAREHOUSE_GROUP_NOT_APPLICABLE', 'This candidate group is not configured per warehouse group', HttpStatus.BAD_REQUEST);
+    }
     if (!group.branchScoped) {
       if (branchId !== undefined) throw new BusinessError('WORKFLOW_BRANCH_NOT_APPLICABLE', 'This candidate group is not configured per branch', HttpStatus.BAD_REQUEST);
       return null;
@@ -240,11 +274,12 @@ export class CandidateGroupsService {
     return members;
   }
 
-  private members(m: EntityManager, id: number, branch: Branch | null): Promise<Member[]> {
+  private members(m: EntityManager, id: number, group: Group, branch: Branch | null): Promise<Member[]> {
+    const column = this.locationColumn(group);
     return m.query(`SELECT role_ref.* FROM workflow_candidate_members member JOIN (${refs.ROLE}) role_ref ON role_ref.id = member.role_id
-      WHERE member.group_id = $1 AND member.branch_id IS NOT DISTINCT FROM $2::int UNION ALL
+      WHERE member.group_id = $1 AND member.${column} IS NOT DISTINCT FROM $2::int UNION ALL
       SELECT user_ref.* FROM workflow_candidate_members member JOIN (${refs.USER}) user_ref ON user_ref.id = member.user_id
-      WHERE member.group_id = $1 AND member.branch_id IS NOT DISTINCT FROM $2::int ORDER BY kind, id`, [id, branch?.id ?? null]);
+      WHERE member.group_id = $1 AND member.${column} IS NOT DISTINCT FROM $2::int ORDER BY kind, id`, [id, branch?.id ?? null]);
   }
 }
 
@@ -262,9 +297,12 @@ class CandidateGroupsController {
   @Get('branches')
   branches(@Req() req: AuthedRequest) { return this.groups.branches(actorOf(req)); }
 
+  @Get('warehouse-groups')
+  warehouseGroups(@Req() req: AuthedRequest) { return this.groups.warehouseGroups(actorOf(req)); }
+
   @Get(':id')
-  detail(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() { branchId }: BranchQuery) {
-    return this.groups.detail(actorOf(req), id, branchId);
+  detail(@Req() req: AuthedRequest, @Param() { id }: GroupParams, @Query() query: LocationQuery) {
+    return this.groups.detail(actorOf(req), id, query);
   }
 
   @Get(':id/member-options')

@@ -112,6 +112,8 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 - **W của ĐNXK:** Nhóm kho của ĐNXK chứa ít nhất một kho thuộc `user_warehouses` của người dùng; không phụ thuộc hàng đã nhập vào kho của người dùng hay chưa (B5).
 - **W của PXK:** kho của PXK thuộc `user_warehouses`.
 
+**Điểm chuyển tiếp do BA chốt tại INV5.2.** Catalog, scope và nhóm `GIR_APPROVE` theo Nhóm kho có thể cấu hình trước. API chứng từ ĐNXK tiếp tục áp dụng bộ kiểm tra và workflow hiện hành cho đến khi W3 lưu Nhóm kho trực tiếp tại INV5.3. Phần W của ĐNXK và chọn/kiểm ứng viên trên chứng từ bắt đầu cùng W3. Xem [runbook INV5.2](runbooks/inv5.2-outbound-permissions.md).
+
 | Permission | Scope hỗ trợ | Thao tác |
 |---|---|---|
 | `GIR.VIEW` | A, C, G, W | Danh sách, chi tiết, tiến độ tổng thể và tiến độ theo kho của ĐNXK, hồ sơ, ghi chú, lịch sử |

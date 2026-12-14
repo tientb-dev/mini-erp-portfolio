@@ -19,11 +19,12 @@ export interface GirLine {
 export interface GirDetail extends GirRow {
   version: number; purpose: string | null; warehouseId: number; salesContractId: number | null; createdBy: number; assignedApproverId: number | null;
   completionReason: string | null;
-  lines: GirLine[]; goodsIssues: { id: number; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[];
+  canCreateGi: boolean; lines: GirLine[]; goodsIssues: { id: number | null; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[];
 }
 export interface GiRow { id: number; documentNumber: string; approvalStatus: string; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
 export interface GiDetail extends GiRow {
   version: number; goodsIssueRequestId: number; girExecutionStatus: string; createdBy: number; assignedApproverId: number | null;
+  canEdit: boolean; canApprove: boolean;
   lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[];
     lots: { inventoryLotId: number; quantity: string; goodsReceiptNumber: string; receivedAt: string }[] }[];
   history: HistoryEntry[];

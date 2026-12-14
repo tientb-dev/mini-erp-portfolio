@@ -19,18 +19,16 @@ export function GiDetailView({ id, onBack }: { id: number; onBack: () => void })
   const gi = useQuery({ queryKey: ['gi', id], queryFn: () => api<GiDetail>(`/goods-issues/${id}`) });
   if (!gi.data || !me.data) return <ErrorAlert error={gi.error ?? me.error} />;
   const d = gi.data;
-  const isCreator = d.createdBy === me.data.id;
-  const isApprover = d.approvalStatus === 'WAITING_FOR_APPROVE' && d.assignedApproverId === me.data.id;
   const done = () => { setAction(null); void qc.invalidateQueries({ queryKey: ['gi', id] }); void qc.invalidateQueries({ queryKey: ['gis'] }); };
   const canComplete = me.data.permissions.includes('GIR.COMPLETE') && d.girExecutionStatus !== 'COMPLETED';
   const actions = (
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
       <Button onClick={onBack}>{t('gr.back')}</Button>
-      {isCreator && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button onClick={() => setAction('cancel')}>{t('doc.cancel')}</Button>}
-      {isCreator && d.approvalStatus === 'WAITING_FOR_APPROVE' && <Button onClick={() => setAction('recall')}>{t('doc.recall')}</Button>}
-      {isCreator && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button variant="contained" onClick={() => setAction('submit')}>{t('doc.submit')}</Button>}
-      {isApprover && <Button color="error" onClick={() => setAction('reject')}>{t('doc.reject')}</Button>}
-      {isApprover && <Button variant="contained" onClick={() => setAction('approve')}>{t('doc.approve')}</Button>}
+      {d.canEdit && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button onClick={() => setAction('cancel')}>{t('doc.cancel')}</Button>}
+      {d.canEdit && d.approvalStatus === 'WAITING_FOR_APPROVE' && <Button onClick={() => setAction('recall')}>{t('doc.recall')}</Button>}
+      {d.canEdit && ['DRAFT', 'REJECTED'].includes(d.approvalStatus) && <Button variant="contained" onClick={() => setAction('submit')}>{t('doc.submit')}</Button>}
+      {d.canApprove && <Button color="error" onClick={() => setAction('reject')}>{t('doc.reject')}</Button>}
+      {d.canApprove && <Button variant="contained" onClick={() => setAction('approve')}>{t('doc.approve')}</Button>}
       {canComplete && <Button onClick={() => setAction('complete')}>{t('gi.completeGir')}</Button>}
     </Stack>
   );

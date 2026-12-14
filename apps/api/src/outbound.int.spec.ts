@@ -100,6 +100,9 @@ describe('Outbound: GIR → GI (integration)', () => {
     pmUser = (await identity.loadCurrentUser(await idOf(process.env.SEED_ADMIN_USERNAME!)))!;
     salesUser = (await identity.loadCurrentUser(await idOf(process.env.SEED_APPROVER_USERNAME!)))!;
     salesId = salesUser.id;
+    await ds.query(`INSERT INTO workflow_candidate_members (group_id, branch_id, user_id, created_by)
+      SELECT g.id, w.branch_id, $1, $1 FROM workflow_candidate_groups g CROSS JOIN warehouses w
+      WHERE g.code = 'GI_APPROVE' AND w.id = $2`, [salesId, hcm]);
     [{ id: pcs }] = await ds.query(`SELECT id FROM units_of_measure WHERE code = 'PCS'`);
     router = (await post(pm, '/products', { brandId: 1, partNumber: 'RT-1', name: 'Router', unitOfMeasureId: pcs }).expect(201)).body.id;
     cable = (await post(pm, '/products', { brandId: 1, partNumber: 'CB-1', name: 'Cable', unitOfMeasureId: pcs, isSerialTracked: false }).expect(201)).body.id;
@@ -452,7 +455,19 @@ describe('Outbound: GIR → GI (integration)', () => {
     }).expect(201)).body.id;
     expect((await balance(hcm, router)).reserved).toBe(before.r.reserved); // Draft does not reserve
 
+    const options = await get(pm, `/goods-issues/${gi}/approvers`);
+    expect(options.map((candidate: { id: number }) => candidate.id)).toEqual([salesId]);
+    expect((await post(pm, `/goods-issues/${gi}/submit`, { approverId: managerId }).expect(422)).body.code)
+      .toBe('WORKFLOW_NO_ELIGIBLE_CANDIDATE');
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
+    const [otherBranch] = await ds.query(`INSERT INTO branches (code, name) VALUES ('INV52-OTHER', 'Other branch') RETURNING id`);
+    const moveApprover = (branchId: number) => ds.query(`UPDATE workflow_candidate_members SET branch_id = $2
+      WHERE user_id = $1 AND group_id = (SELECT id FROM workflow_candidate_groups WHERE code = 'GI_APPROVE')`, [salesId, branchId]);
+    await moveApprover(otherBranch.id);
+    expect(await get(sales, `/goods-issues/${gi}`)).toMatchObject({ canApprove: false, assignedApproverId: salesId });
+    await post(sales, `/goods-issues/${gi}/approve`, {}).expect(403);
+    const [warehouse] = await ds.query('SELECT branch_id FROM warehouses WHERE id = $1', [hcm]);
+    await moveApprover(warehouse.branch_id);
     expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand, reserved: before.r.reserved + 2 });
     expect(await balance(hcm, cable)).toEqual({ onHand: before.c.onHand, reserved: before.c.reserved + 3 });
     expect(await serialStatus(details[0])).toBe('RESERVED');
@@ -1402,7 +1417,7 @@ describe('Outbound: GIR → GI (integration)', () => {
       { documentId: first, movementType: 'OUT', documentNumber: expect.stringMatching(/^GI-/) },
       { movementType: 'IN', quantity: '0.1' },
     ] });
-    await http().get(`/goods-issues/${first}`).set(as(staff)).expect(403);
+    await http().get(`/goods-issues/${first}`).set(as(staff)).expect(200);
     expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
       .toEqual([{ h: '7.70', r: '0.00' }]);
     expect((await ds.query('SELECT on_hand_quantity AS q FROM inventory_lots WHERE id = ANY($1) ORDER BY id', [[lot1, lot2, lot3]])).map((r: { q: string }) => r.q))
@@ -1492,6 +1507,8 @@ describe('Outbound: GIR → GI (integration)', () => {
       UPDATE goods_receipts SET approval_round = 0;
       DELETE FROM grr_notifications; DELETE FROM grr_workflow_nodes; UPDATE goods_receipt_requests SET approval_round = 0,
       invoice_number = NULL, invoice_series = NULL, invoice_date = NULL`); // fixture GRRs (INV2.6c/INV2.6d down guards)
+    await ds.query(`DELETE FROM workflow_candidate_members WHERE group_id =
+      (SELECT id FROM workflow_candidate_groups WHERE code = 'GI_APPROVE')`); // W4 test-only membership
     await revertTo(ds, name);
     await expect(ds.undoLastMigration()).rejects.toThrow(/Cannot restore goods_issue_lines_quantity_check: goods_issue_lines id=\d+ has quantity \d+\.\d+;/);
     expect(await scale()).toEqual([null]);

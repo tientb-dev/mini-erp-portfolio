@@ -43,9 +43,10 @@ describe('INV2.2 Branch workflow candidates (PostgreSQL)', () => {
     const { body } = await get(base).expect(200);
     expect(body.filter((g: { branchScoped: boolean }) => g.branchScoped).map((g: { code: string; processPermission: string; configurePermission: string }) =>
       [g.code, g.processPermission, g.configurePermission])).toEqual([
-      ['GRR_APPROVE', 'GRR.APPROVE', 'GRR.CONFIGURE'], ['GR_REVIEW', 'GR.REVIEW', 'GR.CONFIGURE'], ['GR_APPROVE', 'GR.APPROVE', 'GR.CONFIGURE']]);
+      ['GRR_APPROVE', 'GRR.APPROVE', 'GRR.CONFIGURE'], ['GR_REVIEW', 'GR.REVIEW', 'GR.CONFIGURE'], ['GR_APPROVE', 'GR.APPROVE', 'GR.CONFIGURE'],
+      ['GI_APPROVE', 'GI.APPROVE', 'GI.CONFIGURE']]);
     expect(body.filter((g: { branchScoped: boolean }) => !g.branchScoped).map((g: { code: string }) => g.code))
-      .toEqual(['SC_RESPONSIBLE_SALES', 'SC_RESPONSIBLE_PM', 'PR_APPROVE_SALES', 'PR_APPROVE_PM', 'PR_RECEIVE', 'PO_APPROVE']);
+      .toEqual(['SC_RESPONSIBLE_SALES', 'SC_RESPONSIBLE_PM', 'PR_APPROVE_SALES', 'PR_APPROVE_PM', 'PR_RECEIVE', 'PO_APPROVE', 'GIR_APPROVE']);
     expect(await ds.query(`SELECT p.code, p.admin_only AS "adminOnly", array_agg(r.code ORDER BY r.code) AS roles FROM permissions p
       JOIN role_permissions rp ON rp.permission_id = p.id JOIN roles r ON r.id = rp.role_id
       WHERE p.code IN ('GR.REVIEW', 'GRR.CONFIGURE', 'GR.CONFIGURE') GROUP BY p.code, p.admin_only ORDER BY p.code COLLATE "C"`)).toEqual([
@@ -58,6 +59,23 @@ describe('INV2.2 Branch workflow candidates (PostgreSQL)', () => {
       .rejects.toThrow('branch scope');
     await expect(ds.query('INSERT INTO workflow_candidate_members (group_id, branch_id, user_id, created_by) VALUES ($1, $2, $3, $3)', [groups.PO_APPROVE, hcm, keeper]))
       .rejects.toThrow('branch scope');
+  });
+
+  it('INV5.2 configures GIR membership independently of branch and keeps group candidates isolated', async () => {
+    const [group] = await ds.query(`INSERT INTO warehouse_groups (code, name) VALUES ('INV52-OTHER', 'Other group') RETURNING id`);
+    const [project] = await ds.query('SELECT id FROM warehouse_groups WHERE is_project');
+    const gir = path('GIR_APPROVE');
+    await get(`${base}/warehouse-groups`, sales).expect(403);
+    await get(`${gir}?branchId=${hcm}`).expect(400);
+    await get(`${gir}?warehouseGroupId=${project.id}`).expect(200);
+    await http().put(gir).set(auth()).send({
+      version: await version('GIR_APPROVE'), warehouseGroupId: project.id, roleIds: [], userIds: [keeper],
+    }).expect(200);
+    const list = (warehouseGroupId: number) => get(`${gir}/candidates?warehouseGroupId=${warehouseGroupId}`).expect(200);
+    expect((await list(project.id)).body.items.map((item: { id: number }) => item.id)).toEqual([keeper]);
+    expect((await list(group.id)).body.items).toEqual([]);
+    await expect(ds.query('INSERT INTO workflow_candidate_members (group_id, user_id, created_by) VALUES ($1, $2, $2)',
+      [groups.GIR_APPROVE, seller])).rejects.toThrow('warehouse group');
   });
 
   it('validates the branch parameter per group kind and guards the branch picker', async () => {

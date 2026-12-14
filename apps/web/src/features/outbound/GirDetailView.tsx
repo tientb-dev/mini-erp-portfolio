@@ -38,7 +38,7 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
       {isApprover && <Button color="error" onClick={() => setAction('reject')}>{t('doc.reject')}</Button>}
       {isApprover && <Button variant="contained" onClick={() => setAction('approve')}>{t('doc.approve')}</Button>}
       {open && me.data.permissions.includes('GIR.COMPLETE') && <Button onClick={() => setAction('complete')}>{t('doc.complete')}</Button>}
-      {open && me.data.permissions.includes('GI.CREATE') && <Button variant="contained" onClick={() => setCreatingGi(true)}>{t('gi.create')}</Button>}
+      {open && d.canCreateGi && <Button variant="contained" onClick={() => setCreatingGi(true)}>{t('gi.create')}</Button>}
     </Stack>
   );
   const lineColumns: GridColDef<GirLine>[] = [
@@ -79,8 +79,10 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
           )}
           {tab === 1 && (d.goodsIssues.length
             ? d.goodsIssues.map((g) => (
-                <Stack key={g.id} direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                  <Button onClick={() => setOpenGi(g.id)}>{g.documentNumber}</Button><ApprovalStatusChip status={g.approvalStatus} />
+                <Stack key={g.documentNumber} direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+                  {g.id === null ? <Typography>{g.documentNumber}</Typography>
+                    : <Button onClick={() => setOpenGi(g.id!)}>{g.documentNumber}</Button>}
+                  <ApprovalStatusChip status={g.approvalStatus} />
                 </Stack>
               ))
             : <Typography variant="body2" color="text.secondary">{t('gi.none')}</Typography>)}

@@ -42,3 +42,21 @@ export function previewConvertedVat(quantity: string, price: string, exchangeRat
 
 /** A whole VND amount typed by the user ('' or invalid = null, chưa khai báo). */
 export const parseVnd = (value: string) => parse(value, 0);
+
+// INV-FIN-01 lot unit costs keep the database scale (≈40 places after a duty apportionment); 64 covers it with room.
+const COST_PLACES = 64;
+/**
+ * INV-FIN-04 preview (INV5.5 F01): exact Σ quantity × lot unit cost at scale 2 + COST_PLACES, the backend formula without
+ * intermediate rounding. Null when a quantity or a cost is missing or not a plain decimal.
+ */
+export function issueValueExact(parts: { quantity: string | number; unitCost?: string | null }[]): bigint | null {
+  let sum = BigInt(0);
+  for (const part of parts) {
+    const quantity = parse(String(part.quantity), 2), cost = part.unitCost == null ? null : parse(part.unitCost, COST_PLACES);
+    if (quantity === null || cost === null) return null;
+    sum += quantity * cost;
+  }
+  return sum;
+}
+/** Rounds an `issueValueExact` result (or a sum of them) to whole VND once, half up, as the API does. */
+export const issueValueVnd = (exact: bigint) => round(exact, power(2 + COST_PLACES)).toString();

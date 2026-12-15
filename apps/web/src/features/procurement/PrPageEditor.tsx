@@ -186,7 +186,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           return;
         }
       }
-      onResult({ success: false, error, message: detail
+      onResult({ success: false, error, action: t(submit ? 'doc.submit' : 'grr.save'), message: detail
         ? t(`pr.result.failure.${submit ? 'submit' : 'save'}`, { number: detail.documentNumber })
         : t(submit ? 'pr.createSubmitFailed' : 'pr.saveFailed') });
     },

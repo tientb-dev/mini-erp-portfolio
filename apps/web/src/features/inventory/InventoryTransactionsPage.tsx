@@ -5,6 +5,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { GridText } from '../../shared/components';
 import { formatQuantity } from '../../shared/utils/quantity';
 import { fmtDateIn } from '../../shared/utils/format';
+import { formatDocumentAmount } from '../../shared/utils/document-money';
 import { InventoryList, quantityColumn } from './InventoryList';
 
 interface TransactionRow {
@@ -26,6 +27,8 @@ interface TransactionRow {
   serialId?: number;
   serialNumber?: string;
   serialStatus?: 'IN_STOCK' | 'RESERVED' | 'ISSUED';
+  /** INV5.5: only with INVENTORY.VIEW_PRICE (the API omits it otherwise). */
+  transactionValue?: string | null;
 }
 
 export function InventoryTransactionsPage() {
@@ -69,5 +72,8 @@ export function InventoryTransactionsPage() {
   return <InventoryList history serials={serials} path="/inventories/transactions"
     tableId={serials ? 'inventorySerialTransactions' : 'inventoryTransactions'}
     searchHint={t(serials ? 'inventory.searchSerials' : 'inventory.search')}
-    emptyHint={t('inventory.history.empty')} columns={columns} />;
+    emptyHint={t('inventory.history.empty')} columns={columns} priceColumnIndex={columns.length - 1} priceColumn={{
+      field: 'transactionValue', headerName: t('inventory.history.value'), description: t('inventory.history.valueHint'), width: 120, sortable: false, align: 'right', headerAlign: 'right',
+      valueFormatter: (value: string | null) => formatDocumentAmount(value, 0, i18n.language),
+    }} />;
 }

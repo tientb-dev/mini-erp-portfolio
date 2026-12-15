@@ -4,7 +4,7 @@ import { Divider, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, Te
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext, useBeforeUnload, useLocation, useNavigate } from 'react-router-dom';
 import { useMe } from '../identity';
-import { DocumentDossierPanel, PrNotes, usePrDossier } from '../procurement';
+import { DocumentDossierPanel, FinanceStatus, PrNotes, usePrDossier } from '../procurement';
 import { DocumentHistoryTable } from '../workflow';
 import { api, ApiError } from '../../services/api-client';
 import { ValidationMessage } from '../../shared/components/DocumentValidation';
@@ -21,12 +21,14 @@ import { PersonPickerField, useSelectedPerson } from '../../shared/components/Pe
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { formatQuantity, quantityHundredths, quantityIssue } from '../../shared/utils/quantity';
 import { fmtDate } from '../../shared/utils/format';
+import { formatDocumentAmount, issueValueExact, issueValueVnd } from '../../shared/utils/document-money';
+import { DocumentFinanceLayout, DocumentFinanceRow } from '../../shared/components/DocumentFinanceLayout';
 import { LotPicker, SerialPicker } from './GiStockPickers';
 import { GiAllocationWorkspace } from './GiAllocationWorkspace';
 import { GiDocumentHeader } from './GiDocumentHeader';
 import type { AvailableLot, GiDetail, GiSourceLine } from './types';
 
-type Serial = { goodsReceiptDetailId: number; serialNumber: string };
+type Serial = { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; unavailable?: boolean };
 type DraftLine = { quantity?: string; lots?: Record<number, string>; serials?: Serial[] };
 
 export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved, submitOnOpen }: {
@@ -39,6 +41,8 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   const client = useQueryClient();
   const { data: me } = useMe();
   const detail = useRef(openedDetail).current;
+  // COMMON-PRICE-001: the saved GI carries the API flag; a new one follows the reader's GI.VIEW_PRICE (the API sends costs only then).
+  const priced = detail ? Boolean(detail.canViewPrice) : Boolean(me?.permissions?.includes('GI.VIEW_PRICE'));
   const requestId = detail?.goodsIssueRequestId ?? Number(new URLSearchParams(location.search).get('requestId'));
   const sources = useQuery({
     queryKey: ['gi-sources', requestId], enabled: Number.isInteger(requestId) && requestId > 0,
@@ -64,7 +68,10 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   const dossier = usePrDossier(detail?.id ?? 0, selected > 0, false, 'gi', selected);
   const [drafts, setDrafts] = useState<Record<number, Record<number, DraftLine>>>({});
   const [lotLimits, setLotLimits] = useState<Record<string, Map<number, number>>>({});
+  // INV5.5 F01: exact lot unit costs (GI.VIEW_PRICE) of saved and offered lots; the estimate is computed here, no API call per change.
+  const [lotCosts, setLotCosts] = useState(() => new Map(detail?.lines.flatMap(line => line.lots.map(lot => [lot.inventoryLotId, lot.unitCost] as const)) ?? []));
   const rememberLots = useCallback((lineId: number, warehouseId: number, lots: AvailableLot[]) => {
+    setLotCosts(previous => new Map([...previous, ...lots.map(lot => [lot.inventoryLotId, lot.unitCost] as const)]));
     setLotLimits(previous => ({ ...previous, [warehouseId + ':' + lineId]: new Map(
       lots.map(lot => [lot.inventoryLotId, quantityHundredths(lot.availableQuantity)]),
     ) }));
@@ -111,13 +118,24 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     const lotFormatInvalid = Object.values(lotValues).some(quantity => Boolean(quantity && Number(quantity) !== 0 && quantityIssue(quantity)));
     const quantityValid = !value || Number(value) === 0 || (!quantityIssue(value, line.isSerialTracked)
       && hundredths <= quantityHundredths(limit));
-    const allocationValid = allocated <= hundredths && serials.length <= Number(value || 0) && !lotFormatInvalid;
+    // F03: a draft SN taken by another GI since it was saved blocks the line until it is unselected.
+    const stale = serials.filter(serial => serial.unavailable);
+    const allocationValid = allocated <= hundredths && serials.length <= Number(value || 0) && !lotFormatInvalid && !stale.length;
     const valid = quantityValid && allocationValid;
     const availability = lotLimits[selected + ':' + line.lineId];
     const lotShort = Boolean(availability && lots.some(lot => quantityHundredths(lot.quantity) > (availability.get(lot.inventoryLotId) ?? 0)));
-    return { line, value, lots, lotValues, serials, allocated, hundredths, limit, valid, lotShort, quantityValid, allocationValid };
+    // F01: a line is valued only when valid and fully allocated, never from a partial allocation.
+    const covered = valid && !lotShort && hundredths > 0 && Number(value) <= Number(line.defaultQuantity)
+      && (line.isSerialTracked ? serials.length * 100 === hundredths : allocated === hundredths);
+    const exact = priced && covered ? issueValueExact(line.isSerialTracked
+      ? serials.map(serial => ({ quantity: 1, unitCost: serial.unitCost }))
+      : lots.map(lot => ({ quantity: String(lot.quantity), unitCost: lotCosts.get(lot.inventoryLotId) }))) : null;
+    return { line, value, lots, lotValues, serials, stale, allocated, hundredths, limit, valid, lotShort, quantityValid, allocationValid, exact };
   });
   const chosen = quantities.filter(row => row.hundredths > 0);
+  const estimate = chosen.length && chosen.every(row => row.exact !== null)
+    ? issueValueVnd(chosen.reduce((sum, row) => sum + row.exact!, BigInt(0))) : null;
+  const vnd = (value: string | null) => value === null ? t('gi.valueIncomplete') : formatDocumentAmount(value, 0, i18n.language);
   const lineDirty = detail ? chosen.length !== existing.size || quantities.some(row => {
     const saved = existing.get(row.line.lineId);
     if (!row.valid) return true;
@@ -160,17 +178,18 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       void client.invalidateQueries({ queryKey: ['/goods-issues'] });
       void client.invalidateQueries({ queryKey: ['gi-sources'] });
       void client.invalidateQueries({ queryKey: ['pr-notifications'] });
-      const outcome: ActionResult = { success: true, title: t('gir.successTitle', { action: t(submit ? 'doc.submit' : 'grr.save') }),
+      const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'),
         message: response.documentNumber, status: t('status.' + (submit ? 'WAITING_FOR_APPROVE' : detail?.approvalStatus ?? 'DRAFT')) };
       if (detail) setResult(outcome);
       else navigate('/goods-issues/' + response.id, { replace: true, state: { giResult: outcome } });
     },
-    onError: error => {
+    onError: (error, submit) => {
       const row = error instanceof ApiError && error.fieldIssue?.field === 'allocation' ? chosen[error.fieldIssue.index] : undefined;
-      if (row) showAllocationError(row);
+      if (row) showAllocationError(row, (error as ApiError).code === 'SN_NOT_AVAILABLE');
       else {
         if (error instanceof ApiError && error.code === 'WORKFLOW_NO_ELIGIBLE_CANDIDATE') setTab('approval');
-        setResult({ success: false, error: new Error(giErrorMessage(i18n, error)) });
+        setResult({ success: false, error: new Error(giErrorMessage(i18n, error)),
+          action: t(submit ? 'doc.submit' : 'grr.save'), reference: detail?.documentNumber });
       }
     },
   });
@@ -188,9 +207,14 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     control?.scrollIntoView?.({ block: 'center' });
     control?.focus({ preventScroll: true });
   });
-  function showAllocationError(row: typeof quantities[number]) {
+  function showAllocationError(row: typeof quantities[number], serialTaken = false) {
     setTab('details');
     setFocusLine({ id: row.line.lineId });
+    const where = { line: row.line.requestLineNumber, part: row.line.partNumber };
+    if (row.stale.length || serialTaken) {
+      setValidation(t('gi.serialUnavailable', { ...where, serials: row.stale.map(serial => serial.serialNumber).join(', ') || t('gi.serialUnavailableUnknown') }));
+      return;
+    }
     setValidation(t('gi.allocationError', { line: row.line.requestLineNumber, part: row.line.partNumber,
       quantity: formatQuantity(row.value, i18n.language), uom: row.line.uom }));
   }
@@ -265,7 +289,9 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       <DocumentWorkflowStepper steps={steps} />
       <DetailTabs compact value={tab} onChange={key => { setTab(key); setValidation(''); }} tabs={[
         { key: 'general', label: t('gr.tabGeneral'), invalid: Boolean(validation) && quantities.some(row => !row.quantityValid),
-          content: <GiDocumentHeader source={detail ?? (sources.data ?? [])[0]}
+          content: <DocumentFinanceLayout rows status={priced ? <FinanceStatus chip complete={estimate !== null} /> : undefined}
+            finance={priced && <DocumentFinanceRow total muted={estimate === null} label={t('gi.valueEstimated')} hint={t('gi.valueHint.DRAFT')}>
+              {vnd(estimate)}</DocumentFinanceRow>} business={<GiDocumentHeader beside={priced} source={detail ?? (sources.data ?? [])[0]}
           requestId={requestId} requestNumber={detail?.girNumber ?? warehouses[0]?.requestNumber} creator={detail?.createdByName} createdAt={detail?.createdAt}
           description={<TextField fullWidth size="small" multiline minRows={2} label={t('gir.description')}
             value={description} onChange={event => setDescription(event.target.value)} disabled={pending} />}
@@ -277,21 +303,21 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
               else { setWarehouseId(next); setApprover({ id: '', name: undefined }); }
             }}>
             {warehouses.map(row => <MenuItem key={row.warehouseId} value={row.warehouseId}>{row.warehouseCode} · {row.warehouseName}</MenuItem>)}
-          </TextField>} /> },
+          </TextField>} />} /> },
         { key: 'details', label: t('gi.issueDetails'), invalid: Boolean(validation) && quantities.some(row => row.quantityValid && !row.allocationValid),
           content: <>{validation && <ValidationMessage warning>{validation}</ValidationMessage>}
             <GiAllocationWorkspace key={selected} focusLine={focusLine} lines={quantities.filter(row => row.hundredths > 0 || !row.valid).map(row => ({
             ...row.line, id: row.line.lineId, quantity: row.value,
-            allocated: row.line.isSerialTracked ? row.serials.length : row.allocated / 100,
+            allocated: row.line.isSerialTracked ? row.serials.length - row.stale.length : row.allocated / 100,
             invalid: !row.valid || row.lotShort || Number(row.value) > Number(row.line.defaultQuantity), row,
           }))} renderDetail={({ row: { line, value, serials, allocated, hundredths, lotValues } }) => <>
             {line.isSerialTracked
-              ? <SerialPicker girLineId={line.lineId} warehouseId={selected} max={Number(value)} value={serials} disabled={pending}
+              ? <SerialPicker girLineId={line.lineId} warehouseId={selected} max={Number(value)} value={serials} saved={existing.get(line.lineId)?.serials} disabled={pending}
                 focusRequest={focusLine?.id === line.lineId ? focusLine : undefined}
-                onChange={items => setLine(line.lineId, { serials: items })} />
+                priced={priced} onChange={items => setLine(line.lineId, { serials: items })} />
               : <LotPicker girLineId={line.lineId} warehouseId={selected} quantity={Number(value)} uom={line.uom} disabled={pending}
                 focusRequest={focusLine?.id === line.lineId ? focusLine : undefined}
-                savedLots={existing.get(line.lineId)?.lots} value={lotValues} mismatch={allocated > hundredths} onAvailability={rememberLots}
+                savedLots={existing.get(line.lineId)?.lots} value={lotValues} valueLabel={priced ? t('gi.valueEstimated') : undefined} mismatch={allocated > hundredths} onAvailability={rememberLots}
                 onChange={lots => setLine(line.lineId, { lots })} />}
           </>} /></> },
         { key: 'dossier', label: t('pr.dossier'), content: <>{validation && <ValidationMessage warning>{validation}</ValidationMessage>}
@@ -309,13 +335,14 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
           <Typography variant="subtitle2">{t('gir.goods')}</Typography>
           {tab === 'general' && validation && <ValidationMessage warning>{validation}</ValidationMessage>}
         </Stack>
-        <ScrollTable label={t('gir.goods')} maxHeight="min(340px, 44vh)" columnWidths={['48px', '170px', '170px', undefined, '60px', '115px', '120px', '130px']}>
+        <ScrollTable label={t('gir.goods')} maxHeight="min(340px, 44vh)" columnWidths={priced ? ['48px', '150px', '140px', undefined, '60px', '115px', '120px', '130px', '160px'] : ['48px', '170px', '170px', undefined, '60px', '115px', '120px', '130px']}>
         <TableHead><TableRow>
           <TableCell title={t('gi.requestLine')}>#</TableCell>
           {['gir.prCode', 'product.partNumber', 'product.name', 'product.uom', 'gi.available', 'gi.remainingColumn', 'gi.issueQuantity'].map((key, index) =>
             <TableCell key={key} align={index >= 4 ? 'right' : 'left'}>{t(key)}</TableCell>)}
+          {priced && <TableCell align="right">{t('gi.valueEstimated')}</TableCell>}
         </TableRow></TableHead>
-        <TableBody>{quantities.map(({ line, value, limit }) => <TableRow key={line.lineId}>
+        <TableBody>{quantities.map(({ line, value, limit, exact }) => <TableRow key={line.lineId}>
           <TableCell>{line.requestLineNumber}</TableCell>
           <TableCell><GridText value={line.prNumber ?? '—'} to={line.prId ? '/purchase-requisitions/' + line.prId : undefined} /></TableCell>
           <TableCell><GridText value={line.partNumber} trailing={line.prLineId && <LineTraceButton entry="PR" id={line.prLineId}
@@ -329,6 +356,8 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
             serialTracked={line.isSerialTracked} max={limit} allowZero
             overText={t('gi.remaining', { remaining: formatQuantity(limit, i18n.language), uom: line.uom })}
             onChange={quantity => setLine(line.lineId, { quantity })} /></TableCell>
+          {priced && <TableCell align="right" sx={{ color: exact === null ? 'text.disabled' : undefined }}>
+            {Number(value) ? vnd(exact === null ? null : issueValueVnd(exact)) : '—'}</TableCell>}
         </TableRow>)}</TableBody>
       </ScrollTable></Stack></>} />
     </>}

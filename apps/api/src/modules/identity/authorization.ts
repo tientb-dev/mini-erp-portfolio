@@ -91,5 +91,5 @@ export const PRICE_DEPENDENCIES: Record<string, string> = { 'PR.CREATE': 'PR.VIE
  * ADR-0020 §2: `<type>.VIEW_PRICE` held through an active role (`permissions` come from `v_user_grants`). Call only after the
  * owning module confirmed the read (VIEW + scope); it never grants a read.
  */
-export const canViewPrice = (user: { permissions: string[] }, type: 'PR' | 'PO' | 'GRR' | 'GR' | 'INVENTORY') =>
+export const canViewPrice = (user: { permissions: string[] }, type: 'PR' | 'PO' | 'GRR' | 'GR' | 'INVENTORY' | 'GI') =>
   user.permissions.includes(`${type}.VIEW_PRICE`);

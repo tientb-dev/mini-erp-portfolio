@@ -52,8 +52,7 @@ export function useListLeaveAction({ kind, path, listKey }: { kind: 'po' | 'grr'
           ? { ...outcome, message: t(`${kind}.result.success.${open.action}`, { number }),
             status: t('pr.resultStatus', { status: t(`status.${open.action === 'recall' ? 'DRAFT' : 'CANCELED'}`) }) }
           : { ...outcome, message: t(`${kind}.result.failure.${open.action}`, { number }) };
-        setResult(kind === 'gir' ? { ...result, title: t(outcome.success ? 'gir.successTitle' : 'gir.failureTitle',
-          { action: t(`doc.${open.action}`) }) } : result);
+        setResult({ ...result, action: t(`doc.${open.action}`) });
       }}
       onDone={() => { setOpen(null); refresh(); }} onClose={() => setOpen(null)} />}
     {result && <ActionResultDialog result={result} onClose={() => setResult(null)} />}

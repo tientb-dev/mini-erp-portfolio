@@ -1,6 +1,6 @@
 # INV5.4 — PXK Common Document
 
-**Trạng thái:** **BA PASS** ngày 15/12/2026 trên `feat/inv5.4-gi-common-document`. Full regression qua CI của PR.
+**Trạng thái:** **CLOSED · BA PASS** ngày 15/12/2026, merge PR #67 trên `feat/inv5.4-gi-common-document`. Full regression qua CI của PR.
 
 ## Baseline
 

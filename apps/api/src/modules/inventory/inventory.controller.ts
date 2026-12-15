@@ -26,6 +26,22 @@ const serialLotJoin = `JOIN goods_receipt_details d ON d.id = sn.goods_receipt_d
   JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
     AND l.warehouse_id = sn.warehouse_id AND l.product_id = sn.product_id`;
 
+/**
+ * INV5.5 (INV-FIN-02/04, BA B): value of a movement at the lot cost of INV-FIN-01, unrounded until the column.
+ * IN: the receipt line of the GR. OUT: the allocations the approved GI issued. Lot and SN views value the movement of that lot.
+ */
+function transactionValue(bySerial: boolean, byLot: boolean) {
+  const cost = InboundFacade.inventoryLotCostSql;
+  if (bySerial) return `LEFT JOIN LATERAL (SELECT c.unit_cost AS value FROM (${cost('x."lotReceiptLineId"')}) c) val ON true`;
+  if (byLot) return `LEFT JOIN LATERAL (SELECT coalesce(a.quantity, x.quantity) * c.unit_cost AS value
+    FROM (${cost('l.goods_receipt_line_id')}) c) val ON true`;
+  return `LEFT JOIN LATERAL (SELECT CASE WHEN count(*) FILTER (WHERE c.unit_cost IS NULL) = 0 THEN sum(m.quantity * c.unit_cost) END AS value
+    FROM (SELECT grl.id AS receipt_line, x.quantity WHERE grl.id IS NOT NULL
+      UNION ALL SELECT vl.goods_receipt_line_id, va.quantity FROM goods_issue_line_allocations va
+        JOIN inventory_lots vl ON vl.id = va.inventory_lot_id WHERE va.goods_issue_line_id = gil.id) m
+    JOIN LATERAL (${cost('m.receipt_line')}) c ON true) val ON true`;
+}
+
 const financeSource = `JOIN LATERAL (${InboundFacade.inventoryLotCostSql('l.goods_receipt_line_id')}) cost ON true`;
 
 function integer(value: unknown, max: number) {
@@ -186,6 +202,7 @@ export class InventoryController {
     const serialId = integer(query.serialId, 2147483647);
     if (query.serialId !== undefined && serialId === undefined) throw new BadRequestException('Invalid serial');
     const bySerial = query.view === 'serials' || serialId !== undefined;
+    const priced = canViewPrice(req.user, 'INVENTORY');
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, req.user.id);
       const params: unknown[] = [scope.warehouseIds];
@@ -209,7 +226,8 @@ export class InventoryController {
         quantity = 'coalesce(a.quantity, x.quantity)';
       }
       const movements = bySerial ? `(SELECT t.*, sn.warehouse_id, sn.product_id,
-        sn.id AS "serialId", sn.serial_number AS "serialNumber", sn.status AS "serialStatus", l.id AS "lotId"
+        sn.id AS "serialId", sn.serial_number AS "serialNumber", sn.status AS "serialStatus", l.id AS "lotId",
+        l.goods_receipt_line_id AS "lotReceiptLineId"
         FROM inventory_serial_transactions t
         JOIN inventory_serials sn ON sn.id = t.inventory_serial_id
         ${serialLotJoin})` : 'inventory_transactions';
@@ -218,6 +236,7 @@ export class InventoryController {
         u.code AS uom, x.movement_type AS "movementType", ${quantity} AS quantity,
         x.source_document_type AS "sourceDocumentType", coalesce(gr.document_number, gi.document_number) AS "documentNumber",
         coalesce(gr.id, gi.id) AS "documentId"
+        ${priced ? ', round(val.value) AS "transactionValue"' : ''}
         ${bySerial ? ', x."serialId", x."serialNumber", x."serialStatus", x."lotId"' : ''}
         FROM ${movements} x
         JOIN warehouses w ON w.id = x.warehouse_id
@@ -228,12 +247,13 @@ export class InventoryController {
         LEFT JOIN goods_issue_lines gil ON x.source_document_type = 'GI' AND gil.id = x.source_line_id
         LEFT JOIN goods_issues gi ON gi.id = gil.goods_issue_id AND gi.approval_status = 'APPROVED'
         ${lotJoins}
+        ${priced ? transactionValue(bySerial, lotId !== undefined) : ''}
         WHERE ${conditions.join(' AND ')}`;
-      return page(m, source, params, query, ['warehouseId', 'productId'],
+      return { canViewPrice: priced, ...await page(m, source, params, query, ['warehouseId', 'productId'],
         bySerial ? ['serialNumber', 'partNumber', 'productName'] : ['partNumber', 'productName'],
         ['createdAt', 'warehouseCode', 'partNumber', 'productName', 'movementType', 'quantity', 'documentNumber',
           ...(bySerial ? serialSort : [])],
-        '*', '"createdAt" DESC, id DESC');
+        '*', '"createdAt" DESC, id DESC') };
     });
   }
 

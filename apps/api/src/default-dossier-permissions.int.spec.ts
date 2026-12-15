@@ -82,9 +82,9 @@ describe('INV2.3 Default dossier permissions (PostgreSQL)', () => {
     const groupGrants = after.filter((row: { permission: string }) => row.permission.startsWith('WAREHOUSE_GROUP.'));
     expect(groupGrants.map((row: { role: string }) => row.role)).toEqual(['ADMIN', 'ADMIN', 'ADMIN']);
     expect(after).toHaveLength(before.length + 2 + inventoryUpdates.length + groupGrants.length); // SALES grant + CREATOR, PM CREATOR
-    // PURCHASING is bumped by M4, P2, the two inbound dossier grants, and INV3.1's Inventory price grant.
+    // PURCHASING is bumped by M4, P2, the two inbound dossier grants, INV3.1's Inventory and INV5.5's goods issue price grants.
     expect({ PM: await version('PM'), SALES: await version('SALES'), PURCHASING: await version('PURCHASING') })
-      .toEqual({ PM: versions.PM + 3, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 5 });
+      .toEqual({ PM: versions.PM + 3, SALES: versions.SALES + 2, PURCHASING: versions.PURCHASING + 6 });
 
     // Re-run: nothing to add, no duplicate grant, no version change.
     await revertTo(ds, name);

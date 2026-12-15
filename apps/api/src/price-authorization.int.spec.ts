@@ -91,17 +91,17 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     JOIN roles r ON r.id = rp.role_id AND NOT r.is_system JOIN permissions p ON p.id = rp.permission_id
     WHERE p.code LIKE '%.VIEW_PRICE' ORDER BY r.code COLLATE "C", p.code COLLATE "C"`);
 
-  it('I-PRC-11, I-IVF-06: catalog, ADMIN holds every key, the seed matches 04 and no SALES_CONTRACT.VIEW_PRICE exists', async () => {
+  it('I-PRC-11, I-IVF-06, J-AU-09: catalog, ADMIN holds every key, the seed matches 04 and no SALES_CONTRACT.VIEW_PRICE exists', async () => {
     const keys = await ds.query(`SELECT p.code, p.supported_scopes AS scopes, p.admin_only AS "adminOnly",
         (SELECT v.code FROM permissions v WHERE v.module = p.module AND v.sort_order < p.sort_order ORDER BY v.sort_order DESC LIMIT 1) AS after
       FROM permissions p WHERE p.code LIKE '%.VIEW_PRICE' ORDER BY p.code COLLATE "C"`);
-    expect(keys).toEqual(['GR', 'GRR', 'INVENTORY', 'PO', 'PR'].sort().map(t => ({ code: `${t}.VIEW_PRICE`, scopes: [], adminOnly: false, after: `${t}.VIEW` })));
+    expect(keys).toEqual(['GI', 'GR', 'GRR', 'INVENTORY', 'PO', 'PR'].sort().map(t => ({ code: `${t}.VIEW_PRICE`, scopes: [], adminOnly: false, after: `${t}.VIEW` })));
     const [{ missing }] = await ds.query(`SELECT count(*)::int AS missing FROM permissions p WHERE p.code LIKE '%.VIEW_PRICE'
       AND NOT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id AND r.is_system WHERE rp.permission_id = p.id)`);
     expect(missing).toBe(0);
     const expected = [
       ...Object.entries(PRICE_DEFAULTS).flatMap(([r, list]) => list.map(permission => ({ role: r, permission }))),
-      ...['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER'].map(role => ({ role, permission: 'INVENTORY.VIEW_PRICE' })),
+      ...['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER'].flatMap(role => ['INVENTORY.VIEW_PRICE', 'GI.VIEW_PRICE'].map(permission => ({ role, permission }))),
     ]
       .sort((a, b) => a.role < b.role ? -1 : a.role > b.role ? 1 : a.permission < b.permission ? -1 : 1);
     expect(await priceGrants()).toEqual(expected);
@@ -267,5 +267,23 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     const after = (await get(admin, `/purchase-orders/${id}`).expect(200)).body;
     expect(after.lines[0]).toMatchObject({ unitPrice: '90', taxRateId: line.taxRateId });
     expect(Number(after.lines[0].subtotal)).toBe(Number(line.subtotal) * 2);
+  });
+  it('INV5.5 J-AU-09: GI.VIEW_PRICE migration is additive and idempotent; down stops on an Admin grant, then reverts cleanly', async () => {
+    const name = 'GoodsIssueViewPrice1737158400000';
+    const holders = () => ds.query(`SELECT r.code FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
+      WHERE p.code = 'GI.VIEW_PRICE' AND NOT r.is_system ORDER BY r.code COLLATE "C"`).then((rows: { code: string }[]) => rows.map(r => r.code));
+    await revertTo(ds, name);
+    expect(await holders()).toEqual(['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER']);
+    const [{ id: role }] = await ds.query(`INSERT INTO roles (code, name) VALUES ('INV55_CUSTOM', 'Custom') RETURNING id`);
+    await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT $1, id FROM permissions WHERE code = 'GI.VIEW_PRICE'`, [role]);
+    await expect(ds.undoLastMigration()).rejects.toThrow(/administered grant for INV55_CUSTOM/);
+    expect(await holders()).toContain('INV55_CUSTOM'); // nothing removed
+    await ds.query('DELETE FROM role_permissions WHERE role_id = $1', [role]);
+    await ds.query('DELETE FROM roles WHERE id = $1', [role]);
+    await ds.undoLastMigration();
+    expect(await ds.query(`SELECT 1 FROM permissions WHERE code = 'GI.VIEW_PRICE'`)).toEqual([]);
+    expect((await ds.runMigrations()).map(m => m.name)).toEqual([name]);
+    await new (await import('./database/migrations/1737158400000-GoodsIssueViewPrice')).GoodsIssueViewPrice1737158400000().up(ds.createQueryRunner());
+    expect(await holders()).toEqual(['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER']); // rerun adds nothing
   });
 });

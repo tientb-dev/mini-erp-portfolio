@@ -378,11 +378,11 @@ describe('Authorization foundation OA1.1 (PostgreSQL)', () => {
         'PR.VIEW_PRICE', 'PO.VIEW_PRICE', 'GRR.VIEW_PRICE', 'GR.VIEW_PRICE', 'INVENTORY.VIEW_PRICE', 'INVENTORY.UPDATE_INFO',
         'GRR.REASSIGN', 'GRR.DOSSIER_MANAGE', 'GR.REASSIGN', 'GR.DOSSIER_MANAGE',
         'WAREHOUSE_GROUP.VIEW', 'WAREHOUSE_GROUP.CREATE', 'WAREHOUSE_GROUP.UPDATE',
-        'GIR.CONFIGURE', 'GIR.REASSIGN', 'GIR.DOSSIER_MANAGE', 'GI.CONFIGURE', 'GI.REASSIGN', 'GI.DOSSIER_MANAGE'];
+        'GIR.CONFIGURE', 'GIR.REASSIGN', 'GIR.DOSSIER_MANAGE', 'GI.CONFIGURE', 'GI.REASSIGN', 'GI.DOSSIER_MANAGE', 'GI.VIEW_PRICE'];
       // INV2.6b P2: 04 price defaults (the INV2.5 roles are created by M4 and hold no user).
       const price = [
         ...Object.entries(PRICE_DEFAULTS).flatMap(([role, list]) => list.map(p => `${role}>${p}`)),
-        ...['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER'].map(role => `${role}>INVENTORY.VIEW_PRICE`),
+        ...['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER'].flatMap(role => [`${role}>INVENTORY.VIEW_PRICE`, `${role}>GI.VIEW_PRICE`]),
       ];
       const priceUsers = price.filter(g => g.split('>')[0] in OA0_ROLES);
       const dossierDefaults = ['PM>PR.DOSSIER_MANAGE', 'PURCHASING>PO.DOSSIER_MANAGE', 'SALES>PR.DOSSIER_MANAGE',

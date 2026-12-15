@@ -7,3 +7,4 @@ export { PrNotes } from './PrNotes';
 export { DocumentDossierPanel } from './DocumentDossierPanel';
 export { usePrDossier } from './pr-dossier';
 export { useListLeaveAction } from './ListLeaveAction';
+export { FinanceStatus } from './GrrFinance';

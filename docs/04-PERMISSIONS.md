@@ -157,7 +157,7 @@ Dev khởi tạo catalog và ADMIN qua migration, sau đó seed theo ma trận �
 | `GRR.VIEW_PRICE` | Không scope; hiệu lực trong `GRR.VIEW` + scope | Tài chính ĐNNK (03 §2d), kể cả dữ liệu kế thừa từ PO |
 | `GR.VIEW_PRICE` | Không scope; hiệu lực trong `GR.VIEW` + scope | Tài chính PNK kế thừa (chỉ đọc) |
 | `INVENTORY.VIEW_PRICE` | Không scope; hiệu lực trong `INVENTORY.VIEW` (kho được xem) | Đơn giá nhập kho, giá trị tồn tham khảo (03 INV-FIN) |
-| `GI.VIEW_PRICE` (INV5.1) | Không scope; hiệu lực trong `GI.VIEW` + scope | Giá trị xuất kho tham khảo theo lô thực xuất trên PXK (INV-FIN-04). Giá trị xuất trong Inventory theo `INVENTORY.VIEW_PRICE`. **ĐNXK không có giá**, không có `GIR.VIEW_PRICE`. `GI.CREATE` không cần `GI.VIEW_PRICE`. Mặc định (BA O3): ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; `DIRECTOR` do Admin cấp thủ công. Không thay thế quyền đọc chứng từ và scope |
+| `GI.VIEW_PRICE` (INV5.1) | Không scope; hiệu lực trong `GI.VIEW` + scope | Giá trị xuất kho tham khảo theo lô thực xuất trên PXK (INV-FIN-04). Giá trị xuất trong Inventory theo `INVENTORY.VIEW_PRICE`. **ĐNXK không có giá**, không có `GIR.VIEW_PRICE`. `GI.CREATE` không cần `GI.VIEW_PRICE`. Mặc định (BA O3): ADMIN, CHIEF_ACCOUNTANT, COO, PURCHASING, WAREHOUSE_MANAGER; `DIRECTOR` do Admin cấp thủ công. Không thay thế quyền đọc chứng từ và scope. INV5.5: migration `GoodsIssueViewPrice` chỉ thêm grant mặc định, không cấp cho role tùy chỉnh (khác PQ15 vì `GI.CREATE` không phụ thuộc `GI.VIEW_PRICE`) |
 
 - Không tạo `SALES_CONTRACT.VIEW_PRICE` (PQ01: HĐ không có dữ liệu giá).
 - Không scope riêng, cùng convention `GR.DECLARE_DETAILS` (`supported_scopes = '{}'`). Không cấp quyền VIEW chứng từ; không có `EDIT_PRICE`. ADMIN có toàn bộ theo convention catalog.

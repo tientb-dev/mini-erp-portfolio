@@ -9,7 +9,22 @@
 - Giữ thay đổi dữ liệu nghiệp vụ trong transaction. Bảo đảm migration, rollback, audit và tính toàn vẹn theo kiến trúc đích.
 - <a id="verify-001"></a>**VERIFY-001 — Kiểm chứng tương xứng.** Nguồn duy nhất cho mức kiểm chứng; skill và FRONTEND.md chỉ dẫn chiếu.
   - Xác định phạm vi và rủi ro trước (schema, quyền, workflow, transaction, tồn kho/tiền, Common Component, layout), rồi chọn kiểm chứng làm lộ rủi ro đó. Agent tự mở rộng khi phát hiện rủi ro mới; không có giới hạn cứng về số test hay screenshot.
-  - Local: chạy targeted tests của module đã sửa và caller bị ảnh hưởng, typecheck phần đã sửa, `git diff --check`. Chạy build local khi đổi cấu hình build, dependency hoặc import/export liên module. Full regression (`pnpm test`, build, integration PostgreSQL) do CI chạy; CI FAIL thì sửa trước khi merge.
+  - Local luôn chạy `git diff --check`. Trước commit/push, đối chiếu `git diff --name-only main...HEAD` (cộng thay đổi chưa commit) với **Verification Matrix** dưới đây. Đây là mức tối thiểu; các dòng áp dụng cộng dồn, và agent mở rộng khi có rủi ro bổ sung. Targeted tests PASS không đủ nếu còn kiểm chứng bắt buộc chưa chạy.
+
+    | Phạm vi thay đổi | Kiểm chứng bắt buộc (local) |
+    |---|---|
+    | Feature độc lập | Targeted tests của module và consumer liên quan |
+    | Permission catalog, default role grants | Full API tests `pnpm --filter api test` |
+    | Migration, seed | Full API tests (globalSetup dựng lại DB Test sạch từ migration + seed; cần `pnpm db:up`) |
+    | API route, controller | Public Demo tests (`pnpm --filter api test -- public-demo`) và targeted API tests |
+    | AppShell, routing, login | App tests (`pnpm --filter web test src/app`) và consumer liên quan |
+    | Common UI (`apps/web/src/shared/components`) | Common tests và consumer liên quan |
+    | Import/export xuyên module | Architecture tests và build tương ứng (`pnpm --filter <app> build`) |
+    | Thay đổi code | Typecheck module bị ảnh hưởng (web: `pnpm --filter web exec tsc --noEmit`; api: `pnpm --filter api exec tsc --noEmit`) |
+    | Thay đổi frontend | Architecture tests (`pnpm --filter web test src/test/architecture.test.ts`) |
+    | Chỉ sửa tài liệu | Không cần test ứng dụng |
+
+  - Full regression (`pnpm test`, build, integration PostgreSQL) do CI chạy trên mọi PR vào `main` và push `main`, gồm các job độc lập `api-test`, `web-test-build` và gate `test-build`; CI FAIL thì sửa trước khi merge.
   - Đọc output dạng summary (pass/fail, ca lỗi). Chỉ đọc log chi tiết của ca FAIL.
   - Trình duyệt chỉ khi có giá trị kiểm chứng thực tế theo [UI-EVIDENCE-001](docs/architecture/FRONTEND.md#ui-evidence-001).
   - Không lặp lại kiểm chứng đã PASS khi thay đổi mới không chạm cùng code, dữ liệu hoặc màn hình. Không lặp lại BA UAT đã PASS.

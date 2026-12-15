@@ -14,8 +14,10 @@ concurrency:
 permissions:
   contents: read
 
+# Independent jobs so an API failure never hides web test or build results. `test-build` is the single gate
+# (the Images workflow and runbooks require that check name) and fails unless every job succeeded.
 jobs:
-  test-build:
+  api-test:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -52,5 +54,29 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter api test
+
+  web-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
       - run: pnpm --filter web test --maxWorkers=2
-      - run: pnpm build
+      # Build still runs when web tests fail so both results are reported; the job fails if either step failed.
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm build
+
+  test-build:
+    needs: [api-test, web-test-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI job to succeed
+        run: |
+          echo "api-test=${{ needs.api-test.result }} web-test-build=${{ needs.web-test-build.result }}"
+          [ "${{ needs.api-test.result }}" = success ] && [ "${{ needs.web-test-build.result }}" = success ]

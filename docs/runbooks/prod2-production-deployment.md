@@ -48,8 +48,11 @@ Secrets live only in `.env.prod` on the server. Never put them in the repository
 1. Merge to `main`. CI runs on the merged commit (`push` to `main`).
 2. In GitHub Actions run **Images** on `main`. It stops unless `test-build` passed for that commit, then pushes
    `ghcr.io/tientb-dev/mini-erp-api:<sha>` and `ghcr.io/tientb-dev/mini-erp-web:<sha>`.
-3. The images hold only compiled code and production dependencies. They contain no `.env`, tests, Test/demo fixtures
-   (`test-fixture`, `seed-demo`, `seed-catalog`) or docs.
+3. The images hold only compiled code and production dependencies. They contain no `.env`, tests, test helpers
+   (`test-*`, `oa3-test-locks`), Test/demo fixtures or docs. Every fixture script is named `database/test-fixture.*` or
+   `database/seed-<name>.*` (today `seed-demo`, `seed-catalog`, `seed-grr-uat`) and `api.Dockerfile` removes both patterns,
+   so a new fixture must follow that naming. The API image keeps only these database scripts: `migrate.js`,
+   `seed.js` (`--production`) and `provision-demo.js` (PROD4.1).
 
 ## 4. First deployment and bootstrap (clean PROD)
 
@@ -107,6 +110,28 @@ erp up -d
 ```
 
 Without migrations: `erp pull && erp up -d`, then run the smoke test.
+
+**Re-running `seed.js --production` on an existing database** (needed when a release adds roles, candidate groups or system
+data, e.g. INV5.6). Every insert is `ON CONFLICT DO NOTHING`: existing roles, their permissions and existing users stay as
+administered, and no password is changed. The seed still requires `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` and stops
+before writing anything if either is missing. It creates an ADMIN account only when **neither** the username (case-insensitive)
+**nor** the employee code `SEED_ADMIN_EMPLOYEE_CODE` (default `ADMIN`) exists yet. Evidence: [PROD5 §11.3](prod5-readiness-review.md#113-b-04--seed---production-khi-nâng-cấp).
+
+```bash
+# 1. Read the existing ADMIN account(s). Prints usernames and employee codes only.
+erp exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT u.username, u.employee_code FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.code = '\''ADMIN'\''"'
+# 2. Enter exactly that username. The password is a throwaway value: it is never stored for an existing account.
+IFS= read -r -p 'Existing admin username: ' SEED_ADMIN_USERNAME
+SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)
+export SEED_ADMIN_USERNAME SEED_ADMIN_PASSWORD
+erp run --rm --no-deps -e SEED_ADMIN_USERNAME -e SEED_ADMIN_PASSWORD api node dist/database/seed.js --production
+unset SEED_ADMIN_USERNAME SEED_ADMIN_PASSWORD
+# 3. Step 1 again: the same rows, no new ADMIN.
+```
+
+Stop if step 1 prints no row, or if the ADMIN employee code is not `ADMIN` and you are unsure of the username: an unknown
+username with a free employee code creates a second ADMIN. The variables are passed by name (`-e NAME`), so their values never
+appear on the command line, in shell history or in logs.
 
 **Outbound release (INV5.6).** Gate first: confirm the running image, `migrations` history, data (GIR/GI, warehouses without branch or warehouse group, open ĐNNK/PNK) and configuration; any difference from [INV5.6 §4](inv5.6-outbound-integration-readiness.md#4-migration--deployment-readiness) → stop and report to BA. Then: backup → `migrate.js` → `seed.js --production` (project warehouse group) → Admin maps warehouse branch (M2b) and warehouse group (W2b) and configures `GIR_APPROVE`/`GI_APPROVE` → `provision-demo.js` dry run, then `--apply` → set `PUBLIC_DEMO_ACCOUNTS` to `publicDemoAccountsValue()` → smoke.
 

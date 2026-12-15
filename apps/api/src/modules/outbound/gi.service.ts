@@ -56,20 +56,24 @@ const lotUnitCost = (receiptLine = 'lot.goods_receipt_line_id') =>
 export class GiService {
   constructor(private readonly ds: DataSource, private readonly dossiers: DossierDocuments) {}
 
-  /** OUT-GI-01–03: eligible request/warehouse pairs and their prefills, filtered by both document scopes. */
-  async sources(user: CurrentUser, girId?: number) {
+  /**
+   * OUT-GI-01–03: eligible request/warehouse pairs and their prefills, filtered by both document scopes.
+   * UAT-F03: `includeUnstocked` (one GIR) also returns open lines with no available stock, so the warehouse picker can show every
+   * warehouse in scope; a warehouse stays eligible only with a line where `availableQuantity` > 0.
+   */
+  async sources(user: CurrentUser, girId?: number, includeUnstocked = false) {
     const manager = this.ds.manager;
     const scope = await loadDataScope(manager, user.id);
     if (!scope.warehouseIds.length) return [];
     const requestScope = await issueRequestScope(manager, scope);
-    const filter = scopeFilter(requestScope, 'GIR.VIEW', GIR_SCOPE.cols, 3);
+    const filter = scopeFilter(requestScope, 'GIR.VIEW', GIR_SCOPE.cols, 4);
     if (!filter) return [];
     const rows = await manager.query(
       `SELECT g.id AS "requestId", g.document_number AS "requestNumber",
               g.category, wg.name AS "warehouseGroupName", g.sales_contract_id AS "salesContractId",
               sc.document_number AS "salesContractNumber", customer.name AS "customerName",
               l.purchase_requisition_line_id AS "prLineId", pr.id AS "prId", pr.document_number AS "prNumber",
-              w.id AS "warehouseId", w.code AS "warehouseCode", w.name AS "warehouseName",
+              w.id AS "warehouseId", w.code AS "warehouseCode", w.name AS "warehouseName", branch.name AS "branchName",
               l.id AS "lineId", p.part_number AS "partNumber", p.name AS "productName", u.code AS uom,
               (SELECT COUNT(*)::int FROM goods_issue_request_lines earlier
                 WHERE earlier.goods_issue_request_id = g.id AND earlier.id <= l.id) AS "requestLineNumber",
@@ -85,6 +89,7 @@ export class GiService {
          JOIN products p ON p.id = l.product_id
          JOIN units_of_measure u ON u.id = p.unit_of_measure_id
          JOIN warehouses w ON w.warehouse_group_id = g.warehouse_group_id
+         LEFT JOIN branches branch ON branch.id = w.branch_id
          CROSS JOIN LATERAL (
            SELECT l.quantity - COALESCE(SUM(il.quantity), 0) AS remaining
              FROM goods_issue_lines il JOIN goods_issues i ON i.id = il.goods_issue_id
@@ -100,9 +105,9 @@ export class GiService {
         WHERE w.is_active AND w.id = ANY($1::int[])
           AND ($2::int IS NULL OR g.id = $2)
           AND g.approval_status = 'APPROVED' AND g.execution_status <> 'COMPLETED'
-          AND quota.remaining > 0 AND stock.available > 0 AND ${filter.sql}
+          AND quota.remaining > 0 AND (stock.available > 0 OR $3) AND ${filter.sql}
         ORDER BY g.id DESC, w.code, l.id`,
-      [scope.warehouseIds, girId ?? null, ...filter.params],
+      [scope.warehouseIds, girId ?? null, includeUnstocked && girId !== undefined, ...filter.params],
     );
     const permitted = rows.filter(({ warehouseId }: { warehouseId: number }) =>
       canAccessDraft(scope, 'GI.VIEW', 'GI.CREATE', { creatorId: user.id, warehouseId }));
@@ -502,7 +507,10 @@ export class GiService {
            FROM goods_issue_line_allocations a JOIN own ON own.id = a.goods_issue_line_id WHERE $2
          UNION ALL
          SELECT x.goods_issue_line_id, x.inventory_lot_id, x.quantity
-           FROM goods_issue_line_lots x JOIN own ON own.id = x.goods_issue_line_id WHERE NOT $2
+           FROM goods_issue_line_lots x JOIN own ON own.id = x.goods_issue_line_id
+           -- INV5.6 F07: a lot whose free quantity fell below the draft's pick leaves the line unvalued, like an SN (F03).
+           JOIN inventory_lots free ON free.id = x.inventory_lot_id AND free.on_hand_quantity - free.reserved_quantity >= x.quantity
+          WHERE NOT $2
          UNION ALL
          SELECT s.goods_issue_line_id, lot.id, 1 FROM goods_issue_serials s JOIN own ON own.id = s.goods_issue_line_id
            JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
@@ -563,7 +571,7 @@ export class GiService {
     if (!gi) throw new NotFoundException();
     const priced = canViewPrice(user, 'GI');
     const costed = priced && gi.approvalStatus !== 'CANCELED'; // BA A: a canceled GI carries no value
-    // F03: a draft keeps its chosen SNs without reserving them; flag those no longer in stock here.
+    // F03/F07: a draft keeps its chosen SNs and lots without reserving them; flag those no longer available here.
     const editable = editableStatuses.includes(gi.approvalStatus);
     if (!await SalesContractFacade.canRead(this.ds.manager, scope, gi.salesContractId)) this.redactContract(gi);
     if (!await inScope(this.ds.manager, await issueRequestScope(this.ds.manager, scope), 'GIR.VIEW', GIR_SCOPE, gi.goodsIssueRequestId)) {
@@ -584,7 +592,9 @@ export class GiService {
                           JOIN goods_receipt_lines gl ON gl.id = gd.goods_receipt_line_id
                           JOIN goods_receipts gr ON gr.id = gl.goods_receipt_id WHERE s.goods_issue_line_id = l.id), '[]') AS serials,
               COALESCE((SELECT json_agg(json_build_object('inventoryLotId', lot.id, 'quantity', x.quantity, 'goodsReceiptNumber', gr.document_number,
-                                                          'goodsReceiptId', gr.id, 'receivedAt', lot.approved_at${costed ? `, 'unitCost', ${lotUnitCost()}` : ''}) ORDER BY lot.approved_at, lot.id)
+                                                          'goodsReceiptId', gr.id, 'receivedAt', lot.approved_at${costed ? `, 'unitCost', ${lotUnitCost()}` : ''}${editable ? `,
+                                                          'availableQuantity', trim_scale(lot.on_hand_quantity - lot.reserved_quantity)::text,
+                                                          'unavailable', lot.on_hand_quantity - lot.reserved_quantity < x.quantity` : ''}) ORDER BY lot.approved_at, lot.id)
                           FROM goods_issue_line_lots x JOIN inventory_lots lot ON lot.id = x.inventory_lot_id ${LOT_JOINS}
                          WHERE x.goods_issue_line_id = l.id), '[]') AS lots
          FROM goods_issue_lines l JOIN products p ON p.id = l.product_id JOIN units_of_measure u ON u.id = p.unit_of_measure_id
@@ -805,7 +815,7 @@ export class GiService {
         [giId, l.goodsIssueRequestLineId, gl.product_id, l.quantity],
       );
       if (!gl.is_serial_tracked) {
-        await this.writeLots(m, line.id, gl, warehouseId, l);
+        await this.writeLots(m, line.id, gl, warehouseId, l, index);
         continue;
       }
       if (l.lots?.length) throw new BusinessError('GI_LOT_SELECTION_MISMATCH', 'Serial-tracked lines take their lots from the chosen serials');
@@ -842,7 +852,7 @@ export class GiService {
    * add up to the line and verifies free stock under the lot locks.
    */
   private async writeLots(m: EntityManager, giLineId: number, gl: { product_id: number; purchase_requisition_line_id: number },
-    warehouseId: number, l: GiLineInput) {
+    warehouseId: number, l: GiLineInput, index: number) {
     const lots = l.lots ?? [];
     const ids = lots.map((x) => x.inventoryLotId);
     if (l.goodsReceiptDetailIds?.length) throw new BusinessError('SERIAL_NOT_TRACKED', 'This product is not serial tracked');
@@ -851,12 +861,21 @@ export class GiService {
       throw new BusinessError('GI_LOT_SELECTION_MISMATCH', `GIR line ${l.goodsIssueRequestLineId}: choose distinct lots up to ${l.quantity}`);
     }
     if (!lots.length) return;
-    const valid: { id: number }[] = await m.query(
-      `SELECT id FROM inventory_lots WHERE id = ANY($1) AND warehouse_id = $2 AND product_id = $3 AND purchase_requisition_line_id = $4`,
+    // FOR SHARE: serializes with a concurrent submit reserving the same lot (same lock as the SN check above).
+    const valid: { id: number; free: string; gr: string }[] = await m.query(
+      `SELECT l.id, l.on_hand_quantity - l.reserved_quantity AS free, gr.document_number AS gr
+         FROM inventory_lots l JOIN goods_receipt_lines grl ON grl.id = l.goods_receipt_line_id JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id
+        WHERE l.id = ANY($1) AND l.warehouse_id = $2 AND l.product_id = $3 AND l.purchase_requisition_line_id = $4 FOR SHARE OF l`,
       [ids, warehouseId, gl.product_id, gl.purchase_requisition_line_id],
     );
     if (valid.length !== ids.length) {
       throw new BusinessError('STOCK_OUT_OF_SCOPE', `GIR line ${l.goodsIssueRequestLineId}: a chosen lot was not bought for this PR line in this warehouse`, HttpStatus.CONFLICT);
+    }
+    // INV5.6 D1: a draft never holds more of a lot than it has free now, like an SN no longer in stock (F03). Nothing is reserved.
+    const short = valid.find(lot => quantityHundredths(lots.find(x => x.inventoryLotId === lot.id)!.quantity) > quantityHundredths(lot.free));
+    if (short) {
+      throw Object.assign(new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Lot of ${short.gr} has ${Number(short.free)} available`, HttpStatus.CONFLICT),
+        { fieldIssue: { index, field: 'allocation' } });
     }
     for (const x of lots) {
       await m.query(`INSERT INTO goods_issue_line_lots (goods_issue_line_id, inventory_lot_id, quantity) VALUES ($1, $2, $3)`, [giLineId, x.inventoryLotId, x.quantity]);

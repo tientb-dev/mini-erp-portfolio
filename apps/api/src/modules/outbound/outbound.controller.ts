@@ -322,8 +322,9 @@ export class OutboundController {
 
   @Get('goods-issues/sources')
   @RequirePermissions('GI.VIEW', 'GI.CREATE', 'GIR.VIEW')
-  giSources(@Req() req: AuthedRequest, @Query('requestId', new ParseIntPipe({ optional: true })) requestId?: number) {
-    return this.gi.sources(req.user, requestId);
+  giSources(@Req() req: AuthedRequest, @Query('requestId', new ParseIntPipe({ optional: true })) requestId?: number,
+    @Query('includeUnstocked') includeUnstocked?: string) {
+    return this.gi.sources(req.user, requestId, includeUnstocked === 'true');
   }
 
   @Get('goods-issues/catalog/dossier')

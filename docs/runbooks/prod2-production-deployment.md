@@ -108,6 +108,8 @@ erp up -d
 
 Without migrations: `erp pull && erp up -d`, then run the smoke test.
 
+**Outbound release (INV5.6).** Gate first: confirm the running image, `migrations` history, data (GIR/GI, warehouses without branch or warehouse group, open ĐNNK/PNK) and configuration; any difference from [INV5.6 §4](inv5.6-outbound-integration-readiness.md#4-migration--deployment-readiness) → stop and report to BA. Then: backup → `migrate.js` → `seed.js --production` (project warehouse group) → Admin maps warehouse branch (M2b) and warehouse group (W2b) and configures `GIR_APPROVE`/`GI_APPROVE` → `provision-demo.js` dry run, then `--apply` → set `PUBLIC_DEMO_ACCOUNTS` to `publicDemoAccountsValue()` → smoke.
+
 ## 6. Rollback
 
 - **Image only (no migration in between):** set the previous `IMAGE_TAG`, then run `erp up -d`.

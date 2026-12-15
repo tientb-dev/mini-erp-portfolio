@@ -30,9 +30,18 @@ function useCostColumns() {
   };
 }
 
-function ReceiptReference({ row, tabIndex }: { row: GiReceiptReference; tabIndex: number }) {
-  return <GridText value={row.goodsReceiptNumber ?? '—'} tabIndex={tabIndex}
+function ReceiptReference({ row, tabIndex, unavailable }: { row: GiReceiptReference; tabIndex: number; unavailable?: boolean }) {
+  return unavailable ? <Unavailable label={row.goodsReceiptNumber ?? '—'} /> : <GridText value={row.goodsReceiptNumber ?? '—'} tabIndex={tabIndex}
     to={row.goodsReceiptId ? '/goods-receipts/' + row.goodsReceiptId : undefined} />;
+}
+
+/** F03/F07: a pick that is no longer available stays listed, marked as an error. */
+function Unavailable({ label }: { label: string }) {
+  const { t } = useTranslation();
+  return <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', height: '100%', color: 'error.main' }}>
+    <Tooltip title={t('gi.serialUnavailableTag')}><ErrorOutline fontSize="small" aria-label={t('gi.serialUnavailableTag')} /></Tooltip>
+    <Typography variant="body2" color="error" noWrap>{label}</Typography>
+  </Stack>;
 }
 
 function useAllocationFocus(request: object | undefined, ready: boolean) {
@@ -88,7 +97,8 @@ export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedL
       maxHeight="min(290px, 44vh)" loading={lots.isFetching} emptyHint={t('gi.noLot')} error={lots.error}
       columns={[
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 135,
-          renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
+          renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex}
+            unavailable={Number(value[row.inventoryLotId] ?? 0) > Number(row.availableQuantity)} /> },
         { field: 'availableQuantity', headerName: t('gi.available'), width: valueLabel ? 112 : 155, align: 'right', headerAlign: 'right',
           valueFormatter: value => formatQuantity(value, i18n.language) + ' ' + uom },
         { field: 'issueQuantity', headerName: t('gi.lotQuantity'), width: valueLabel ? 108 : 165, align: 'right', headerAlign: 'right',
@@ -117,6 +127,8 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
     queryFn: () => api<Serial[]>('/goods-issue-request-lines/' + girLineId + '/available-serials?warehouseId=' + warehouseId),
   });
   const selected = useMemo(() => new Set(value.map(serial => serial.goodsReceiptDetailId)), [value]);
+  // F06: an unavailable SN stays checked so the user can see and fix it, but never counts toward the quantity.
+  const valid = value.filter(serial => !serial.unavailable).length;
   const available = useMemo(() => new Set((options.data ?? []).map(serial => serial.goodsReceiptDetailId)), [options.data]);
   // F05 Stable Row Selection: saved SNs first, then the offered ones in API order; checking a row never moves it.
   const all = useMemo(() => [...new Map([...saved, ...(options.data ?? []), ...value].map(serial => [serial.goodsReceiptDetailId, serial])).values()],
@@ -126,7 +138,7 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
   const toggle = (serial: Serial) => {
     if (selected.has(serial.goodsReceiptDetailId)) {
       onChange(value.filter(item => item.goodsReceiptDetailId !== serial.goodsReceiptDetailId));
-    } else if (available.has(serial.goodsReceiptDetailId) && value.length < max) {
+    } else if (available.has(serial.goodsReceiptDetailId) && valid < max) {
       onChange([...value, serial]);
     }
   };
@@ -135,12 +147,12 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
       event.preventDefault();
       if (!search || disabled) return;
       const serial = (options.data ?? []).find(item => item.serialNumber.toLocaleLowerCase() === search);
-      if (!serial || (!selected.has(serial.goodsReceiptDetailId) && value.length >= max)) { setInvalidScan(true); return; }
+      if (!serial || (!selected.has(serial.goodsReceiptDetailId) && valid >= max)) { setInvalidScan(true); return; }
       if (!selected.has(serial.goodsReceiptDetailId)) toggle(serial);
       setInvalidScan(false);
       setKeyword('');
     }}>
-      <SearchInput label={t('gi.searchSerial')} placeholder={t('gi.serials', { selected: value.length, max })}
+      <SearchInput label={t('gi.searchSerial')} placeholder={t('gi.serials', { selected: valid, max })}
         value={keyword} onChange={next => { setKeyword(next); setInvalidScan(false); }} sx={{ width: 300, maxWidth: '100%' }} />
     </Stack>
     {invalidScan && <Typography role="alert" variant="body2" color="error">{t('gi.serialScanError')}</Typography>}
@@ -150,15 +162,10 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
       emptyHint={t('gi.noSerial')} columns={[
         { field: 'selected', headerName: t('gi.selectSerial'), width: 120, sortable: false, renderCell: ({ row, tabIndex }) =>
           <Checkbox checked={selected.has(row.goodsReceiptDetailId)} tabIndex={tabIndex}
-            disabled={disabled || (!selected.has(row.goodsReceiptDetailId) && value.length >= max)}
+            disabled={disabled || (!selected.has(row.goodsReceiptDetailId) && valid >= max)}
             slotProps={{ input: { 'aria-label': t('gi.selectSerial') + ' ' + row.serialNumber } }} onChange={() => toggle(row)} /> },
         { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140,
-          renderCell: ({ row, tabIndex }) => row.unavailable
-            ? <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', height: '100%', color: 'error.main' }}>
-              <Tooltip title={t('gi.serialUnavailableTag')}><ErrorOutline fontSize="small" aria-label={t('gi.serialUnavailableTag')} /></Tooltip>
-              <Typography variant="body2" color="error" noWrap>{row.serialNumber}</Typography>
-            </Stack>
-            : <GridText value={row.serialNumber} tabIndex={tabIndex} /> },
+          renderCell: ({ row, tabIndex }) => row.unavailable ? <Unavailable label={row.serialNumber} /> : <GridText value={row.serialNumber} tabIndex={tabIndex} /> },
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 155,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
         ...(priced ? [cost.unitCost] : []),
@@ -173,7 +180,7 @@ export function GiSavedAllocation({ line, valueLabel }: { line: GiDetail['lines'
   if (!line.isSerialTracked) return <DataTable rows={line.lots} getRowId={lot => lot.inventoryLotId}
     maxHeight="min(390px, 50vh)" emptyHint={t('gi.noAllocationLines')} columns={[
       { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 150,
-        renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
+        renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} unavailable={row.unavailable} /> },
       { field: 'quantity', headerName: t('gi.issueQuantity'), width: 150, align: 'right', headerAlign: 'right',
         valueFormatter: value => formatQuantity(value, i18n.language) + ' ' + line.uom },
       ...(valueLabel ? [cost.unitCost, cost.value(valueLabel, (row: { quantity: string }) => row.quantity)] : []),
@@ -183,7 +190,8 @@ export function GiSavedAllocation({ line, valueLabel }: { line: GiDetail['lines'
     <SearchInput label={t('gi.searchSavedSerial')} value={search} onChange={setSearch} />
     <DataTable rows={line.serials.filter(serial => serial.serialNumber.toLocaleLowerCase().includes(keyword))}
       getRowId={serial => serial.goodsReceiptDetailId} maxHeight="min(390px, 50vh)" emptyHint={t('gi.noSerial')} columns={[
-        { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140 },
+        { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140,
+          renderCell: ({ row }) => row.unavailable ? <Unavailable label={row.serialNumber} /> : row.serialNumber },
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 145,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
         ...(valueLabel ? [cost.unitCost] : []),

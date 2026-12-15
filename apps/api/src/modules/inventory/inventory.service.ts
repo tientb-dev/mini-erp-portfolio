@@ -192,17 +192,18 @@ export class InventoryFacade {
     const available = await this.lockBalances(m, warehouseId, [...need.keys()]);
     for (const [productId, qty] of need) {
       if (h(available.get(productId) ?? 0) < h(qty)) {
-        throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Available stock of product ${productId} is ${available.get(productId) ?? 0}, need ${qty}`, HttpStatus.CONFLICT);
+        throw lineIssue(new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Available stock of product ${productId} is ${available.get(productId) ?? 0}, need ${qty}`, HttpStatus.CONFLICT),
+          items.findIndex((i) => i.productId === productId));
       }
     }
     const detailIds = items.flatMap((i) => i.serialDetailIds);
     if (detailIds.length) {
       const serials = await this.lockSerials(m, detailIds);
-      for (const i of items) {
+      for (const [index, i] of items.entries()) {
         for (const d of i.serialDetailIds) {
           const s = serials.find((x) => x.goods_receipt_detail_id === d);
           if (!s || s.status !== 'IN_STOCK' || s.warehouse_id !== warehouseId || s.product_id !== i.productId) {
-            throw new BusinessError('SN_NOT_AVAILABLE', `Serial ${s?.serial_number ?? d} is not available in this warehouse for this product`, HttpStatus.CONFLICT);
+            throw lineIssue(new BusinessError('SN_NOT_AVAILABLE', `Serial ${s?.serial_number ?? d} is not available in this warehouse for this product`, HttpStatus.CONFLICT), index);
           }
         }
       }
@@ -222,10 +223,10 @@ export class InventoryFacade {
    * concurrent GIs on one lot are serialized.
    */
   private static async allocate(m: EntityManager, warehouseId: number, items: IssueItem[]) {
-    const plan: { lineId: number; lotId: number; qty: number; productId: number; prLine: number }[] = [];
-    for (const i of items) {
+    const plan: { lineId: number; lotId: number; qty: number; productId: number; prLine: number; index: number }[] = [];
+    for (const [index, i] of items.entries()) {
       if (i.purchaseRequisitionLineId === undefined) throw new Error('Allocation needs the PR line of the GI line');
-      const base = { lineId: i.sourceLineId, productId: i.productId, prLine: i.purchaseRequisitionLineId };
+      const base = { lineId: i.sourceLineId, productId: i.productId, prLine: i.purchaseRequisitionLineId, index };
       if (i.serialDetailIds.length) {
         const bySerial: { lot_id: number; n: string }[] = await m.query(
           `SELECT l.id AS lot_id, COUNT(*) AS n FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
@@ -255,7 +256,7 @@ export class InventoryFacade {
         throw new BusinessError('STOCK_OUT_OF_SCOPE', `GI line ${x.lineId}: lot #${x.lotId} was not bought for this PR line in this warehouse`, HttpStatus.CONFLICT);
       }
       if (h(free.get(lot.id)!) < h(x.qty)) {
-        throw new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Lot of ${lot.gr} has ${free.get(lot.id)} available, ${x.qty} chosen`, HttpStatus.CONFLICT);
+        throw lineIssue(new BusinessError('INSUFFICIENT_AVAILABLE_STOCK', `Lot of ${lot.gr} has ${free.get(lot.id)} available, ${x.qty} chosen`, HttpStatus.CONFLICT), x.index);
       }
       free.set(lot.id, (h(free.get(lot.id)!) - h(x.qty)) / 100);
     }
@@ -361,4 +362,9 @@ function sumByProduct(items: IssueItem[]): Map<number, number> {
   const map = new Map<number, number>();
   for (const i of items) map.set(i.productId, (h(map.get(i.productId) ?? 0) + h(i.quantity)) / 100);
   return map;
+}
+
+/** INV5.6 F07: names the caller's line (index into `items`) so the editor can focus it, like the GI save checks. */
+function lineIssue(error: BusinessError, index: number) {
+  return Object.assign(error, { fieldIssue: { index, field: 'allocation' } });
 }

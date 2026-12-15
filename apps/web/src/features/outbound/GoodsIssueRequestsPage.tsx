@@ -1,4 +1,5 @@
 import { GirDetailView } from './GirDetailView';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -17,6 +18,7 @@ import { ExecutionChip } from './ExecutionChip';
 import { GirEditor, type GirCreateSource } from './GirEditor';
 import { type GiSourceLine, GirRow } from './types';
 import { useListLeaveAction } from '../procurement';
+import { GiWarehouseDialog } from './GiWarehouseDialog';
 
 export function GoodsIssueRequestsPage({ initialId }: { initialId?: number } = {}) {
   const location = useLocation();
@@ -37,6 +39,7 @@ function GirList() {
   const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
+  const [issueFrom, setIssueFrom] = useState<number>();
   const { params, get, filter, onPage, onSort, paginationModel, reset, search, setSearch, applied, searching } = useListParams();
   const mine = get('assignedToMe') === 'true';
   const list = useQuery({ queryKey: ['girs', mine], queryFn: () => api<GirRow[]>(`/goods-issue-requests?assignedToMe=${mine}`) });
@@ -65,7 +68,7 @@ function GirList() {
     rowActionColumn<GirRow>(t('common.actions'), row => [
       { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(path(row.id)) },
       ...(eligibleIds.has(row.id) ? [{ key: 'createGi', label: t('gi.create'), icon: AddOutlined, group: 'create' as const,
-        onClick: () => navigate(`/goods-issues/new?requestId=${row.id}`, { state: { sourceList: params.size ? `?${params}` : '' } }) }] : []),
+        onClick: () => setIssueFrom(row.id) }] : []),
       ...leave.actions(row),
     ], row => row.documentNumber),
   ];
@@ -101,5 +104,6 @@ function GirList() {
       emptyHint={eligibleGi ? t('gi.noEligibleSource') : applied || get('status') || get('category') || get('execution') || mine ? t('common.noResults') : t('gir.empty')}
       onRowClick={(p, event) => { if (!(event.target as HTMLElement).closest('a,button')) navigate(path(Number(p.id))); }} />
     {leave.dialogs}
+    {issueFrom && <GiWarehouseDialog requestId={issueFrom} sourceList={params.size ? `?${params}` : ''} onClose={() => setIssueFrom(undefined)} />}
   </ListPageLayout>;
 }

@@ -86,7 +86,7 @@ Mỗi checkpoint một PR theo `feature-pr`; gate: acceptance đạt + BA PASS.
 | **INV5.3** ĐNXK Common — **CLOSED · BA PASS** 14/12/2026 ([triển khai và evidence](inv5.3-gir-common-document.md)) | Common Workflow/Document, luồng Q7, GIR theo Nhóm kho (W3), scope và ứng viên trên ĐNXK, thông tin động, tiến độ theo kho | 5.2 | J-GIR-*, J-AU-01/02/03/04 phần ĐNXK, J-LC-03/04, regression 05 §C |
 | **INV5.4 · CLOSED · BA PASS** 15/12/2026 PXK Common ([triển khai và evidence](inv5.4-gi-common-document.md)) | Common Workflow/Document, Source Selection, OUT-GI-01…05, grid lô/SN, Hoàn thành xuất | 5.3 | J-GI-*, J-LC-01/02, 05 §D (ca GI) |
 | **INV5.5** Outbound Financial Valuation · **CLOSED · BA PASS** ([triển khai và evidence](inv5.5-outbound-valuation.md)) | INV-FIN-04, `GI.VIEW_PRICE` | 5.4 | J-AU-05, I-IVF-* liên quan |
-| **INV5.6** Integration, UAT & Production Readiness | Đối ứng từ INV5.5: (1) đồng nhất bộ đếm SN hợp lệ trên giao diện; (2) phân bổ lô không còn khả dụng xử lý tương đương SN (validation feedback, tiến độ phân bổ, giá trị dự kiến). Truy vết/Tra cứu SN/Lịch sử giao dịch, Public Demo, rehearsal W0–W4, BA UAT | 5.1a–5.5 | **J-E2E-01**, J-LC-05/06, J-MG-02 |
+| **INV5.6** Integration, UAT & Production Readiness · **BA nghiệm thu 15/12/2026; PR chờ CI/merge** ([runbook](inv5.6-outbound-integration-readiness.md)) | Đối ứng từ INV5.5: (1) đồng nhất bộ đếm SN hợp lệ trên giao diện; (2) phân bổ lô không còn khả dụng xử lý tương đương SN (validation feedback, tiến độ phân bổ, giá trị dự kiến). Truy vết/Tra cứu SN/Lịch sử giao dịch, Public Demo, rehearsal W0–W4, BA UAT | 5.1a–5.5 | **J-E2E-01**, J-LC-05/06, J-MG-02 |
 
 ## 7. Quyết định O1–O5 (đã đóng)
 

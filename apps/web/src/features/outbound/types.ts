@@ -57,7 +57,8 @@ export interface GiDetail extends GiRow, GiHeaderContext {
   notes: GirDetail['notes'];
   notesCursor: number | null;
   lines: (GiPrReference & { id: number; goodsIssueRequestLineId: number; requestLineNumber: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: (GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; /** F03: draft SN no longer in stock here. */ unavailable?: boolean })[];
-    lots: (GiReceiptReference & { inventoryLotId: number; quantity: string; receivedAt: string; unitCost?: string })[]; issueValue?: string | null })[];
+    lots: (GiReceiptReference & { inventoryLotId: number; quantity: string; receivedAt: string; unitCost?: string;
+      /** F07 (Draft/Rejected): free quantity of the lot now; `unavailable` when it no longer covers the pick. */ availableQuantity?: string; unavailable?: boolean })[]; issueValue?: string | null })[];
   history: HistoryEntry[];
   historyCursor: number | null;
 }
@@ -71,6 +72,7 @@ export type GiSourceLine = GiHeaderContext & GiPrReference & {
   warehouseId: number;
   warehouseCode: string;
   warehouseName: string;
+  branchName?: string | null;
   lineId: number;
   requestLineNumber: number;
   partNumber: string;

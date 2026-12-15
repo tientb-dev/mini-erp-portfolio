@@ -19,7 +19,7 @@ export const DEMO_ACCOUNTS = [
   { employeeCode: 'DEMO002', fullName: 'Demo Trưởng Sales', username: 'demo.sales-head', role: 'SALES_HEAD', groups: ['PR_APPROVE_SALES'],
     label: 'Trưởng bộ phận Sales', description: 'Duyệt PR do Sales gửi' },
   { employeeCode: 'DEMO003', fullName: 'Demo PM', username: 'demo.pm', role: 'PM', groups: ['SC_RESPONSIBLE_PM'],
-    label: 'Quản lý dự án (PM)', description: 'Theo dõi HĐ được phân công, lập PR cho dự án' },
+    label: 'Quản lý dự án (PM)', description: 'Theo dõi HĐ được phân công, lập PR và đề nghị xuất kho (ĐNXK) cho dự án' },
   { employeeCode: 'DEMO004', fullName: 'Demo Trưởng PM', username: 'demo.pm-head', role: 'PM_HEAD', groups: ['PR_APPROVE_PM'],
     label: 'Trưởng bộ phận PM', description: 'Duyệt PR do PM gửi' },
   { employeeCode: 'DEMO005', fullName: 'Demo Mua hàng', username: 'demo.purchaser', role: 'PURCHASING', groups: ['PR_RECEIVE'],
@@ -27,11 +27,11 @@ export const DEMO_ACCOUNTS = [
   { employeeCode: 'DEMO006', fullName: 'Demo Giám đốc', username: 'demo.director', role: 'DIRECTOR', groups: ['PO_APPROVE'],
     label: 'Giám đốc', description: 'Duyệt đơn đặt hàng (PO)' },
   { employeeCode: 'DEMO007', fullName: 'Demo Thủ kho', username: 'demo.warehouse-manager', role: 'WAREHOUSE_MANAGER',
-    groups: ['GRR_APPROVE', 'GR_REVIEW'], warehouseScope: true,
-    label: 'Thủ kho', description: 'Duyệt đề nghị nhập kho (ĐNNK), xem xét phiếu nhập kho (PNK), cập nhật thông tin hàng trong kho' },
+    groups: ['GRR_APPROVE', 'GR_REVIEW', 'GIR_APPROVE', 'GI_APPROVE'], warehouseScope: true,
+    label: 'Thủ kho', description: 'Duyệt ĐNNK, xem xét PNK, duyệt ĐNXK, phiếu xuất kho (PXK) và hoàn thành xuất, cập nhật thông tin hàng trong kho' },
   { employeeCode: 'DEMO008', fullName: 'Demo Nhân viên kho', username: 'demo.warehouse-staff', role: 'WAREHOUSE_STAFF',
     groups: [], warehouseScope: true,
-    label: 'Nhân viên kho', description: 'Lập phiếu nhập kho (PNK), khai báo SN, tra cứu tồn kho và SN' },
+    label: 'Nhân viên kho', description: 'Lập phiếu nhập kho (PNK), khai báo SN, lập phiếu xuất kho (PXK), tra cứu tồn kho và SN' },
   { employeeCode: 'DEMO009', fullName: 'Demo Kế toán trưởng', username: 'demo.chief-accountant', role: 'CHIEF_ACCOUNTANT',
     groups: ['GR_APPROVE'],
     label: 'Kế toán trưởng', description: 'Duyệt phiếu nhập kho (PNK)' },
@@ -138,15 +138,18 @@ export async function provisionDemo(ds: DataSource, config: ProvisionConfig, app
         }
 
         for (const code of a.groups) {
-          const at: number | null = CANDIDATE_GROUPS[code].branchScoped ? branch!.id : null;
+          // INV5.6: GIR_APPROVE is configured per warehouse group (ADR-0021 §6); the demo uses the project group, never guessed.
+          const byGroup = code === 'GIR_APPROVE';
+          const at: number | null = CANDIDATE_GROUPS[code].branchScoped ? branch!.id
+            : byGroup ? (await one('SELECT id FROM warehouse_groups WHERE is_project AND is_active', []) ?? fail('Project warehouse group not configured')).id : null;
           if ((await loadCandidateAccess(m, code, id!, false, at)).candidate?.eligible) continue;
           const group = await one('SELECT id, version FROM workflow_candidate_groups WHERE code = $1', [code]) ?? fail(`Workflow group ${code} not found`);
           const members: { role_id: number | null; user_id: number | null }[] = await m.query(
-            'SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1 AND branch_id IS NOT DISTINCT FROM $2', [group.id, at]);
-          await groups.update({ id: actor.id }, group.id, { version: group.version, ...(at === null ? {} : { branchId: at }),
+            `SELECT role_id, user_id FROM workflow_candidate_members WHERE group_id = $1 AND ${byGroup ? 'warehouse_group_id' : 'branch_id'} IS NOT DISTINCT FROM $2`, [group.id, at]);
+          await groups.update({ id: actor.id }, group.id, { version: group.version, ...(at === null ? {} : byGroup ? { warehouseGroupId: at } : { branchId: at }),
             roleIds: members.flatMap(r => r.role_id ?? []), userIds: [...members.flatMap(r => r.user_id ?? []), id!] });
           if (!(await loadCandidateAccess(m, code, id!, false, at)).candidate?.eligible) fail(`${a.username} is not eligible in ${code}`);
-          report.push(`GROUP   ${a.username} → ${code}${at === null ? '' : ` @ ${org.branch}`}`);
+          report.push(`GROUP   ${a.username} → ${code}${at === null ? '' : ` @ ${byGroup ? 'PROJECT_GROUP' : org.branch}`}`);
         }
       }
       if (demoAccounts({ PUBLIC_DEMO_ENABLED: 'true', PUBLIC_DEMO_ACCOUNTS: publicDemoAccountsValue() }).length !== DEMO_ACCOUNTS.length) {

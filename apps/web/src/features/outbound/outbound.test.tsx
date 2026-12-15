@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { GoodsIssueRequestsPage } from '.';
 import { GiCreatePage } from './GiCreatePage';
 import { GirEditor } from './GirEditor';
 import { GirSourcePicker } from './GirSourcePicker';
 import { GiDetailView } from './GiDetailView';
+import { GiWarehouseDialog } from './GiWarehouseDialog';
 
 const sourceLine = { id: 51, productId: 11, purchaseRequisitionId: 9, prNumber: 'PR-2026-000009',
   category: 'SALES_GOODS', contractItemCode: 'HD-SWITCH', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS',
@@ -92,7 +93,7 @@ describe('GI draft source and lot selection', () => {
       '/goods-issue-request-lines/41/available-lots': [{ inventoryLotId: 7, goodsReceiptNumber: 'GR-2026-000007',
         receivedAt: '2026-11-20T00:00:00Z', receivedQuantity: '5', availableQuantity: '5' }],
     });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     expect(await screen.findByDisplayValue('4')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
     const lot = await screen.findByLabelText('Xuất từ lô GR-2026-000007') as HTMLInputElement;
@@ -104,12 +105,11 @@ describe('GI draft source and lot selection', () => {
     } }]));
   });
 
-  it('validates an empty source on Save without a mutation', async () => {
+  it('UAT-F03: a source with nothing to issue offers no Save and sends nothing', async () => {
     const posts = mockApi({ '/goods-issues/sources': [] });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     expect(await screen.findByText('Chưa có đề nghị đủ điều kiện lập phiếu xuất kho.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
-    expect(await screen.findByText(/Phiếu cần ít nhất một dòng/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
     expect(posts).toEqual([]);
   });
 
@@ -119,7 +119,7 @@ describe('GI draft source and lot selection', () => {
       receivedQuantity: '5', availableQuantity: '5' };
     mockApi({ '/goods-issues/sources': [source], '/goods-issue-request-lines/41/available-lots': [lot] });
     render(<QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/goods-issues/new?requestId=4']}><GiCreatePage /></MemoryRouter>
+      <MemoryRouter initialEntries={['/goods-issues/new?requestId=4&warehouseId=1']}><GiCreatePage /></MemoryRouter>
     </QueryClientProvider>);
     fireEvent.change(await screen.findByDisplayValue('4'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
@@ -139,7 +139,7 @@ describe('GI draft source and lot selection', () => {
     const posts = mockApi({ '/goods-issues/sources': [source, {
       ...source, lineId: 42, requestLineNumber: 2, partNumber: 'CB-2',
     }] });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     const [valid, invalid] = await screen.findAllByLabelText('Số lượng xuất');
     fireEvent.change(invalid, { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
@@ -205,7 +205,7 @@ describe('INV5.5 F01/F02: estimated value while creating a GI', () => {
   it('updates line and document values as lots are allocated, with no API call, and never totals a partial allocation', async () => {
     const posts = mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'GI.VIEW_PRICE']), '/goods-issues/sources': [source],
       '/goods-issue-request-lines/41/available-lots': lots });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     fireEvent.change(await screen.findByDisplayValue('4'), { target: { value: '3' } });
     expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
     expect(panelValue().getByText('Chưa đầy đủ')).toBeTruthy();
@@ -233,7 +233,7 @@ describe('INV5.5 F01/F02: estimated value while creating a GI', () => {
         { goodsReceiptDetailId: 1, serialNumber: 'SN-1', inventoryLotId: 7, goodsReceiptId: 7, goodsReceiptNumber: 'GR-2026-000007', unitCost: '400.4' },
         { goodsReceiptDetailId: 2, serialNumber: 'SN-2', inventoryLotId: 8, goodsReceiptId: 8, goodsReceiptNumber: 'GR-2026-000008', unitCost: '500.2' },
       ] });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     await screen.findByDisplayValue('2');
     fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
     fireEvent.click(await screen.findByLabelText('Chọn SN SN-1'));
@@ -265,11 +265,69 @@ describe('INV5.5 F01/F02: estimated value while creating a GI', () => {
     expect(await screen.findByText('Dòng 1 · RT-1: SN SN-1 không còn khả dụng ở kho này. Bỏ chọn và chọn SN khác.')).toBeTruthy();
     expect(await screen.findByLabelText('Không còn khả dụng')).toBeTruthy();
     expect(screen.getByText('1/2 PCS')).toBeTruthy(); // only the usable SN counts
+    expect(screen.getByPlaceholderText('SN (1/2)')).toBeTruthy(); // F06: the picker counter agrees with progress
+    expect(screen.getByLabelText('Chọn SN SN-3')).toHaveProperty('disabled', false); // a replacement can be picked first
     fireEvent.click(screen.getByLabelText('Chọn SN SN-1'));
     fireEvent.click(screen.getByLabelText('Chọn SN SN-3'));
     fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
     expect(panelValue().getByText('801')).toBeTruthy(); // 2 × 400.4 = 800.8 → 801
     expect(posts).toEqual([]);
+  });
+
+  it('F07: keeps a saved lot that no longer covers its pick, counts it as invalid and names it on Submit', async () => {
+    const posts = mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'GI.VIEW_PRICE']), '/goods-issues/sources': [{ ...source, defaultQuantity: '3' }],
+      '/goods-issue-request-lines/41/available-lots': [{ ...lots[0], availableQuantity: '1' }, lots[1]] });
+    wrap(<GiCreatePage detail={{ id: 7, documentNumber: 'GI-2026-000007', approvalStatus: 'DRAFT', version: 1, goodsIssueRequestId: 4,
+      warehouseId: 1, canViewPrice: true, canEdit: true, draftApproverId: 5, draftApproverName: 'Thủ kho', lines: [{ id: 1, goodsIssueRequestLineId: 41,
+        requestLineNumber: 1, partNumber: 'CB-1', productName: 'Cable', isSerialTracked: false, uom: 'PCS', quantity: '3', serials: [], lots: [
+          { ...lots[0], quantity: '2', availableQuantity: '1', unavailable: true }, { ...lots[1], quantity: '1', availableQuantity: '3', unavailable: false }] }] } as never} />,
+      '/goods-issues/7');
+    await screen.findByDisplayValue('3');
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy(); // known before the lot picker ever opens
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' })); // D1: Save is blocked too, nothing sent
+    expect(await screen.findByText(/lô GR-2026-000007 không còn đủ số lượng khả dụng/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+    expect(await screen.findByText('Dòng 1 · CB-1: lô GR-2026-000007 không còn đủ số lượng khả dụng ở kho này. Điều chỉnh số lượng hoặc chọn lô khác.')).toBeTruthy();
+    expect(screen.getByText('1/3 PCS')).toBeTruthy(); // only the lot that still covers its pick counts
+    expect(await screen.findByLabelText('Không còn khả dụng')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Xuất từ lô GR-2026-000007'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Xuất từ lô GR-2026-000008'), { target: { value: '3' } });
+    expect(screen.getByText('3/3 PCS')).toBeTruthy();
+    expect(screen.queryByLabelText('Không còn khả dụng')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    expect(panelValue().queryByText('Chưa phân bổ đủ')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it('UAT-F01/F02: a lot message clears once the pick is fixed, short-but-valid saves, and the GIR quota caps a saved quantity', async () => {
+    const posts = mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE']), '/goods-issues/sources': [{ ...source, remainingQuantity: '5', defaultQuantity: '4' }],
+      '/goods-issue-request-lines/41/available-lots': [{ ...lots[0], availableQuantity: '4' }] });
+    const draft = (quantity: string) => ({ id: 7, documentNumber: 'GI-2026-000007', approvalStatus: 'DRAFT', version: 1,
+      goodsIssueRequestId: 4, warehouseId: 1, canEdit: true, draftApproverId: 5, draftApproverName: 'Thủ kho', lines: [{ id: 1,
+        goodsIssueRequestLineId: 41, requestLineNumber: 1, partNumber: 'CB-1', productName: 'Cable', isSerialTracked: false, uom: 'PCS', quantity,
+        serials: [], lots: [{ ...lots[0], quantity: '5', availableQuantity: '4', unavailable: true }] }] });
+    const view = wrap(<GiCreatePage detail={draft('5') as never} />, '/goods-issues/7');
+    await screen.findByDisplayValue('5');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    const lotMessage = /lô GR-2026-000007 không còn đủ số lượng khả dụng/;
+    expect(await screen.findByText(lotMessage)).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Xuất từ lô GR-2026-000007'), { target: { value: '4' } });
+    expect(screen.queryByText(lotMessage)).toBeNull(); // the cause is gone, so is its message
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' })); // 4/5 is short: Submit still blocked
+    expect(await screen.findByText('Dòng 1 · CB-1: cần phân bổ đủ 5 PCS từ lô hoặc SN khả dụng.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' })); // short but valid: Save goes through
+    await waitFor(() => expect(posts.find(call => call.url.endsWith('/goods-issues/7'))?.body)
+      .toMatchObject({ lines: [{ quantity: 5, lots: [{ inventoryLotId: lots[0].inventoryLotId, quantity: 4 }] }] }));
+    view.unmount();
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE']), '/goods-issues/sources': [{ ...source, remainingQuantity: '4', defaultQuantity: '4' }],
+      '/goods-issue-request-lines/41/available-lots': [{ ...lots[0], availableQuantity: '4' }] });
+    wrap(<GiCreatePage detail={draft('5') as never} />, '/goods-issues/7');
+    await screen.findByDisplayValue('5');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' })); // the saved 5 no longer fits the 4 left on the GIR line
+    expect(await screen.findByText(/Dòng 1 · CB-1: .*4/)).toBeTruthy();
   });
 
   it('F05: saved SNs open first and checking or unchecking never reorders the rows', async () => {
@@ -295,11 +353,75 @@ describe('INV5.5 F01/F02: estimated value while creating a GI', () => {
   it('shows no estimate, unit cost or value column without GI.VIEW_PRICE', async () => {
     mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'INVENTORY.VIEW_PRICE']), '/goods-issues/sources': [source],
       '/goods-issue-request-lines/41/available-lots': lots.map(({ unitCost: _, ...lot }) => lot) });
-    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
     await screen.findByDisplayValue('4');
     expect(screen.queryByRole('region', { name: 'Tài chính' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
     await screen.findByLabelText('Xuất từ lô GR-2026-000007');
     expect(screen.queryByRole('columnheader', { name: 'Đơn giá (VND)' })).toBeNull();
+  });
+});
+
+describe('UAT-F03: choose the warehouse before creating a GI', () => {
+  const line = (warehouseId: number, code: string, lineId: number, availableQuantity: string, extra = {}) => ({
+    requestId: 4, requestNumber: 'GIR-2026-000004', warehouseGroupName: 'PROJECT', warehouseId, warehouseCode: code, warehouseName: 'Kho ' + code,
+    branchName: 'Chi nhánh ' + code, lineId, requestLineNumber: lineId - 40, partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', isSerialTracked: false,
+    availableQuantity, remainingQuantity: '4', defaultQuantity: availableQuantity, prNumber: lineId === 41 ? 'PR-2026-000001' : 'PR-2026-000002', ...extra });
+  const Where = () => { const location = useLocation(); return <span data-testid="where">{location.pathname + location.search}</span>; };
+  const open = (onClose = () => undefined) => wrap(<><GiWarehouseDialog requestId={4} onClose={onClose} /><Where /></>, '/goods-issue-requests');
+
+  it('lists every warehouse in scope, keeps unstocked ones unselectable, never merges same-PN lines and continues only when chosen', async () => {
+    const posts = mockApi({ '/goods-issues/sources': [line(1, 'HCM', 41, '3'), line(1, 'HCM', 42, '0'), line(2, 'HN', 41, '0'), line(2, 'HN', 42, '2'),
+      line(3, 'DN', 41, '0'), line(3, 'DN', 42, '0')] });
+    open();
+    expect(await screen.findByText('ĐNXK: GIR-2026-000004 · Nhóm kho: PROJECT')).toBeTruthy();
+    expect(screen.getByText('Chọn kho lập phiếu xuất; mở rộng từng kho để xem hàng hóa khả dụng.')).toBeTruthy();
+    expect(screen.getAllByText('1/2 dòng có hàng')).toHaveLength(2);
+    expect(screen.getByText('Chưa có tồn khả dụng')).toBeTruthy();
+    const radio = (name: string) => screen.getByRole('radio', { name: new RegExp('^' + name) }) as HTMLInputElement;
+    expect(radio('DN · Kho DN').disabled).toBe(true);
+    expect([radio('HCM · Kho HCM').checked, radio('HN · Kho HN').checked]).toEqual([false, false]); // no default choice
+    const next = screen.getByRole('button', { name: 'Tiếp tục' }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.click(radio('HN · Kho HN'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem hàng hóa tại HCM · Kho HCM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem hàng hóa tại DN · Kho DN' })); // several open at once, unstocked included
+    expect(radio('HN · Kho HN').checked).toBe(true); // expanding never changes the choice
+    const hcm = within(screen.getByRole('table', { name: 'Hàng hóa tại kho HCM · Kho HCM' }));
+    expect(hcm.getAllByRole('row').slice(1).map(row => row.textContent)).toEqual(['1CB-1Cable · PR-2026-000001PCS43', '2CB-1Cable · PR-2026-000002PCS40']);
+    fireEvent.click(next);
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/goods-issues/new?requestId=4&warehouseId=2'));
+    expect(posts).toEqual([]);
+  });
+
+  it('opens Create directly when one warehouse is eligible, even if unstocked ones are listed', async () => {
+    mockApi({ '/goods-issues/sources': [line(1, 'HCM', 41, '3'), line(2, 'HN', 41, '0')] });
+    open();
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/goods-issues/new?requestId=4&warehouseId=1'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('explains why nothing can be issued and does not open Create', async () => {
+    mockApi({ '/goods-issues/sources': [line(2, 'HN', 41, '0')] });
+    let closed = false;
+    open(() => { closed = true; });
+    expect(await screen.findByText(/Chưa thể lập phiếu xuất: chưa kho nào/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Tiếp tục' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy bỏ' }));
+    expect(closed).toBe(true);
+    expect(screen.getByTestId('where').textContent).toBe('/goods-issue-requests');
+  });
+
+  it('Create: the warehouse is read-only; a link without one asks for it, a wrong one is explained', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE']), '/goods-issues/sources': [line(1, 'HCM', 41, '3'), line(2, 'HN', 41, '2')] });
+    const first = wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=2');
+    expect(await screen.findByDisplayValue('HN · Kho HN')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Kho' })).toBeNull();
+    first.unmount();
+    const second = wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    expect(await screen.findByRole('dialog', { name: 'Chọn kho xuất' })).toBeTruthy();
+    second.unmount();
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=9');
+    expect(await screen.findByText(/Kho trên đường dẫn không lập được phiếu xuất/)).toBeTruthy();
   });
 });

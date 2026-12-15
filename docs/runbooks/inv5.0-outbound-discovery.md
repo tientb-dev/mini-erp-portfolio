@@ -70,9 +70,13 @@ Nguồn đã đọc: 02 §B/§E/§G; 03 §1, §1e, §3, §3a, §4, §5, §5a, §
 
 ## 5. Ma trận gap
 
-Ma trận ghi baseline discovery. Theo dõi các gap đã xử lý ở [INV5.2](inv5.2-outbound-permissions.md) và [INV5.3](inv5.3-gir-common-document.md#triển-khai). Luồng Common của PXK và định giá xuất nằm ở các checkpoint sau.
+Ma trận ghi baseline discovery. Theo dõi các gap đã xử lý ở [INV5.2](inv5.2-outbound-permissions.md) và [INV5.3](inv5.3-gir-common-document.md#triển-khai). Luồng Common PXK, chọn nguồn và phân bổ lô/SN, giữ chỗ/giải phóng/thực xuất, và tab Phiếu xuất của ĐNXK đã **BA PASS** tại [INV5.4](inv5.4-gi-common-document.md). Định giá xuất thuộc INV5.5.
 
-Đợt BA UAT INV5.3 theo dõi đối ứng UI06–UI16 và evidence ở [runbook INV5.3](inv5.3-gir-common-document.md#đối-ứng-ba-uat-ui06ui16). UI07 và Source List tạo PXK chờ INV5.4.
+Đợt BA UAT INV5.3 theo dõi đối ứng UI06–UI16 và evidence ở [runbook INV5.3](inv5.3-gir-common-document.md#đối-ứng-ba-uat-ui06ui16). UI07, Source List, workflow và màn hình Common PXK được theo dõi tại [INV5.4](inv5.4-gi-common-document.md).
+
+Vòng refinement INV5.4 theo dõi GI-UI01–GI-UI06 tại [đối ứng BA](inv5.4-gi-common-document.md#đối-ứng-ba-gi-ui01gi-ui06), gồm header theo quyền, trace, master-detail lô/SN, readonly, Approval Card và lọc Kho.
+
+Vòng UAT cuối theo dõi GI-UI07–10 và GI-UAT01–11 tại [runbook INV5.4](inv5.4-gi-common-document.md#đối-ứng-cuối-gi-uat0111). Toolbar danh sách, audit Common Document và đồng bộ action availability liên chứng từ được xem xét sau INV5.4.
 
 Đối ứng UI17–UI20 và điều kiện đóng checkpoint nằm trong [Final BA feedback](inv5.3-gir-common-document.md#final-ba-feedback).
 
@@ -134,8 +138,8 @@ Mỗi checkpoint là một PR theo `feature-pr`; gate: acceptance đạt + BA PA
 |---|---|---|---|
 | **INV5.1 Đặc tả** (docs) | Đưa Q1–Q9 vào 03/04/05, ADR-0021 Outbound Common; đánh dấu Superseded §6; bộ ca §J mới | BA trả lời §7 | Self-review như INV1 §11 |
 | **INV5.2 Authorization & ứng viên** | Scope GIR/GI, bỏ đọc ngầm, SG-05 theo Q2, nhóm `GIR_APPROVE`/`GI_APPROVE` theo Chi nhánh, permission mới (`REASSIGN`, `DOSSIER_MANAGE`, `CONFIGURE`, `VIEW_PRICE` nếu Q8a), grant mặc định, migration chỉ thêm grant | 5.1 | J-AU-*, J-CD-* |
-| **INV5.3 ĐNXK Common** | Workflow Common (vòng, chuyển giao, thông báo), Common Document Page, hồ sơ/ghi chú/lịch sử, luồng tạo Q7, breadcrumb/Document Reference; giữ nguyên hạn mức/`PO done` | 5.2 | J-GIR-*, regression 05 §C |
-| **INV5.4 PXK Common** | Workflow Common GI, Create page từ GIR, grid lô/SN virtualized, giữ chỗ/giải phóng, Hoàn thành xuất trên màn mới | 5.3 | J-GI-*, 05 §D (ca GI), D08 |
+| **INV5.3 ĐNXK Common · CLOSED · BA PASS** | Workflow Common (vòng, chuyển giao, thông báo), Common Document Page, hồ sơ/ghi chú/lịch sử, luồng tạo Q7, breadcrumb/Document Reference; giữ nguyên hạn mức/`PO done` | 5.2 | J-GIR-*, regression 05 §C |
+| **INV5.4 PXK Common · BA PASS** | Workflow Common GI, Create page từ GIR, grid lô/SN virtualized, giữ chỗ/giải phóng, Hoàn thành xuất trên ĐNXK theo B4. [Runbook](inv5.4-gi-common-document.md) | 5.3 | J-GI-*, 05 §D (ca GI), D08 |
 | **INV5.5 Giá trị xuất** | INV-FIN-04 trên PXK, Lịch sử giao dịch, Tồn | 5.4 (+ Q8) | J-FIN-* |
 | **INV5.6 Tích hợp & UAT** | Link từ Tồn/Lịch sử/Tra cứu SN/truy vết sang màn mới, TRACE-04 theo quyền mới, Public Demo, migration rehearsal, BA UAT E2E nhập → xuất | 5.1–5.5 | 05 §E, I-TR-*, E2E |
 

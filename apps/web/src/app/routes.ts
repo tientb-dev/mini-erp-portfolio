@@ -76,6 +76,7 @@ export const PAGES = {
 export type PageKey = keyof typeof PAGES;
 
 export const PAGE_CREATE: Partial<Record<PageKey, string>> = {
+  goodsIssues: 'GI.CREATE',
   salesContracts: 'SALES_CONTRACT.CREATE', purchaseRequisitions: 'PR.CREATE', purchaseOrders: 'PO.CREATE', goodsReceiptRequests: 'GRR.CREATE', goodsReceipts: 'GR.CREATE', goodsIssueRequests: 'GIR.CREATE', products: 'PRODUCT.CREATE', temporaryProducts: 'PROCUREMENT_CATALOG.MANAGE',
   brands: 'PROCUREMENT_CATALOG.MANAGE', unitsOfMeasure: 'UOM.MANAGE', branches: 'BRANCH.CREATE', warehouseGroups: 'WAREHOUSE_GROUP.CREATE', warehouses: 'WAREHOUSE.CREATE', storageLocations: 'WAREHOUSE.UPDATE',
   customers: 'CUSTOMER.CREATE', suppliers: 'SUPPLIER.CREATE', currencies: 'PROCUREMENT_CATALOG.MANAGE',

@@ -36,3 +36,5 @@ Một dòng PR có thể nhập nhiều kho. Với GIR một kho, PM phải bi�
 - Inbound thêm validation kho ∈ Nhóm kho dự án (không đổi workflow đã nghiệm thu).
 - Guard "kho đã dùng" và ngừng kho xét ĐNNK/PNK/PXK, không xét ĐNXK.
 - Tests outbound dùng kho trên GIR phải viết lại ở INV5.3/5.4.
+
+**Triển khai PXK tại INV5.4.** Migration `1736985600000-GoodsIssueCommonWorkflow` tạo vòng và người duyệt dự kiến trên PXK, bảng nút duyệt và thông báo. Up/down yêu cầu bảng PXK rỗng. Dừng và báo BA khi có PXK trước khi áp dụng migration, theo kiểm soát preflight và kế hoạch triển khai. [Runbook INV5.4](../../runbooks/inv5.4-gi-common-document.md).

@@ -1,6 +1,6 @@
 # INV5.3 — ĐNXK Common Document và Nhóm kho
 
-**Trạng thái:** Đã triển khai và kiểm chứng kỹ thuật trên nhánh tính năng. Chờ BA nghiệm thu.
+**Trạng thái:** **CLOSED · BA PASS** (14/12/2026). Đã merge qua [PR #66](https://github.com/tientb-dev/mini-erp-portfolio/pull/66).
 
 ## Baseline
 

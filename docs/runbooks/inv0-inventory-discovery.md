@@ -320,6 +320,9 @@ Toàn bộ checkpoint INV3.1–INV3.5 đã được BA nghiệm thu. [Closure IN
 - **INV5.1a (14/12/2026) · CLOSED · BA PASS:** danh mục Nhóm kho (khóa mã khi đã có chứng từ), Nhóm kho dự án (System Seeder `PROJECT`), GRR-01 theo Nhóm kho dự án, migration W2a (nullable, đã áp Dev); deferred đến INV5.3: "kho đã dùng" còn xét ĐNXK theo kho, concurrency đổi mã Nhóm kho với chứng từ đầu tiên. [Runbook INV5.1a](inv5.1a-warehouse-group-inbound.md).
 - **INV5.2 (14/12/2026) · CLOSED · BA PASS.** BA chấp nhận 7/7 ca UAT cho catalog và grant mặc định ĐNXK/PXK, W4, cấu hình ứng viên theo Nhóm kho/Chi nhánh và quyền, eligibility trên PXK. Scope và eligibility trên ĐNXK đi cùng W3 ở INV5.3. Tích hợp chuyển giao và hồ sơ theo INV5.3/INV5.4, quyền giá và giá trị xuất theo INV5.5. [Runbook INV5.2 và evidence](inv5.2-outbound-permissions.md).
 
+- **INV5.3 (14/12/2026) · CLOSED · BA PASS.** Common ĐNXK, W3, nhóm duyệt ĐNXK và tiến độ theo kho. [Runbook INV5.3](inv5.3-gir-common-document.md) · [PR #66](https://github.com/tientb-dev/mini-erp-portfolio/pull/66).
+- **INV5.4 (15/12/2026) · BA PASS.** Common PXK, chọn nguồn từ ĐNXK, phân bổ lô/SN và workflow tồn kho. [Runbook INV5.4](inv5.4-gi-common-document.md#kết-quả-nghiệm-thu-và-backlog).
+
 ## 12. Verification evidence
 
 | Kiểm tra | Kết quả |

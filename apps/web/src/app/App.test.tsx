@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, PERMISSION_DENIED, SESSION_ENDED, token } from '../services/api-client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -171,15 +171,15 @@ describe('Authentication state', () => {
     });
     renderApp('/login');
     fireEvent.click(await screen.findByRole('button', { name: /Nhân viên Sales/ }));
-    await waitFor(() => expect(['/login', '/']).not.toContain(router.state.location.pathname));
+    const landing = '/purchase-requisitions';
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing));
     expect(screen.queryByText('404')).toBeNull();
-    const landing = router.state.location.pathname;
-    void router.navigate('/login');
+    await act(() => router.navigate('/login'));
     await waitFor(() => expect(router.state.location.pathname).toBe(landing));
     fireEvent.click(await screen.findByRole('button', { name: 'Tài khoản' }));
     fireEvent.click(await screen.findByText('Đăng xuất'));
     await screen.findByRole('button', { name: 'Đăng nhập' });
-    void router.navigate('/login');
+    await act(() => router.navigate('/login'));
     fireEvent.change(screen.getByLabelText(/Tên đăng nhập/), { target: { value: 'an' } });
     fireEvent.change(screen.getByLabelText(/Mật khẩu/), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));

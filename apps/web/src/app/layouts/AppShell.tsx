@@ -60,7 +60,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
           {/* F07: right-hand cluster Danh mục → Hệ thống → language → notifications → account; menus open right-aligned, clear of the sidebar. */}
           {desktop && <HeaderNav active={active} allowed={allowed} />}
           <Button size="small" onClick={() => void i18n.changeLanguage(i18n.language === 'en' ? 'vi' : 'en')}>{t('app.language')}</Button>
-          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} openPo={id => openDoc("purchase-orders", id)} openGrr={id => openDoc("goods-receipt-requests", id)} openGr={id => openDoc("goods-receipts", id)} openGir={id => openDoc("goods-issue-requests", id)} />}
+          {me.data && <PrNotifications userId={me.data.id} openPr={id => openDoc("purchase-requisitions", id)} openPo={id => openDoc("purchase-orders", id)} openGrr={id => openDoc("goods-receipt-requests", id)} openGr={id => openDoc("goods-receipts", id)} openGir={id => openDoc("goods-issue-requests", id)} openGi={id => openDoc("goods-issues", id)} />}
           {me.data && <AccountMenu me={me.data} onLogout={onLogout} onPasswordChanged={onPasswordChanged} />}
         </Toolbar>
       </AppBar>
@@ -86,7 +86,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
                 <PageErrorBoundary resetKey={pathname}><Routes>
                   <Route path="/" element={first ? <Navigate to={pagePath(first)} replace /> : null} />
                   {/* UAT-01: Login renders at any URL, so a sign-in at /login (or revisiting it) lands on the default page. */}
-                  <Route path="/login" element={<Navigate to="/" replace />} />
+                  <Route path="/login" element={<Navigate to={first ? pagePath(first) : '/'} replace />} />
                   <Route path="/inventory-lots" element={<Navigate replace to={{
                     pathname: '/inventory', search: new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), view: 'lots' }).toString(),
                   }} />} />

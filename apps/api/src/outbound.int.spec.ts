@@ -17,6 +17,7 @@ import { bootTestApp, login, PCS_UOM_ID as pcs } from './test-utils';
 import { approveGrAs, approveGrrAs, grContext, grrContext, completePoAs, poContext, prContext, prSubmission } from './test-utils';
 import { GrrService } from './modules/inbound/grr.service';
 import { IssueRequestWarehouseGroup1736899200000 } from './database/migrations/1736899200000-IssueRequestWarehouseGroup';
+import { GoodsIssueCommonWorkflow1736985600000 } from './database/migrations/1736985600000-GoodsIssueCommonWorkflow';
 import { randomUUID } from 'node:crypto';
 
 /** Product lock, HĐ line products, GIR, GI and completion against real PostgreSQL. IDs refer to 05-ACCEPTANCE-TESTS. */
@@ -75,16 +76,18 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect: (code: number) => p.then((r) => { if (r.status !== code) throw new Error(`expected ${code}, got ${r.status} ${JSON.stringify(r.body)}`); return r; }),
   }) as unknown as request.Test;
   const isGiWrite = (url: string) => url === '/goods-issues' || /^\/goods-issues\/\d+$/.test(url);
-  const girAction = /^\/goods-issue-requests\/(\d+)\/(submit|approve|reject|recall|cancel|complete)$/;
-  const withGirContext = async (id: number, body: object) => {
-    const [doc] = await ds.query(`SELECT version, approval_round AS round, approval_status FROM goods_issue_requests WHERE id = $1`, [id]);
+  const workflowAction = /^\/(goods-issue-requests|goods-issues)\/(\d+)\/(submit|approve|reject|recall|cancel|complete|reassign)$/;
+  const withWorkflowContext = async (match: RegExpMatchArray, body: object) => {
+    const table = match[1] === 'goods-issues' ? 'goods_issues' : 'goods_issue_requests';
+    const [doc] = await ds.query(`SELECT version, approval_round AS round, approval_status FROM ${table} WHERE id = $1`, [Number(match[2])]);
     const step = doc?.approval_status === 'WAITING_FOR_APPROVE' ? 'APPROVAL'
       : ['DRAFT', 'REJECTED'].includes(doc?.approval_status) ? 'CREATE' : 'CLOSED';
-    return { version: doc?.version ?? 1, round: doc?.round ?? 0, step, ...body };
+    return { version: doc?.version ?? 1, round: doc?.round ?? 0, step,
+      ...(match[1] === 'goods-issues' && match[3] === 'cancel' ? { reason: 'Test cancellation' } : {}), ...body };
   };
   const post = (t: string, url: string, raw: object = {}, body: object = grrInvoiced(url, raw)) => (isGiWrite(url)
     ? deferred(withLots({ warehouseId: issueWarehouse.get((body as { goodsIssueRequestId: number }).goodsIssueRequestId) ?? hcm, ...body }).then(async (b) => http().post(url).set(as(t)).send(b)))
-    : girAction.test(url) ? deferred(withGirContext(Number(url.match(girAction)![1]), body).then(async b => http().post(url).set(as(t)).send(b)))
+    : workflowAction.test(url) ? deferred(withWorkflowContext(url.match(workflowAction)!, body).then(async b => http().post(url).set(as(t)).send(b)))
       : http().post(url).set(as(t)).send(body));
   const patch = (t: string, url: string, body: object) => (isGiWrite(url)
     ? deferred(ds.query('SELECT warehouse_id AS id FROM goods_issues WHERE id = $1', [Number(url.split('/').at(-1))])
@@ -315,6 +318,28 @@ describe('Outbound: GIR → GI (integration)', () => {
     }
   });
 
+  it('GI Common Workflow migrates an empty issue table and guards rollback when issues exist', async () => {
+    const sc = await contract(1, 1);
+    const gir = await approvedGir(sc, 0, 1);
+    const runner = ds.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      const migration = new GoodsIssueCommonWorkflow1736985600000();
+      await migration.down(runner);
+      expect(await runner.hasTable('gi_workflow_nodes')).toBe(false);
+      await migration.up(runner);
+      expect(await runner.hasTable('gi_notifications')).toBe(true);
+      await runner.query(`INSERT INTO goods_issues (document_number, goods_issue_request_id, warehouse_id, created_by)
+        VALUES ('GI-MIGRATION-GUARD', $1, $2, $3)`, [gir.id, hcm, pmUser.id]);
+      await expect(migration.down(runner)).rejects.toThrow('requires an empty goods_issues table');
+      expect(await runner.hasColumn('goods_issues', 'approval_round')).toBe(true);
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
+
   it('OA3.3c hides quota, PR choices and stock provenance for an out-of-scope contract', async () => {
     const sc = await contract(1, 2);
     await receive(hcm, 0, 2, sc);
@@ -535,6 +560,44 @@ describe('Outbound: GIR → GI (integration)', () => {
 
   // ---------- GI ----------
 
+  it('INV5.4 saves a GI draft and its dossier together before selecting lots and serials', async () => {
+    const sc = await contract(4, 4);
+    await receive(hcm, 4, 4, sc);
+    const gir = await approvedGir(sc, 3, 3);
+    const candidateQuery = new URLSearchParams({ warehouseId: String(hcm), candidateId: String(salesId) });
+    expect(await get(pm, '/goods-issues/catalog/approvers?' + candidateQuery)).toMatchObject({
+      approvers: [expect.objectContaining({ id: salesId })], total: 1,
+    });
+    const { revision } = await get(pm, `/goods-issues/catalog/dossier?warehouseId=${hcm}`);
+    const sessionKey = randomUUID();
+    const { body: file } = await http().post(`/goods-issues/dossier-staging/${sessionKey}/0?warehouseId=${hcm}`).set(as(pm))
+      .attach('file', Buffer.from('%PDF-1.4\n%%EOF\n'), { filename: 'issue.pdf', contentType: 'application/pdf' }).expect(201);
+    const { body: draft } = await http().post('/goods-issues').set(as(pm)).send({
+      goodsIssueRequestId: gir.id, warehouseId: hcm, draftApproverId: salesId,
+      dossier: { revision, sessionKey, rows: [], added: [file.id] },
+      lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 2 }, { goodsIssueRequestLineId: gir.cableLine, quantity: 2 }],
+    }).expect(201);
+    const path = `/goods-issues/${draft.id}`;
+    const listing = await get(pm, '/goods-issues?status=DRAFT&sort=documentNumber&dir=asc&page=1&size=1&q=' + draft.documentNumber);
+    expect(listing).toMatchObject({ items: [{ id: draft.id, documentNumber: draft.documentNumber }], total: 1 });
+    expect(await get(pm, '/goods-issues?status=APPROVED&q=' + draft.documentNumber)).toMatchObject({ items: [], total: 0 });
+    expect(await get(pm, '/goods-issues?warehouseId=' + hcm + '&size=1&q=' + draft.documentNumber))
+      .toMatchObject({ items: [{ id: draft.id }], total: 1, warehouses: [{ id: hcm, code: 'HCM' }] });
+    expect(await get(pm, '/goods-issues?warehouseId=' + kth + '&size=1&q=' + draft.documentNumber))
+      .toMatchObject({ items: [], total: 0 });
+    const warehouseReader = await login(app, 'warehouse', 'role-users-test');
+    expect(await get(warehouseReader, path)).toMatchObject({
+      id: draft.id, salesContractId: null, salesContractNumber: null, customerName: null,
+      lines: [{ prId: null, prLineId: null, prNumber: null }, { prId: null, prLineId: null, prNumber: null }],
+    });
+    expect(await get(pm, path)).toMatchObject({ approvalStatus: 'DRAFT', draftApproverId: salesId, approvalRound: 0 });
+    expect(await get(pm, path + '/dossier')).toMatchObject({ canManage: true, supplements: [{ id: file.id, name: 'issue.pdf' }] });
+    await http().get(path + '/dossier/files/' + file.id).set(as(pm)).expect(200);
+    expect(await allocationsOf(draft.id)).toEqual([]);
+    expect((await post(pm, path + '/submit', { approverId: salesId }).expect(422)).body.code).toBe('GI_SERIAL_COUNT_MISMATCH');
+    expect(await status('goods_issues', draft.id)).toBe('DRAFT');
+  });
+
   it('Submit reserves quantity + SNs, Approve issues them, repeated approve is rejected (D04, D07, I-INV-01)', async () => {
     const sc = await contract(5, 5);
     const details = await receive(hcm, 2, 4, sc);
@@ -553,11 +616,31 @@ describe('Outbound: GIR → GI (integration)', () => {
     }).expect(201)).body.id;
     expect((await balance(hcm, router)).reserved).toBe(before.r.reserved); // Draft does not reserve
 
-    const options = await get(pm, `/goods-issues/${gi}/approvers`);
+    const { approvers: options } = await get(pm, `/goods-issues/${gi}/candidates`);
     expect(options.map((candidate: { id: number }) => candidate.id)).toEqual([salesId]);
     expect((await post(pm, `/goods-issues/${gi}/submit`, { approverId: managerId }).expect(422)).body.code)
       .toBe('WORKFLOW_NO_ELIGIBLE_CANDIDATE');
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
+    const waiting = await get(pm, `/goods-issues/${gi}`);
+    expect(waiting).toMatchObject({ step: 'APPROVAL', approvalRound: 1, draftApproverId: salesId });
+    const [requestTask] = await get(sales, '/gi-notifications');
+    expect(requestTask).toMatchObject({ giId: gi, action: 'REQUEST_APPROVAL', round: 1, resolvedAt: null });
+    const [originalBranch] = await ds.query('SELECT branch_id FROM warehouses WHERE id = $1', [hcm]);
+    await ds.query(`INSERT INTO workflow_candidate_members (group_id, branch_id, user_id, created_by)
+      SELECT id, $1, $2, $3 FROM workflow_candidate_groups WHERE code = 'GI_APPROVE'`, [originalBranch.branch_id, managerId, salesId]);
+    await post(pm, `/goods-issues/${gi}/reassign`, { assigneeId: managerId, reason: 'Warehouse coverage' }).expect(204);
+    expect(await get(manager, '/gi-notifications')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ giId: gi, action: 'REQUEST_APPROVAL', round: 1, resolvedAt: null }),
+    ]));
+    expect(await get(sales, '/gi-notifications')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: requestTask.id, resolvedAt: expect.any(String) }),
+    ]));
+    const stale = await post(sales, `/goods-issues/${gi}/approve`, { version: waiting.version }).expect(409);
+    expect(stale.body.code).toBe('STALE_WORKFLOW_CONTEXT');
+    expect(await balance(hcm, router)).toEqual({ onHand: before.r.onHand, reserved: before.r.reserved + 2 });
+    await post(pm, `/goods-issues/${gi}/reassign`, { assigneeId: salesId, reason: 'Warehouse coverage ended' }).expect(204);
+    await ds.query(`DELETE FROM workflow_candidate_members WHERE user_id = $1
+      AND group_id = (SELECT id FROM workflow_candidate_groups WHERE code = 'GI_APPROVE')`, [managerId]);
     const [otherBranch] = await ds.query(`INSERT INTO branches (code, name) VALUES ('INV52-OTHER', 'Other branch') RETURNING id`);
     const moveApprover = (branchId: number) => ds.query(`UPDATE workflow_candidate_members SET branch_id = $2
       WHERE user_id = $1 AND group_id = (SELECT id FROM workflow_candidate_groups WHERE code = 'GI_APPROVE')`, [salesId, branchId]);
@@ -846,6 +929,11 @@ describe('Outbound: GIR → GI (integration)', () => {
     await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
     await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
     const { id: line } = await girLine(gir);
+    const source = await get(pm, `/goods-issues/sources?requestId=${gir}`);
+    expect(source).toEqual([expect.objectContaining({
+      requestId: gir, warehouseId: wh, lineId: line,
+      availableQuantity: '8', remainingQuantity: '8', defaultQuantity: '8',
+    })]);
     expect((await get(pm, `/goods-issue-request-lines/${line}/available-lots?warehouseId=${issueWarehouse.get(gir) ?? hcm}`)).map((l: { inventoryLotId: number; availableQuantity: string }) =>
       [l.inventoryLotId, Number(l.availableQuantity)])).toEqual([[lot1, 3], [lot2, 5]]);
 
@@ -855,6 +943,10 @@ describe('Outbound: GIR → GI (integration)', () => {
     const issuePath = `/goods-issues/${gi}`;
     const issueReference = await get(pm, issuePath);
     await http().get(issuePath).set(as(reader)).expect(403);
+    await http().get(issuePath + '/notes').set(as(reader)).expect(403);
+    await http().post(issuePath + '/notes').set(as(reader)).send({ body: 'Outside scope' }).expect(403);
+    await http().post(issuePath + '/notes').set(as(pm)).send({ body: 'Xác nhận lô đóng gói.' }).expect(204);
+    expect(await get(pm, issuePath + '/notes')).toMatchObject({ items: [{ body: 'Xác nhận lô đóng gói.' }] });
     const girResponse = await http().get(`/goods-issue-requests/${gir}`).set(as(reader)).expect(200);
     expect(girResponse.body.goodsIssues).toEqual([{ id: gi, documentNumber: issueReference.documentNumber, approvalStatus: 'DRAFT' }]);
     const [{ id: outside }] = await ds.query(`INSERT INTO warehouse_groups (code, name) VALUES ('W3-OUT', 'Outside project') RETURNING id`);
@@ -904,19 +996,28 @@ describe('Outbound: GIR → GI (integration)', () => {
       expect((await lotGi(gir, line, [[lot, 1]])).body.code).toBe('STOCK_OUT_OF_SCOPE');
     }
     const bad = (lots: object[], quantity = 2) => post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity, lots }] });
-    expect((await bad([])).body.code).toBe('GI_LOT_SELECTION_MISMATCH');
-    expect((await bad([{ inventoryLotId: mine, quantity: 1 }])).body.code).toBe('GI_LOT_SELECTION_MISMATCH'); // 1 ≠ 2
+    for (const lots of [[], [{ inventoryLotId: mine, quantity: 1 }]]) {
+      const draft = (await bad(lots).expect(201)).body.id;
+      const submit = await post(pm, `/goods-issues/${draft}/submit`, { approverId: salesId });
+      expect(submit.body.code).toBe('GI_LOT_SELECTION_MISMATCH');
+      expect(await status('goods_issues', draft)).toBe('DRAFT');
+      expect(await allocationsOf(draft)).toEqual([]);
+    }
     expect((await bad([{ inventoryLotId: mine, quantity: 1 }, { inventoryLotId: mine, quantity: 1 }])).body.code).toBe('GI_LOT_SELECTION_MISMATCH');
     expect((await post(pm, '/goods-issues', { goodsIssueRequestId: gir, lines: [{ goodsIssueRequestLineId: line, quantity: 1, goodsReceiptDetailIds: [routerSn],
       lots: [{ inventoryLotId: mine, quantity: 1 }] }] })).body.code).toBe('SERIAL_NOT_TRACKED');
     expect((await get(pm, `/goods-issue-request-lines/${line}/available-lots?warehouseId=${issueWarehouse.get(gir) ?? hcm}`)).map((l: { inventoryLotId: number }) => l.inventoryLotId)).toEqual([mine]);
 
-    // 3 chosen on a lot holding 2: refused at submit, nothing reserved, the twin lot (5 free) is never used.
-    const short = (await lotGi(gir, line, [[mine, 3]]).expect(201)).body.id;
+    // Another issue commits stock after the draft is saved. The twin lot (5 free) is never used.
+    expect((await lotGi(gir, line, [[mine, 3]]).expect(409)).body.code).toBe('INSUFFICIENT_AVAILABLE_STOCK');
+    const short = (await lotGi(gir, line, [[mine, 2]]).expect(201)).body.id;
+    const hold = (await lotGi(gir, line, [[mine, 1]]).expect(201)).body.id;
+    await post(pm, `/goods-issues/${hold}/submit`, { approverId: salesId }).expect(204);
     const res = await post(pm, `/goods-issues/${short}/submit`, { approverId: salesId });
     expect([res.status, res.body.code]).toEqual([409, 'INSUFFICIENT_AVAILABLE_STOCK']);
     expect(await status('goods_issues', short)).toBe('DRAFT');
     expect(await allocationsOf(short)).toEqual([]);
+    await post(pm, `/goods-issues/${hold}/recall`, { reason: 'Release the test reservation' }).expect(204);
     // A lot changed under a DRAFT (e.g. edited data) is re-checked at submit, under the lock.
     const later = (await lotGi(gir, line, [[mine, 1]]).expect(201)).body.id;
     await ds.query(`UPDATE goods_issue_line_lots SET inventory_lot_id = $2 WHERE goods_issue_line_id IN (SELECT id FROM goods_issue_lines WHERE goods_issue_id = $1)`, [later, twin.lots[0]]);
@@ -982,9 +1083,10 @@ describe('Outbound: GIR → GI (integration)', () => {
     const [snA] = await receive(wh, 1, 5, a); // all stock in the warehouse belongs to HĐ-A
     const fromA = received.at(-1)!.pr;
     const girB = await approvedGir(b, 1, 2, wh);
+    expect(await get(pm, `/goods-issues/sources?requestId=${girB.id}`)).toEqual([]);
     expect((await get(pm, `/goods-issue-request-lines/${girB.cableLine}/available-lots?warehouseId=${issueWarehouse.get(girB.id) ?? hcm}`))).toEqual([]);
     expect((await post(pm, '/goods-issues', { goodsIssueRequestId: girB.id, lines: [{ goodsIssueRequestLineId: girB.cableLine, quantity: 2 }] })).body.code)
-      .toBe('GI_LOT_SELECTION_MISMATCH'); // no lot of its PR line to choose
+      .toBe('INSUFFICIENT_AVAILABLE_STOCK');
     const [lotA] = await ds.query(`SELECT id FROM inventory_lots WHERE purchase_requisition_line_id = $1`, [fromA.cableLine]);
     expect((await lotGi(girB.id, girB.cableLine, [[lotA.id, 2]])).body.code).toBe('STOCK_OUT_OF_SCOPE');
     expect((await post(pm, '/goods-issues', { goodsIssueRequestId: girB.id, lines: [{ goodsIssueRequestLineId: girB.routerLine, quantity: 1, goodsReceiptDetailIds: [snA] }] }))

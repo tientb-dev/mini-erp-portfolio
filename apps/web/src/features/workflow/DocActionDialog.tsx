@@ -14,7 +14,7 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, reportValidationErrors, requireReason, singleApprover, hintNamespace, extension }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, reportValidationErrors, requireReason, singleApprover, hintNamespace, extension, suspended, formatError }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
   /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
@@ -25,6 +25,8 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   currentAssigneeId?: number | null;
   document?: { type: string; number: string };
   onResult?: (result: ActionResult) => void; reportValidationErrors?: boolean;
+  suspended?: boolean;
+  formatError?: (error: unknown) => Error;
   requireReason?: boolean;
   /** PO (PO4): submit picks only the approver; the creator confirms the order, so there is no receiver. */ singleApprover?: boolean;
   /** i18n namespace of approveHint/confirmEffect when the document is neither PR nor PO (GRR). */ hintNamespace?: string;
@@ -93,12 +95,14 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
   const label = action === 'review' ? t('gr.review') : receive ? t('pr.receive') : action === 'confirm' ? t('po.confirmOrder') : t(`doc.${action}`);
   const hints = hintNamespace ?? (singleApprover ? 'po' : 'pr');
   const effect = action === 'approve' ? `${hints}.approveHint` : receive ? 'pr.receiveHint' : action === 'confirm' ? 'po.confirmHint' : `${hints}.confirmEffect.${action}`;
+  const error = reload.error ?? (stale ? null : run.error ?? approvers.error ?? approvalCheck.error ?? receiptCheck.error ?? replacements.error);
+  if (suspended) return null;
   return (
     <FormDialog title={document && action !== 'complete' ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
       description={document && <>{document.type} {document.number}</>}
       submitLabel={label} submitAction={action === 'cancel' ? 'void' : action === 'reject' ? 'reject'
         : action === 'submit' ? 'submit' : action === 'recall' ? 'refresh' : 'confirm'}
-      dirty={Boolean(reason || replacementId || extension?.dirty)} error={reload.error ?? (stale ? null : run.error ?? approvers.error ?? approvalCheck.error ?? receiptCheck.error ?? replacements.error)} pending={run.isPending}
+      dirty={Boolean(reason || replacementId || extension?.dirty)} error={error && formatError ? formatError(error) : error} pending={run.isPending}
       canSubmit={!stale && !reload.isPending && reload.data !== false && (!needsReason || Boolean(reason.trim())) && (!reassign || Boolean(validReplacement))
         && (!selectPrCandidates || Boolean(validCandidates)) && (!selectApprover || Boolean(chosen)) && extension?.valid !== false} onSubmit={() => run.mutate()} onClose={onClose}>
       {stale && reload.data !== false && <ConflictAlert onReload={() => reload.mutate()} pending={reload.isPending} />}

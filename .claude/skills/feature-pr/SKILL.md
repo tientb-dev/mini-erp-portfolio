@@ -13,6 +13,7 @@ Yêu cầu: `$ARGUMENTS`. Trao đổi bằng tiếng Việt. Tuân thủ CLAUDE.
 ## 1. Preflight
 - `git status --short`, `git branch --show-current`, `git log --oneline -5`.
 - Có thay đổi chưa commit không thuộc task → dừng, báo người dùng (stash/commit/bỏ qua?). Không ghi đè.
+- Ngoại lệ BA đã duyệt: bỏ qua `docs/runbooks/prod3-execution.md` khi tệp được giữ untracked. Giữ nguyên tệp và không đưa vào commit của checkpoint.
 - Repo chưa có baseline commit chứa code → báo rõ, đề xuất commit baseline riêng (sau khi người dùng đồng ý), không tự làm.
 - Secrets: `git check-ignore .env` phải khớp; quét diff/file mới tìm `password=`, `secret`, `token`, `BEGIN .*PRIVATE KEY`, connection string có mật khẩu. Chỉ `.env.example` (giá trị giả) được commit.
 

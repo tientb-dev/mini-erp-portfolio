@@ -201,6 +201,7 @@ describe('Public Demo PROD4 (PostgreSQL, HTTP)', () => {
       }
     }
     expect(open.sort()).toEqual([
+      'PATCH /gi-notifications/:id/read', // own notification only
       'PATCH /gir-notifications/:id/read', // own notification only
       'PATCH /gr-notifications/:id/read', // own notification only
       'PATCH /grr-notifications/:id/read', // own notification only

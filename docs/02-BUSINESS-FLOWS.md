@@ -82,7 +82,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 
 ### B.4 GI và hoàn thành xuất (mọi luồng)
 
-**OA6.3c (D01, D11-N):** mỗi lô ghi `purchase_requisition_line_id` khi Duyệt GR (chuỗi GR → GRR → PO → PR), cùng HĐ nguồn và Sales phụ trách như trước. GI chỉ xuất lô **của đúng dòng PR** của dòng GIR, cùng kho và Product; người dùng **chọn lô và số lượng** cho hàng không SN (một lô hợp lệ thì UI tự điền, người dùng xác nhận; nhiều lô thì chia số lượng), hàng SN chọn SN thuộc lô của dòng PR đó. **Không còn FIFO**, không tự lấy lô khác khi lô đã chọn thiếu. Giữ chỗ, giải phóng, khóa và đối soát dùng nguyên cơ chế `goods_issue_line_allocations`. Lô đang được GI chưa hủy chọn chặn Thu hồi GR (`GR_STOCK_IN_USE`) như SN. Migration `1734566400000-LotPurchaseRequisitionLine`.
+**OA6.3c (D01, D11-N):** nguồn xuất và cách chọn lô/SN theo [03 §4](03-BUSINESS-RULES.md#4-gi--đã-chốt). INV5.1 áp dụng OUT-GI-03 cho cả trường hợp chỉ có một lô hợp lệ.
 1. Quản lý kho lập GI: chọn dòng GIR cần xuất và số lượng; kiểm tra tồn khả dụng tại GI (03 §4). Chỉ xuất lô của đúng dòng PR của dòng GIR, cùng kho và Product; hàng không SN người dùng chọn lô và số lượng (OA6.3c, không FIFO).
 2. Với PN quản lý SN, chọn đúng số SN khả dụng; Gửi duyệt GI giữ chỗ; Duyệt GI trừ tồn thực tế.
 3. Nhiều GI có thể xuất từng phần của một GIR, tại nhiều kho thuộc Nhóm kho của GIR. Người có `GIR.COMPLETE` thuộc nhóm ứng viên phụ trách Nhóm kho "Xác nhận hoàn thành xuất" (hiệu lực cho cả GIR, xét mọi GI ở mọi kho) → GIR `COMPLETED`, giải phóng phần chưa xuất khỏi hạn mức (03 §10.3). *Superseded (INV5.1):* "Quản lý kho … từ màn hình GI"; mục 1 "Quản lý kho lập GI" thay bởi nhân viên kho tại kho được phân công.

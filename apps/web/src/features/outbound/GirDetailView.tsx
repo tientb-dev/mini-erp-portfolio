@@ -150,6 +150,10 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
   const issues = <DataTable rows={d.goodsIssues} columns={[
     { field: 'documentNumber', headerName: t('gi.number'), width: 165, renderCell: p => <GridText value={p.value} to={`/goods-issues/${p.row.id}`} tabIndex={p.tabIndex} /> },
     { field: 'approvalStatus', headerName: t('common.status'), width: 130, renderCell: p => <ApprovalStatusChip status={p.value} /> },
+    { field: 'warehouseCode', headerName: t('inventory.warehouse'), minWidth: 180, flex: 1,
+      renderCell: p => <GridText value={[p.row.warehouseCode, p.row.warehouseName].filter(Boolean).join(' · ') || '—'} tabIndex={p.tabIndex} /> },
+    { field: 'lineCount', headerName: t('gi.lineCount'), width: 125, align: 'right', headerAlign: 'right', valueFormatter: value => value ?? '—' },
+    { field: 'createdAt', headerName: t('gr.createdAt'), width: 160, valueFormatter: value => value ? fmtDate(value) : '—' },
   ]} hideFooter emptyHint={t('gi.none')} />;
   return <DetailPageLayout title={t('gir.title')} documentNumber={d.documentNumber} onBack={() => guard(onBack)}
     status={<ApprovalStatusChip status={d.approvalStatus} />} footer={actions}>

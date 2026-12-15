@@ -3,8 +3,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseFil
   ParseUUIDPipe, Patch, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayNotEmpty, IsArray, IsInt, IsOptional, IsPositive, IsString, ValidateNested } from 'class-validator';
-import { ReasonDto, SubmitDto } from "../../common/dto";
+import { ArrayNotEmpty, IsArray, IsIn, IsInt, IsOptional, IsPositive, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AuthedRequest, RequirePermissions } from '../identity/auth';
 import { GiService } from './gi.service';
 import { GirService } from './gir.service';
@@ -59,13 +58,44 @@ class GiLineDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => GiLotDto) lots?: GiLotDto[];
 }
 class CreateGiDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() draftApproverId?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
+  @ApiPropertyOptional({ type: NewDossierUpdate }) @IsOptional() @ValidateNested() @Type(() => NewDossierUpdate) dossier?: NewDossierUpdate;
   @ApiProperty() @IsInt() @IsPositive() warehouseId!: number;
   @ApiProperty() @IsInt() goodsIssueRequestId!: number;
   @ApiProperty({ type: [GiLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GiLineDto) lines!: GiLineDto[];
 }
 class UpdateGiDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() draftApproverId?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() submitApproverId?: number;
+  @ApiPropertyOptional({ type: DossierUpdate }) @IsOptional() @ValidateNested() @Type(() => DossierUpdate) dossier?: DossierUpdate;
   @ApiProperty() @IsInt() version!: number;
   @ApiProperty({ type: [GiLineDto] }) @ArrayNotEmpty() @ValidateNested({ each: true }) @Type(() => GiLineDto) lines!: GiLineDto[];
+}
+
+class GiCandidateQuery extends CandidatePageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @IsPositive() version?: number;
+}
+
+class GiWarehouseCandidateQuery extends CandidatePageQuery {
+  @Type(() => Number) @IsInt() @IsPositive() warehouseId!: number;
+}
+
+class SubmitGiDto extends PrDecisionDto {
+  @ApiProperty() @IsInt() @IsPositive() approverId!: number;
+}
+
+class GiListQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @IsPositive() warehouseId?: number;
+  @IsOptional() @IsIn(['true', 'false']) assignedToMe?: string;
+  @IsOptional() @IsIn(['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED']) status?: string;
+  @IsOptional() @IsString() @MaxLength(150) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) size?: number;
+  @IsOptional() @IsIn(['documentNumber', 'approvalStatus', 'girNumber', 'warehouseCode', 'createdByName', 'assignedApproverName', 'createdAt']) sort?: string;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: string;
 }
 
 @ApiTags('outbound')
@@ -273,16 +303,105 @@ export class OutboundController {
 
   // ---------- GI ----------
 
+  @Get('gi-notifications')
+  giNotifications(@Req() req: AuthedRequest) {
+    return this.gi.notifications(req.user);
+  }
+
+  @Patch('gi-notifications/:id/read')
+  @HttpCode(204)
+  readGiNotification(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.gi.readNotification(req.user, id);
+  }
+
   @Get('goods-issues')
   @RequirePermissions('GI.VIEW')
-  listGis(@Req() req: AuthedRequest, @Query('assignedToMe', new ParseBoolPipe({ optional: true })) assignedToMe?: boolean) {
-    return this.gi.list(req.user, assignedToMe ?? false);
+  listGis(@Req() req: AuthedRequest, @Query() query: GiListQuery) {
+    return this.gi.list(req.user, query);
+  }
+
+  @Get('goods-issues/sources')
+  @RequirePermissions('GI.VIEW', 'GI.CREATE', 'GIR.VIEW')
+  giSources(@Req() req: AuthedRequest, @Query('requestId', new ParseIntPipe({ optional: true })) requestId?: number) {
+    return this.gi.sources(req.user, requestId);
+  }
+
+  @Get('goods-issues/catalog/dossier')
+  @RequirePermissions('GI.CREATE')
+  giDossierTemplate(@Req() req: AuthedRequest, @Query('warehouseId', ParseIntPipe) warehouseId: number) {
+    return this.gi.dossier(req.user, null, warehouseId);
+  }
+
+  @Post('goods-issues/dossier-staging/:session/:typeId')
+  @RequirePermissions('GI.CREATE', 'GI.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload) @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
+  stageNewGiDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('warehouseId', ParseIntPipe) warehouseId: number, @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.gi.stageDossier(req.user, null, typeId === 0 ? null : typeId, session, file, warehouseId);
+  }
+
+  @Get('goods-issues/dossier-staging/:session/:fileId')
+  @RequirePermissions('GI.CREATE', 'GI.DOSSIER_MANAGE')
+  @Header('Cache-Control', 'private, no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async downloadStagedGiDossier(@Req() req: AuthedRequest, @Param('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number, @Query('warehouseId', ParseIntPipe) warehouseId: number) {
+    return dossierFile(await this.gi.downloadDossier(req.user, null, fileId, session, warehouseId));
   }
 
   @Get('goods-issues/:id')
   @RequirePermissions('GI.VIEW')
   getGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
     return this.gi.get(req.user, id);
+  }
+
+  @Get('goods-issues/:id/dossier')
+  @RequirePermissions('GI.VIEW')
+  giDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number) {
+    return this.gi.dossier(req.user, id);
+  }
+
+  @Put('goods-issues/:id/dossier')
+  @RequirePermissions('GI.VIEW', 'GI.DOSSIER_MANAGE')
+  saveGiDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() dto: DossierUpdate) {
+    return this.gi.saveDossier(req.user, id, dto);
+  }
+
+  @Post('goods-issues/:id/dossier/files/:typeId')
+  @RequirePermissions('GI.VIEW', 'GI.DOSSIER_MANAGE')
+  @UseInterceptors(dossierUpload) @ApiConsumes('multipart/form-data') @ApiBody(dossierUploadBody)
+  stageSavedGiDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('typeId', ParseIntPipe) typeId: number, @Query('session', new ParseUUIDPipe({ version: '4' })) session: string,
+    @UploadedFile(new ParseFilePipe()) file: IncomingDossierFile) {
+    return this.gi.stageDossier(req.user, id, typeId === 0 ? null : typeId, session, file);
+  }
+
+  @Get('goods-issues/:id/dossier/files/:fileId')
+  @RequirePermissions('GI.VIEW')
+  @Header('Cache-Control', 'private, no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async downloadSavedGiDossier(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number,
+    @Param('fileId', ParseIntPipe, dossierIdRange) fileId: number, @Query('session', new ParseUUIDPipe({ version: '4', optional: true })) session?: string) {
+    return dossierFile(await this.gi.downloadDossier(req.user, id, fileId, session));
+  }
+
+  @Get('goods-issues/:id/notes')
+  @RequirePermissions('GI.VIEW')
+  giNotes(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.gi.records(req.user, id, 'notes', before);
+  }
+
+  @Post('goods-issues/:id/notes')
+  @HttpCode(204)
+  @RequirePermissions('GI.VIEW')
+  addGiNote(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrNoteDto) {
+    return this.gi.note(req.user, id, dto.body);
+  }
+
+  @Get('goods-issues/:id/history')
+  @RequirePermissions('GI.VIEW')
+  giHistory(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number,
+    @Query('before', new ParseIntPipe({ optional: true })) before?: number) {
+    return this.gi.records(req.user, id, 'history', before);
   }
 
   /** Lots of the GIR line's PR line with free quantity, oldest first (OA6.3c). */
@@ -301,54 +420,73 @@ export class OutboundController {
   @Post('goods-issues')
   @RequirePermissions('GI.CREATE')
   createGi(@Req() req: AuthedRequest, @Body() dto: CreateGiDto) {
-    return this.gi.create(req.user, dto.goodsIssueRequestId, dto.warehouseId, dto.lines);
+    return this.gi.create(req.user, dto.goodsIssueRequestId, dto.warehouseId, dto.lines, dto);
   }
 
   @Patch('goods-issues/:id')
   @HttpCode(204)
   @RequirePermissions('GI.CREATE')
   updateGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateGiDto) {
-    return this.gi.update(req.user, id, dto.version, dto.lines);
+    return this.gi.update(req.user, id, dto.version, dto.lines, dto);
   }
 
-  @Get('goods-issues/:id/approvers')
+  @Get('goods-issues/catalog/approvers')
   @RequirePermissions('GI.CREATE')
-  giApprovers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gi.approvers(req.user, id);
+  giDraftApprovers(@Req() req: AuthedRequest, @Query() query: GiWarehouseCandidateQuery) {
+    return this.gi.approvers(req.user, query, { warehouseId: query.warehouseId });
+  }
+
+  @Get('goods-issues/:id/candidates')
+  @RequirePermissions('GI.CREATE')
+  giApprovers(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query() query: GiCandidateQuery) {
+    return this.gi.approvers(req.user, query, { id, version: query.version });
+  }
+
+  @Get('goods-issues/:id/reassignment-candidates')
+  @RequirePermissions('GI.VIEW', 'GI.REASSIGN')
+  giReassignmentCandidates(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query() query: ReassignCandidateQuery) {
+    return this.gi.reassignmentCandidates(req.user, id, query, query);
+  }
+
+  @Post('goods-issues/:id/reassign')
+  @HttpCode(204)
+  @RequirePermissions('GI.VIEW', 'GI.REASSIGN')
+  giReassign(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrReassignDto) {
+    return this.gi.reassign(req.user, id, dto);
   }
 
   @Post('goods-issues/:id/submit')
   @HttpCode(204)
   @RequirePermissions('GI.CREATE')
-  submitGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitDto) {
-    return this.gi.submit(req.user, id, dto.approverId);
+  submitGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitGiDto) {
+    return this.gi.submit(req.user, id, dto);
   }
 
   @Post('goods-issues/:id/approve')
   @HttpCode(204)
   @RequirePermissions('GI.APPROVE')
-  approveGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gi.approve(req.user, id);
+  approveGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrDecisionDto) {
+    return this.gi.approve(req.user, id, dto);
   }
 
   @Post('goods-issues/:id/reject')
   @HttpCode(204)
   @RequirePermissions('GI.APPROVE')
-  rejectGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.gi.decide('reject', req.user, id, dto.reason);
+  rejectGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gi.decide('reject', req.user, id, dto);
   }
 
   @Post('goods-issues/:id/recall')
   @HttpCode(204)
   @RequirePermissions('GI.CREATE')
-  recallGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto) {
-    return this.gi.decide('recall', req.user, id, dto.reason);
+  recallGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gi.decide('recall', req.user, id, dto);
   }
 
   @Post('goods-issues/:id/cancel')
   @HttpCode(204)
   @RequirePermissions('GI.CREATE')
-  cancelGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number) {
-    return this.gi.decide('cancel', req.user, id);
+  cancelGi(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: PrRejectDto) {
+    return this.gi.decide('cancel', req.user, id, dto);
   }
 }

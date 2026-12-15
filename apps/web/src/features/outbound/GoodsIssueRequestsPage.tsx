@@ -15,7 +15,7 @@ import { useListParams } from '../../shared/utils/list-params';
 import { useMe } from '../identity';
 import { ExecutionChip } from './ExecutionChip';
 import { GirEditor, type GirCreateSource } from './GirEditor';
-import { GirRow } from './types';
+import { type GiSourceLine, GirRow } from './types';
 import { useListLeaveAction } from '../procurement';
 
 export function GoodsIssueRequestsPage({ initialId }: { initialId?: number } = {}) {
@@ -40,10 +40,15 @@ function GirList() {
   const { params, get, filter, onPage, onSort, paginationModel, reset, search, setSearch, applied, searching } = useListParams();
   const mine = get('assignedToMe') === 'true';
   const list = useQuery({ queryKey: ['girs', mine], queryFn: () => api<GirRow[]>(`/goods-issue-requests?assignedToMe=${mine}`) });
+  const canCreateGi = ['GI.VIEW', 'GI.CREATE', 'GIR.VIEW'].every(permission => me.data?.permissions.includes(permission));
+  const eligibleGi = get('eligibleFor') === 'GI';
+  const sources = useQuery({ queryKey: ['gi-sources'], enabled: canCreateGi,
+    queryFn: () => api<GiSourceLine[]>('/goods-issues/sources') });
+  const eligibleIds = new Set((sources.data ?? []).map(source => source.requestId));
   const leave = useListLeaveAction({ kind: 'gir', path: 'goods-issue-requests', listKey: 'girs' });
   const path = (id: number) => `/goods-issue-requests/${id}${params.size ? `?${params}` : ''}`;
   const keyword = applied.toLocaleLowerCase();
-  const rows = (list.data ?? []).filter(row => (!get('status') || row.approvalStatus === get('status'))
+  const rows = (list.data ?? []).filter(row => (!eligibleGi || eligibleIds.has(row.id)) && (!get('status') || row.approvalStatus === get('status'))
     && (!get('category') || row.category === get('category')) && (!get('execution') || row.executionStatus === get('execution'))
     && (!keyword || [row.documentNumber, row.salesContractNumber].some(value => value?.toLocaleLowerCase().includes(keyword))));
   const columns: GridColDef<GirRow>[] = [
@@ -59,16 +64,22 @@ function GirList() {
     { field: 'assignedApproverName', headerName: t('gr.approver'), flex: 1, minWidth: 140 },
     rowActionColumn<GirRow>(t('common.actions'), row => [
       { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(path(row.id)) },
+      ...(eligibleIds.has(row.id) ? [{ key: 'createGi', label: t('gi.create'), icon: AddOutlined, group: 'create' as const,
+        onClick: () => navigate(`/goods-issues/new?requestId=${row.id}`, { state: { sourceList: params.size ? `?${params}` : '' } }) }] : []),
       ...leave.actions(row),
     ], row => row.documentNumber),
   ];
   const canCreate = ['GIR.CREATE', 'SALES_CONTRACT.VIEW', 'PR.VIEW'].every(permission => me.data?.permissions.includes(permission));
-  return <ListPageLayout fill title={t('nav.goodsIssueRequests')} error={list.error}
+  return <ListPageLayout fill title={t('nav.goodsIssueRequests')} error={list.error ?? sources.error}
     breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.warehouseOps') }, { label: t('nav.goodsIssueRequests') }]} />}
     actions={canCreate && <Button component={Link} to="/sales-contracts?status=ACTIVE" variant="contained" startIcon={<AddOutlined />}>
       {t('gir.create')}
     </Button>}
-    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { reset(); if (!mine) void list.refetch(); }}>
+    toolbar={<FilterToolbar refreshing={list.isFetching || sources.isFetching} onRefresh={() => {
+      reset();
+      if (!mine) void list.refetch();
+      if (canCreateGi) void sources.refetch();
+    }}>
         <SearchInput label={t('common.search')} placeholder={t('gir.search')} value={search} onChange={setSearch} sx={{ width: 210 }} />
         {[
           { key: 'status', label: 'common.status', ns: 'status', values: ['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED'] },
@@ -80,12 +91,14 @@ function GirList() {
           {values.map(value => <MenuItem key={value} value={value}>{t(`${ns}.${value}`)}</MenuItem>)}
         </TextField>)}
         <FormControlLabel control={<Checkbox checked={mine} onChange={e => filter('assignedToMe', e.target.checked ? 'true' : '')} />} label={t('doc.waitingForMe')} />
+        {canCreateGi && <FormControlLabel control={<Checkbox checked={eligibleGi}
+          onChange={event => filter('eligibleFor', event.target.checked ? 'GI' : '')} />} label={t('gi.eligibleSource')} />}
       </FilterToolbar>}>
-    <DataTable tableId="goodsIssueRequests" rows={rows} columns={columns} loading={list.isLoading || searching}
+    <DataTable tableId="goodsIssueRequests" rows={rows} columns={columns} loading={list.isLoading || searching || (eligibleGi && sources.isLoading)}
       paginationModel={paginationModel} onPaginationModelChange={onPage}
       sortModel={get('sort') ? [{ field: get('sort'), sort: get('dir') === 'asc' ? 'asc' : 'desc' }] : []}
       onSortModelChange={model => onSort(model[0]?.field, model[0]?.sort ?? undefined)}
-      emptyHint={applied || get('status') || get('category') || get('execution') || mine ? t('common.noResults') : t('gir.empty')}
+      emptyHint={eligibleGi ? t('gi.noEligibleSource') : applied || get('status') || get('category') || get('execution') || mine ? t('common.noResults') : t('gir.empty')}
       onRowClick={(p, event) => { if (!(event.target as HTMLElement).closest('a,button')) navigate(path(Number(p.id))); }} />
     {leave.dialogs}
   </ListPageLayout>;

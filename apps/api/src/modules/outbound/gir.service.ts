@@ -9,7 +9,7 @@ import { assertCanAct, assertCanRead, canAccessDraft, DataScope, inScope, loadDa
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
-import { GIR_SCOPE, issueRequestScope } from './outbound-read';
+import { GIR_SCOPE, GI_SCOPE, issueRequestScope } from './outbound-read';
 import { type CandidatePage, eligibleGroupOptions } from '../workflow/candidate-eligibility';
 import { assertSerialQuantities, quantityHundredths } from '../../common/quantity';
 import { documentPage, insertNote } from '../document-records/document-records';
@@ -428,9 +428,14 @@ export class GirService {
         }
         l.warehouseProgress = [...progress.values()].sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode));
       }
-      const issues = await m.query(`SELECT g.id,
-        g.document_number AS "documentNumber", g.approval_status AS "approvalStatus"
-        FROM goods_issues g WHERE g.goods_issue_request_id = $1 ORDER BY g.id`, [id]);
+      const issueScope = scopeFilter(scope, 'GI.VIEW', GI_SCOPE.cols, 2);
+      const issues = await m.query(`SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus",
+        CASE WHEN ${issueScope?.sql ?? 'FALSE'} THEN json_build_object(
+          'warehouseCode', w.code, 'warehouseName', w.name, 'createdAt', g.created_at,
+          'lineCount', (SELECT COUNT(*) FROM goods_issue_lines l WHERE l.goods_issue_id = g.id)
+        ) END AS details
+        FROM goods_issues g JOIN warehouses w ON w.id = g.warehouse_id
+        WHERE g.goods_issue_request_id = $1 ORDER BY g.id`, [id, ...issueScope?.params ?? []]);
       const warehouses: { id: number; code: string; name: string }[] = await m.query(
         'SELECT id, code, name FROM warehouses WHERE warehouse_group_id = $1 AND is_active AND id = ANY($2::int[]) ORDER BY code',
         [gir.warehouseGroupId, scope.warehouseIds]);
@@ -449,7 +454,8 @@ export class GirService {
       const approverId = gir.assignedApproverId ?? gir.draftApproverId;
       const creatorRole = (await grantRole(m, gir.createdBy, 'GIR.CREATE'))?.role;
       const approverRole = approverId ? (await grantRole(m, approverId, 'GIR.APPROVE'))?.role : undefined;
-      return { ...gir, creatorRole, approverRole, canCreateGi, canEdit, isOwner, canApprove, canReassign, canComplete, lines, goodsIssues: issues, notes: notes.items,
+      return { ...gir, creatorRole, approverRole, canCreateGi, canEdit, isOwner, canApprove, canReassign, canComplete, lines,
+        goodsIssues: issues.map(({ details, ...reference }: { details: Record<string, unknown> | null }) => ({ ...reference, ...details })), notes: notes.items,
         notesCursor: notes.nextCursor, history: await wf.history(m, 'GIR', id) };
     });
   }

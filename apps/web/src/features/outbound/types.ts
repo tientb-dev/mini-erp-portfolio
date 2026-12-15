@@ -30,16 +30,51 @@ export interface GirDetail extends Omit<GirRow, 'step' | 'canRecall' | 'canCance
   approvalRound: number; draftApproverId: number | null; draftApproverName: string | null;
   canEdit: boolean; isOwner: boolean; canApprove: boolean; canReassign: boolean; canComplete: boolean;
   notes: { id: number; body: string; authorName: string; createdAt: string }[]; notesCursor: number | null;
-  canCreateGi: boolean; issueWarehouses: { id: number; code: string; name: string }[]; lines: GirLine[]; goodsIssues: { id: number; documentNumber: string; approvalStatus: string }[]; history: HistoryEntry[];
-}
-export interface GiRow { id: number; documentNumber: string; approvalStatus: string; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
-export interface GiDetail extends GiRow {
-  version: number; goodsIssueRequestId: number; girExecutionStatus: string; createdBy: number; assignedApproverId: number | null;
-  canEdit: boolean; canApprove: boolean;
-  lines: { id: number; goodsIssueRequestLineId: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: { goodsReceiptDetailId: number; serialNumber: string }[];
-    lots: { inventoryLotId: number; quantity: string; goodsReceiptNumber: string; receivedAt: string }[] }[];
+  canCreateGi: boolean; issueWarehouses: { id: number; code: string; name: string }[]; lines: GirLine[];
+  goodsIssues: { id: number; documentNumber: string; approvalStatus: string; warehouseCode?: string; warehouseName?: string; createdAt?: string; lineCount?: number }[];
   history: HistoryEntry[];
+}
+export interface GiRow { id: number; documentNumber: string; approvalStatus: string; goodsIssueRequestId: number; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
+export interface GiHeaderContext {
+  warehouseGroupName?: string | null;
+  warehouseName?: string;
+  category?: string | null;
+  salesContractId?: number | null;
+  salesContractNumber?: string | null;
+  customerName?: string | null;
+}
+export interface GiPrReference { prLineId?: number | null; prId?: number | null; prNumber?: string | null }
+export interface GiReceiptReference { goodsReceiptId?: number; goodsReceiptNumber?: string }
+export interface GiDetail extends GiRow, GiHeaderContext {
+  description?: string | null;
+  version: number; goodsIssueRequestId: number; warehouseId: number; girExecutionStatus: string; createdBy: number; assignedApproverId: number | null;
+  approvalRound: number; step: WorkflowActionContext['step']; draftApproverId: number | null; draftApproverName: string | null;
+  processedByName: string | null; processedAt: string | null;
+  creatorRole?: string | null; processedRole?: string | null; approverRole?: string | null;
+  canEdit: boolean; canCancel: boolean; canRecall: boolean; canApprove: boolean; canReassign: boolean;
+  notes: GirDetail['notes'];
+  notesCursor: number | null;
+  lines: (GiPrReference & { id: number; goodsIssueRequestLineId: number; requestLineNumber: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: (GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string })[];
+    lots: (GiReceiptReference & { inventoryLotId: number; quantity: string; receivedAt: string })[] })[];
+  history: HistoryEntry[];
+  historyCursor: number | null;
 }
 
 /** A lot bought for a GIR line's PR line in the GIR warehouse, with free quantity (OA6.3c). */
-export interface AvailableLot { inventoryLotId: number; goodsReceiptNumber: string; receivedAt: string; receivedQuantity: string; availableQuantity: string }
+export interface AvailableLot extends GiReceiptReference { inventoryLotId: number; receivedAt: string; receivedQuantity: string; availableQuantity: string }
+export type GiSourceLine = GiHeaderContext & GiPrReference & {
+  requestId: number;
+  requestNumber: string;
+  warehouseId: number;
+  warehouseCode: string;
+  warehouseName: string;
+  lineId: number;
+  requestLineNumber: number;
+  partNumber: string;
+  productName: string;
+  uom: string;
+  isSerialTracked: boolean;
+  availableQuantity: string;
+  remainingQuantity: string;
+  defaultQuantity: string;
+};

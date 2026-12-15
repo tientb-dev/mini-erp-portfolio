@@ -61,5 +61,6 @@ export function DocumentNumericInput({ value, precision, onChange, readOnly, inp
     }} slotProps={{
       input: { readOnly },
       htmlInput: { inputMode: 'decimal', 'aria-label': inputLabel, style: alignRight ? { textAlign: 'right' } : undefined },
+      formHelperText: { sx: { whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'start' } },
     }} />;
 }

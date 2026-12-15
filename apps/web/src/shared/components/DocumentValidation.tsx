@@ -6,13 +6,13 @@ import { cloneElement, useState, type KeyboardEvent, type ReactNode } from 'reac
  * Error of a grid cell (COMMON-EDITABLE-GRID-002). `hint`: neutral context shown in the same tooltip while the cell is
  * valid (e.g. the edit limit); one tooltip for both, so the input underneath never remounts while the user types.
  */
-export function ValidationTooltip({ title, hint, children }: Pick<TooltipProps, 'title' | 'children'> & { hint?: string }) {
+export function ValidationTooltip({ title, hint, children, placement }: Pick<TooltipProps, 'title' | 'children' | 'placement'> & { hint?: string }) {
   const error = Boolean(title);
   // B07: hidden while the user types, so it never covers the cells around the one being edited; back after leaving the cell.
   const [typing, setTyping] = useState(false);
   // A hint must not cover the cell being typed in (UAT R07): hover only, delayed, never catching the pointer. Errors keep focus.
   // Hidden by CSS, never by an empty title: that would remount the input and drop focus mid-typing.
-  return <Tooltip title={error ? title : hint ?? ''} arrow describeChild disableInteractive
+  return <Tooltip title={error ? title : hint ?? ''} placement={placement} arrow describeChild disableInteractive
     disableFocusListener={!error} enterDelay={error ? undefined : 600} enterNextDelay={error ? undefined : 600} slotProps={{
     popper: { sx: typing ? { visibility: 'hidden' } : undefined },
     ...error && {

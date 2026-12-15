@@ -9,12 +9,13 @@ import { fmtDate } from '../../shared/utils/format';
 interface Notification {
   id: number;
   /** PO4: PR and PO notifications share the bell; `type` picks the read endpoint and the document opened. */
-  type: 'pr' | 'po' | 'grr' | 'gr' | 'gir';
+  type: 'pr' | 'po' | 'grr' | 'gr' | 'gir' | 'gi';
   prId?: number;
   poId?: number;
   grrId?: number;
   grId?: number;
   girId?: number;
+  giId?: number;
   documentNumber: string;
   action: string;
   createdAt: string;
@@ -24,17 +25,22 @@ interface Notification {
   resolvedAt: string | null;
 }
 
-export function PrNotifications({ userId, openPr, openPo, openGrr, openGr, openGir }: { userId: number; openPr: (id: number) => void; openPo?: (id: number) => void; openGrr?: (id: number) => void; openGr?: (id: number) => void; openGir?: (id: number) => void }) {
+export function PrNotifications({ userId, openPr, openPo, openGrr, openGr, openGir, openGi }: {
+  userId: number; openPr: (id: number) => void; openPo?: (id: number) => void; openGrr?: (id: number) => void;
+  openGr?: (id: number) => void; openGir?: (id: number) => void; openGi?: (id: number) => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = ['pr-notifications', userId];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const query = useQuery({
     queryKey: key, refetchInterval: 30_000, queryFn: async () => {
-      const [prs, pos, grrs, grs, girs] = await Promise.all([api<Notification[]>('/pr-notifications'), api<Notification[]>('/po-notifications'),
-        api<Notification[]>('/grr-notifications'), api<Notification[]>('/gr-notifications'), openGir ? api<Notification[]>('/gir-notifications') : []]);
+      const [prs, pos, grrs, grs, girs, gis] = await Promise.all([api<Notification[]>('/pr-notifications'), api<Notification[]>('/po-notifications'),
+        api<Notification[]>('/grr-notifications'), api<Notification[]>('/gr-notifications'), openGir ? api<Notification[]>('/gir-notifications') : [],
+        openGi ? api<Notification[]>('/gi-notifications') : []]);
       return [...prs.map(n => ({ ...n, type: 'pr' as const })), ...pos.map(n => ({ ...n, type: 'po' as const })), ...grrs.map(n => ({ ...n, type: 'grr' as const })),
-        ...grs.map(n => ({ ...n, type: 'gr' as const })), ...girs.map(n => ({ ...n, type: 'gir' as const }))]
+        ...grs.map(n => ({ ...n, type: 'gr' as const })), ...girs.map(n => ({ ...n, type: 'gir' as const })),
+        ...gis.map(n => ({ ...n, type: 'gi' as const }))]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
   });
@@ -44,7 +50,7 @@ export function PrNotifications({ userId, openPr, openPo, openGrr, openGr, openG
   });
   const notifications = query.data ?? [];
   const unread = notifications.filter(n => !n.readAt && !n.resolvedAt).length;
-  const openers = { pr: openPr, po: openPo, grr: openGrr, gr: openGr, gir: openGir };
+  const openers = { pr: openPr, po: openPo, grr: openGrr, gr: openGr, gir: openGir, gi: openGi };
 
   return (
     <>

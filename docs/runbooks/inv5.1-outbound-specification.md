@@ -83,8 +83,8 @@ Mỗi checkpoint một PR theo `feature-pr`; gate: acceptance đạt + BA PASS.
 | **INV5.1** BA Specification & Canonical Documentation | Tài liệu này | INV5.0, 5.0b | BA review |
 | **INV5.1a** Warehouse Group Master Data & Inbound — **CLOSED · BA PASS** ([runbook](inv5.1a-warehouse-group-inbound.md)) | Danh mục Nhóm kho, trường Nhóm kho trên kho, cấu hình Nhóm kho dự án, WH-GROUP-003, GRR-01 (OUT-INV-08), W1–W2a | 5.1 | J-WG-*, J-IN-*, J-MG-01; regression 05 §I |
 | **INV5.2** Authorization & Workflow Candidates — **CLOSED · BA PASS** 14/12/2026 ([runbook, 7/7 UAT](inv5.2-outbound-permissions.md#evidence-ba-uat--14122026)) | Catalog và bộ quyền mặc định ĐNXK/PXK, W4, cấu hình `GIR_APPROVE` theo Nhóm kho và `GI_APPROVE` theo Chi nhánh, scope và ứng viên trên PXK | 5.1a | J-AU-02/04 phần PXK, J-AU-06–08, J-GI-10 |
-| **INV5.3** ĐNXK Common ([triển khai và evidence](inv5.3-gir-common-document.md)) | Common Workflow/Document, luồng Q7, GIR theo Nhóm kho (W3), scope và ứng viên trên ĐNXK, thông tin động, tiến độ theo kho | 5.2 | J-GIR-*, J-AU-01/02/03/04 phần ĐNXK, J-LC-03/04, regression 05 §C |
-| **INV5.4** PXK Common | Common Workflow/Document, Source Selection, OUT-GI-01…05, grid lô/SN, Hoàn thành xuất | 5.3 | J-GI-*, J-LC-01/02, 05 §D (ca GI) |
+| **INV5.3** ĐNXK Common — **CLOSED · BA PASS** 14/12/2026 ([triển khai và evidence](inv5.3-gir-common-document.md)) | Common Workflow/Document, luồng Q7, GIR theo Nhóm kho (W3), scope và ứng viên trên ĐNXK, thông tin động, tiến độ theo kho | 5.2 | J-GIR-*, J-AU-01/02/03/04 phần ĐNXK, J-LC-03/04, regression 05 §C |
+| **INV5.4 · BA PASS** PXK Common ([triển khai và evidence](inv5.4-gi-common-document.md)) | Common Workflow/Document, Source Selection, OUT-GI-01…05, grid lô/SN, Hoàn thành xuất | 5.3 | J-GI-*, J-LC-01/02, 05 §D (ca GI) |
 | **INV5.5** Outbound Financial Valuation | INV-FIN-04, `GI.VIEW_PRICE` | 5.4 | J-AU-05, I-IVF-* liên quan |
 | **INV5.6** Integration, UAT & Production Readiness | Truy vết/Tra cứu SN/Lịch sử giao dịch, Public Demo, rehearsal W0–W4, BA UAT | 5.1a–5.5 | **J-E2E-01**, J-LC-05/06, J-MG-02 |
 

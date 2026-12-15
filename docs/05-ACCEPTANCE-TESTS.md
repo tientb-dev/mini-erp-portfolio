@@ -528,11 +528,15 @@ Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3;
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
 | J-GI-01 | Lập PXK khi ĐNXK chưa có hàng đủ điều kiện ở mọi kho | ĐNXK không có trong Source Selection; API chặn |
+| J-GI-01a | Tạo PXK từ ĐNXK: không có / một / nhiều kho đủ điều kiện; kho chưa có tồn; kho ngoài phạm vi; PN trùng khác dòng PR; URL thiếu/sai kho (OUT-GI-02a, [INV5.6 §5c](runbooks/inv5.6-outbound-integration-readiness.md)) | Không: báo nguyên nhân, không mở Lập. Một: mở Lập với kho đó. Nhiều: popup, không chọn sẵn, Tiếp tục chỉ khi đã chọn; kho chưa có tồn hiện "Chưa có tồn khả dụng", khóa chọn, vẫn xem chi tiết; kho ngoài phạm vi không xuất hiện; mỗi dòng ĐNXK một hàng, Khả dụng đúng dòng PR. Kho trên Lập chỉ đọc; không phát sinh chứng từ hay giữ chỗ khi mở popup/Hủy. BA PASS (UAT-F03) |
 | J-GI-02 | Lưu PXK rỗng hoặc mọi dòng số lượng 0 | Chặn |
 | J-GI-03 | Nhân viên kho HCM chọn kho HN | Không có trong lựa chọn; API chặn |
 | J-GI-04 | Chọn kho DN cho ĐNXK DA | Chặn (OUT-INV-03) |
 | J-GI-05 | Create PXK HCM | Chỉ dòng có tồn khả dụng đúng dòng PR + mã + HCM; mặc định = min(tồn khả dụng, hạn mức còn lại); không tự chọn lô |
 | J-GI-06 | Lưu Nháp chưa chọn đủ lô/SN | Cho phép; không giữ chỗ; Gửi bị chặn đến khi đủ |
+| J-GI-06a | Lưu Nháp (Create/Edit) với lô chọn vượt khả dụng của lô, kể cả khi tồn đổi sau lúc mở phiếu (BA D1, OUT-GI-04a) | Chặn Lưu và Gửi; báo đúng dòng/lô; giữ nguyên dữ liệu đang sửa; không giữ chỗ; sửa hợp lệ rồi Lưu được |
+| J-GI-06b | Sửa lỗi phân bổ/SN sau khi đã có thông báo; Nháp có số lượng đã lưu vượt quota ĐNXK còn lại (UAT-F01/F02, [INV5.6 §5b](runbooks/inv5.6-outbound-integration-readiness.md)) | Thông báo tự ẩn khi dòng đó hết lỗi, lỗi khác giữ nguyên; thiếu nhưng hợp lệ Lưu được, Gửi duyệt vẫn chặn; vượt quota báo ngay ở số lượng, không bỏ qua kiểm quota |
+| J-AU-05a | PXK có lô legacy thiếu tỷ giá (BA D2) | Giá trị dòng/tổng Chưa đầy đủ, không 0; xuất kho vẫn thực hiện được |
 | J-GI-07 | Một ĐNXK 10: PXK HCM 6 và PXK HN 4 | Cả hai duyệt được; tồn mỗi kho trừ đúng |
 | J-GI-08 | ĐNXK còn 5; PXK HCM 5 và PXK HN 5 Gửi đồng thời | Chỉ một thành công; không vượt hạn mức (OUT-INV-02) |
 | J-GI-09 | Hai PXK cùng kho Gửi đồng thời giành tồn cuối | Không giữ chỗ vượt tồn (OUT-INV-04) |
@@ -577,7 +581,7 @@ Tiến độ kiểm chứng INV5.2 được theo dõi trong [runbook INV5.2](run
 |---|---|---|
 | J-MG-01 | Migration Nhóm kho | `warehouse_group_id` nullable; Admin gán qua UI; không suy đoán theo tên/mã; bắt buộc ở bản sau khi không còn kho chưa gán |
 | J-MG-02 | PROD preflight phát hiện GIR/GI hiện có, kho chưa có Nhóm kho, hoặc ĐNNK/PNK/lô còn tồn ở kho ngoài Nhóm kho dự án | Dừng, báo BA; không di chuyển tồn, không sửa chứng từ lịch sử |
-| J-E2E-01 | Duyệt ĐNXK trước khi nhập → nhập HCM và HN → ĐNXK cập nhật nguồn hàng động → PXK HCM và PXK HN → Hoàn thành ĐNXK | Đạt toàn bộ; đối soát tồn, lịch sử giao dịch, truy vết khớp (gate INV5.6) |
+| J-E2E-01 | Duyệt ĐNXK trước khi nhập → nhập HCM và HN → ĐNXK cập nhật nguồn hàng động → PXK HCM và PXK HN → Hoàn thành ĐNXK | Đạt toàn bộ; đối soát tồn, lịch sử giao dịch, truy vết khớp (gate INV5.6). Evidence: [INV5.6 §3](runbooks/inv5.6-outbound-integration-readiness.md#3-integration-e2e-và-đối-soát); BA UAT-03 PASS 9/9 (15/12/2026) |
 
 ## G. HĐ bán
 | ID | Tình huống | Kết quả mong đợi |

@@ -166,7 +166,10 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
         finance={valued && <DocumentFinanceRow total muted={d.issueValue == null} label={valueLabel}
           hint={t(`gi.valueHint.${d.approvalStatus}`)}>{money(d.issueValue)}</DocumentFinanceRow>} /> },
       { key: 'details', label: t('gi.issueDetails'), content: <GiAllocationWorkspace lines={d.lines.map(line => ({
-        ...line, allocated: line.isSerialTracked ? line.serials.length : line.lots.reduce((sum, lot) => sum + Number(lot.quantity), 0),
+        // F06/F07: a draft pick no longer available is not a valid allocation.
+        ...line, invalid: line.serials.some(serial => serial.unavailable) || line.lots.some(lot => lot.unavailable),
+        allocated: line.isSerialTracked ? line.serials.filter(serial => !serial.unavailable).length
+          : line.lots.reduce((sum, lot) => lot.unavailable ? sum : sum + Number(lot.quantity), 0),
       }))} renderDetail={line => <GiSavedAllocation line={line} valueLabel={valued ? valueLabel : undefined} />} /> },
       { key: 'dossier', label: t('pr.dossier'), content: <DocumentDossierPanel model={dossier} saving={dossierSave.isPending}
         onSave={() => dossierSave.mutate()} onResult={setResult} /> },

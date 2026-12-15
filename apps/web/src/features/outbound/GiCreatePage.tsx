@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Divider, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Divider, Stack, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext, useBeforeUnload, useLocation, useNavigate } from 'react-router-dom';
 import { useMe } from '../identity';
@@ -26,6 +26,7 @@ import { DocumentFinanceLayout, DocumentFinanceRow } from '../../shared/componen
 import { LotPicker, SerialPicker } from './GiStockPickers';
 import { GiAllocationWorkspace } from './GiAllocationWorkspace';
 import { GiDocumentHeader } from './GiDocumentHeader';
+import { GiWarehouseDialog } from './GiWarehouseDialog';
 import type { AvailableLot, GiDetail, GiSourceLine } from './types';
 
 type Serial = { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; unavailable?: boolean };
@@ -43,18 +44,18 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   const detail = useRef(openedDetail).current;
   // COMMON-PRICE-001: the saved GI carries the API flag; a new one follows the reader's GI.VIEW_PRICE (the API sends costs only then).
   const priced = detail ? Boolean(detail.canViewPrice) : Boolean(me?.permissions?.includes('GI.VIEW_PRICE'));
-  const requestId = detail?.goodsIssueRequestId ?? Number(new URLSearchParams(location.search).get('requestId'));
+  const search = new URLSearchParams(location.search);
+  const requestId = detail?.goodsIssueRequestId ?? Number(search.get('requestId'));
+  // UAT-F03: the warehouse is chosen before Create (GiWarehouseDialog) and arrives in the URL; it is fixed here.
+  const urlWarehouse = Number(search.get('warehouseId')) || 0;
   const sources = useQuery({
     queryKey: ['gi-sources', requestId], enabled: Number.isInteger(requestId) && requestId > 0,
     queryFn: () => api<GiSourceLine[]>(`/goods-issues/sources?requestId=${requestId}`),
   });
   const [sourceSnapshot, setSourceSnapshot] = useState<GiSourceLine[]>([]);
-  const [autoWarehouse, setAutoWarehouse] = useState<number>();
   useEffect(() => {
     const incoming = sources.data;
     if (!incoming?.length) return;
-    const ids = new Set(incoming.map(line => line.warehouseId));
-    setAutoWarehouse(previous => previous ?? (ids.size === 1 ? incoming[0].warehouseId : 0));
     setSourceSnapshot(previous => {
       const known = new Set(previous.map(line => `${line.warehouseId}:${line.lineId}`));
       return [...previous, ...incoming.filter(line => !known.has(`${line.warehouseId}:${line.lineId}`))];
@@ -62,16 +63,21 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   }, [sources.data]);
   const snapshots = sourceSnapshot.length ? sourceSnapshot : sources.data ?? [];
   const warehouses = [...new Map(snapshots.map(row => [row.warehouseId, row])).values()];
-  const [warehouseId, setWarehouseId] = useState(0);
-  const [nextWarehouse, setNextWarehouse] = useState<number>();
-  const selected = detail?.warehouseId ?? (warehouseId || (autoWarehouse ?? (warehouses.length === 1 ? warehouses[0].warehouseId : 0)));
+  const warehouse = warehouses.find(row => row.warehouseId === urlWarehouse);
+  const selected = detail?.warehouseId ?? warehouse?.warehouseId ?? 0;
   const dossier = usePrDossier(detail?.id ?? 0, selected > 0, false, 'gi', selected);
   const [drafts, setDrafts] = useState<Record<number, Record<number, DraftLine>>>({});
-  const [lotLimits, setLotLimits] = useState<Record<string, Map<number, number>>>({});
+  // F07: free quantity per lot; seeded from the saved draft so a lot taken elsewhere counts as unavailable before its picker opens.
+  const [lotLimits, setLotLimits] = useState<Record<string, Map<number, number>>>(() => Object.fromEntries(detail?.lines
+    .filter(line => line.lots.some(lot => lot.availableQuantity !== undefined))
+    .map(line => [detail.warehouseId + ':' + line.goodsIssueRequestLineId,
+      new Map(line.lots.map(lot => [lot.inventoryLotId, quantityHundredths(lot.availableQuantity ?? 0)]))]) ?? []));
+  const [lotNames, setLotNames] = useState(() => new Map(detail?.lines.flatMap(line => line.lots.map(lot => [lot.inventoryLotId, lot.goodsReceiptNumber] as const)) ?? []));
   // INV5.5 F01: exact lot unit costs (GI.VIEW_PRICE) of saved and offered lots; the estimate is computed here, no API call per change.
   const [lotCosts, setLotCosts] = useState(() => new Map(detail?.lines.flatMap(line => line.lots.map(lot => [lot.inventoryLotId, lot.unitCost] as const)) ?? []));
   const rememberLots = useCallback((lineId: number, warehouseId: number, lots: AvailableLot[]) => {
     setLotCosts(previous => new Map([...previous, ...lots.map(lot => [lot.inventoryLotId, lot.unitCost] as const)]));
+    setLotNames(previous => new Map([...previous, ...lots.map(lot => [lot.inventoryLotId, lot.goodsReceiptNumber] as const)]));
     setLotLimits(previous => ({ ...previous, [warehouseId + ':' + lineId]: new Map(
       lots.map(lot => [lot.inventoryLotId, quantityHundredths(lot.availableQuantity)]),
     ) }));
@@ -81,7 +87,8 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   const [tab, setTab] = useState('general');
   const initialSubmit = useRef(submitOnOpen);
   const [description, setDescription] = useState(detail?.description ?? '');
-  const [validation, setValidation] = useState('');
+  const [message, setMessage] = useState<{ text: string; cause?: ValidationCause }>({ text: '' });
+  const setValidation = (text: string, cause?: ValidationCause) => setMessage({ text, cause });
   const [focusLine, setFocusLine] = useState<{ id: number }>();
   const savedAsSubmit = useRef(false);
   const [leave, setLeave] = useState<(() => void) | null>(null);
@@ -114,24 +121,37 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     const serials = input?.serials ?? original?.serials ?? [];
     const hundredths = quantityHundredths(value || 0);
     const allocated = lots.reduce((sum, lot) => sum + quantityHundredths(lot.quantity), 0);
-    const limit = Math.max(Number(line.defaultQuantity), Number(original?.quantity ?? 0));
+    // UAT-F02: a saved quantity may outlive the stock it was picked from, never the GIR quota (drafts hold none);
+    // a line no longer in the source list keeps its saved quantity and the backend re-checks the quota.
+    const saved = Number(original?.quantity ?? 0);
+    const limit = Math.max(Number(line.defaultQuantity), liveSources.has(line.lineId) ? Math.min(saved, Number(line.remainingQuantity)) : saved);
     const lotFormatInvalid = Object.values(lotValues).some(quantity => Boolean(quantity && Number(quantity) !== 0 && quantityIssue(quantity)));
     const quantityValid = !value || Number(value) === 0 || (!quantityIssue(value, line.isSerialTracked)
       && hundredths <= quantityHundredths(limit));
     // F03: a draft SN taken by another GI since it was saved blocks the line until it is unselected.
     const stale = serials.filter(serial => serial.unavailable);
-    const allocationValid = allocated <= hundredths && serials.length <= Number(value || 0) && !lotFormatInvalid && !stale.length;
-    const valid = quantityValid && allocationValid;
     const availability = lotLimits[selected + ':' + line.lineId];
-    const lotShort = Boolean(availability && lots.some(lot => quantityHundredths(lot.quantity) > (availability.get(lot.inventoryLotId) ?? 0)));
+    // F07: a lot that no longer covers its pick stays selected but, like a stale SN, is not a valid allocation; D1: it blocks Save too.
+    const shortLots = availability ? lots.filter(lot => quantityHundredths(lot.quantity) > (availability.get(lot.inventoryLotId) ?? 0)) : [];
+    const lotShort = shortLots.length > 0;
+    const allocationValid = allocated <= hundredths && serials.length <= Number(value || 0) && !lotFormatInvalid && !stale.length && !lotShort;
+    const valid = quantityValid && allocationValid;
+    // F06/F07: the one count of valid allocation shared by progress, counters, value and submit checks.
+    const validAllocated = line.isSerialTracked ? (serials.length - stale.length) * 100
+      : allocated - shortLots.reduce((sum, lot) => sum + quantityHundredths(lot.quantity), 0);
     // F01: a line is valued only when valid and fully allocated, never from a partial allocation.
-    const covered = valid && !lotShort && hundredths > 0 && Number(value) <= Number(line.defaultQuantity)
-      && (line.isSerialTracked ? serials.length * 100 === hundredths : allocated === hundredths);
+    const covered = valid && !lotShort && hundredths > 0 && Number(value) <= Number(line.defaultQuantity) && validAllocated === hundredths;
     const exact = priced && covered ? issueValueExact(line.isSerialTracked
       ? serials.map(serial => ({ quantity: 1, unitCost: serial.unitCost }))
       : lots.map(lot => ({ quantity: String(lot.quantity), unitCost: lotCosts.get(lot.inventoryLotId) }))) : null;
-    return { line, value, lots, lotValues, serials, stale, allocated, hundredths, limit, valid, lotShort, quantityValid, allocationValid, exact };
+    return { line, value, lots, lotValues, serials, stale, shortLots, allocated, validAllocated, hundredths, limit, valid, lotShort, quantityValid, allocationValid, exact };
   });
+  // UAT-F01: a line's message disappears once that line's input changed and no longer has the problem; other messages stay.
+  const cause = message.cause;
+  const causeRow = cause && quantities.find(row => row.line.lineId === cause.lineId);
+  const resolved = cause && (!causeRow || (causeKey(causeRow) !== cause.key && (cause.kind === 'quantity' ? causeRow.quantityValid
+    : causeRow.quantityValid && causeRow.allocationValid && (!cause.complete || causeRow.validAllocated === causeRow.hundredths))));
+  const validation = resolved ? '' : message.text;
   const chosen = quantities.filter(row => row.hundredths > 0);
   const estimate = chosen.length && chosen.every(row => row.exact !== null)
     ? issueValueVnd(chosen.reduce((sum, row) => sum + row.exact!, BigInt(0))) : null;
@@ -146,11 +166,11 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       || row.lots.length !== saved.lots.length
       || row.lots.some(lot => !saved.lots.some(item => item.inventoryLotId === lot.inventoryLotId && Number(item.quantity) === lot.quantity));
   }) : Object.keys(drafts).length > 0;
-  const dirty = Boolean(warehouseId || lineDirty || dossier.dirty || description.trim() !== (detail?.description ?? '')
+  const dirty = Boolean(lineDirty || dossier.dirty || description.trim() !== (detail?.description ?? '')
     || approver.id !== String(detail?.draftApproverId ?? ''));
   const valid = chosen.length > 0 && quantities.every(row => row.valid) && !dossier.invalid && !dossier.pending;
-  const canSubmit = valid && Boolean(approver.id) && chosen.every(({ line, serials, allocated, hundredths, value, lotShort }) =>
-    Number(value) <= Number(line.defaultQuantity) && (line.isSerialTracked ? serials.length * 100 === hundredths : !lotShort && allocated === hundredths));
+  const canSubmit = valid && Boolean(approver.id) && chosen.every(({ line, validAllocated, hundredths, value }) =>
+    Number(value) <= Number(line.defaultQuantity) && validAllocated === hundredths);
   const setLine = (id: number, change: DraftLine) => setDrafts(previous => ({
     ...previous, [selected]: { ...previous[selected], [id]: { ...previous[selected]?.[id], ...change } },
   }));
@@ -185,7 +205,11 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     },
     onError: (error, submit) => {
       const row = error instanceof ApiError && error.fieldIssue?.field === 'allocation' ? chosen[error.fieldIssue.index] : undefined;
-      if (row) showAllocationError(row, (error as ApiError).code === 'SN_NOT_AVAILABLE');
+      if (row) {
+        // F07: the backend is the final check; refresh this line's stock so the picker marks what was taken meanwhile.
+        void client.invalidateQueries({ queryKey: [row.line.isSerialTracked ? 'serials' : 'gi-lots', row.line.lineId] });
+        showAllocationError(row, submit, (error as ApiError).code === 'SN_NOT_AVAILABLE', (error as ApiError).code === 'INSUFFICIENT_AVAILABLE_STOCK');
+      }
       else {
         if (error instanceof ApiError && error.code === 'WORKFLOW_NO_ELIGIBLE_CANDIDATE') setTab('approval');
         setResult({ success: false, error: new Error(giErrorMessage(i18n, error)),
@@ -207,30 +231,37 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     control?.scrollIntoView?.({ block: 'center' });
     control?.focus({ preventScroll: true });
   });
-  function showAllocationError(row: typeof quantities[number], serialTaken = false) {
+  function showAllocationError(row: typeof quantities[number], complete: boolean, serialTaken = false, lotTaken = false) {
+    const cause: ValidationCause = { lineId: row.line.lineId, kind: 'allocation', complete, key: causeKey(row) };
     setTab('details');
     setFocusLine({ id: row.line.lineId });
     const where = { line: row.line.requestLineNumber, part: row.line.partNumber };
     if (row.stale.length || serialTaken) {
-      setValidation(t('gi.serialUnavailable', { ...where, serials: row.stale.map(serial => serial.serialNumber).join(', ') || t('gi.serialUnavailableUnknown') }));
+      setValidation(t('gi.serialUnavailable', { ...where, serials: row.stale.map(serial => serial.serialNumber).join(', ') || t('gi.serialUnavailableUnknown') }), cause);
+      return;
+    }
+    if (!row.line.isSerialTracked && (row.shortLots.length || lotTaken)) {
+      setValidation(t('gi.lotUnavailable', { ...where, lots: row.shortLots.map(lot => lotNames.get(lot.inventoryLotId) ?? '#' + lot.inventoryLotId).join(', ')
+        || t('gi.serialUnavailableUnknown') }), cause);
       return;
     }
     setValidation(t('gi.allocationError', { line: row.line.requestLineNumber, part: row.line.partNumber,
-      quantity: formatQuantity(row.value, i18n.language), uom: row.line.uom }));
+      quantity: formatQuantity(row.value, i18n.language), uom: row.line.uom }), cause);
   }
   async function requestAction(submit: boolean) {
     setValidation('');
     if (dossier.invalid) { setTab('dossier'); setValidation(t('gi.checkDossier')); return; }
     const invalid = quantities.find(row => !row.valid);
     if (invalid) {
-      if (invalid.quantityValid) showAllocationError(invalid);
+      if (invalid.quantityValid) showAllocationError(invalid, submit);
       else {
         const issue = quantityIssue(invalid.value, invalid.line.isSerialTracked);
         const reason = issue ? t(`qty.${issue}`) : t('gi.remaining', {
           remaining: formatQuantity(invalid.limit, i18n.language), uom: invalid.line.uom,
         });
         setTab('general');
-        setValidation(t('gi.quantityError', { line: invalid.line.requestLineNumber, part: invalid.line.partNumber, reason }));
+        setValidation(t('gi.quantityError', { line: invalid.line.requestLineNumber, part: invalid.line.partNumber, reason }),
+          { lineId: invalid.line.lineId, kind: 'quantity', complete: submit, key: causeKey(invalid) });
         focusControl('gi-quantity-' + invalid.line.lineId);
       }
       return;
@@ -240,9 +271,8 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       focusControl(quantities.length ? 'gi-quantity-' + quantities[0].line.lineId : 'gi-warehouse'); return;
     }
     if (!submit) { if (!detail || dirty) save.mutate(false); return; }
-    const incomplete = chosen.find(row => Number(row.value) > Number(row.line.defaultQuantity) ||
-      (row.line.isSerialTracked ? row.serials.length * 100 !== row.hundredths : row.lotShort || row.allocated !== row.hundredths));
-    if (incomplete) { showAllocationError(incomplete); return; }
+    const incomplete = chosen.find(row => Number(row.value) > Number(row.line.defaultQuantity) || row.validAllocated !== row.hundredths);
+    if (incomplete) { showAllocationError(incomplete, true); return; }
     if (!approver.id || !(await approverCheck.refetch()).data) {
       setTab('approval'); setValidation(t('gir.pickApproverToSubmit')); focusControl('gi-draft-approver'); return;
     }
@@ -266,6 +296,9 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       {approverCheck.data?.role && <WorkflowCardField label={t('pr.workflowRole')} value={approverCheck.data.role} />}</> },
   ];
   const pending = save.isPending || Boolean(nextId.current);
+  const ready = Boolean(detail || selected);
+  // A link whose warehouse cannot issue from this request (out of scope, no stock, wrong id): explained, nothing to save.
+  const unusable = !ready && urlWarehouse > 0 && sources.isSuccess;
   useBeforeUnload(event => {
     if (!canLeave.current && (dirty || pending || dossier.pending)) {
       event.preventDefault();
@@ -277,15 +310,15 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       { label: detail?.documentNumber ?? t('gi.create') }]} />}
     status={detail && <ApprovalStatusChip status={detail.approvalStatus} />} onBack={() => leaveEditor(back)} backLabel={t(detail ? 'nav.goodsIssues' : 'nav.goodsIssueRequests')}
     loading={sources.isLoading} error={sources.error}
-    notice={!detail && !sources.isLoading && !sources.error && !warehouses.length ? t('gi.noEligibleSource') : undefined}
     footer={<Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
       <ActionButton action="cancel" variant="outlined" onClick={() => leaveEditor(back)} disabled={pending}>{t('common.cancel')}</ActionButton>
       {onCancel && <ActionButton action="void" onClick={() => leaveEditor(onCancel)} disabled={pending}>{t('doc.cancel')}</ActionButton>}
-      <ActionButton action="save" variant="outlined" onClick={() => void requestAction(false)}
+      {ready && <><ActionButton action="save" variant="outlined" onClick={() => void requestAction(false)}
         disabled={pending || dossier.pending}>{t('grr.save')}</ActionButton>
-      <ActionButton action="submit" onClick={() => void requestAction(true)} disabled={pending || dossier.pending || approverCheck.isFetching}>{t('doc.submit')}</ActionButton>
+      <ActionButton action="submit" onClick={() => void requestAction(true)} disabled={pending || dossier.pending || approverCheck.isFetching}>{t('doc.submit')}</ActionButton></>}
     </Stack>}>
-    {(detail || warehouses.length > 0) && <>
+    {unusable && <ValidationMessage warning>{t(warehouses.length ? 'gi.warehouseNotEligible' : 'gi.noEligibleSource')}</ValidationMessage>}
+    {ready && <>
       <DocumentWorkflowStepper steps={steps} />
       <DetailTabs compact value={tab} onChange={key => { setTab(key); setValidation(''); }} tabs={[
         { key: 'general', label: t('gr.tabGeneral'), invalid: Boolean(validation) && quantities.some(row => !row.quantityValid),
@@ -295,20 +328,13 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
           requestId={requestId} requestNumber={detail?.girNumber ?? warehouses[0]?.requestNumber} creator={detail?.createdByName} createdAt={detail?.createdAt}
           description={<TextField fullWidth size="small" multiline minRows={2} label={t('gir.description')}
             value={description} onChange={event => setDescription(event.target.value)} disabled={pending} />}
-          warehouse={detail ? <ReadOnlyField label={t('inventory.warehouse')} value={[detail.warehouseCode, detail.warehouseName].filter(Boolean).join(' · ')} />
-            : <TextField id="gi-warehouse" fullWidth size="small" select required disabled={pending || dossier.pending} label={t('inventory.warehouse')}
-            value={selected || ''} onChange={event => {
-              const next = Number(event.target.value);
-              if (dossier.dirty) setNextWarehouse(next);
-              else { setWarehouseId(next); setApprover({ id: '', name: undefined }); }
-            }}>
-            {warehouses.map(row => <MenuItem key={row.warehouseId} value={row.warehouseId}>{row.warehouseCode} · {row.warehouseName}</MenuItem>)}
-          </TextField>} />} /> },
+          warehouse={<ReadOnlyField label={t('inventory.warehouse')} value={detail ? [detail.warehouseCode, detail.warehouseName].filter(Boolean).join(' · ')
+            : warehouse && `${warehouse.warehouseCode} · ${warehouse.warehouseName}`} />} />} /> },
         { key: 'details', label: t('gi.issueDetails'), invalid: Boolean(validation) && quantities.some(row => row.quantityValid && !row.allocationValid),
           content: <>{validation && <ValidationMessage warning>{validation}</ValidationMessage>}
             <GiAllocationWorkspace key={selected} focusLine={focusLine} lines={quantities.filter(row => row.hundredths > 0 || !row.valid).map(row => ({
             ...row.line, id: row.line.lineId, quantity: row.value,
-            allocated: row.line.isSerialTracked ? row.serials.length - row.stale.length : row.allocated / 100,
+            allocated: row.validAllocated / 100,
             invalid: !row.valid || row.lotShort || Number(row.value) > Number(row.line.defaultQuantity), row,
           }))} renderDetail={({ row: { line, value, serials, allocated, hundredths, lotValues } }) => <>
             {line.isSerialTracked
@@ -362,17 +388,12 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       </ScrollTable></Stack></>} />
     </>}
     {!detail && warehouses.length === 0 && validation && <ValidationMessage warning>{validation}</ValidationMessage>}
+    {!detail && !urlWarehouse && requestId > 0 && <GiWarehouseDialog requestId={requestId} replace sourceList={sourceList} onClose={back} />}
     {router && <RouteDiscardGuard dirty={dirty} pending={save.isPending || dossier.pending} allowNavigation={() => canLeave.current} />}
     {leave && <DiscardDialog onKeep={() => setLeave(null)} onDiscard={() => {
       canLeave.current = true;
       setLeave(null);
       leave();
-    }} />}
-    {nextWarehouse !== undefined && <DiscardDialog onKeep={() => setNextWarehouse(undefined)} onDiscard={() => {
-      dossier.revert();
-      setWarehouseId(nextWarehouse);
-      setApprover({ id: '', name: undefined });
-      setNextWarehouse(undefined);
     }} />}
     {confirm && <FormDialog title={t('doc.submit')} submitAction="submit" submitLabel={t('doc.submit')} canSubmit={canSubmit}
       error={null} pending={pending} onClose={() => setConfirm(false)} onSubmit={() => { setConfirm(false); save.mutate(true); }}>
@@ -386,4 +407,10 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       }
     }} />}
   </DetailPageLayout>;
+}
+
+type ValidationCause = { lineId: number; kind: 'quantity' | 'allocation'; complete: boolean; key: string };
+/** The line input a message was raised on: the message survives until the user changes it. */
+function causeKey(row: { value: string; lotValues: Record<string, string>; serials: { goodsReceiptDetailId: number }[] }) {
+  return JSON.stringify([row.value, row.lotValues, row.serials.map(serial => serial.goodsReceiptDetailId)]);
 }

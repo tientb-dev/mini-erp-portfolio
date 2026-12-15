@@ -11,7 +11,7 @@ RUN pnpm --filter api build \
  && pnpm --filter api deploy --prod --legacy /out \
  && cd /out/dist \
  # Tests, Test/demo fixtures and their helpers never ship (they also refuse any database but mini_erp_test).
- && rm -rf *.spec.* test-*.* oa3-test-locks.* database/*.spec.* database/test-fixture.* database/seed-demo.* database/seed-catalog.* \
+ && rm -rf *.spec.* test-*.* oa3-test-locks.* database/*.spec.* database/test-fixture.* database/seed-*.* \
  && find . -name '*.spec.*' -delete
 
 FROM node:22-slim

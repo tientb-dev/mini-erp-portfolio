@@ -279,7 +279,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
       {editorActive
         ? <PrPageEditor key={editorRevision} detail={creating ? undefined : d} user={me.data} onBack={onBack} dossier={dossier}
             onResult={setResult} onSaved={(savedId, number, submit) => {
-              const outcome: ActionResult = { success: true,
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'),
                 message: t(`pr.result.success.${submit ? 'submit' : creating ? 'create' : 'save'}`, { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               void qc.invalidateQueries({ queryKey: ['pr', 'list'] });
@@ -296,7 +296,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         : poEditorActive ? <PoPageEditor key={editorRevision} initial={initialPo} detail={creating ? undefined : d}
             dossier={{ ...dossier, pending: dossier.pending || dossierSave.isPending }} ownerId={ownerId} setOwner={setOwner}
             onBack={onBack} onResult={setResult} onSaved={async (savedId, number, submit) => {
-              const outcome: ActionResult = { success: true, message: t(submit ? 'po.result.success.submit' : 'po.saved', { number }),
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'), message: t(submit ? 'po.result.success.submit' : 'po.saved', { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               if (creating) navigate(`/${cfg.path}/${savedId}`, { replace: true, state: { prResult: outcome } });
               else {
@@ -309,7 +309,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           : grrEditorActive ? <GrrPageEditor key={editorRevision} poId={sourcePoId} detail={creating ? undefined : d}
             dossier={{ ...dossier, pending: dossier.pending || dossierSave.isPending }} onBack={onBack} onResult={setResult}
             onSaved={async (savedId, number, submit) => {
-              const outcome: ActionResult = { success: true, message: t(submit ? 'grr.result.submit' : 'grr.result.save', { number }),
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'), message: t(submit ? 'grr.result.submit' : 'grr.result.save', { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               if (creating) navigate(`/${cfg.path}/${savedId}`, { replace: true, state: { prResult: outcome } });
               else {
@@ -354,9 +354,9 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
               submit: 'WAITING_FOR_APPROVE', recall: 'DRAFT', reject: 'REJECTED', cancel: 'CANCELED',
             };
             setResult(outcome.success ? {
-              ...outcome, message: t(`${cfg.key}.result.success.${action.action}`, { number: d.documentNumber }),
+              ...outcome, action: t(`doc.history.${isPo && action.action === 'confirm' ? 'CONFIRM_ORDER' : action.action.toUpperCase()}`), message: t(`${cfg.key}.result.success.${action.action}`, { number: d.documentNumber }),
               status: nextStatus[action.action] ? t('pr.resultStatus', { status: t(`status.${nextStatus[action.action]}`) }) : undefined,
-            } : { ...outcome, message: t(`${cfg.key}.result.failure.${action.action}`, { number: d.documentNumber }) });
+            } : { ...outcome, action: t(`doc.history.${isPo && action.action === 'confirm' ? 'CONFIRM_ORDER' : action.action.toUpperCase()}`), message: t(`${cfg.key}.result.failure.${action.action}`, { number: d.documentNumber }) });
           } : undefined}
           draftCandidates={flow ? { approverId: d.draftApproverId, receiverId: d.draftReceiverId, approverName: d.draftApproverName, receiverName: d.draftReceiverName } : undefined}
           onClose={() => setAction(null)}

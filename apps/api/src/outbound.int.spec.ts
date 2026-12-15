@@ -695,7 +695,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     ] });
     expect(issued.items[0]).not.toHaveProperty('stockValue');
     expect(await get(pm, `/inventories/transactions?view=serials&warehouseId=${kth}&serialId=${serial.id}`))
-      .toEqual({ total: 0, items: [] });
+      .toEqual({ canViewPrice: true, total: 0, items: [] });
     expect((await get(pm, `/goods-issue-requests/${gir.id}`)).executionStatus).toBe('IN_PROGRESS');
     const again = await post(sales, `/goods-issues/${gi}/approve`);
     expect([again.status, again.body.code]).toEqual([409, 'INVALID_STATUS']);
@@ -1042,6 +1042,149 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect(await allocationsOf(gi)).toEqual([[lot, 1]]);
     expect(await serialStatus(foreign)).toBe('IN_STOCK');
     expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+  });
+
+  it('INV5.5 INV-FIN-04, J-AU-05: GI value follows its lots per state; GI.VIEW_PRICE and INVENTORY.VIEW_PRICE are independent', async () => {
+    const wh = await isolatedWarehouse('VAL1');
+    const sc = await contract(50, 50);
+    const { prLine, lots: [lot1, lot2] } = await boughtLots(wh, sc, 5, [2, 3], [[0, 2], [1, 3]]);
+    const source = (lot: number) => ds.query(`SELECT pol.id AS pol, po.id AS po, rl.id AS rl, grr.id AS grr FROM inventory_lots l
+      JOIN goods_receipt_lines grl ON grl.id = l.goods_receipt_line_id JOIN goods_receipt_request_lines rl ON rl.id = grl.goods_receipt_request_line_id
+      JOIN goods_receipt_requests grr ON grr.id = rl.goods_receipt_request_id JOIN purchase_order_lines pol ON pol.id = rl.purchase_order_line_id
+      JOIN purchase_orders po ON po.id = grr.purchase_order_id WHERE l.id = $1`, [lot]).then(r => r[0]);
+    // Lot 1: domestic 100 000.5 VND. Lot 2: IMPORT 7.5 USD at 25 000.1 with 1 000 VND duty on 3 units (I-IVF-01, never rounded early).
+    const [s1, s2] = [await source(lot1), await source(lot2)];
+    await ds.query('UPDATE purchase_order_lines SET unit_price = 100000.5 WHERE id = $1', [s1.pol]);
+    await ds.query('UPDATE goods_receipt_requests SET exchange_rate = 1 WHERE id = $1', [s1.grr]);
+    await ds.query(`UPDATE purchase_orders SET purchase_type = 'IMPORT', currency_code = 'USD' WHERE id = $1`, [s2.po]);
+    await ds.query('UPDATE purchase_order_lines SET unit_price = 7.5 WHERE id = $1', [s2.pol]);
+    await ds.query('UPDATE goods_receipt_requests SET exchange_rate = 25000.1 WHERE id = $1', [s2.grr]);
+    await ds.query('UPDATE goods_receipt_request_lines SET import_duty_amount = 1000 WHERE id = $1', [s2.rl]);
+    // Exact (unrounded) stock value of the warehouse, and of the allocations of a GI, at the lot cost of INV-FIN-01.
+    const stockValue = async () => (await ds.query(`SELECT sum(l.on_hand_quantity * c.unit_cost)::text AS v FROM inventory_lots l
+      JOIN LATERAL (${InboundFacade.inventoryLotCostSql('l.goods_receipt_line_id')}) c ON true WHERE l.warehouse_id = $1`, [wh]))[0].v as string;
+    const issuedValue = async (gi: number) => (await ds.query(`SELECT sum(a.quantity * c.unit_cost)::text AS v FROM goods_issue_line_allocations a
+      JOIN goods_issue_lines gl ON gl.id = a.goods_issue_line_id JOIN inventory_lots l ON l.id = a.inventory_lot_id
+      JOIN LATERAL (${InboundFacade.inventoryLotCostSql('l.goods_receipt_line_id')}) c ON true WHERE gl.goods_issue_id = $1`, [gi]))[0].v as string;
+
+    // Readers of the warehouse: no price key, GI.VIEW_PRICE only, INVENTORY.VIEW_PRICE only (custom roles, as Admin would grant).
+    const reader = async (name: string, extra?: string) => {
+      const [{ id }] = await ds.query(`INSERT INTO users (employee_code, username, password_hash, full_name) VALUES ($1, $1, $2, $1) RETURNING id`,
+        [name, await hashPassword('inv55-reader-test')]);
+      await ds.query(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE code = 'WAREHOUSE_STAFF'`, [id]);
+      await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)', [id, wh]);
+      if (extra) {
+        const [{ id: role }] = await ds.query(`INSERT INTO roles (code, name) VALUES ($1, $1) RETURNING id`, [name.toUpperCase()]);
+        await ds.query(`INSERT INTO role_permissions (role_id, permission_id) SELECT $1, id FROM permissions WHERE code = $2`, [role, extra]);
+        await ds.query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [id, role]);
+      }
+      return login(app, name, 'inv55-reader-test');
+    };
+    const [plain, giPrice, invPrice] = [await reader('inv55-plain'), await reader('inv55-gi', 'GI.VIEW_PRICE'), await reader('inv55-inv', 'INVENTORY.VIEW_PRICE')];
+    const priceKeys = ['issueValue', 'issueValueKind', 'issueValueComplete'];
+
+    const gir = await prGir(sc, prLine, 5, wh);
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204);
+    const { id: line } = await girLine(gir);
+    for (const t of [plain, giPrice, invPrice]) expect(Object.keys(await get(t, `/goods-issue-requests/${gir}`)).filter(k => /value|price/i.test(k))).toEqual([]);
+    // F01/F02: lot unit costs (exact, INV-FIN-01) come with the lot choices only for GI.VIEW_PRICE; INVENTORY.VIEW_PRICE does not open them.
+    const lotsPath = `/goods-issue-request-lines/${line}/available-lots?warehouseId=${wh}`;
+    const costs = (await get(giPrice, lotsPath)).map((l: { inventoryLotId: number; unitCost: string }) => [l.inventoryLotId, l.unitCost]);
+    expect(costs[0]).toEqual([lot1, '100000.5']);
+    expect(costs[1][1]).toMatch(/^187834\.08333333333333/);
+    for (const t of [plain, invPrice]) expect(JSON.stringify(await get(t, lotsPath))).not.toContain('unitCost');
+
+    // Draft, lots short of the quantity: no value for the line or the document, never a partial total (BA A).
+    const gi = (await lotGi(gir, line, [[lot1, 1], [lot2, 2]]).expect(201)).body.id;
+    const path = `/goods-issues/${gi}`;
+    let doc = await get(pm, path);
+    await patch(pm, path, { version: doc.version, lines: [{ goodsIssueRequestLineId: line, quantity: 3, lots: [{ inventoryLotId: lot1, quantity: 1 }] }] }).expect(204);
+    expect(await get(giPrice, path)).toMatchObject({ canViewPrice: true, issueValue: null, issueValueComplete: false, issueValueKind: 'ESTIMATED', lines: [{ issueValue: null }] });
+
+    // Draft covered: 100000.5 + 2 × (187500.75 + 1000/3) = 475668.666… → 475669, estimated.
+    doc = await get(pm, path);
+    await patch(pm, path, { version: doc.version, lines: [{ goodsIssueRequestLineId: line, quantity: 3,
+      lots: [{ inventoryLotId: lot1, quantity: 1 }, { inventoryLotId: lot2, quantity: 2 }] }] }).expect(204);
+    expect(await get(giPrice, path)).toMatchObject({ issueValue: '475669', issueValueComplete: true, issueValueKind: 'ESTIMATED', lines: [{ issueValue: '475669' }] });
+    expect((await get(giPrice, path)).lines[0].lots.map((l: { unitCost: string }) => l.unitCost)).toEqual([costs[0][1], costs[1][1]]);
+    for (const t of [plain, invPrice]) expect(JSON.stringify(await get(t, path))).not.toContain('unitCost');
+    // J-AU-05: no GI.VIEW_PRICE → no value key at all, INVENTORY.VIEW_PRICE does not open it.
+    for (const t of [plain, invPrice]) {
+      const body = await get(t, path);
+      expect(body.canViewPrice).toBe(false);
+      expect(priceKeys.filter(k => k in body)).toEqual([]);
+      expect(body.lines.every((l: object) => !('issueValue' in l))).toBe(true);
+    }
+
+    // Waiting: the reserved allocations, still estimated.
+    const before = await stockValue();
+    await post(pm, `${path}/submit`, { approverId: salesId }).expect(204);
+    expect(await get(giPrice, path)).toMatchObject({ issueValue: '475669', issueValueKind: 'ESTIMATED' });
+    // Approved: actual value; stock value before − issued value = after, unrounded.
+    await post(sales, `${path}/approve`).expect(204);
+    expect(await get(giPrice, path)).toMatchObject({ issueValue: '475669', issueValueKind: 'ACTUAL', issueValueComplete: true });
+    const [{ ok }] = await ds.query('SELECT $1::numeric - $2::numeric = $3::numeric AS ok', [before, await issuedValue(gi), await stockValue()]);
+    expect(ok).toBe(true);
+
+    // History (BA B): OUT value with INVENTORY.VIEW_PRICE only, per lot too; GI.VIEW_PRICE does not open it.
+    const history = (t: string, extra = '') => get(t, `/inventories/transactions?warehouseId=${wh}${extra}`);
+    const out = (body: { items: { movementType: string; documentId: number }[] }) => body.items.find(x => x.movementType === 'OUT' && x.documentId === gi);
+    expect(out(await history(invPrice))).toMatchObject({ transactionValue: '475669' });
+    expect(out(await history(invPrice, `&lotId=${lot2}`))).toMatchObject({ transactionValue: '375668' });
+    expect((await history(invPrice)).items.filter((x: { movementType: string }) => x.movementType === 'IN')
+      .map((x: { transactionValue: string }) => x.transactionValue).sort()).toEqual(['200001', '563502']);
+    for (const t of [plain, giPrice]) expect((await history(t)).items.some((x: object) => 'transactionValue' in x)).toBe(false);
+
+    // Canceled: no value (BA A).
+    const gi2 = (await lotGi(gir, line, [[lot1, 1]]).expect(201)).body.id;
+    await post(pm, `/goods-issues/${gi2}/cancel`).expect(204);
+    const canceled = await get(giPrice, `/goods-issues/${gi2}`);
+    expect(priceKeys.filter(k => k in canceled)).toEqual([]);
+    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+  });
+
+  it('INV5.5: an SN line is valued by the lot of each chosen serial, once, in draft and after issue', async () => {
+    const wh = await isolatedWarehouse('VAL2');
+    const sc = await contract(5, 5);
+    const [d1, d2] = await receive(wh, 2, 0, sc);
+    const gir = await approvedGir(sc, 2, 0, wh, received.at(-1)!.pr);
+    const [{ cost }] = await ds.query(`SELECT trim_scale(c.unit_cost)::text AS cost FROM goods_receipt_details d JOIN inventory_lots l ON l.goods_receipt_line_id = d.goods_receipt_line_id
+      JOIN LATERAL (${InboundFacade.inventoryLotCostSql('l.goods_receipt_line_id')}) c ON true WHERE d.id = $1`, [d1]);
+    const [{ two }] = await ds.query('SELECT round(2 * $1::numeric)::text AS two', [cost]);
+    const gi = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 2, goodsReceiptDetailIds: [d1] }] }).expect(201)).body.id;
+    const path = `/goods-issues/${gi}`;
+    expect(await get(pm, path)).toMatchObject({ issueValue: null, issueValueComplete: false });
+    const { version } = await get(pm, path);
+    await patch(pm, path, { version, lines: [{ goodsIssueRequestLineId: gir.routerLine, quantity: 2, goodsReceiptDetailIds: [d1, d2] }] }).expect(204);
+    expect(await get(pm, path)).toMatchObject({ issueValue: two, issueValueComplete: true, lines: [{ issueValue: two }] });
+    expect((await get(pm, path)).lines[0].serials.map((s: { unitCost: string }) => s.unitCost)).toEqual([cost, cost]);
+    expect((await get(pm, `/goods-issue-request-lines/${gir.routerLine}/available-serials?warehouseId=${wh}`)).every((s: { unitCost?: string }) => s.unitCost === cost)).toBe(true);
+    await post(pm, `${path}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `${path}/approve`).expect(204);
+    expect(await get(pm, path)).toMatchObject({ issueValue: two, issueValueKind: 'ACTUAL' });
+    const [serial] = await ds.query('SELECT id FROM inventory_serials WHERE goods_receipt_detail_id = $1', [d1]);
+    const [{ one }] = await ds.query('SELECT round($1::numeric)::text AS one', [cost]);
+    const movements = await get(pm, `/inventories/transactions?view=serials&serialId=${serial.id}`);
+    expect(movements.items.map((x: { movementType: string; transactionValue: string }) => [x.movementType, x.transactionValue])).toEqual([['OUT', one], ['IN', one]]);
+  });
+
+  it('INV5.5 F03: a draft SN issued elsewhere is flagged, leaves the line unvalued and blocks Save on its line', async () => {
+    const wh = await isolatedWarehouse('VAL3');
+    const sc = await contract(5, 5);
+    const [d1, d2] = await receive(wh, 2, 0, sc);
+    const gir = await approvedGir(sc, 2, 0, wh, received.at(-1)!.pr);
+    const lines = [{ goodsIssueRequestLineId: gir.routerLine, quantity: 2, goodsReceiptDetailIds: [d1, d2] }];
+    const path = `/goods-issues/${(await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines }).expect(201)).body.id}`;
+    expect((await get(pm, path)).lines[0].serials.map((x: { unavailable: boolean }) => x.unavailable)).toEqual([false, false]);
+    // Stands in for another GI issuing the SN: a draft does not reserve its serials.
+    await ds.query(`UPDATE inventory_serials SET status = 'ISSUED' WHERE goods_receipt_detail_id = $1`, [d1]);
+    const detail = await get(pm, path);
+    expect(detail.lines[0].serials.map((x: { unavailable: boolean }) => x.unavailable)).toEqual([true, false]);
+    expect(detail).toMatchObject({ issueValue: null, issueValueComplete: false, lines: [{ issueValue: null }] });
+    const res = await patch(pm, path, { version: detail.version, lines }).expect(409);
+    expect(res.body).toMatchObject({ code: 'SN_NOT_AVAILABLE', fieldIssue: { index: 0, field: 'allocation' } });
+    await ds.query(`UPDATE inventory_serials SET status = 'IN_STOCK' WHERE goods_receipt_detail_id = $1`, [d1]);
   });
 
   it('OA6.3c: reject/recall release exactly the reserved lots and keep the choice; concurrent GIs on one lot never over-reserve it', async () => {
@@ -1429,7 +1572,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await recallGr(gr, sales)).body.code).toBe('NOT_DOCUMENT_CREATOR');
     expect((await recallGr(gr)).status).toBe(204);
     expect(await grState(gr)).toEqual({ status: 'DRAFT', approvedAt: null, lots: 0, txs: 0, sns: 0, details: 3 }); // details kept
-    expect(await serialHistory()).toEqual({ total: 0, items: [] });
+    expect(await serialHistory()).toEqual({ canViewPrice: true, total: 0, items: [] });
     expect(await balance(wh, cable)).toEqual({ onHand: 0, reserved: 0 });
     expect(await balance(wh, router)).toEqual({ onHand: 0, reserved: 0 });
     expect(await poStatus()).toBe('NOT_RECEIVED');
@@ -1734,7 +1877,7 @@ describe('Outbound: GIR → GI (integration)', () => {
       lots: [{ inventoryLotId: lot3, quantity: 2.26 }] }] }).expect(422)).body.code).toBe('GIR_QUANTITY_EXCEEDED');
     const second = await issue(2.25, [[lot3, 2.25]]);
     const movements = `/inventories/transactions?warehouseId=${wh}&productId=${cable}&movementType=OUT`;
-    expect(await get(pm, movements)).toEqual({ items: [], total: 0 });
+    expect(await get(pm, movements)).toEqual({ canViewPrice: true, items: [], total: 0 });
     expect(await ds.query('SELECT on_hand_quantity AS h, reserved_quantity AS r FROM inventories WHERE warehouse_id = $1 AND product_id = $2', [wh, cable]))
       .toEqual([{ h: '10.25', r: '2.55' }]);
     await post(sales, `/goods-issues/${first}/approve`).expect(204);

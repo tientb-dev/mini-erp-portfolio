@@ -70,7 +70,7 @@ Nguồn đã đọc: 02 §B/§E/§G; 03 §1, §1e, §3, §3a, §4, §5, §5a, §
 
 ## 5. Ma trận gap
 
-Ma trận ghi baseline discovery. Theo dõi các gap đã xử lý ở [INV5.2](inv5.2-outbound-permissions.md) và [INV5.3](inv5.3-gir-common-document.md#triển-khai). Luồng Common PXK, chọn nguồn và phân bổ lô/SN, giữ chỗ/giải phóng/thực xuất, và tab Phiếu xuất của ĐNXK đã **BA PASS** tại [INV5.4](inv5.4-gi-common-document.md). Định giá xuất thuộc INV5.5.
+Ma trận ghi baseline discovery. Theo dõi các gap đã xử lý ở [INV5.2](inv5.2-outbound-permissions.md) và [INV5.3](inv5.3-gir-common-document.md#triển-khai). Luồng Common PXK, chọn nguồn và phân bổ lô/SN, giữ chỗ/giải phóng/thực xuất, và tab Phiếu xuất của ĐNXK đã **BA PASS** tại [INV5.4](inv5.4-gi-common-document.md). Định giá xuất triển khai tại [INV5.5](inv5.5-outbound-valuation.md).
 
 Đợt BA UAT INV5.3 theo dõi đối ứng UI06–UI16 và evidence ở [runbook INV5.3](inv5.3-gir-common-document.md#đối-ứng-ba-uat-ui06ui16). UI07, Source List, workflow và màn hình Common PXK được theo dõi tại [INV5.4](inv5.4-gi-common-document.md).
 
@@ -93,7 +93,7 @@ Ba mục Common UI cuối được theo dõi trong [Final Common UI Closure](inv
 | G7 | Hồ sơ, ghi chú, lịch sử, thông báo | BA-05 cho ĐNNK/PNK; 04 §6 thông báo GIR | Chưa có cho GIR/GI | Áp DOSSIER-PERM-001 + Common. **[BA] Q6** |
 | G8 | Màn tạo GIR/GI | B10 mẫu ĐNNK: list nguồn → action dòng → Create page | Dialog cũ | **[BA] Q7** |
 | G9 | Chọn lô/SN | OA6.3c | Có, trong dialog | Dời sang grid virtualized của PNK (hiệu năng nhiều SN) — kỹ thuật, không cần BA |
-| G10 | Giá trị xuất | INV-FIN-04 | Chưa có | **[BA] Q8** (ai xem, ở đâu) |
+| G10 | Giá trị xuất | INV-FIN-04 | Đã triển khai INV5.5: PXK theo `GI.VIEW_PRICE`, Lịch sử giao dịch theo `INVENTORY.VIEW_PRICE`; Lập/Sửa có giá trị dự kiến trực tiếp, chi tiết lô/SN có đơn giá lô (F01/F02); SN Nháp đã bị phiếu khác xuất được đánh dấu (F03) | Q8 (a), **BA PASS** INV5.5; lô không còn khả dụng và bộ đếm SN chuyển INV5.6 |
 | G11 | Kho khách hàng (kho ảo) | OPEN-QUESTIONS §1: dành cho discovery Outbound | Không có; SN đã xuất giữ kho hiện hành (INV3.5) | **[BA] Q9** |
 | G12 | Truy vết/Tra cứu SN/Lịch sử | INV3.2–3.4 | Đã đọc ĐNXK/PXK | Chỉ cần nối link Common Document Reference sang màn mới và kiểm TRACE-04 theo quyền mới |
 | G13 | Thông tin hiện tại khi xuất | INV3.5 | SN đã xuất chỉ đọc, giữ bảo hành lúc xuất | Không gap |
@@ -139,8 +139,8 @@ Mỗi checkpoint là một PR theo `feature-pr`; gate: acceptance đạt + BA PA
 | **INV5.1 Đặc tả** (docs) | Đưa Q1–Q9 vào 03/04/05, ADR-0021 Outbound Common; đánh dấu Superseded §6; bộ ca §J mới | BA trả lời §7 | Self-review như INV1 §11 |
 | **INV5.2 Authorization & ứng viên** | Scope GIR/GI, bỏ đọc ngầm, SG-05 theo Q2, nhóm `GIR_APPROVE`/`GI_APPROVE` theo Chi nhánh, permission mới (`REASSIGN`, `DOSSIER_MANAGE`, `CONFIGURE`, `VIEW_PRICE` nếu Q8a), grant mặc định, migration chỉ thêm grant | 5.1 | J-AU-*, J-CD-* |
 | **INV5.3 ĐNXK Common · CLOSED · BA PASS** | Workflow Common (vòng, chuyển giao, thông báo), Common Document Page, hồ sơ/ghi chú/lịch sử, luồng tạo Q7, breadcrumb/Document Reference; giữ nguyên hạn mức/`PO done` | 5.2 | J-GIR-*, regression 05 §C |
-| **INV5.4 PXK Common · BA PASS** | Workflow Common GI, Create page từ GIR, grid lô/SN virtualized, giữ chỗ/giải phóng, Hoàn thành xuất trên ĐNXK theo B4. [Runbook](inv5.4-gi-common-document.md) | 5.3 | J-GI-*, 05 §D (ca GI), D08 |
-| **INV5.5 Giá trị xuất** | INV-FIN-04 trên PXK, Lịch sử giao dịch, Tồn | 5.4 (+ Q8) | J-FIN-* |
+| **INV5.4 PXK Common · CLOSED · BA PASS** | Workflow Common GI, Create page từ GIR, grid lô/SN virtualized, giữ chỗ/giải phóng, Hoàn thành xuất trên ĐNXK theo B4. [Runbook](inv5.4-gi-common-document.md) | 5.3 | J-GI-*, 05 §D (ca GI), D08 |
+| **INV5.5 Giá trị xuất** | INV-FIN-04 trên PXK, Lịch sử giao dịch, Tồn. [Runbook](inv5.5-outbound-valuation.md) | 5.4 (+ Q8) | J-FIN-* |
 | **INV5.6 Tích hợp & UAT** | Link từ Tồn/Lịch sử/Tra cứu SN/truy vết sang màn mới, TRACE-04 theo quyền mới, Public Demo, migration rehearsal, BA UAT E2E nhập → xuất | 5.1–5.5 | 05 §E, I-TR-*, E2E |
 
 INV5.5 có thể chạy song song 5.3 nếu chỉ hiển thị ở Inventory.

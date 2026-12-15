@@ -406,8 +406,8 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
   const savedAll = () => { refresh(); dossier.revert(); void qc.invalidateQueries({ queryKey: ['gr-dossier', id] }); };
   const save = useMutation({
     mutationFn: () => api(`/goods-receipts/${id}/details`, { method: 'PATCH', body: JSON.stringify({ version: doc.data!.version, details: [], ...unsavedDraft() }) }),
-    onSuccess: () => { savedAll(); setResult({ success: true, message: t('gr.result.saveDetails', { number: doc.data?.documentNumber }) }); },
-    onError: error => { if (!focusError(error)) setResult({ success: false, title: t('gr.saveFailed'), error }); },
+    onSuccess: () => { savedAll(); setResult({ success: true, action: t('grr.save'), message: t('gr.result.saveDetails', { number: doc.data?.documentNumber }) }); },
+    onError: error => { if (!focusError(error)) setResult({ success: false, action: t('grr.save'), reference: doc.data?.documentNumber, error }); },
   });
   const submit = useMutation({
     mutationFn: () => api(`/goods-receipts/${id}/submit`, { method: 'POST', body: JSON.stringify({ version: doc.data!.version,
@@ -415,14 +415,14 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     onSuccess: () => {
       setConfirmSubmit(false); setSubmitAttempt(false);
       savedAll(); void qc.invalidateQueries({ queryKey: ['pr-notifications'] });
-      setResult({ success: true, message: t('gr.result.success.submit', { number: doc.data?.documentNumber }),
+      setResult({ success: true, action: t('gr.submitReview'), message: t('gr.result.success.submit', { number: doc.data?.documentNumber }),
         status: t('pr.resultStatus', { status: t('status.WAITING_FOR_REVIEW') }) });
     },
     onError: error => {
       setConfirmSubmit(false);
       if (focusError(error)) return;
       if (error instanceof ApiError && error.candidateSlots?.length) setTab('approvers');
-      setResult({ success: false, message: t('gr.result.failure.submit', { number: doc.data?.documentNumber }), error });
+      setResult({ success: false, action: t('gr.submitReview'), message: t('gr.result.failure.submit', { number: doc.data?.documentNumber }), error });
     },
   });
   useEffect(() => {
@@ -596,9 +596,9 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
       onResult={outcome => {
         setAction(null);
         if (!outcome.success && focusError(outcome.error)) return;
-        setResult(outcome.success ? { ...outcome, message: t(`gr.result.success.${action.action}`, { number: d.documentNumber }),
+        setResult(outcome.success ? { ...outcome, action: t(`doc.history.${action.action.toUpperCase()}`), message: t(`gr.result.success.${action.action}`, { number: d.documentNumber }),
           status: nextStatus[action.action] ? t('pr.resultStatus', { status: t(`status.${nextStatus[action.action]}`) }) : undefined }
-          : { ...outcome, message: t(`gr.result.failure.${action.action}`, { number: d.documentNumber }) });
+          : { ...outcome, action: t(`doc.history.${action.action.toUpperCase()}`), message: t(`gr.result.failure.${action.action}`, { number: d.documentNumber }) });
       }} />}
   </>;
 }

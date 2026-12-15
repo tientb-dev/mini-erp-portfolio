@@ -13,7 +13,8 @@ import { assertSerialQuantities, isQuantity, quantityHundredths, sumHundredths }
 import { documentPage, insertNote } from '../document-records/document-records';
 import { ProcurementFacade } from '../procurement/procurement.service';
 import { SalesContractFacade } from '../sales-contracts/sales-contracts.service';
-import { grantRole } from '../identity/authorization';
+import { canViewPrice, grantRole } from '../identity/authorization';
+import { InboundFacade } from '../inbound/inbound.service';
 import { DossierDocuments } from '../document-dossier/dossier-documents';
 import { dossierTemplate, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
 import type { DossierUpdate, NewDossierUpdate } from '../document-dossier/dossier-update.dto';
@@ -43,6 +44,9 @@ const giListSort = new Map([
 const LOT_COLUMNS = `lot.id AS "inventoryLotId", gr.id AS "goodsReceiptId", gr.document_number AS "goodsReceiptNumber", lot.approved_at AS "receivedAt",
   lot.received_quantity AS "receivedQuantity", lot.on_hand_quantity - lot.reserved_quantity AS "availableQuantity"`;
 const LOT_JOINS = `JOIN goods_receipt_lines grl ON grl.id = lot.goods_receipt_line_id JOIN goods_receipts gr ON gr.id = grl.goods_receipt_id`;
+/** INV5.5 F01/F02: exact unit cost (INV-FIN-01) of a lot's receipt line, never rounded; select it only for a GI.VIEW_PRICE reader. */
+const lotUnitCost = (receiptLine = 'lot.goods_receipt_line_id') =>
+  `(SELECT trim_scale(c.unit_cost)::text FROM (${InboundFacade.inventoryLotCostSql(receiptLine)}) c)`;
 
 /**
  * GI (03 §4): from an APPROVED, not completed GIR, in one warehouse belonging to its group. Submit reserves quantity + SNs, approve issues
@@ -404,7 +408,7 @@ export class GiService {
     const line = await this.girLine(user, girLineId, warehouseId);
     return this.ds.query(
       `SELECT s.goods_receipt_detail_id AS "goodsReceiptDetailId", s.serial_number AS "serialNumber", lot.id AS "inventoryLotId",
-              gr.id AS "goodsReceiptId", gr.document_number AS "goodsReceiptNumber"
+              gr.id AS "goodsReceiptId", gr.document_number AS "goodsReceiptNumber"${canViewPrice(user, 'GI') ? `, ${lotUnitCost()} AS "unitCost"` : ''}
          FROM inventory_serials s
          JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
          JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id ${LOT_JOINS}
@@ -421,7 +425,7 @@ export class GiService {
   async availableLots(user: CurrentUser, girLineId: number, warehouseId: number) {
     const line = await this.girLine(user, girLineId, warehouseId);
     return this.ds.query(
-      `SELECT ${LOT_COLUMNS} FROM inventory_lots lot ${LOT_JOINS}
+      `SELECT ${LOT_COLUMNS}${canViewPrice(user, 'GI') ? `, ${lotUnitCost()} AS "unitCost"` : ''} FROM inventory_lots lot ${LOT_JOINS}
         WHERE lot.warehouse_id = $1 AND lot.product_id = $2 AND lot.purchase_requisition_line_id = $3 AND lot.on_hand_quantity > lot.reserved_quantity
         ORDER BY lot.approved_at, lot.id`,
       [warehouseId, line.product_id, line.purchase_requisition_line_id],
@@ -484,6 +488,48 @@ export class GiService {
     });
   }
 
+  /**
+   * INV-FIN-04 (INV5.5, BA A): value of the lots behind each GI line, from the lot cost of INV-FIN-01, unrounded until the result.
+   * Draft/Rejected: the chosen lots and SNs (estimated). Waiting: the reserved allocations (estimated). Approved: the issued
+   * allocations (actual). A line whose lots do not cover its quantity has no value, and then neither has the document.
+   */
+  private async valuation(id: number, status: string, warehouseId: number, lines: { id: number; issueValue?: string | null }[]) {
+    const allocated = status === 'WAITING_FOR_APPROVE' || status === 'APPROVED';
+    const rows: { id: number; value: string | null; total: string | null }[] = await this.ds.query(
+      `WITH own AS (SELECT id, quantity FROM goods_issue_lines WHERE goods_issue_id = $1),
+       picked AS (
+         SELECT a.goods_issue_line_id AS line_id, a.inventory_lot_id AS lot_id, a.quantity
+           FROM goods_issue_line_allocations a JOIN own ON own.id = a.goods_issue_line_id WHERE $2
+         UNION ALL
+         SELECT x.goods_issue_line_id, x.inventory_lot_id, x.quantity
+           FROM goods_issue_line_lots x JOIN own ON own.id = x.goods_issue_line_id WHERE NOT $2
+         UNION ALL
+         SELECT s.goods_issue_line_id, lot.id, 1 FROM goods_issue_serials s JOIN own ON own.id = s.goods_issue_line_id
+           JOIN goods_receipt_details d ON d.id = s.goods_receipt_detail_id
+           JOIN inventory_lots lot ON lot.goods_receipt_line_id = d.goods_receipt_line_id AND lot.warehouse_id = $3
+           -- F03: an SN issued or reserved elsewhere since the draft was saved leaves the line unvalued.
+           JOIN inventory_serials ins ON ins.goods_receipt_detail_id = s.goods_receipt_detail_id
+            AND ins.status = 'IN_STOCK' AND ins.warehouse_id = $3
+          WHERE NOT $2),
+       valued AS (
+         SELECT own.id, CASE WHEN coalesce(sum(p.quantity), 0) = own.quantity
+                  AND count(*) FILTER (WHERE p.lot_id IS NOT NULL AND cost.unit_cost IS NULL) = 0
+                THEN sum(p.quantity * cost.unit_cost) END AS value
+           FROM own
+           LEFT JOIN picked p ON p.line_id = own.id
+           LEFT JOIN inventory_lots l ON l.id = p.lot_id
+           LEFT JOIN LATERAL (${InboundFacade.inventoryLotCostSql('l.goods_receipt_line_id')}) cost ON true
+          GROUP BY own.id, own.quantity)
+       SELECT id, round(value) AS value,
+              CASE WHEN bool_and(value IS NOT NULL) OVER () THEN round(sum(value) OVER ()) END AS total FROM valued`,
+      [id, allocated, warehouseId],
+    );
+    const values = new Map(rows.map(r => [r.id, r.value]));
+    for (const line of lines) line.issueValue = values.get(line.id) ?? null;
+    const total = rows[0]?.total ?? null;
+    return { issueValueKind: status === 'APPROVED' ? 'ACTUAL' : 'ESTIMATED', issueValueComplete: total !== null, issueValue: total };
+  }
+
   async get(user: CurrentUser, id: number) {
     const scope = await loadDataScope(this.ds.manager, user.id);
     await assertCanRead(this.ds.manager, scope, 'GI.VIEW', GI_SCOPE, id);
@@ -515,6 +561,10 @@ export class GiService {
       [id],
     );
     if (!gi) throw new NotFoundException();
+    const priced = canViewPrice(user, 'GI');
+    const costed = priced && gi.approvalStatus !== 'CANCELED'; // BA A: a canceled GI carries no value
+    // F03: a draft keeps its chosen SNs without reserving them; flag those no longer in stock here.
+    const editable = editableStatuses.includes(gi.approvalStatus);
     if (!await SalesContractFacade.canRead(this.ds.manager, scope, gi.salesContractId)) this.redactContract(gi);
     if (!await inScope(this.ds.manager, await issueRequestScope(this.ds.manager, scope), 'GIR.VIEW', GIR_SCOPE, gi.goodsIssueRequestId)) {
       gi.warehouseGroupName = null;
@@ -527,12 +577,14 @@ export class GiService {
                 WHERE earlier.goods_issue_request_id = $2 AND earlier.id <= l.goods_issue_request_line_id) AS "requestLineNumber",
               p.is_serial_tracked AS "isSerialTracked", u.code AS uom, l.quantity,
               COALESCE((SELECT json_agg(json_build_object('goodsReceiptDetailId', s.goods_receipt_detail_id, 'serialNumber', s.serial_number,
-                          'goodsReceiptId', gr.id, 'goodsReceiptNumber', gr.document_number) ORDER BY s.id)
+                          'goodsReceiptId', gr.id, 'goodsReceiptNumber', gr.document_number${costed ? `, 'unitCost', ${lotUnitCost('gl.id')}` : ''}${editable ? `,
+                          'unavailable', NOT EXISTS (SELECT 1 FROM inventory_serials ins WHERE ins.goods_receipt_detail_id = s.goods_receipt_detail_id
+                            AND ins.status = 'IN_STOCK' AND ins.warehouse_id = $3)` : ''}) ORDER BY s.id)
                           FROM goods_issue_serials s JOIN goods_receipt_details gd ON gd.id = s.goods_receipt_detail_id
                           JOIN goods_receipt_lines gl ON gl.id = gd.goods_receipt_line_id
                           JOIN goods_receipts gr ON gr.id = gl.goods_receipt_id WHERE s.goods_issue_line_id = l.id), '[]') AS serials,
               COALESCE((SELECT json_agg(json_build_object('inventoryLotId', lot.id, 'quantity', x.quantity, 'goodsReceiptNumber', gr.document_number,
-                                                          'goodsReceiptId', gr.id, 'receivedAt', lot.approved_at) ORDER BY lot.approved_at, lot.id)
+                                                          'goodsReceiptId', gr.id, 'receivedAt', lot.approved_at${costed ? `, 'unitCost', ${lotUnitCost()}` : ''}) ORDER BY lot.approved_at, lot.id)
                           FROM goods_issue_line_lots x JOIN inventory_lots lot ON lot.id = x.inventory_lot_id ${LOT_JOINS}
                          WHERE x.goods_issue_line_id = l.id), '[]') AS lots
          FROM goods_issue_lines l JOIN products p ON p.id = l.product_id JOIN units_of_measure u ON u.id = p.unit_of_measure_id
@@ -540,9 +592,11 @@ export class GiService {
          JOIN purchase_requisition_lines pl ON pl.id = rl.purchase_requisition_line_id
          JOIN purchase_requisitions pr ON pr.id = pl.purchase_requisition_id
         WHERE l.goods_issue_id = $1 ORDER BY l.id`,
-      [id, gi.goodsIssueRequestId],
+      editable ? [id, gi.goodsIssueRequestId, gi.warehouseId] : [id, gi.goodsIssueRequestId],
     );
     await this.redactPr(this.ds.manager, scope, lines);
+    const valuation = costed
+      ? await this.valuation(id, gi.approvalStatus, gi.warehouseId, lines) : undefined;
     const canOwn = gi.createdBy === user.id && matchesDraft(scope, 'GI.CREATE', { creatorId: gi.createdBy });
     const canEdit = canOwn && scope.warehouseIds.includes(gi.warehouseId) && editableStatuses.includes(gi.approvalStatus);
     const canCancel = canOwn && editableStatuses.includes(gi.approvalStatus);
@@ -556,7 +610,7 @@ export class GiService {
       documentPage(this.ds.manager, 'GI', id, 'history'),
     ]);
     const canReassign = gi.approvalStatus === 'WAITING_FOR_APPROVE' && await inScope(this.ds.manager, scope, 'GI.REASSIGN', GI_SCOPE, id);
-    return { ...gi, approverRole, step: stepOf(gi.approvalStatus), canEdit, canCancel, canRecall, canApprove, canReassign, lines, notes: notes.items, notesCursor: notes.nextCursor,
+    return { ...gi, ...valuation, canViewPrice: priced, approverRole, step: stepOf(gi.approvalStatus), canEdit, canCancel, canRecall, canApprove, canReassign, lines, notes: notes.items, notesCursor: notes.nextCursor,
       history: history.items, historyCursor: history.nextCursor };
   }
 
@@ -737,7 +791,7 @@ export class GiService {
     if (new Set(lines.map(line => line.goodsIssueRequestLineId)).size !== lines.length) {
       throw new BusinessError('GI_DUPLICATE_SOURCE_LINE', 'Each goods issue request line can be selected only once');
     }
-    for (const l of lines) {
+    for (const [index, l] of lines.entries()) {
       if (!isQuantity(l.quantity)) throw new BusinessError('INVALID_QUANTITY', 'Issue quantity must be from 0.01 to 999999999.99 with at most 2 decimal places');
       const [gl] = await m.query(
         `SELECT l.product_id, l.purchase_requisition_line_id, p.is_serial_tracked FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id
@@ -770,7 +824,8 @@ export class GiService {
         const s = serials.find((x) => x.goods_receipt_detail_id === d);
         // An SN only on a GR detail (pending/recalled GR) is not available (03 §4, D10).
         if (!s || s.product_id !== gl.product_id || s.warehouse_id !== warehouseId || s.status !== 'IN_STOCK') {
-          throw new BusinessError('SN_NOT_AVAILABLE', `Serial ${s?.serial_number ?? `#${d}`} is not available for this product in this warehouse`, HttpStatus.CONFLICT);
+          throw Object.assign(new BusinessError('SN_NOT_AVAILABLE', `Serial ${s?.serial_number ?? `#${d}`} is not available for this product in this warehouse`, HttpStatus.CONFLICT),
+            { fieldIssue: { index, field: 'allocation' } });
         }
         if (s.pr_line !== gl.purchase_requisition_line_id) {
           throw new BusinessError('STOCK_OUT_OF_SCOPE', `Serial ${s.serial_number} was not bought for this PR line`, HttpStatus.CONFLICT);

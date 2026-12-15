@@ -52,16 +52,19 @@ export interface GiDetail extends GiRow, GiHeaderContext {
   processedByName: string | null; processedAt: string | null;
   creatorRole?: string | null; processedRole?: string | null; approverRole?: string | null;
   canEdit: boolean; canCancel: boolean; canRecall: boolean; canApprove: boolean; canReassign: boolean;
+  /** INV5.5 (INV-FIN-04): sent only with GI.VIEW_PRICE and not for a canceled GI; null value = lots do not cover the quantity. */
+  canViewPrice?: boolean; issueValue?: string | null; issueValueKind?: 'ESTIMATED' | 'ACTUAL'; issueValueComplete?: boolean;
   notes: GirDetail['notes'];
   notesCursor: number | null;
-  lines: (GiPrReference & { id: number; goodsIssueRequestLineId: number; requestLineNumber: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: (GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string })[];
-    lots: (GiReceiptReference & { inventoryLotId: number; quantity: string; receivedAt: string })[] })[];
+  lines: (GiPrReference & { id: number; goodsIssueRequestLineId: number; requestLineNumber: number; partNumber: string; productName: string; isSerialTracked: boolean; uom: string; quantity: string; serials: (GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; /** F03: draft SN no longer in stock here. */ unavailable?: boolean })[];
+    lots: (GiReceiptReference & { inventoryLotId: number; quantity: string; receivedAt: string; unitCost?: string })[]; issueValue?: string | null })[];
   history: HistoryEntry[];
   historyCursor: number | null;
 }
 
 /** A lot bought for a GIR line's PR line in the GIR warehouse, with free quantity (OA6.3c). */
-export interface AvailableLot extends GiReceiptReference { inventoryLotId: number; receivedAt: string; receivedQuantity: string; availableQuantity: string }
+/** `unitCost` (INV5.5): exact lot unit cost, sent only with GI.VIEW_PRICE. */
+export interface AvailableLot extends GiReceiptReference { inventoryLotId: number; receivedAt: string; receivedQuantity: string; availableQuantity: string; unitCost?: string }
 export type GiSourceLine = GiHeaderContext & GiPrReference & {
   requestId: number;
   requestNumber: string;

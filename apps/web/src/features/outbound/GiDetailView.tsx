@@ -14,6 +14,9 @@ import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField } fro
 import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { fmtDate } from '../../shared/utils/format';
+import { formatDocumentAmount } from '../../shared/utils/document-money';
+import { DocumentFinanceLayout, DocumentFinanceRow } from '../../shared/components/DocumentFinanceLayout';
+import { FinanceStatus } from '../procurement/GrrFinance';
 import { formatQuantity } from '../../shared/utils/quantity';
 import { DocumentDossierPanel, PrNotes, usePrDossier } from '../procurement';
 import { DocAction, DocActionDialog, DocumentHistoryTable, type WorkflowActionContext } from '../workflow';
@@ -54,8 +57,8 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
   const isEditing = (editing ?? canEdit) && !command;
   const dossier = usePrDossier(id, Boolean(gi.data) && !isEditing, false, 'gi');
   const dossierSave = useMutation({ mutationFn: dossier.save,
-    onSuccess: () => setResult({ success: true, message: gi.data?.documentNumber }),
-    onError: error => setResult({ success: false, error }) });
+    onSuccess: () => setResult({ success: true, action: t('prDossier.save'), reference: gi.data?.documentNumber }),
+    onError: error => setResult({ success: false, error, action: t('prDossier.save'), reference: gi.data?.documentNumber }) });
   useBeforeUnload(event => {
     if (!isEditing && (dossier.dirty || dossier.pending || dossierSave.isPending)) {
       event.preventDefault();
@@ -79,8 +82,8 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
   };
   const finish = (label: string, outcome: ActionResult, status?: string) => setResult({
     ...outcome,
-    title: t(outcome.success ? 'gir.successTitle' : 'gir.failureTitle', { action: label }),
-    message: d.documentNumber,
+    action: label,
+    reference: d.documentNumber,
     status: outcome.success && status ? t('pr.resultStatus', { status: t('status.' + status) }) : undefined,
   });
   const state = d.approvalStatus === 'WAITING_FOR_APPROVE' ? 'pending' : d.approvalStatus === 'APPROVED' ? 'completed'
@@ -103,6 +106,10 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
         {assignment && <WorkflowCardField label={t('gi.assignedAt')} value={fmtDate(assignment.createdAt)} />}
       </> },
   ] as const;
+  // INV5.5 (COMMON-PRICE-001): the panel and column exist only when the API sent a value (GI.VIEW_PRICE, not canceled).
+  const valued = d.issueValueKind !== undefined;
+  const valueLabel = t(d.issueValueKind === 'ACTUAL' ? 'gi.valueActual' : 'gi.valueEstimated');
+  const money = (value?: string | null) => value == null ? t('gi.valueIncomplete') : formatDocumentAmount(value, 0, i18n.language);
   const columns: GridColDef<GiDetail['lines'][number]>[] = [
     { field: 'requestLineNumber', headerName: '#', description: t('gi.requestLine'), width: 48 },
     { field: 'prNumber', headerName: t('gir.prCode'), width: 170, renderCell: ({ row, tabIndex }) =>
@@ -114,6 +121,8 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
     { field: 'uom', headerName: t('product.uom'), width: 60 },
     { field: 'quantity', headerName: t('gi.issueQuantity'), width: 130, align: 'right', headerAlign: 'right',
       valueFormatter: value => formatQuantity(value, i18n.language) },
+    ...(valued ? [{ field: 'issueValue', headerName: valueLabel, width: 160, align: 'right', headerAlign: 'right', sortable: false,
+      valueFormatter: (value: string | null) => money(value) } satisfies GridColDef<GiDetail['lines'][number]>] : []),
   ];
   const actions = (d.canEdit || d.canCancel || d.canRecall || d.canApprove) && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
     {d.canCancel && <ActionButton action="void" onClick={() => setAction('cancel')}>{t('doc.cancel')}</ActionButton>}
@@ -150,13 +159,16 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
       <Typography variant="subtitle2">{t('gir.goods')}</Typography>
       <DataTable rows={d.lines} columns={columns} maxHeight="min(340px, 44vh)" />
     </Stack></>} tabs={[
-      { key: 'general', label: t('gr.tabGeneral'), content: <GiDocumentHeader source={d} requestId={d.goodsIssueRequestId}
+      { key: 'general', label: t('gr.tabGeneral'), content: <DocumentFinanceLayout rows business={<GiDocumentHeader beside={valued} source={d} requestId={d.goodsIssueRequestId}
         requestNumber={d.girNumber} creator={d.createdByName} createdAt={d.createdAt}
         description={<ReadOnlyField label={t('gir.description')} value={d.description} multiline />}
-        warehouse={<ReadOnlyField label={t('inventory.warehouse')} value={[d.warehouseCode, d.warehouseName].filter(Boolean).join(' · ')} />} /> },
+        warehouse={<ReadOnlyField label={t('inventory.warehouse')} value={[d.warehouseCode, d.warehouseName].filter(Boolean).join(' · ')} />} />}
+        status={valued ? <FinanceStatus chip complete={Boolean(d.issueValueComplete)} /> : undefined}
+        finance={valued && <DocumentFinanceRow total muted={d.issueValue == null} label={valueLabel}
+          hint={t(`gi.valueHint.${d.approvalStatus}`)}>{money(d.issueValue)}</DocumentFinanceRow>} /> },
       { key: 'details', label: t('gi.issueDetails'), content: <GiAllocationWorkspace lines={d.lines.map(line => ({
         ...line, allocated: line.isSerialTracked ? line.serials.length : line.lots.reduce((sum, lot) => sum + Number(lot.quantity), 0),
-      }))} renderDetail={line => <GiSavedAllocation line={line} />} /> },
+      }))} renderDetail={line => <GiSavedAllocation line={line} valueLabel={valued ? valueLabel : undefined} />} /> },
       { key: 'dossier', label: t('pr.dossier'), content: <DocumentDossierPanel model={dossier} saving={dossierSave.isPending}
         onSave={() => dossierSave.mutate()} onResult={setResult} /> },
       { key: 'approval', label: t('gr.tabApprovers'), content: <DocumentWorkflowNodes steps={[steps[0], approvalStep]} compact /> },

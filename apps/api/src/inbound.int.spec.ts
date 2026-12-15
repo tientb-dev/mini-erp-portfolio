@@ -743,7 +743,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await scopes('WAREHOUSE_MANAGER', 'GRR.VIEW')).toEqual(['ASSIGNED', 'WAREHOUSE']);
       expect(await scopes('PURCHASING', 'GRR.CREATE')).toEqual(['CREATOR']);
       expect(await scopes('ADMIN', 'GRR.VIEW')).toEqual(['ALL']);
-      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 6); // M4, P2, M5, INV3.1 price, INV3.5 update and W4
+      expect(await version('WAREHOUSE_MANAGER')).toBe(before + 7); // M4, P2, M5, INV3.1 price, INV3.5 update, W4 and INV5.5 GI price
       expect(await version('AU_CUSTOM')).toBe(custom); // custom role untouched
       // M4 report = INV4 checklist: exactly the grants left without scope, never widened to ALL or revoked.
       expect(await ds.query(M4_UNSCOPED_GRANTS_SQL, [Object.keys(INBOUND_SCOPES)])).toEqual([
@@ -1101,13 +1101,13 @@ describe('Inbound chain and GR (integration)', () => {
         { documentId: b, movementType: 'IN', sourceDocumentType: 'GR', quantity: '3' },
         { documentId: a, movementType: 'IN', sourceDocumentType: 'GR', quantity: '3' },
       ] });
-      expect(await list(historyPath + '&page=2')).toEqual({ total: 2, items: [] });
+      expect(await list(historyPath + '&page=2')).toMatchObject({ total: 2, items: [] });
       expect(await list(historyPath + '&sort=documentNumber&dir=asc')).toMatchObject({ items: [{ documentId: a }, { documentId: b }] });
-      expect(await list(historyPath + '&from=2000-01-01&to=2000-01-01')).toEqual({ total: 0, items: [] });
+      expect(await list(historyPath + '&from=2000-01-01&to=2000-01-01')).toMatchObject({ total: 0, items: [] });
       await get(creator, historyPath + '&to=2026-02-31').expect(400);
 
       const staff = await login(app, 'warehouse-staff', 'role-users-test');
-      expect(await list(historyPath, staff)).toEqual({ total: 0, items: [] });
+      expect(await list(historyPath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
       expect(await list(lotsPath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
       expect(await list(balancePath, staff)).toEqual({ canViewPrice: false, total: 0, items: [] });
       await ds.query(`INSERT INTO user_warehouses (user_id, warehouse_id)
@@ -1137,7 +1137,7 @@ describe('Inbound chain and GR (integration)', () => {
       expect(await list(balancePath)).toMatchObject({ items: [{ onHandQuantity: '3', stockValue: '750385' }] });
       expect((await get(creator, `/goods-receipts/${b}`).expect(200)).body.history[0]).toMatchObject({ action: 'RECALL' });
       expect(await list(historyPath)).toMatchObject({ total: 1, items: [{ documentId: a }] });
-      expect(await list(historyPath + '&lotId=' + lots.items[0].id)).toEqual({ total: 0, items: [] });
+      expect(await list(historyPath + '&lotId=' + lots.items[0].id)).toMatchObject({ total: 0, items: [] });
       expect(await ds.query('SELECT movement_type FROM inventory_transactions WHERE warehouse_id = $1', [warehouseId]))
         .toEqual([{ movement_type: 'IN' }]);
     });

@@ -7,6 +7,7 @@ import { GoodsIssueRequestsPage } from '.';
 import { GiCreatePage } from './GiCreatePage';
 import { GirEditor } from './GirEditor';
 import { GirSourcePicker } from './GirSourcePicker';
+import { GiDetailView } from './GiDetailView';
 
 const sourceLine = { id: 51, productId: 11, purchaseRequisitionId: 9, prNumber: 'PR-2026-000009',
   category: 'SALES_GOODS', contractItemCode: 'HD-SWITCH', partNumber: 'PN-1', productName: 'Switch', uom: 'PCS',
@@ -146,5 +147,159 @@ describe('GI draft source and lot selection', () => {
     expect(screen.queryByText(/Phiếu cần ít nhất một dòng/)).toBeNull();
     expect(valid).toHaveProperty('value', '4');
     expect(posts).toEqual([]);
+  });
+});
+
+describe('INV5.5 GI value (COMMON-PRICE-001, J-AU-05)', () => {
+  const line = { id: 1, goodsIssueRequestLineId: 41, requestLineNumber: 1, partNumber: 'CB-1', productName: 'Cable', isSerialTracked: false,
+    uom: 'PCS', quantity: '3', serials: [], lots: [], prId: null, prNumber: null, prLineId: null };
+  const detail = (over: object) => ({ id: 7, documentNumber: 'GI-2026-000007', approvalStatus: 'APPROVED', version: 3, goodsIssueRequestId: 4,
+    girNumber: 'GIR-2026-000004', warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM', createdBy: 1, createdByName: 'PM',
+    createdAt: '2026-12-15T00:00:00Z', approvalRound: 1, step: 'CLOSED', canEdit: false, canCancel: false, canRecall: false, canApprove: false,
+    canReassign: false, notes: [], notesCursor: null, history: [], historyCursor: null, lines: [line], ...over });
+
+  it('shows the actual value in the finance panel and the line column to a GI.VIEW_PRICE reader', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.VIEW_PRICE']), '/goods-issues/7': detail({ canViewPrice: true, issueValue: '475669',
+      issueValueKind: 'ACTUAL', issueValueComplete: true, lines: [{ ...line, issueValue: '475669' }] }) });
+    wrap(<GiDetailView id={7} />);
+    const panel = await screen.findByRole('region', { name: 'Tài chính' });
+    expect(within(panel).getByText('Giá trị xuất (VND)')).toBeTruthy();
+    expect(within(panel).getByText('Theo lô thực xuất')).toBeTruthy();
+    expect(within(panel).getByText('475.669')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Giá trị xuất (VND)' })).toBeTruthy();
+  });
+
+  it('marks an estimate that does not cover the quantity as incomplete, never as 0', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.VIEW_PRICE']), '/goods-issues/7': detail({ approvalStatus: 'DRAFT', step: 'CREATE', canViewPrice: true,
+      issueValue: null, issueValueKind: 'ESTIMATED', issueValueComplete: false, lines: [{ ...line, issueValue: null }] }) });
+    wrap(<GiDetailView id={7} />);
+    const panel = await screen.findByRole('region', { name: 'Tài chính' });
+    expect(within(panel).getByText('Giá trị dự kiến (VND)')).toBeTruthy();
+    expect(within(panel).getByText('Chưa phân bổ đủ')).toBeTruthy();
+    expect(within(panel).getByText('Chưa đầy đủ')).toBeTruthy();
+    expect(within(panel).queryByText('0')).toBeNull();
+  });
+
+  it('renders no finance panel or value column without a value from the API', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW']), '/goods-issues/7': detail({ canViewPrice: false }) });
+    wrap(<GiDetailView id={7} />);
+    expect(await screen.findByText('GIR-2026-000004')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Tài chính' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Giá trị xuất (VND)' })).toBeNull();
+  });
+});
+
+describe('INV5.5 F01/F02: estimated value while creating a GI', () => {
+  const source = {
+    requestId: 4, requestNumber: 'GIR-2026-000004', warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM',
+    lineId: 41, requestLineNumber: 1, partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', isSerialTracked: false,
+    availableQuantity: '5', remainingQuantity: '4', defaultQuantity: '4',
+  };
+  const lots = [
+    { inventoryLotId: 7, goodsReceiptNumber: 'GR-2026-000007', receivedAt: '2026-11-20T00:00:00Z', receivedQuantity: '2', availableQuantity: '2', unitCost: '100000.5' },
+    { inventoryLotId: 8, goodsReceiptNumber: 'GR-2026-000008', receivedAt: '2026-11-21T00:00:00Z', receivedQuantity: '3', availableQuantity: '3',
+      unitCost: '187834.0833333333333333333333333333333333333333' },
+  ];
+  const panelValue = () => within(screen.getByRole('region', { name: 'Tài chính' }));
+
+  it('updates line and document values as lots are allocated, with no API call, and never totals a partial allocation', async () => {
+    const posts = mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'GI.VIEW_PRICE']), '/goods-issues/sources': [source],
+      '/goods-issue-request-lines/41/available-lots': lots });
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    fireEvent.change(await screen.findByDisplayValue('4'), { target: { value: '3' } });
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
+    expect(panelValue().getByText('Chưa đầy đủ')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    expect(await screen.findByRole('columnheader', { name: 'Đơn giá (VND)' })).toBeTruthy();
+    expect(await screen.findByText('187.834')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Xuất từ lô GR-2026-000007'), { target: { value: '1' } });
+    expect(screen.getAllByText('100.001')).toHaveLength(2); // unit cost and the 1-unit lot value, 100000.5 → 100.001
+    fireEvent.change(screen.getByLabelText('Xuất từ lô GR-2026-000008'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    // 100000.5 + 2 × 187834.0833… = 475668.666… → 475.669, unrounded until the total (same as the API).
+    expect(panelValue().getByText('475.669')).toBeTruthy();
+    expect(panelValue().getByText('Đầy đủ')).toBeTruthy();
+    expect(screen.getAllByText('475.669')).toHaveLength(2); // panel and the line column
+    // Over-allocation (lots exceed the quantity) is not a value.
+    fireEvent.change(screen.getByLabelText('Số lượng xuất'), { target: { value: '2' } });
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
+    expect(posts).toEqual([]);
+  });
+
+  it('values a serial line by the lot cost of each chosen SN', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'GI.VIEW_PRICE']),
+      '/goods-issues/sources': [{ ...source, isSerialTracked: true, partNumber: 'RT-1', productName: 'Router', defaultQuantity: '2' }],
+      '/goods-issue-request-lines/41/available-serials': [
+        { goodsReceiptDetailId: 1, serialNumber: 'SN-1', inventoryLotId: 7, goodsReceiptId: 7, goodsReceiptNumber: 'GR-2026-000007', unitCost: '400.4' },
+        { goodsReceiptDetailId: 2, serialNumber: 'SN-2', inventoryLotId: 8, goodsReceiptId: 8, goodsReceiptNumber: 'GR-2026-000008', unitCost: '500.2' },
+      ] });
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    await screen.findByDisplayValue('2');
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    fireEvent.click(await screen.findByLabelText('Chọn SN SN-1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    fireEvent.click(await screen.findByLabelText('Chọn SN SN-2'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    expect(panelValue().getByText('901')).toBeTruthy(); // 400.4 + 500.2 = 900.6 → 901
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    fireEvent.click(await screen.findByLabelText('Chọn SN SN-1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
+  });
+
+  it('F03: flags a saved SN taken by another GI, never counts it as complete and points Save at the line', async () => {
+    const serial = (id: number, unavailable: boolean) => ({ goodsReceiptDetailId: id, serialNumber: 'SN-' + id, goodsReceiptId: 7,
+      goodsReceiptNumber: 'GR-2026-000007', unitCost: '400.4', unavailable });
+    const posts = mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'GI.VIEW_PRICE']),
+      '/goods-issues/sources': [{ ...source, isSerialTracked: true, partNumber: 'RT-1', productName: 'Router', defaultQuantity: '2' }],
+      '/goods-issue-request-lines/41/available-serials': [serial(2, false), serial(3, false)].map(({ unavailable: _, ...rest }) => rest) });
+    wrap(<GiCreatePage detail={{ id: 7, documentNumber: 'GI-2026-000007', approvalStatus: 'DRAFT', version: 1, goodsIssueRequestId: 4,
+      warehouseId: 1, canViewPrice: true, canEdit: true, lines: [{ id: 1, goodsIssueRequestLineId: 41, requestLineNumber: 1, partNumber: 'RT-1',
+        productName: 'Router', isSerialTracked: true, uom: 'PCS', quantity: '2', lots: [], serials: [serial(1, true), serial(2, false)] }] } as never} />,
+      '/goods-issues/7');
+    await screen.findByDisplayValue('2');
+    expect(panelValue().getByText('Chưa phân bổ đủ')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText('Dòng 1 · RT-1: SN SN-1 không còn khả dụng ở kho này. Bỏ chọn và chọn SN khác.')).toBeTruthy();
+    expect(await screen.findByLabelText('Không còn khả dụng')).toBeTruthy();
+    expect(screen.getByText('1/2 PCS')).toBeTruthy(); // only the usable SN counts
+    fireEvent.click(screen.getByLabelText('Chọn SN SN-1'));
+    fireEvent.click(screen.getByLabelText('Chọn SN SN-3'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin chung' }));
+    expect(panelValue().getByText('801')).toBeTruthy(); // 2 × 400.4 = 800.8 → 801
+    expect(posts).toEqual([]);
+  });
+
+  it('F05: saved SNs open first and checking or unchecking never reorders the rows', async () => {
+    const serial = (id: number) => ({ goodsReceiptDetailId: id, serialNumber: 'SN-' + id, goodsReceiptId: 7, goodsReceiptNumber: 'GR-2026-000007' });
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE']),
+      '/goods-issues/sources': [{ ...source, isSerialTracked: true, partNumber: 'RT-1', productName: 'Router', defaultQuantity: '3' }],
+      '/goods-issue-request-lines/41/available-serials': [serial(1), serial(2), serial(3), serial(4)] });
+    wrap(<GiCreatePage detail={{ id: 7, documentNumber: 'GI-2026-000007', approvalStatus: 'DRAFT', version: 1, goodsIssueRequestId: 4,
+      warehouseId: 1, canEdit: true, lines: [{ id: 1, goodsIssueRequestLineId: 41, requestLineNumber: 1, partNumber: 'RT-1',
+        productName: 'Router', isSerialTracked: true, uom: 'PCS', quantity: '3', lots: [], serials: [serial(3)] }] } as never} />, '/goods-issues/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    await screen.findByLabelText('Chọn SN SN-4');
+    const order = () => screen.getAllByLabelText(/^Chọn SN SN-/).map(box => box.getAttribute('aria-label'));
+    const opened = ['Chọn SN SN-3', 'Chọn SN SN-1', 'Chọn SN SN-2', 'Chọn SN SN-4'];
+    expect(order()).toEqual(opened); // the saved SN leads when the document opens
+    fireEvent.click(screen.getByLabelText('Chọn SN SN-4'));
+    expect(order()).toEqual(opened);
+    fireEvent.click(screen.getByLabelText('Chọn SN SN-3'));
+    expect(order()).toEqual(opened);
+    expect(screen.getByText('1/3 PCS')).toBeTruthy(); // the count still follows each click
+  });
+
+  it('shows no estimate, unit cost or value column without GI.VIEW_PRICE', async () => {
+    mockApi({ '/auth/me': me(['GI.VIEW', 'GI.CREATE', 'INVENTORY.VIEW_PRICE']), '/goods-issues/sources': [source],
+      '/goods-issue-request-lines/41/available-lots': lots.map(({ unitCost: _, ...lot }) => lot) });
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4');
+    await screen.findByDisplayValue('4');
+    expect(screen.queryByRole('region', { name: 'Tài chính' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    await screen.findByLabelText('Xuất từ lô GR-2026-000007');
+    expect(screen.queryByRole('columnheader', { name: 'Đơn giá (VND)' })).toBeNull();
   });
 });

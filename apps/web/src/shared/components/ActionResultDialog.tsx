@@ -6,7 +6,12 @@ import Close from '@mui/icons-material/Close';
 
 const AUTO_CLOSE_MS = 3000;
 
-export type ActionResult = ({ success: true } | { success: false; error: unknown }) & { title?: string; message?: string; status?: string; hint?: string };
+export type ActionResult = ({ success: true } | { success: false; error: unknown }) & {
+  /** Translated action label (Lưu, Gửi duyệt…): the title becomes "<action> thành công / không thành công". */
+  action?: string;
+  /** Document number shown when the caller gives no message. */
+  reference?: string;
+  title?: string; message?: string; status?: string; hint?: string };
 
 export function ActionResultDialog({ result, onClose }: { result: ActionResult; onClose: () => void }) {
   const { t } = useTranslation();
@@ -33,9 +38,11 @@ export function ActionResultDialog({ result, onClose }: { result: ActionResult; 
             {result.success ? <Check /> : <Close />}
           </Box>
           <Typography id="action-result-title" variant="h2" sx={{ fontSize: '1.25rem' }}>
-            {result.title ?? t(result.success ? 'common.actionSucceeded' : 'common.actionFailed')}
+            {result.title ?? (result.action
+              ? t(result.success ? 'common.actionSucceededFor' : 'common.actionFailedFor', { action: result.action })
+              : t(result.success ? 'common.actionSucceeded' : 'common.actionFailed'))}
           </Typography>
-          {result.message && <Typography>{result.message}</Typography>}
+          {(result.message ?? result.reference) && <Typography>{result.message ?? result.reference}</Typography>}
           {result.status && <Typography color="text.secondary">{result.status}</Typography>}
           {detail && <Typography role="alert" color="text.secondary">{detail}</Typography>}
           {result.hint && <Typography color="text.secondary">{result.hint}</Typography>}

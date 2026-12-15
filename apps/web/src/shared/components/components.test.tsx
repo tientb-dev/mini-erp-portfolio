@@ -33,6 +33,15 @@ it('shows the rejection at its own step and preserves the completed steps in a w
   expect(screen.getByLabelText('Tiếp nhận: Bị từ chối').getAttribute('data-step-state')).toBe('rejected');
 });
 
+it('F04: titles the result with the action and shows the document number, keeping the error cause', () => {
+  const { rerender } = render(<ActionResultDialog result={{ success: false, error: new Error('Fixture cause'), action: 'Lưu', reference: 'GI-2026-000001' }} onClose={() => {}} />);
+  expect(screen.getByRole('heading', { name: 'Lưu không thành công' })).toBeTruthy();
+  expect(screen.getByText('GI-2026-000001')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('Fixture cause');
+  rerender(<ActionResultDialog result={{ success: true, action: 'Gửi duyệt', reference: 'GI-2026-000001' }} onClose={() => {}} />);
+  expect(screen.getByRole('heading', { name: 'Gửi duyệt thành công' })).toBeTruthy();
+});
+
 it('dismisses a success after three seconds and keeps failure open for acknowledgment', () => {
   vi.useFakeTimers();
   try {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { me, mockApi, wrap } from '../../test/helpers/api';
 import { NavContext } from '../../shared/navigation';
-import { InventoryPage } from '.';
+import { InventoryPage, InventoryTransactionsPage } from '.';
 
 describe('Lot traceability (UAT-2, C71)', () => {
   const lot = (id: number, over: object) => ({
@@ -137,4 +137,23 @@ describe('Lot traceability (UAT-2, C71)', () => {
     expect(screen.getByText(/PNK gốc · GR-2026-000022/)).toBeTruthy();
   });
 
+});
+
+describe('INV5.5 transaction value (INVENTORY.VIEW_PRICE)', () => {
+  const row = { id: 1, createdAt: '2026-12-15T03:00:00Z', warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM', productId: 5,
+    partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', movementType: 'OUT', quantity: '3', sourceDocumentType: 'GI',
+    documentNumber: 'GI-2026-000007', documentId: 7 };
+  it('shows the reference value of a movement to a priced reader', async () => {
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'INVENTORY.VIEW_PRICE']),
+      '/inventories/transactions': { items: [{ ...row, transactionValue: '475669' }], total: 1, canViewPrice: true } });
+    wrap(<InventoryTransactionsPage />, '/inventory-transactions');
+    expect(await screen.findByRole('columnheader', { name: /Giá trị \(VND\)/ })).toBeTruthy();
+    expect(screen.getByText('475.669')).toBeTruthy();
+  });
+  it('has no value column for a reader the API marks unpriced', async () => {
+    mockApi({ '/auth/me': me(['INVENTORY.VIEW', 'GI.VIEW_PRICE']), '/inventories/transactions': { items: [row], total: 1, canViewPrice: false } });
+    wrap(<InventoryTransactionsPage />, '/inventory-transactions');
+    expect(await screen.findByText('CB-1')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: /Giá trị \(VND\)/ })).toBeNull();
+  });
 });

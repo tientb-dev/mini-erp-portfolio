@@ -1,17 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Checkbox, Stack, Typography } from '@mui/material';
+import { Checkbox, Stack, Tooltip, Typography } from '@mui/material';
+import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
 import { api } from '../../services/api-client';
 import { num } from '../../shared/utils/format';
 import { DataTable, ErrorAlert, GridText } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { QuantityInput } from '../../shared/components/QuantityInput';
 import { formatQuantity } from '../../shared/utils/quantity';
+import { formatDocumentAmount, issueValueExact, issueValueVnd } from '../../shared/utils/document-money';
 import type { AvailableLot, GiDetail, GiReceiptReference } from './types';
 
 type LotPick = Record<number, string>;
-type Serial = GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string };
+type Serial = GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; unavailable?: boolean };
+
+/** INV5.5 F02: lot unit cost and value columns (VND, rounded once from the exact figures); only when the API sent costs. */
+function useCostColumns() {
+  const { t, i18n } = useTranslation();
+  const vnd = (exact: bigint | null) => exact === null ? '—' : formatDocumentAmount(issueValueVnd(exact), 0, i18n.language);
+  return {
+    unitCost: { field: 'unitCost', headerName: t('gi.unitCostShort'), description: t('gi.unitCost'), width: 120, align: 'right' as const, headerAlign: 'right' as const, sortable: false,
+      valueFormatter: (value: string | undefined) => vnd(issueValueExact([{ quantity: 1, unitCost: value }])) },
+    value: (label: string, quantity: (row: never) => string | undefined, short = false) => ({ field: 'lotValue',
+      headerName: short ? t('gi.valueShort') : label, description: label, width: short ? 118 : 160,
+      align: 'right' as const, headerAlign: 'right' as const, sortable: false,
+      valueGetter: (_: unknown, row: { unitCost?: string }) => { const q = quantity(row as never); return q && Number(q) ? issueValueExact([{ quantity: q, unitCost: row.unitCost }]) : null; },
+      valueFormatter: (value: bigint | null) => vnd(value) }),
+  };
+}
 
 function ReceiptReference({ row, tabIndex }: { row: GiReceiptReference; tabIndex: number }) {
   return <GridText value={row.goodsReceiptNumber ?? '—'} tabIndex={tabIndex}
@@ -36,9 +53,10 @@ function useAllocationFocus(request: object | undefined, ready: boolean) {
   return root;
 }
 
-export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedLots, mismatch, onChange, onAvailability, disabled, focusRequest }: {
+export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedLots, mismatch, onChange, onAvailability, disabled, focusRequest, valueLabel }: {
   girLineId: number; warehouseId: number; quantity: number; uom: string; value: LotPick; mismatch: boolean;
-  savedLots?: Pick<AvailableLot, 'inventoryLotId' | 'goodsReceiptNumber' | 'receivedAt'>[];
+  savedLots?: Pick<AvailableLot, 'inventoryLotId' | 'goodsReceiptNumber' | 'receivedAt' | 'unitCost'>[];
+  /** GI.VIEW_PRICE: header of the estimated value column. */ valueLabel?: string;
   onChange: (v: LotPick) => void; disabled?: boolean;
   onAvailability: (lineId: number, warehouseId: number, lots: AvailableLot[]) => void;
   focusRequest?: object;
@@ -47,6 +65,7 @@ export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedL
   const lots = useQuery({ queryKey: ['gi-lots', girLineId, warehouseId],
     queryFn: () => api<AvailableLot[]>('/goods-issue-request-lines/' + girLineId + '/available-lots?warehouseId=' + warehouseId) });
   const root = useAllocationFocus(focusRequest, lots.isSuccess);
+  const cost = useCostColumns();
   const [seen, setSeen] = useState<Map<number, AvailableLot>>(new Map());
   useEffect(() => {
     if (!lots.data) return;
@@ -58,7 +77,7 @@ export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedL
     if (!Number(value[id]) || visible.has(id)) continue;
     const reference = seen.get(id) ?? savedLots?.find(lot => lot.inventoryLotId === id);
     visible.set(id, { inventoryLotId: id, goodsReceiptNumber: reference?.goodsReceiptNumber ?? `#${id}`,
-      receivedAt: reference?.receivedAt ?? '', receivedQuantity: '0', availableQuantity: '0' });
+      receivedAt: reference?.receivedAt ?? '', receivedQuantity: '0', availableQuantity: '0', unitCost: reference?.unitCost });
   }
   return <Stack spacing={1} ref={root}>
     <Typography variant="body2" color={mismatch ? 'error' : 'text.secondary'} role={mismatch ? 'alert' : undefined}>
@@ -70,22 +89,26 @@ export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedL
       columns={[
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 135,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
-        { field: 'availableQuantity', headerName: t('gi.available'), width: 155, align: 'right', headerAlign: 'right',
+        { field: 'availableQuantity', headerName: t('gi.available'), width: valueLabel ? 112 : 155, align: 'right', headerAlign: 'right',
           valueFormatter: value => formatQuantity(value, i18n.language) + ' ' + uom },
-        { field: 'issueQuantity', headerName: t('gi.lotQuantity'), width: 165, align: 'right', headerAlign: 'right',
+        { field: 'issueQuantity', headerName: t('gi.lotQuantity'), width: valueLabel ? 108 : 165, align: 'right', headerAlign: 'right',
           sortable: false, renderCell: ({ row }) => <Stack sx={{ justifyContent: 'center', height: '100%', width: '100%' }}>
             <QuantityInput grid size="small" disabled={disabled} value={value[row.inventoryLotId] ?? ''} allowZero
               inputLabel={t('gi.lotQuantity') + ' ' + row.goodsReceiptNumber} max={num(row.availableQuantity)}
               overText={t('gi.lotShort')} onChange={quantity => onChange({ ...value, [row.inventoryLotId]: quantity })} />
           </Stack> },
+        ...(valueLabel ? [cost.unitCost, cost.value(valueLabel, (row: AvailableLot) => value[row.inventoryLotId], true)] : []),
       ]} />
   </Stack>;
 }
 
-export function SerialPicker({ girLineId, warehouseId, max, value, onChange, disabled, focusRequest }: {
-  girLineId: number; warehouseId: number; max: number; value: Serial[]; onChange: (v: Serial[]) => void; disabled?: boolean; focusRequest?: object;
+export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], onChange, disabled, focusRequest, priced }: {
+  girLineId: number; warehouseId: number; max: number; value: Serial[];
+  /** F05: SNs of the saved document, listed first; changes only when the editor reopens after a successful Save. */ saved?: Serial[]; onChange: (v: Serial[]) => void; disabled?: boolean; focusRequest?: object;
+  /** GI.VIEW_PRICE: show the unit cost of each serial's lot. */ priced?: boolean;
 }) {
   const { t } = useTranslation();
+  const cost = useCostColumns();
   const [keyword, setKeyword] = useState('');
   const [invalidScan, setInvalidScan] = useState(false);
   const root = useAllocationFocus(focusRequest, true);
@@ -95,8 +118,9 @@ export function SerialPicker({ girLineId, warehouseId, max, value, onChange, dis
   });
   const selected = useMemo(() => new Set(value.map(serial => serial.goodsReceiptDetailId)), [value]);
   const available = useMemo(() => new Set((options.data ?? []).map(serial => serial.goodsReceiptDetailId)), [options.data]);
-  const all = useMemo(() => [...new Map([...value, ...(options.data ?? [])].map(serial => [serial.goodsReceiptDetailId, serial])).values()],
-    [value, options.data]);
+  // F05 Stable Row Selection: saved SNs first, then the offered ones in API order; checking a row never moves it.
+  const all = useMemo(() => [...new Map([...saved, ...(options.data ?? []), ...value].map(serial => [serial.goodsReceiptDetailId, serial])).values()],
+    [saved, value, options.data]);
   const search = keyword.trim().toLocaleLowerCase();
   const rows = all.filter(serial => serial.serialNumber.toLocaleLowerCase().includes(search));
   const toggle = (serial: Serial) => {
@@ -129,15 +153,22 @@ export function SerialPicker({ girLineId, warehouseId, max, value, onChange, dis
             disabled={disabled || (!selected.has(row.goodsReceiptDetailId) && value.length >= max)}
             slotProps={{ input: { 'aria-label': t('gi.selectSerial') + ' ' + row.serialNumber } }} onChange={() => toggle(row)} /> },
         { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140,
-          renderCell: ({ row, tabIndex }) => <GridText value={row.serialNumber} tabIndex={tabIndex} /> },
+          renderCell: ({ row, tabIndex }) => row.unavailable
+            ? <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', height: '100%', color: 'error.main' }}>
+              <Tooltip title={t('gi.serialUnavailableTag')}><ErrorOutline fontSize="small" aria-label={t('gi.serialUnavailableTag')} /></Tooltip>
+              <Typography variant="body2" color="error" noWrap>{row.serialNumber}</Typography>
+            </Stack>
+            : <GridText value={row.serialNumber} tabIndex={tabIndex} /> },
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 155,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
+        ...(priced ? [cost.unitCost] : []),
       ]} />
   </Stack>;
 }
 
-export function GiSavedAllocation({ line }: { line: GiDetail['lines'][number] }) {
+export function GiSavedAllocation({ line, valueLabel }: { line: GiDetail['lines'][number]; /** GI.VIEW_PRICE: header of the value column. */ valueLabel?: string }) {
   const { t, i18n } = useTranslation();
+  const cost = useCostColumns();
   const [search, setSearch] = useState('');
   if (!line.isSerialTracked) return <DataTable rows={line.lots} getRowId={lot => lot.inventoryLotId}
     maxHeight="min(390px, 50vh)" emptyHint={t('gi.noAllocationLines')} columns={[
@@ -145,6 +176,7 @@ export function GiSavedAllocation({ line }: { line: GiDetail['lines'][number] })
         renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
       { field: 'quantity', headerName: t('gi.issueQuantity'), width: 150, align: 'right', headerAlign: 'right',
         valueFormatter: value => formatQuantity(value, i18n.language) + ' ' + line.uom },
+      ...(valueLabel ? [cost.unitCost, cost.value(valueLabel, (row: { quantity: string }) => row.quantity)] : []),
     ]} />;
   const keyword = search.trim().toLocaleLowerCase();
   return <Stack spacing={1}>
@@ -154,6 +186,7 @@ export function GiSavedAllocation({ line }: { line: GiDetail['lines'][number] })
         { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140 },
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 145,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} /> },
+        ...(valueLabel ? [cost.unitCost] : []),
       ]} />
   </Stack>;
 }

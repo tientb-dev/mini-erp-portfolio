@@ -1,12 +1,12 @@
 import { girActionResult } from './gir-action-result';
-import { useContext, useState } from 'react';
+import { type ReactNode, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Divider, Stack, Tooltip, Typography } from '@mui/material';
 import { UNSAFE_DataRouterContext } from 'react-router-dom';
 import { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, GridText, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, DocumentFooter, GridText, StatusChip } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField, type WorkflowStepState } from '../../shared/components/DocumentWorkflow';
@@ -47,7 +47,7 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
   const setAction = (action: DocAction | null) => setCommand(action ? { action, context: { version: d.version, round: d.approvalRound, step } } : null);
   const nextStatus: Partial<Record<DocAction, string>> = { approve: 'APPROVED', reject: 'REJECTED', recall: 'DRAFT', cancel: 'CANCELED' };
   const dialogs = <>
-    {command && <DocActionDialog basePath={`/goods-issue-requests/${id}`} action={command.action} approved={command.action === 'cancel'}
+    {command && <DocActionDialog basePath={`/goods-issue-requests/${id}`} action={command.action}
       hintNamespace="gir" document={{ type: t('gir.title'), number: d.documentNumber }}
       requireReason={command.action === 'complete' && d.lines.some(line => num(line.issuedQuantity) < num(line.quantity))}
       context={command.context} contextChanged={command.context.version !== d.version || command.context.round !== d.approvalRound}
@@ -61,25 +61,22 @@ export function GirDetailView({ id, onBack }: { id: number; onBack: () => void }
     {result && <ActionResultDialog result={result} onClose={() => setResult(null)} />}
   </>;
   if (d.canEdit) return <>
-    <GirEditor key={d.version} detail={d} onClose={onBack} onCancelDocument={() => setAction('cancel')} />
+    <GirEditor key={d.version} detail={d} onClose={onBack} onCancelDocument={d.canCancel ? () => setAction('cancel') : undefined} />
     {dialogs}
   </>;
-  const showRecall = d.isOwner && d.executionStatus !== 'COMPLETED' && ['WAITING_FOR_APPROVE', 'APPROVED'].includes(d.approvalStatus);
-  const recallBlocked = d.approvalStatus === 'APPROVED' && (d.executionStatus !== 'NOT_STARTED'
-    || d.goodsIssues.some(issue => issue.approvalStatus !== 'CANCELED'));
-  const completionBlocked = d.goodsIssues.some(issue => ['DRAFT', 'WAITING_FOR_APPROVE', 'REJECTED'].includes(issue.approvalStatus));
-  const actions = (showRecall || d.canApprove || d.canComplete) && (
-    <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      {showRecall && <Tooltip title={recallBlocked ? t('gir.recallBlocked') : ''}>
-        <span tabIndex={recallBlocked ? 0 : undefined}><ActionButton action="refresh" disabled={recallBlocked} onClick={() => guard(() => setAction('recall'))}>{t('doc.recall')}</ActionButton></span>
-      </Tooltip>}
+  // COMMON-ACTION-AVAIL-001: hidden without the flag; disabled with the backend reason when a business rule blocks it.
+  const blockedHint: Record<string, string> = { GIR_HAS_GOODS_ISSUES: t('gir.recallBlocked'), GIR_HAS_OPEN_GOODS_ISSUES: t('gir.completionBlocked') };
+  const blocked = (reason: string | null | undefined, button: ReactNode) => reason
+    ? <Tooltip title={blockedHint[reason] ?? ''}><span tabIndex={0}>{button}</span></Tooltip> : button;
+  const actions = <DocumentFooter navigation={<ActionButton action="back" onClick={onBack}>{t('common.goBack')}</ActionButton>}
+    leave={(d.canRecall || d.recallBlockedReason) && blocked(d.recallBlockedReason,
+      <ActionButton action="recall" disabled={!d.canRecall} onClick={() => guard(() => setAction('recall'))}>{t('doc.recall')}</ActionButton>)}
+    workflow={<>
       {d.canApprove && <ActionButton action="reject" onClick={() => guard(() => setAction('reject'))}>{t('doc.reject')}</ActionButton>}
       {d.canApprove && <ActionButton action="confirm" onClick={() => guard(() => setAction('approve'))}>{t('doc.approve')}</ActionButton>}
-      {d.canComplete && <Tooltip title={completionBlocked ? t('gir.completionBlocked') : ''}>
-        <span><ActionButton action="confirm" variant="outlined" disabled={completionBlocked} onClick={() => guard(() => setAction('complete'))}>{t('doc.complete')}</ActionButton></span>
-      </Tooltip>}
-    </Stack>
-  );
+      {d.canComplete && blocked(d.completeBlockedReason,
+        <ActionButton action="confirm" disabled={Boolean(d.completeBlockedReason)} onClick={() => guard(() => setAction('complete'))}>{t('doc.complete')}</ActionButton>)}
+    </>} />;
   const goodsRows = d.lines.map((line, index) => ({ ...line, lineNumber: index + 1 }));
   const lineColumns = ([
     { field: 'lineNumber', headerName: '#', type: 'number', sortable: false, width: 51 },

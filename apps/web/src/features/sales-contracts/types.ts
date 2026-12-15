@@ -7,6 +7,7 @@ export interface ScRow {
   id: number; documentNumber: string; externalNumber: string | null; name: string; status: string; version: number;
   customerId: number; customerName: string; contractDate: string; expectedDeliveryDate: string | null; createdAt: string;
   lineCount: number; responsibleSalesUserId: number; responsibleSalesName: string | null;
+  /** Hủy chứng từ from the list (backend rule shared with the detail, COMMON-ROW-ACTION-001). */ canCancel?: boolean;
 }
 /** A line as the contract states it (S05: no catalog id); UoM from the catalog. */
 export interface ScLine {

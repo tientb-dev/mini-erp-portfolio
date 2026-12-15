@@ -13,6 +13,7 @@ import { useMe } from '../identity';
 import { GiCreatePage } from './GiCreatePage';
 import { GiDetailView } from './GiDetailView';
 import type { GiRow } from './types';
+import { useListLeaveAction } from '../procurement';
 
 const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED'];
 const SORTS = ['documentNumber', 'approvalStatus', 'girNumber', 'warehouseCode', 'createdByName', 'assignedApproverName', 'createdAt'];
@@ -43,6 +44,7 @@ function GiList() {
   const list = useServerList<GiRow>('/goods-issues', query);
   const warehouses = (list.data as { warehouses?: { id: number; code: string; name: string }[] } | undefined)?.warehouses ?? [];
   const detailPath = (id: number) => '/goods-issues/' + id + (params.size ? '?' + params : '');
+  const leave = useListLeaveAction({ kind: 'gi', path: 'goods-issues', listKey: '/goods-issues' });
   const columns: GridColDef<GiRow>[] = [
     { field: 'documentNumber', headerName: t('gi.number'), width: 170,
       renderCell: p => <GridText value={p.value} to={detailPath(p.row.id)} tabIndex={p.tabIndex} /> },
@@ -55,6 +57,7 @@ function GiList() {
     { field: 'createdAt', headerName: t('gr.createdAt'), width: 110, valueFormatter: fmtDay },
     rowActionColumn<GiRow>(t('common.actions'), row => [
       { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(detailPath(row.id)) },
+      ...leave.actions(row as Parameters<typeof leave.actions>[0]),
     ], row => row.documentNumber),
   ];
   const canCreate = ['GI.CREATE', 'GIR.VIEW'].every(permission => me.data?.permissions.includes(permission));
@@ -82,5 +85,6 @@ function GiList() {
       sortModel={sortModel} onSortModelChange={model => onSort(model[0]?.field, model[0]?.sort ?? '')}
       emptyHint={t(filtered ? 'common.emptyFiltered' : 'gi.empty')}
       onRowClick={(row, event) => { if (!(event.target as HTMLElement).closest('a,button')) navigate(detailPath(Number(row.id))); }} />
+    {leave.dialogs}
   </ListPageLayout>;
 }

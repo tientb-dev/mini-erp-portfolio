@@ -467,10 +467,10 @@ describe('PR data scope OA3.3b (PostgreSQL)', () => {
       // ADMIN: PR.CREATE C R O T does not cover a PR it neither created nor is responsible for, owned elsewhere.
       const other = await newPr(creator);
       await patch(admin, `/purchase-requisitions/${other.id}`, await editBody(other.id)).expect(403);
-      await post(admin, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id) }).expect(403);
+      await post(admin, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id), reason: 'Ngoài scope' }).expect(403);
       await get(admin, await prPickerPath(ds, `/purchase-requisitions/${other.id}`)).expect(403);
       // REASSIGN/DOSSIER ALL let ADMIN manage, Business Rules still apply (canceled dossier → 409).
-      await post(creator.token, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id) }).expect(204);
+      await post(creator.token, `/purchase-requisitions/${other.id}/cancel`, { ...await prContext(ds, other.id), reason: 'Không cần nữa' }).expect(204);
       expect((await put(admin, `/purchase-requisitions/${other.id}/dossier`, { rows: [] })).status).toBe(409);
       const detail = (await get(admin, `/purchase-requisitions/${other.id}`).expect(200)).body;
       expect(detail).toMatchObject({ canEdit: false, canCancel: false, canReassign: false });

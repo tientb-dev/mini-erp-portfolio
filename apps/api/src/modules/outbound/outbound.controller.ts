@@ -1,5 +1,5 @@
 import { IsQuantity } from "../../common/quantity";
-import { Body, Controller, Get, Header, HttpCode, Param, ParseFilePipe, ParseIntPipe,
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, ParseFilePipe, ParseIntPipe,
   ParseUUIDPipe, Patch, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -183,6 +183,20 @@ export class OutboundController {
   @RequirePermissions('GIR.VIEW')
   quota(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Query('excludeGirId') exclude?: string) {
     return this.gir.quota(req.user, id, exclude ? Number(exclude) : undefined);
+  }
+
+  /**
+   * BA-C3-09 `canCreateGir` of the HĐ list rows: which of `ids` (one list page) have a line the user may request for
+   * issue. Served here rather than in the HĐ list because Sales Contracts must not call Outbound (module cycle, OA7.1).
+   */
+  @Get('gir-source-contracts')
+  @RequirePermissions('GIR.CREATE')
+  girSourceContracts(@Req() req: AuthedRequest, @Query('ids') ids = '') {
+    const list = ids.split(',').filter(Boolean).map(Number);
+    if (list.length > 100 || list.some(id => !Number.isSafeInteger(id) || id <= 0 || id > 2147483647)) {
+      throw new BadRequestException('ids must be up to 100 positive integers');
+    }
+    return list.length ? this.gir.issuableContracts(req.user, list) : [];
   }
 
   /** A/C picker: lines of the HĐ's PO-done PRs with PR-line quota left and received quantity (reference). */

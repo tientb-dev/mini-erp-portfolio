@@ -22,6 +22,10 @@ import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
 
 const GI_SERIAL_LINES = 'FROM goods_issue_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_id = $1';
 const editableStatuses = ['DRAFT', 'REJECTED'];
+/** Thu hồi/Hủy availability, shared by the list and the detail (DOC-LIST-ACT-01); `act` re-checks on write. */
+export const giLeaveFlags = (status: string, owner: boolean) => ({
+  canCancel: owner && editableStatuses.includes(status), canRecall: owner && status === 'WAITING_FOR_APPROVE',
+});
 const stepOf = (status: string): WorkflowStep =>
   status === 'WAITING_FOR_APPROVE' ? 'APPROVAL' : editableStatuses.includes(status) ? 'CREATE' : 'CLOSED';
 type GiHeader = wf.DocHeader & { approval_round: number };
@@ -482,13 +486,17 @@ export class GiService {
       const size = options.size ?? 25;
       const sort = options.sort && giListSort.get(options.sort);
       const order = sort ? `${sort} ${options.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, g.id DESC` : 'g.id DESC';
-      const items = await manager.query(
+      const rows: { createdBy: number; approvalStatus: string }[] = await manager.query(
         `SELECT g.id, g.document_number AS "documentNumber", g.approval_status AS "approvalStatus", r.document_number AS "girNumber",
+                g.created_by AS "createdBy", g.version, g.approval_round AS "approvalRound",
                 g.goods_issue_request_id AS "goodsIssueRequestId", w.code AS "warehouseCode", c.full_name AS "createdByName",
                 COALESCE(a.full_name, acted.full_name, draft.full_name) AS "assignedApproverName", g.created_at AS "createdAt"
          ${from} ORDER BY ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, size, ((options.page ?? 1) - 1) * size],
       );
+      // COMMON-ROW-ACTION-001 flags from the loaded scope (no extra query), with the detail's rule.
+      const items = rows.map(({ createdBy, ...row }) => ({ ...row, step: stepOf(row.approvalStatus),
+        ...giLeaveFlags(row.approvalStatus, createdBy === user.id && matchesDraft(scope, 'GI.CREATE', { creatorId: createdBy })) }));
       return { items, total: count.total, warehouses };
     });
   }
@@ -609,8 +617,7 @@ export class GiService {
       ? await this.valuation(id, gi.approvalStatus, gi.warehouseId, lines) : undefined;
     const canOwn = gi.createdBy === user.id && matchesDraft(scope, 'GI.CREATE', { creatorId: gi.createdBy });
     const canEdit = canOwn && scope.warehouseIds.includes(gi.warehouseId) && editableStatuses.includes(gi.approvalStatus);
-    const canCancel = canOwn && editableStatuses.includes(gi.approvalStatus);
-    const canRecall = canOwn && gi.approvalStatus === 'WAITING_FOR_APPROVE';
+    const { canCancel, canRecall } = giLeaveFlags(gi.approvalStatus, canOwn);
     const canApprove = gi.approvalStatus === 'WAITING_FOR_APPROVE' && gi.assignedApproverId === user.id
       && (await this.approvalCandidates(this.ds.manager, gi.createdBy, gi.warehouseId, user.id)).length > 0;
     const currentApprover = gi.assignedApproverId ?? (editableStatuses.includes(gi.approvalStatus) ? gi.draftApproverId : null);

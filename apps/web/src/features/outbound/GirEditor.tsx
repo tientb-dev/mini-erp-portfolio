@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Divider, Alert, Stack, TableBody, TableCell, TableHead, TableRow, TextField } from '@mui/material';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, DetailPageLayout, DetailTabs, FormDialog, GridText, ScrollTable, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DetailPageLayout, DetailTabs, DocumentFooter, FormDialog, GridText, ScrollTable, StatusChip } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField } from '../../shared/components/DocumentWorkflow';
@@ -202,15 +202,16 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
     status={detail && <ApprovalStatusChip status={detail.approvalStatus} />}
     error={group.error ?? candidates.error ?? limits.error} loading={!detail && group.isLoading}
     footerAside={approver && checked.isFetching ? t('common.loading') : undefined}
-    footer={<Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      <ActionButton action="cancel" variant="outlined" disabled={save.isPending} onClick={close}>{t('common.cancel')}</ActionButton>
-      {onCancelDocument && <ActionButton action="void" variant="outlined" color="error" disabled={save.isPending} onClick={() => {
+    footer={<DocumentFooter
+      navigation={<ActionButton action="cancel" disabled={save.isPending} onClick={close}>{t('common.cancel')}</ActionButton>}
+      leave={onCancelDocument && <ActionButton action="void" disabled={save.isPending} onClick={() => {
         if (dirty) { setDiscardToCancel(true); setDiscard(true); } else onCancelDocument();
       }}>{t('doc.cancel')}</ActionButton>}
-      <ActionButton action="save" variant="outlined" disabled={!groupLabel || busy || Boolean(detail && !dirty)}
-        onClick={() => validate('save')}>{t('grr.save')}</ActionButton>
-      <ActionButton action="submit" disabled={!groupLabel || busy} onClick={() => validate('submit')}>{t('doc.submit')}</ActionButton>
-    </Stack>}>
+      compose={<>
+        <ActionButton action="save" variant="outlined" disabled={!groupLabel || busy || Boolean(detail && !dirty)}
+          onClick={() => validate('save')}>{t('grr.save')}</ActionButton>
+        <ActionButton action="submit" disabled={!groupLabel || busy} onClick={() => validate('submit')}>{t('doc.submit')}</ActionButton>
+      </>} />}>
     <DocumentWorkflowStepper steps={workflow} />
     <DetailTabs compact below={<><Divider />{goods}</>} value={tab} onChange={setTab} tabs={[
       { key: 'general', label: t('gr.tabGeneral'), content: <>

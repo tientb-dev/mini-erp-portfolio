@@ -31,6 +31,17 @@ export async function validateSelection(m: EntityManager, context: PrCandidateCo
   return { approver, receiver };
 }
 
+/**
+ * Thu hồi/Hủy availability, shared by the detail and the list (DOC-LIST-ACT-01, COMMON-ACTION-AVAIL-001); `decide` re-checks
+ * on write. `creator`: creator holding PR.CREATE in scope on the PR; `hasLivePo`: a PO not CANCELED references the PR.
+ */
+export function leaveFlags(status: string, creator: boolean, hasLivePo: boolean) {
+  return {
+    canRecall: creator && pending.includes(status),
+    canCancel: creator && (['DRAFT', 'REJECTED'].includes(status) || (status === 'DONE' && !hasLivePo)),
+  };
+}
+
 export function currentStep(status: string): WorkflowStep {
   if (status === 'WAITING_FOR_APPROVE') return 'APPROVAL';
   if (status === 'WAITING_FOR_RECEIPT') return 'RECEIPT';
@@ -83,7 +94,7 @@ export async function decide(m: EntityManager, doc: PrHeader, user: CurrentUser,
   const round = doc.approval_round;
   const step = currentStep(doc.approval_status);
   assertActionContext(doc, round, step, context);
-  if ((action === 'reject' || action === 'recall' || (action === 'cancel' && doc.approval_status === 'DONE')) && !reason?.trim()) {
+  if ((action === 'reject' || action === 'recall' || action === 'cancel') && !reason?.trim()) {
     throw new wf.BusinessError('REASON_REQUIRED', 'A reason is required');
   }
   if (action === 'recall' || action === 'cancel') {

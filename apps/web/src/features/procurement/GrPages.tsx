@@ -13,7 +13,7 @@ import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FilterToolbarItem, GridText, StatusFilterSelect, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DocumentFooter, DetailTabs, FilterToolbar, FilterToolbarItem, GridText, StatusFilterSelect, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActionResultDialog, type ActionResult } from '../../shared/components/ActionResultDialog';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
@@ -506,23 +506,31 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
           ? <Button variant="outlined" startIcon={<SwapHoriz />} onClick={() => openAction('reassign')}>{t('doc.reassign')}</Button> : undefined,
     };
   });
-  const footer = creating ? <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-    <ActionButton action="cancel" variant="outlined" disabled={create.isPending} onClick={leave}>{t('common.cancel')}</ActionButton>
-    <ActionButton action="save" variant="outlined" disabled={create.isPending || dossier.pending} onClick={() => create.mutate(false)}>{t('grr.save')}</ActionButton>
-    <ActionButton action="submit" disabled={create.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>
-  </Stack> : <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-    {/* COMMON-DOC-FOOTER-001: Hủy bỏ → Hủy chứng từ → Lưu → Gửi; Hủy bỏ leaves the form (dirty guard). */}
-    {d.canDeclareDetails && <ActionButton action="cancel" variant="outlined" disabled={save.isPending || submit.isPending} onClick={leave}>{t('common.cancel')}</ActionButton>}
-    {d.canCancel && <ActionButton action="void" variant="outlined" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>}
-    {d.canRecall && <ActionButton action="refresh" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton>}
-    {d.canDeclareDetails && <ActionButton action="save" variant={d.canSubmit ? 'outlined' : 'contained'} disabled={!formDirty || save.isPending || dossier.pending}
-      onClick={() => save.mutate()}>{t('grr.save')}</ActionButton>}
-    {d.canSubmit && <ActionButton action="submit" disabled={submit.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>}
-    {d.canReject && <ActionButton action="reject" onClick={() => openAction('reject')}>{t('doc.reject')}</ActionButton>}
-    {d.canReview && <ActionButton action="confirm" onClick={() => openAction('review')}>{t('gr.review')}</ActionButton>}
-    {d.canDecide && <ActionButton action="confirm" onClick={() => openAction('approve')}>{t('doc.approve')}</ActionButton>}
-  </Stack>;
-  const hasFooter = creating || d.canCancel || d.canRecall || d.canDeclareDetails || d.canSubmit || d.canReject || d.canReview || d.canDecide;
+  // COMMON-DOC-FOOTER-001: Hủy bỏ (editing) or Quay lại (view) → Hủy chứng từ → Thu hồi → Lưu → Gửi → Từ chối → Xem xét → Duyệt;
+  // both navigation buttons leave through the dirty guard (`leave`). Lưu stays outlined (BA-C3-03); Gửi/Xem xét/Duyệt is the step.
+  const footer = creating ? <DocumentFooter
+    navigation={<ActionButton action="cancel" disabled={create.isPending} onClick={leave}>{t('common.cancel')}</ActionButton>}
+    compose={<>
+      <ActionButton action="save" variant="outlined" disabled={create.isPending || dossier.pending} onClick={() => create.mutate(false)}>{t('grr.save')}</ActionButton>
+      <ActionButton action="submit" disabled={create.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>
+    </>} /> : <DocumentFooter
+    navigation={d.canDeclareDetails
+      ? <ActionButton action="cancel" disabled={save.isPending || submit.isPending} onClick={leave}>{t('common.cancel')}</ActionButton>
+      : <ActionButton action="back" disabled={save.isPending} onClick={leave}>{t('common.goBack')}</ActionButton>}
+    leave={<>
+      {d.canCancel && <ActionButton action="void" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>}
+      {d.canRecall && <ActionButton action="recall" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton>}
+    </>}
+    compose={<>
+      {d.canDeclareDetails && <ActionButton action="save" variant="outlined" disabled={!formDirty || save.isPending || dossier.pending}
+        onClick={() => save.mutate()}>{t('grr.save')}</ActionButton>}
+      {d.canSubmit && <ActionButton action="submit" disabled={submit.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>}
+    </>}
+    workflow={<>
+      {d.canReject && <ActionButton action="reject" onClick={() => openAction('reject')}>{t('doc.reject')}</ActionButton>}
+      {d.canReview && <ActionButton action="confirm" onClick={() => openAction('review')}>{t('gr.review')}</ActionButton>}
+      {d.canDecide && <ActionButton action="confirm" onClick={() => openAction('approve')}>{t('doc.approve')}</ActionButton>}
+    </>} />;
   const price = d.finance as GrrHeaderFinance | null | undefined;
   const nextStatus: Partial<Record<DocAction, string>> = { submit: 'WAITING_FOR_REVIEW', review: 'WAITING_FOR_APPROVE', approve: 'APPROVED',
     recall: 'DRAFT', reject: 'REJECTED', cancel: 'CANCELED' };
@@ -530,7 +538,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     <DetailPageLayout title={t(creating ? 'gr.create' : 'gr.title')} documentNumber={d.documentNumber || undefined}
       onBack={creating ? leave : () => onBack()} backLabel={t(creating ? 'grr.title' : 'gr.backToList')}
       breadcrumbs={<GrBreadcrumbs current={creating ? t('gr.create') : d.documentNumber} onList={creating ? leave : onBack} />} naturalFlow
-      status={creating ? undefined : <ApprovalStatusChip status={status} prominent />} footer={hasFooter ? footer : undefined}>
+      status={creating ? undefined : <ApprovalStatusChip status={status} prominent />} footer={footer}>
       <DocumentWorkflowStepper steps={steps} />
       <DetailTabs compact value={tab} onChange={setTab}
         below={tab !== 'details' ? <GrrLineGrid lines={(d.lines as unknown as GrLine[]).map(line => ({ sourceLineId: line.id, ref: line.ref, prId: line.prId,
@@ -578,7 +586,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
       </Stack>
     </FormDialog>}
     {result && <ActionResultDialog result={result} onClose={closeResult} />}
-    {action && <DocActionDialog basePath={`/goods-receipts/${id}`} action={action.action} context={action.context} approved={action.action === 'cancel'}
+    {action && <DocActionDialog basePath={`/goods-receipts/${id}`} action={action.action} context={action.context}
       hintNamespace="gr" currentAssignee={action.assignee} currentAssigneeId={d.assignedApproverId}
       contextChanged={action.context.version !== d.version || action.context.round !== (d.approvalRound ?? 0)}
       document={{ type: t('gr.title'), number: d.documentNumber }}

@@ -639,3 +639,21 @@ PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purch
 | B23-S3 | Sửa thông tin, người duyệt và hồ sơ đúng quyền, lưu từ tab khác | Một transaction; lỗi ở bất kỳ phần nào rollback toàn bộ. Mở lại khôi phục đúng cả hồ sơ. |
 | B23-S4 | Gửi duyệt với thay đổi chưa lưu | Thiếu người, sai ứng viên hoặc sai version bị chặn; đủ điều kiện lưu và mở vòng cho đúng người trong một transaction. |
 | B23-S5 | Người ngoài scope, thiếu quyền, sai trạng thái hoặc đổi kho ĐNNK | Kiểm quyền và trạng thái của module sở hữu; đổi kho áp dụng GRR-WF-03. View hồ sơ theo quyền hiện hành. |
+
+### Common Action Availability — COM3 (BA-C3-01…08, COM3.2)
+
+| Ca | Thao tác | Kết quả |
+|---|---|---|
+| C3-AC01 | Mở Create, Edit (Nháp/Bị từ chối) và View (mọi trạng thái khác, kể cả Đã hủy) của 7 chứng từ | Create/Edit có **Hủy bỏ**, View có **Quay lại** ở đầu footer, kể cả khi không có action nghiệp vụ; về đúng danh sách với tham số cũ như Back |
+| C3-AC02 | Sửa form hoặc hồ sơ (Edit hay View) rồi bấm Hủy bỏ/Quay lại/Back/breadcrumb | Dirty guard hiện; Giữ lại không mất dữ liệu; Bỏ thay đổi thì rời trang |
+| C3-AC03 | So footer mọi trạng thái/vai trò | Thứ tự Điều hướng → Hủy chứng từ → Thu hồi → Sửa → Lưu → Gửi/Chốt → Từ chối → Xem xét → Duyệt/Tiếp nhận → Xác nhận; Lưu và Gửi liền nhau; tối đa một contained |
+| C3-AC04 | Quan sát màu/variant | Hủy bỏ/Quay lại neutral outlined; Lưu/Sửa primary outlined; Thu hồi warning outlined; Hủy chứng từ/Từ chối error outlined; Gửi/Chốt contained; nhất quán List, Detail, dialog xác nhận |
+| C3-AC05 | Người thiếu quyền/không được phân công; trạng thái không áp dụng | Action ẩn ở List và Detail |
+| C3-AC06 | Action phù hợp nhưng bị chặn nghiệp vụ (HĐ còn PR/ĐNXK; ĐNXK đã có PXK/đã xuất; ĐNXK còn PXK chưa xử lý khi Xác nhận hoàn thành) | Detail: disabled + lý do từ backend; List: ẩn |
+| C3-AC07 | Cùng chứng từ, so cờ List với Detail; đổi trạng thái giữa hai lần mở | Cờ List = Detail; action với ActionContext cũ → 409, dialog kết quả + làm mới |
+| C3-AC08 | Hủy PR Nháp, Bị từ chối, Hoàn tất (không PO chưa hủy) từ Detail và List; gửi API không có `reason` | Dialog bắt buộc lý do; API thiếu/rỗng lý do bị từ chối (400/`REASON_REQUIRED`); điều kiện được phép hủy không đổi (A06) |
+| C3-AC09 | List HĐ | Cột Mã → Trạng thái ở đầu, Trạng thái không sticky; cột Thao tác luôn hiện, cuối, sticky; menu Xem chi tiết · Tạo ĐNXK · Hủy chứng từ theo cờ backend; không có Chốt HĐ |
+| C3-AC10 | List PR, List PXK | Cột Thao tác luôn hiện; Xem chi tiết · Thu hồi · Hủy chứng từ theo cờ; không Gửi duyệt/Duyệt/Từ chối; giữ lọc, trang, URL sau thao tác |
+| C3-AC11 | PXK Nháp/Bị từ chối của người lập đủ điều kiện | Mở thẳng Edit như chứng từ khác (BA-C3-05) |
+| C3-AC12 | HĐ ACTIVE không còn dòng PR đủ điều kiện; HĐ ACTIVE còn dòng; người thiếu quyền/ngoài scope | Tạo ĐNXK chỉ hiện khi còn dòng đủ điều kiện và đủ quyền/scope; picker và tạo vẫn kiểm lại (BA-C3-09) |
+| C3-AC13 | Mở dialog Admin/Danh mục có Hủy bỏ | Hủy bỏ neutral outlined; hành vi, layout, nút chính không đổi (BA-C3-10) |

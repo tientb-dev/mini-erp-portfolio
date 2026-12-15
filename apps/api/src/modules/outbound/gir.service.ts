@@ -5,7 +5,7 @@ import { grantRole } from '../identity/authorization';
 import { ProductUsage } from '../master-data/product-usage';
 import { InboundFacade } from '../inbound/inbound.service';
 import { LineCategory, PrLineForIssue, ProcurementFacade } from '../procurement/procurement.service';
-import { assertCanAct, assertCanRead, canAccessDraft, DataScope, inScope, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
+import { assertCanAct, assertCanRead, canAccessDraft, DataScope, hasPermission, inScope, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
@@ -21,6 +21,21 @@ import { ActionContext, assertActionContext } from '../workflow/action-context';
 
 const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
 const editable = ['DRAFT', 'REJECTED'];
+
+/**
+ * Thu hồi/Hủy availability, shared by the list and the detail (DOC-LIST-ACT-01, COMMON-ACTION-AVAIL-001); `recall` and
+ * `cancel` re-check on write. `owner`: creator with GIR.CREATE in scope. Recall of an APPROVED request is blocked
+ * (`recallBlockedReason`, shown disabled on the detail, hidden on the list) once a goods issue exists or issuing started.
+ */
+export function girLeaveFlags(status: string, executionStatus: string, owner: boolean, hasLiveIssues: boolean) {
+  const blocked = status === 'APPROVED' && executionStatus !== 'COMPLETED'
+    && (executionStatus !== 'NOT_STARTED' || hasLiveIssues);
+  return {
+    canCancel: owner && editable.includes(status),
+    canRecall: owner && !blocked && (status === 'WAITING_FOR_APPROVE' || (status === 'APPROVED' && executionStatus === 'NOT_STARTED')),
+    recallBlockedReason: owner && blocked ? 'GIR_HAS_GOODS_ISSUES' as const : null,
+  };
+}
 export type GirListOptions = { assignedToMe?: string; status?: string; category?: string; execution?: string; eligibleFor?: string;
   q?: string; page?: number; size?: number; sort?: string; dir?: string };
 const girListSort = new Map([
@@ -345,10 +360,8 @@ export class GirService {
       const eligible = new Set(eligibleIds ?? []);
       const items = rows.map(({ createdBy, hasLiveIssues, ...row }) => {
         const owner = createdBy === user.id && matchesDraft(scoped, 'GIR.CREATE', { creatorId: createdBy });
-        return { ...row, step: stepOf(row.approvalStatus), canCreateGi: eligible.has(row.id),
-          canCancel: owner && editable.includes(row.approvalStatus),
-          canRecall: owner && (row.approvalStatus === 'WAITING_FOR_APPROVE' || (row.approvalStatus === 'APPROVED'
-            && row.executionStatus === 'NOT_STARTED' && !hasLiveIssues)) };
+        const { canCancel, canRecall } = girLeaveFlags(row.approvalStatus, row.executionStatus, owner, hasLiveIssues);
+        return { ...row, step: stepOf(row.approvalStatus), canCreateGi: eligible.has(row.id), canCancel, canRecall };
       });
       return { items, total: count.total };
     });
@@ -484,7 +497,12 @@ export class GirService {
       const approverId = gir.assignedApproverId ?? gir.draftApproverId;
       const creatorRole = (await grantRole(m, gir.createdBy, 'GIR.CREATE'))?.role;
       const approverRole = approverId ? (await grantRole(m, approverId, 'GIR.APPROVE'))?.role : undefined;
-      return { ...gir, creatorRole, approverRole, canCreateGi, canEdit, isOwner, canApprove, canReassign, canComplete, lines,
+      const leave = girLeaveFlags(gir.approvalStatus, gir.executionStatus, isOwner,
+        issues.some((issue: { approvalStatus: string }) => issue.approvalStatus !== 'CANCELED'));
+      // Xác nhận hoàn thành waits for every open goods issue (complete() re-checks); shown disabled with this reason.
+      const completeBlockedReason = canComplete && issues.some((issue: { approvalStatus: string }) =>
+        ['DRAFT', 'WAITING_FOR_APPROVE', 'REJECTED'].includes(issue.approvalStatus)) ? 'GIR_HAS_OPEN_GOODS_ISSUES' : null;
+      return { ...gir, creatorRole, approverRole, canCreateGi, canEdit, isOwner, canApprove, canReassign, canComplete, completeBlockedReason, ...leave, lines,
         goodsIssues: issues.map(({ details, ...reference }: { details: Record<string, unknown> | null }) => ({ ...reference, ...details })), notes: notes.items,
         notesCursor: notes.nextCursor, history: await wf.history(m, 'GIR', id) };
     });
@@ -522,7 +540,7 @@ export class GirService {
       const scope = await loadDataScope(m, user.id);
       await SalesContractFacade.assertReadable(m, scope, salesContractId);
       await this.assertQuotaExclusion(m, scope, salesContractId, excludeGirId);
-      const lines = await ProcurementFacade.poDoneLines(m, scope, salesContractId);
+      const lines = await issuableLines(m, scope, [salesContractId], excludeGirId ?? null);
       if (!lines.length) return [];
       const [contractInfo] = await m.query(`
         SELECT customer.name AS "customerName", sales.full_name AS "responsibleSalesName", pm.full_name AS "responsiblePmName"
@@ -530,24 +548,16 @@ export class GirService {
         LEFT JOIN users sales ON sales.id = s.responsible_sales_user_id
         LEFT JOIN users pm ON pm.id = s.responsible_pm_user_id
         WHERE s.id = $1`, [salesContractId]);
-      const used = await this.prLineUsage(m, lines.map(line => line.id), excludeGirId ?? null);
-      const contract: { id: number; remaining: string; lineNumber: number; itemCode: string; itemName: string }[] = await m.query(`
+      const contract: { id: number; lineNumber: number; itemCode: string; itemName: string }[] = await m.query(`
         SELECT scl.id, ROW_NUMBER() OVER (ORDER BY scl.id)::int AS "lineNumber",
-               scl.item_code AS "itemCode", scl.item_name AS "itemName", scl.quantity - COALESCE(SUM(${USED_EXPR}) FILTER (WHERE g.id IS NOT NULL), 0) AS remaining
-          FROM sales_contract_lines scl
-          LEFT JOIN goods_issue_request_lines l ON l.sales_contract_line_id = scl.id
-          LEFT JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id AND g.category = 'SALES_GOODS'
-            AND g.approval_status IN (${HOLDING}) AND g.id <> COALESCE($2, -1)
-         WHERE scl.sales_contract_id = $1 GROUP BY scl.id`, [salesContractId, excludeGirId ?? null]);
+               scl.item_code AS "itemCode", scl.item_name AS "itemName"
+          FROM sales_contract_lines scl WHERE scl.sales_contract_id = $1`, [salesContractId]);
       const contractLines = new Map(contract.map(row => [row.id, row]));
       const receipts = await InboundFacade.receiptsByActualProduct(m, lines.map(line => line.id));
       return lines.map(line => {
-        const usedQuantity = used.get(line.id) ?? 0;
-        const prRemaining = (quantityHundredths(line.quantity) - quantityHundredths(usedQuantity)) / 100;
         const source = line.salesContractLineId == null ? undefined : contractLines.get(line.salesContractLineId);
-        const remainingQuantity = line.salesContractLineId == null ? prRemaining : Math.min(prRemaining, Number(source?.remaining ?? 0));
         const receipt = receipts.get(line.id + ":" + line.productId);
-        return { ...line, ...contractInfo, usedQuantity, remainingQuantity, contractLineNumber: source?.lineNumber, contractItemCode: source?.itemCode, contractItem: source?.itemName,
+        return { ...line, ...contractInfo, contractLineNumber: source?.lineNumber, contractItemCode: source?.itemCode, contractItem: source?.itemName,
           approvedReceiptQuantity: receipt?.quantity, receiptWarehouseCodes: receipt?.warehouses.map(warehouse => warehouse.warehouseCode) };
       }).filter(line => line.remainingQuantity > 0 || excludeGirId !== undefined);
     });
@@ -614,17 +624,22 @@ export class GirService {
     return inherited.length ? inherited.join('; ') : null;
   }
 
-  /** PR-line quota used by GIRs that hold it (03 §10.1, CT2): WAITING/REJECTED/APPROVED (COMPLETED → issued), plus `includeGirId`. */
-  private async prLineUsage(m: EntityManager, prLineIds: number[], excludeGirId: number | null, includeGirId: number | null = null) {
-    const rows: { id: number; used: string }[] = await m.query(
-      `SELECT l.purchase_requisition_line_id AS id, COALESCE(SUM(${USED_EXPR}), 0) AS used
-         FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id
-        WHERE l.purchase_requisition_line_id = ANY($1) AND g.id <> COALESCE($2, -1)
-          AND (g.approval_status IN (${HOLDING}) OR g.id = COALESCE($3, -1))
-        GROUP BY l.purchase_requisition_line_id`,
-      [prLineIds, excludeGirId, includeGirId],
-    );
-    return new Map(rows.map((r) => [r.id, Number(r.used)]));
+
+  /**
+   * BA-C3-09: HĐ ids among `contractIds` with at least one PR line the user may request for issue (same rule as the picker,
+   * `issuableLines`; one set of queries for the whole page, no N+1). ACTIVE and GIR.CREATE/VIEW, PR.VIEW are checked here;
+   * the HĐ list already limits rows to readable HĐ. The picker and `create` re-check.
+   */
+  issuableContracts(user: CurrentUser, contractIds: number[]) {
+    return readSnapshot(this.ds, async m => {
+      const scope = await loadDataScope(m, user.id);
+      if (!['GIR.CREATE', 'GIR.VIEW', 'PR.VIEW'].every(permission => hasPermission(scope, permission))) return [];
+      const active: { id: number }[] = await m.query(
+        `SELECT id FROM sales_contracts WHERE id = ANY($1::int[]) AND status = 'ACTIVE'`, [contractIds]);
+      if (!active.length) return [];
+      const lines = await issuableLines(m, scope, active.map(row => row.id), null);
+      return [...new Set(lines.filter(line => line.remainingQuantity > 0).map(line => line.salesContractId))];
+    });
   }
 
   private async peek(m: EntityManager, id: number): Promise<GirHeader> {
@@ -667,7 +682,7 @@ export class GirService {
         throw new BusinessError('GIR_LINE_PRODUCT_INVALID', 'A requested product is no longer on a DONE PO for its PR line');
       }
     }
-    const used = await this.prLineUsage(m, ids, null, doc.id);
+    const used = await prLineUsage(m, ids, null, doc.id);
     if (ids.some((id) => (used.get(id) ?? 0) > doc.prLines.get(id)!.quantity)) {
       throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
     }
@@ -951,3 +966,42 @@ const USED_EXPR = `CASE WHEN g.execution_status = 'COMPLETED' THEN
     (SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
       WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED')
   ELSE l.quantity END`;
+
+/** Quota used on each PR line by GIRs holding it (CT2), optionally without/with one GIR. */
+async function prLineUsage(m: EntityManager, prLineIds: number[], excludeGirId: number | null, includeGirId: number | null = null) {
+  const rows: { id: number; used: string }[] = await m.query(
+    `SELECT l.purchase_requisition_line_id AS id, COALESCE(SUM(${USED_EXPR}), 0) AS used
+       FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id
+      WHERE l.purchase_requisition_line_id = ANY($1) AND g.id <> COALESCE($2, -1)
+        AND (g.approval_status IN (${HOLDING}) OR g.id = COALESCE($3, -1))
+      GROUP BY l.purchase_requisition_line_id`,
+    [prLineIds, excludeGirId, includeGirId],
+  );
+  return new Map(rows.map((r) => [r.id, Number(r.used)]));
+}
+
+/**
+ * PR lines of the HĐs the user may request for issue (A/C picker and BA-C3-09 `canCreateGir`): PO-done lines readable in
+ * PR.VIEW scope, with PR-line quota and HĐ-line quota left (CT2, 03 §10.1). `excludeGirId`: an editable GIR whose own hold
+ * is not counted. Set-based over `contractIds`.
+ */
+async function issuableLines(m: EntityManager, scope: DataScope, contractIds: number[], excludeGirId: number | null) {
+  const lines = await ProcurementFacade.poDoneLines(m, scope, contractIds);
+  if (!lines.length) return [];
+  const used = await prLineUsage(m, lines.map(line => line.id), excludeGirId);
+  const contract: { id: number; remaining: string }[] = await m.query(`
+    SELECT scl.id, scl.quantity - COALESCE(SUM(${USED_EXPR}) FILTER (WHERE g.id IS NOT NULL), 0) AS remaining
+      FROM sales_contract_lines scl
+      LEFT JOIN goods_issue_request_lines l ON l.sales_contract_line_id = scl.id
+      LEFT JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id AND g.category = 'SALES_GOODS'
+        AND g.approval_status IN (${HOLDING}) AND g.id <> COALESCE($2, -1)
+     WHERE scl.sales_contract_id = ANY($1::int[]) GROUP BY scl.id`, [contractIds, excludeGirId]);
+  const remaining = new Map(contract.map(row => [row.id, Number(row.remaining)]));
+  return lines.map(line => {
+    const usedQuantity = used.get(line.id) ?? 0;
+    const prRemaining = (quantityHundredths(line.quantity) - quantityHundredths(usedQuantity)) / 100;
+    const remainingQuantity = line.salesContractLineId == null ? prRemaining
+      : Math.min(prRemaining, remaining.get(line.salesContractLineId) ?? 0);
+    return { ...line, usedQuantity, remainingQuantity };
+  });
+}

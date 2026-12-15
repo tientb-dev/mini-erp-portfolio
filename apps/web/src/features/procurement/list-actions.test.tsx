@@ -137,3 +137,29 @@ it('List PO: Tạo ĐNNK opens the Create page of that PO; Thu hồi posts the r
   fireEvent.click(within(await openMenu('PO-2026-000003')).getByRole('menuitem', { name: 'Tạo ĐNNK' }));
   await waitFor(() => expect(where()).toBe('/goods-receipt-requests/new?poId=3'));
 });
+
+// COM3 BA-C3-08: List PR offers Thu hồi/Hủy from the backend flags, after Xem chi tiết; Hủy always asks for a reason (BA-C3-07).
+it('List PR: Xem chi tiết, then Thu hồi/Hủy chứng từ only where the backend allows; Hủy needs a reason', async () => {
+  const pr = (id: number, flags: Record<string, unknown>) => ({ id, documentNumber: `PR-2026-00000${id}`, approvalStatus: 'DRAFT', version: 1,
+    approvalRound: 0, step: 'CREATE', name: 'PR', category: 'SALES_GOODS', createdAt: '2026-12-01T00:00:00Z', canRecall: false, canCancel: false, ...flags });
+  mockApi({ '/auth/me': me(['PR.VIEW', 'PR.CREATE']), '/purchase-requisitions': { items: [pr(1, { canCancel: true }),
+    pr(2, { approvalStatus: 'WAITING_FOR_APPROVE', step: 'APPROVAL', canRecall: true }), pr(3, {})], total: 3 } });
+  const { PurchaseRequisitionsPage } = await import('.');
+  wrap(<PurchaseRequisitionsPage />, '/purchase-requisitions');
+  const cancelable = await openMenu('PR-2026-000001');
+  expect(within(cancelable).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Xem chi tiết', 'Hủy chứng từ']);
+  fireEvent.click(within(cancelable).getByRole('menuitem', { name: 'Hủy chứng từ' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Hủy chứng từ' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /Lý do/ }), { target: { value: '   ' } });
+  expect(within(dialog).getByRole('button', { name: 'Hủy chứng từ' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /Lý do/ }), { target: { value: '' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy bỏ' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const recallable = await openMenu('PR-2026-000002');
+  expect(within(recallable).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Xem chi tiết', 'Thu hồi']);
+  fireEvent.keyDown(recallable, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  const viewOnly = await openMenu('PR-2026-000003');
+  expect(within(viewOnly).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Xem chi tiết']);
+});

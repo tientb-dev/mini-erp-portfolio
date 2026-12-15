@@ -170,6 +170,17 @@ export class SalesContractFacade {
 }
 
 /** HĐ (DRAFT/ACTIVE/CANCELED, no approval workflow) and its lines (ADR-0009). The internal product is mapped on the PR. */
+/** A PR or GIR not CANCELED references the HĐ (blocks Hủy, 03 §9.1); `id`: SQL expression of the HĐ id. */
+const inUseSql = (id: string) => `EXISTS (SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = ${id} AND approval_status <> 'CANCELED'
+  UNION ALL SELECT 1 FROM goods_issue_requests WHERE sales_contract_id = ${id} AND approval_status <> 'CANCELED')`;
+
+/** Why Hủy is not available, in the order `cancel` checks (permission/scope/H-01, status, references); null = allowed. */
+function cancelBlockReason(actions: string[], status: string, inUse: boolean): string | null {
+  if (!actions.includes(CREATE)) return 'NOT_ALLOWED';
+  if (status === 'CANCELED') return 'INVALID_STATUS';
+  return inUse ? 'SALES_CONTRACT_IN_USE' : null;
+}
+
 @Injectable()
 export class SalesContractsService {
   constructor(private readonly ds: DataSource, private readonly storage: DossierStorage) {}
@@ -633,13 +644,16 @@ export class SalesContractsService {
               s.expected_delivery_date::text AS "expectedDeliveryDate", s.created_at AS "createdAt",
               s.created_by AS "createdBy", s.owner_org_unit_id AS "ownerOrgUnitId",
               s.responsible_sales_user_id AS "responsibleSalesUserId", rs.full_name AS "responsibleSalesName", s.responsible_pm_user_id AS "responsiblePmUserId",
-              (SELECT COUNT(*)::int FROM sales_contract_lines l WHERE l.sales_contract_id = s.id) AS "lineCount"
+              (SELECT COUNT(*)::int FROM sales_contract_lines l WHERE l.sales_contract_id = s.id) AS "lineCount",
+              ${inUseSql('s.id')} AS "inUse"
          ${from} ORDER BY ${order} ${f.page ? `LIMIT ${size} OFFSET ${(f.page - 1) * size}` : ''}`,
       params,
     );
-    const items = rows.map(({ createdBy, ownerOrgUnitId, ...row }) => ({
-      ...row, actionPermissions: this.actionPermissions(access, { ...row, createdBy, ownerOrgUnitId }),
-    }));
+    // COMMON-ROW-ACTION-001: Hủy chứng từ with the detail's rule (cancelBlockReason) in the same query (no N+1).
+    const items = rows.map(({ createdBy, ownerOrgUnitId, inUse, ...row }) => {
+      const actionPermissions = this.actionPermissions(access, { ...row, createdBy, ownerOrgUnitId });
+      return { ...row, actionPermissions, canCancel: cancelBlockReason(actionPermissions, String(row.status), Boolean(inUse)) === null };
+    });
     if (!f.page) return items;
     const [{ total }] = await m.query(`SELECT COUNT(*)::int AS total ${from}`, params);
     return { items, total };
@@ -659,20 +673,14 @@ export class SalesContractsService {
    * a reference is reported only as IN_USE, never which PR/GIR (they may be outside the viewer's scope).
    */
   private async cancelBlock(m: EntityManager, id: number, status: string, actions: string[]): Promise<string | null> {
-    if (!actions.includes(CREATE)) return 'NOT_ALLOWED';
-    if (status === 'CANCELED') return 'INVALID_STATUS';
-    return (await this.inUse(m, id)) ? 'SALES_CONTRACT_IN_USE' : null;
+    return cancelBlockReason(actions, status, actions.includes(CREATE) && status !== 'CANCELED' && await this.inUse(m, id));
   }
 
   // shortcut: reads Procurement/Outbound tables directly; both import SalesContractFacade, so a facade call back would be a
   // cycle (ARCHITECTURE §module boundaries, OA7.1). Replace with a reference mark kept by them when the HĐ schema next changes.
   private async inUse(m: EntityManager, id: number): Promise<boolean> {
-    const [ref] = await m.query(
-      `SELECT 1 FROM purchase_requisitions WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED'
-       UNION ALL SELECT 1 FROM goods_issue_requests WHERE sales_contract_id = $1 AND approval_status <> 'CANCELED' LIMIT 1`,
-      [id],
-    );
-    return Boolean(ref);
+    const [{ used }] = await m.query(`SELECT ${inUseSql('$1')} AS used`, [id]);
+    return used;
   }
 
   get(user: CurrentUser, id: number) {

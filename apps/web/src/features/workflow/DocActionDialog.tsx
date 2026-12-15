@@ -14,9 +14,8 @@ import type { ActionResult } from '../../shared/components/ActionResultDialog';
  * Confirmation dialog for workflow actions on `${basePath}/${action}`. Submit picks the assigned approver
  * (preselected when exactly one is eligible, P4); reject/recall need a reason; complete takes an optional reason.
  */
-export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, approved, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, reportValidationErrors, requireReason, singleApprover, hintNamespace, extension, suspended, formatError }: {
+export function DocActionDialog({ basePath, action, onClose, onDone, approversPath, context, draftCandidates, currentAssignee, currentAssigneeId, contextChanged, onReload, document, onResult, reportValidationErrors, requireReason, singleApprover, hintNamespace, extension, suspended, formatError }: {
   basePath: string; action: DocAction; onClose: () => void; onDone: () => void; approversPath?: string;
-  /** Cancel of an APPROVED document needs a reason (03 §6, 04 §6). */ approved?: boolean;
   context?: WorkflowActionContext;
   draftCandidates?: { approverId?: number | null; receiverId?: number | null; approverName?: string | null; receiverName?: string | null };
   contextChanged?: boolean;
@@ -62,7 +61,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
     enabled: selectApprover,
   });
   const chosen = approverId || (approvers.data?.length === 1 ? String(approvers.data[0].id) : '');
-  const needsReason = reassign || action === 'reject' || action === 'recall' || (action === 'cancel' && Boolean(approved)) || requireReason;
+  const needsReason = reassign || action === 'reject' || action === 'recall' || action === 'cancel' || requireReason;
   const run = useMutation({
     mutationFn: () => api(`${basePath}/${action}`, {
       method: 'POST',
@@ -101,7 +100,7 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
     <FormDialog title={document && action !== 'complete' ? t('doc.confirmAction', { action: label }) : receive ? t('pr.receive') : t(`doc.confirm.${action}`)}
       description={document && <>{document.type} {document.number}</>}
       submitLabel={label} submitAction={action === 'cancel' ? 'void' : action === 'reject' ? 'reject'
-        : action === 'submit' ? 'submit' : action === 'recall' ? 'refresh' : 'confirm'}
+        : action === 'submit' ? 'submit' : action === 'recall' ? 'recall' : 'confirm'}
       dirty={Boolean(reason || replacementId || extension?.dirty)} error={error && formatError ? formatError(error) : error} pending={run.isPending}
       canSubmit={!stale && !reload.isPending && reload.data !== false && (!needsReason || Boolean(reason.trim())) && (!reassign || Boolean(validReplacement))
         && (!selectPrCandidates || Boolean(validCandidates)) && (!selectApprover || Boolean(chosen)) && extension?.valid !== false} onSubmit={() => run.mutate()} onClose={onClose}>
@@ -138,7 +137,6 @@ export function DocActionDialog({ basePath, action, onClose, onDone, approversPa
           helperText={action === 'complete' ? t('doc.completeHint') : undefined} />
       )}
       {!document && (action === 'approve' || receive) && <Typography variant="body2">{t(receive ? 'pr.receiveHint' : 'doc.approveHint')}</Typography>}
-      {!document && action === 'cancel' && !approved && <Typography variant="body2">{t('doc.cancelHint')}</Typography>}
     </FormDialog>
   );
 }

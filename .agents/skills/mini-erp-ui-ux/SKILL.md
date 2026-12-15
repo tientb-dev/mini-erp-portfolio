@@ -62,15 +62,13 @@ Common component và pattern đã nghiệm thu là điểm xuất phát, không 
 
 ## 4. Quyết định BA đã chốt (đừng thiết kế lại)
 
-**Common Document Footer** (PO6.2a, áp dụng mọi chứng từ):
+**Common Document Footer và action** (PO6.2a, COM3.2, áp dụng mọi chứng từ) — nguồn chuẩn [COMMON-DOC-FOOTER-001](../../../docs/architecture/FRONTEND.md#common-doc-footer-001), [COMMON-ACTION-STYLE-001](../../../docs/architecture/FRONTEND.md#common-action-style-001), [COMMON-ACTION-AVAIL-001](../../../docs/architecture/FRONTEND.md#common-action-avail-001). Đọc ở đó; ở đây chỉ là cách nhận diện khi review:
 
-- Căn phải. Thứ tự trái → phải: **Hủy bỏ → Hủy chứng từ → Lưu → Gửi duyệt**.
-- Ẩn nút theo trạng thái/quyền nhưng **giữ nguyên thứ tự tương đối** của các nút còn lại.
-- **Hủy bỏ:** thoát chỉnh sửa; có **dirty guard** (đang có thay đổi chưa lưu → xác nhận trước khi bỏ).
-- **Hủy chứng từ:** **luôn** `color="error"` outlined, **kể cả khi là nút duy nhất**; mở Confirm Dialog, **bắt buộc nhập lý do**.
+- **Điều hướng khác nghiệp vụ:** Hủy bỏ (Create/Edit) và Quay lại (View) chỉ rời màn hình qua dirty guard; Hủy chứng từ là nghiệp vụ. Footer luôn có một nút điều hướng ở đầu.
+- **Thứ tự theo nhóm**, không theo cảm giác: điều hướng → rút/hủy → soạn thảo → workflow. Ẩn nút không làm đảo thứ tự.
+- **Hai câu hỏi cho mỗi nút:** (1) *rủi ro* — đảo tiến trình (Thu hồi → warning), phá hủy/kết thúc (Hủy chứng từ, Từ chối → error), bình thường (primary), rời màn hình (neutral); (2) *ưu tiên* — đây có phải bước tiến chính của người đang xem không? Chỉ bước đó contained, tối đa một nút; không có bước tiến thì không có contained. Đừng nâng nút duy nhất thành contained.
+- **Ẩn hay disabled:** thiếu quyền/không áp dụng → ẩn; có quyền nhưng nghiệp vụ chặn → disabled + lý do do backend trả. Thấy frontend tự tính điều kiện nghiệp vụ đã có cờ backend → lỗi.
 - **Không có chức năng xóa** chứng từ đã lưu. Không thêm nút Xóa.
-- Không áp máy móc "nút cuối là contained": Lưu/Gửi duyệt mới là ứng viên nút chính; Hủy bỏ và Hủy chứng từ không bao giờ contained.
-- Nguồn chuẩn: [COMMON-DOC-FOOTER-001](../../../docs/architecture/FRONTEND.md#common-doc-footer-001).
 
 **Hồ sơ (Dossier):** ở Create/Edit, file hồ sơ **lưu cùng chứng từ** (một lần Lưu). Ở View, người đủ quyền được **lưu hồ sơ độc lập** không cần vào Edit.
 

@@ -124,3 +124,5 @@ BA re-UAT tập trung trải nghiệm khi Lưu/Gửi từ Create/Edit/View và c
 - BA nghiệm thu Common Document PXK, luồng chọn nguồn ĐNXK và kho, phân bổ lô/SN, workflow và vòng đời tồn kho. Phạm vi đã nghiệm thu gồm GI-UI01–10, GI-UAT01–11 và hai đối ứng cuối về header và thông báo số lượng.
 - Backlog đã thống nhất gồm Common List Filter Toolbar ở checkpoint riêng, audit Common Document và đồng bộ action availability giữa các chứng từ. INV5.5 tiếp tục phụ trách quyền xem giá và giá trị xuất. INV5.6 phụ trách E2E toàn chuỗi và diễn tập triển khai.
 - PR gồm `1736985600000-GoodsIssueCommonWorkflow` (workflow, người duyệt dự kiến, nút duyệt và thông báo; up/down yêu cầu bảng PXK rỗng) và `1737072000000-GoodsIssueDescription` (cột Diễn giải tùy chọn; rollback xóa cột).
+
+- CI PR #67 báo 311/312 ca Web PASS, lỗi UAT-01 ở redirect sau đăng nhập. Route /login chuyển thẳng đến trang mặc định theo quyền. Test đợi điều hướng hoàn tất và kiểm đúng đường dẫn. Hai suite targeted 16/16 PASS, TypeScript Web và Chromium 1366×768 qua API Test PASS.

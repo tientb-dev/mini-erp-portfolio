@@ -86,7 +86,7 @@ export function AppShell({ onLogout, onPasswordChanged }: { onLogout: () => void
                 <PageErrorBoundary resetKey={pathname}><Routes>
                   <Route path="/" element={first ? <Navigate to={pagePath(first)} replace /> : null} />
                   {/* UAT-01: Login renders at any URL, so a sign-in at /login (or revisiting it) lands on the default page. */}
-                  <Route path="/login" element={<Navigate to="/" replace />} />
+                  <Route path="/login" element={<Navigate to={first ? pagePath(first) : '/'} replace />} />
                   <Route path="/inventory-lots" element={<Navigate replace to={{
                     pathname: '/inventory', search: new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), view: 'lots' }).toString(),
                   }} />} />

@@ -105,10 +105,10 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
     onSuccess: (saved, submit) => {
       allowNavigation.current = !detail;
       setSavedId(detail?.id ?? saved?.id ?? null);
-      setResult(girActionResult(t, t(submit ? 'doc.submit' : 'grr.save'), detail?.documentNumber ?? saved?.documentNumber,
+      setResult(girActionResult(t, t(submit ? 'doc.submit' : 'doc.save'), detail?.documentNumber ?? saved?.documentNumber,
         { success: true }, submit ? t('status.WAITING_FOR_APPROVE') : !detail ? t('status.DRAFT') : undefined));
     },
-    onError: (error, submit) => setResult(girActionResult(t, t(submit ? 'doc.submit' : 'grr.save'), detail?.documentNumber, { success: false, error })),
+    onError: (error, submit) => setResult(girActionResult(t, t(submit ? 'doc.submit' : 'doc.save'), detail?.documentNumber, { success: false, error })),
   });
   const closeResult = async () => {
     setResult(null);
@@ -209,7 +209,7 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
       }}>{t('doc.cancel')}</ActionButton>}
       compose={<>
         <ActionButton action="save" variant="outlined" disabled={!groupLabel || busy || Boolean(detail && !dirty)}
-          onClick={() => validate('save')}>{t('grr.save')}</ActionButton>
+          onClick={() => validate('save')}>{t('doc.save')}</ActionButton>
         <ActionButton action="submit" disabled={!groupLabel || busy} onClick={() => validate('submit')}>{t('doc.submit')}</ActionButton>
       </>} />}>
     <DocumentWorkflowStepper steps={workflow} />

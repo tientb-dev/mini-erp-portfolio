@@ -5,6 +5,10 @@ import { ActionButton } from '../../shared/components/ActionButton';
 import { DataTable, GridText } from '../../shared/components';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { formatQuantity } from '../../shared/utils/quantity';
+import { fillMedia } from '../../config/theme';
+
+/** UI-F01: a column of the allocation workspace on fill screens; only its `data-fill-grow` table shrinks and scrolls. */
+export const fillColumn = { [fillMedia]: { minHeight: 0, '& > :not([data-fill-grow])': { flexShrink: 0 } } };
 
 export interface GiAllocationLine {
   id: number;
@@ -43,8 +47,10 @@ export function GiAllocationWorkspace<T extends GiAllocationLine>({ lines, rende
   const complete = (line: T) => !line.invalid && Math.round(line.allocated * 100) === Math.round(Number(line.quantity) * 100);
   const unfinished = lines.find(line => line.invalid) ?? lines.find(line => !complete(line));
   const quantity = (value: number | string) => formatQuantity(value, i18n.language);
-  return <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(300px, 2fr) minmax(0, 3fr)' } }}>
-    <Stack spacing={1} sx={{ minWidth: 0 }}>
+  return <Box data-fill-grow sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(300px, 2fr) minmax(0, 3fr)' },
+    // Fill screens: as tall as its content, at most the panel; each column's table then scrolls inside (FRONTEND §11).
+    [fillMedia]: { flex: '0 1 auto', minHeight: 0, gridTemplateRows: { md: 'minmax(0, 1fr)' } } }}>
+    <Stack spacing={1} sx={{ minWidth: 0, ...fillColumn }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <Typography variant="subtitle2">{t('gi.allocationProgress', { count: lines.filter(complete).length, total: lines.length })}</Typography>
         {unfinished && <ActionButton action="confirm" size="small" variant="outlined" onClick={() => {
@@ -59,7 +65,7 @@ export function GiAllocationWorkspace<T extends GiAllocationLine>({ lines, rende
         setSearch(value);
         setPage(previous => ({ ...previous, page: 0 }));
       }} />
-      <DataTable rows={rows} maxHeight="min(410px, 52vh)" rowHeight={55}
+      <DataTable rows={rows} fill rowHeight={55}
         paginationModel={page} onPaginationModelChange={setPage}
         emptyHint={keyword ? t('common.noResults') : t('gi.noAllocationLines')}
         getRowClassName={({ id }) => id === selected?.id ? 'common-grid-selected' : ''}
@@ -78,7 +84,7 @@ export function GiAllocationWorkspace<T extends GiAllocationLine>({ lines, rende
             </Typography> },
         ]} onRowClick={({ row }) => setSelectedId(row.id)} />
     </Stack>
-    {selected && <Stack key={selected.id} spacing={1.25} sx={{ minWidth: 0 }}>
+    {selected && <Stack key={selected.id} spacing={1.25} sx={{ minWidth: 0, ...fillColumn }}>
       <Typography variant="subtitle2">#{selected.requestLineNumber} · {selected.partNumber} · {selected.productName}</Typography>
       {selected.prNumber && <Typography variant="body2" color="text.secondary">{t('gir.prCode')} {selected.prNumber}</Typography>}
       {renderDetail(selected)}

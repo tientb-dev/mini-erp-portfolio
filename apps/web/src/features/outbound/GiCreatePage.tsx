@@ -198,7 +198,7 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved 
       void client.invalidateQueries({ queryKey: ['/goods-issues'] });
       void client.invalidateQueries({ queryKey: ['gi-sources'] });
       void client.invalidateQueries({ queryKey: ['pr-notifications'] });
-      const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'),
+      const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'doc.save'),
         message: response.documentNumber, status: t('status.' + (submit ? 'WAITING_FOR_APPROVE' : detail?.approvalStatus ?? 'DRAFT')) };
       if (detail) setResult(outcome);
       else navigate('/goods-issues/' + response.id, { replace: true, state: { giResult: outcome } });
@@ -213,7 +213,7 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved 
       else {
         if (error instanceof ApiError && error.code === 'WORKFLOW_NO_ELIGIBLE_CANDIDATE') setTab('approval');
         setResult({ success: false, error: new Error(giErrorMessage(i18n, error)),
-          action: t(submit ? 'doc.submit' : 'grr.save'), reference: detail?.documentNumber });
+          action: t(submit ? 'doc.submit' : 'doc.save'), reference: detail?.documentNumber });
       }
     },
   });
@@ -300,7 +300,7 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved 
       event.returnValue = '';
     }
   });
-  return <DetailPageLayout compact naturalFlow title={t(detail ? 'gi.title' : 'gi.create')} documentNumber={detail?.documentNumber}
+  return <DetailPageLayout compact naturalFlow={tab !== 'details'} title={t(detail ? 'gi.title' : 'gi.create')} documentNumber={detail?.documentNumber}
     breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.warehouseOps') }, { label: t('nav.goodsIssues') },
       { label: detail?.documentNumber ?? t('gi.create') }]} />}
     status={detail && <ApprovalStatusChip status={detail.approvalStatus} />} onBack={() => leaveEditor(back)} backLabel={t(detail ? 'nav.goodsIssues' : 'nav.goodsIssueRequests')}
@@ -309,7 +309,7 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved 
       navigation={<ActionButton action="cancel" onClick={() => leaveEditor(back)} disabled={pending}>{t('common.cancel')}</ActionButton>}
       leave={onCancel && <ActionButton action="void" onClick={() => leaveEditor(onCancel)} disabled={pending}>{t('doc.cancel')}</ActionButton>}
       compose={ready && <><ActionButton action="save" variant="outlined" onClick={() => void requestAction(false)}
-        disabled={pending || dossier.pending}>{t('grr.save')}</ActionButton>
+        disabled={pending || dossier.pending}>{t('doc.save')}</ActionButton>
       <ActionButton action="submit" onClick={() => void requestAction(true)} disabled={pending || dossier.pending || approverCheck.isFetching}>{t('doc.submit')}</ActionButton></>} />}>
     {unusable && <ValidationMessage warning>{t(warehouses.length ? 'gi.warehouseNotEligible' : 'gi.noEligibleSource')}</ValidationMessage>}
     {ready && <>

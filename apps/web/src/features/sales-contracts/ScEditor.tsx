@@ -56,7 +56,7 @@ const fromDetail = (d?: ScDetail): Form => ({
 
 /**
  * HĐ document page (Phase 5.2.3, COMMON-DOC-PAGE-001): one page for Create (`id` 0), Edit (a DRAFT the user may change)
- * and View. All tabs share this editor state; Lưu nháp / Chốt send the whole document in one request (OA6.5a).
+ * and View. All tabs share this editor state; Lưu / Chốt send the whole document in one request (OA6.5a).
  */
 export function ScEditor({ id }: { id: number }) {
   const { t } = useTranslation();
@@ -378,7 +378,7 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
       : <ActionButton action="back" disabled={busy} onClick={back}>{t('common.goBack')}</ActionButton>}
     leave={cancelButton}
     compose={editable && <>
-      <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate('DRAFT')) save.mutate('DRAFT'); }}>{t('scDoc.saveDraft')}</ActionButton>
+      <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate('DRAFT')) save.mutate('DRAFT'); }}>{t('doc.save')}</ActionButton>
       <ActionButton action="confirm" disabled={busy} onClick={() => { if (validate('ACTIVATE')) setConfirm('activate'); }}>{t('scDoc.activate')}</ActionButton>
     </>} />;
 

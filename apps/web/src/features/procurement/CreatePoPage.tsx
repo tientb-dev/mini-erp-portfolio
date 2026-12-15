@@ -271,7 +271,7 @@ export function PoPageEditor({ initial, detail, onBack, onResult, onSaved, child
             setLines(next);
           }} />,
       footer: <>
-        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
+        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending} onClick={() => validate(false)}>{t('doc.save')}</ActionButton>
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
       approver: { role: approverCheck.data?.role, control: <PersonPickerField fieldId="po-approver" label={t('gr.approver')} path={candidatePath}

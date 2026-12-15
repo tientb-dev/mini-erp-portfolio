@@ -11,6 +11,7 @@ import { QuantityInput } from '../../shared/components/QuantityInput';
 import { formatQuantity } from '../../shared/utils/quantity';
 import { formatDocumentAmount, issueValueExact, issueValueVnd } from '../../shared/utils/document-money';
 import type { AvailableLot, GiDetail, GiReceiptReference } from './types';
+import { fillColumn } from './GiAllocationWorkspace';
 
 type LotPick = Record<number, string>;
 type Serial = GiReceiptReference & { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; unavailable?: boolean };
@@ -88,13 +89,13 @@ export function LotPicker({ girLineId, warehouseId, quantity, uom, value, savedL
     visible.set(id, { inventoryLotId: id, goodsReceiptNumber: reference?.goodsReceiptNumber ?? `#${id}`,
       receivedAt: reference?.receivedAt ?? '', receivedQuantity: '0', availableQuantity: '0', unitCost: reference?.unitCost });
   }
-  return <Stack spacing={1} ref={root}>
+  return <Stack spacing={1} ref={root} data-fill-grow sx={fillColumn}>
     <Typography variant="body2" color={mismatch ? 'error' : 'text.secondary'} role={mismatch ? 'alert' : undefined}>
       {t(mismatch ? 'gi.lotMismatch' : 'gi.lotHint', { quantity: formatQuantity(quantity, i18n.language), uom })}
     </Typography>
     <ErrorAlert error={lots.error} />
-    <DataTable aria-label={t('gi.lots')} rows={[...visible.values()]} getRowId={lot => lot.inventoryLotId} hideFooter
-      maxHeight="min(290px, 44vh)" loading={lots.isFetching} emptyHint={t('gi.noLot')} error={lots.error}
+    <DataTable aria-label={t('gi.lots')} rows={[...visible.values()]} getRowId={lot => lot.inventoryLotId} hideFooter fill
+      loading={lots.isFetching} emptyHint={t('gi.noLot')} error={lots.error}
       columns={[
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 135,
           renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex}
@@ -142,7 +143,7 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
       onChange([...value, serial]);
     }
   };
-  return <Stack spacing={1} ref={root}>
+  return <Stack spacing={1} ref={root} data-fill-grow sx={fillColumn}>
     <Stack component="form" onSubmit={event => {
       event.preventDefault();
       if (!search || disabled) return;
@@ -157,8 +158,8 @@ export function SerialPicker({ girLineId, warehouseId, max, value, saved = [], o
     </Stack>
     {invalidScan && <Typography role="alert" variant="body2" color="error">{t('gi.serialScanError')}</Typography>}
     <ErrorAlert error={options.error} />
-    <DataTable aria-label={t('searchFields.serial')} rows={rows} getRowId={row => row.goodsReceiptDetailId}
-      maxHeight="min(330px, 48vh)" loading={options.isFetching} error={options.error}
+    <DataTable aria-label={t('searchFields.serial')} rows={rows} getRowId={row => row.goodsReceiptDetailId} fill
+      loading={options.isFetching} error={options.error}
       emptyHint={t('gi.noSerial')} columns={[
         { field: 'selected', headerName: t('gi.selectSerial'), width: 120, sortable: false, renderCell: ({ row, tabIndex }) =>
           <Checkbox checked={selected.has(row.goodsReceiptDetailId)} tabIndex={tabIndex}
@@ -177,8 +178,8 @@ export function GiSavedAllocation({ line, valueLabel }: { line: GiDetail['lines'
   const { t, i18n } = useTranslation();
   const cost = useCostColumns();
   const [search, setSearch] = useState('');
-  if (!line.isSerialTracked) return <DataTable rows={line.lots} getRowId={lot => lot.inventoryLotId}
-    maxHeight="min(390px, 50vh)" emptyHint={t('gi.noAllocationLines')} columns={[
+  if (!line.isSerialTracked) return <DataTable rows={line.lots} getRowId={lot => lot.inventoryLotId} fill
+    emptyHint={t('gi.noAllocationLines')} columns={[
       { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 150,
         renderCell: ({ row, tabIndex }) => <ReceiptReference row={row} tabIndex={tabIndex} unavailable={row.unavailable} /> },
       { field: 'quantity', headerName: t('gi.issueQuantity'), width: 150, align: 'right', headerAlign: 'right',
@@ -186,10 +187,10 @@ export function GiSavedAllocation({ line, valueLabel }: { line: GiDetail['lines'
       ...(valueLabel ? [cost.unitCost, cost.value(valueLabel, (row: { quantity: string }) => row.quantity)] : []),
     ]} />;
   const keyword = search.trim().toLocaleLowerCase();
-  return <Stack spacing={1}>
+  return <Stack spacing={1} data-fill-grow sx={fillColumn}>
     <SearchInput label={t('gi.searchSavedSerial')} value={search} onChange={setSearch} />
     <DataTable rows={line.serials.filter(serial => serial.serialNumber.toLocaleLowerCase().includes(keyword))}
-      getRowId={serial => serial.goodsReceiptDetailId} maxHeight="min(390px, 50vh)" emptyHint={t('gi.noSerial')} columns={[
+      getRowId={serial => serial.goodsReceiptDetailId} fill emptyHint={t('gi.noSerial')} columns={[
         { field: 'serialNumber', headerName: 'SN', flex: 1, minWidth: 140,
           renderCell: ({ row }) => row.unavailable ? <Unavailable label={row.serialNumber} /> : row.serialNumber },
         { field: 'goodsReceiptNumber', headerName: t('gr.number'), flex: 1, minWidth: 145,

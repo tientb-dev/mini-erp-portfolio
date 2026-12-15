@@ -37,6 +37,8 @@ export const tokens = {
   control: 36,
   input: 40,
   touch: 44,
+  /** Bottom bars of the shell (document footer, sidebar collapse bar): top border + 12px + control + 12px, so their top borders line up. */
+  bottomBar: 61,
 };
 
 /**

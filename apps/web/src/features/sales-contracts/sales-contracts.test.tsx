@@ -109,7 +109,7 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
       .toBe([now.getDate(), now.getMonth() + 1].map(v => String(v).padStart(2, '0')).join('/') + '/' + now.getFullYear());
     await fillHeader();
     await addLine('SW-1', '2,5');
-    const save = screen.getByRole('button', { name: 'Lưu nháp' });
+    const save = screen.getByRole('button', { name: 'Lưu' });
     fireEvent.click(save);
     fireEvent.click(save); // double click: one request
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sales-contracts/99'));
@@ -133,7 +133,7 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: /Khách hàng/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'C1: Customer 1' }));
     await addLine('SW-1', '1');
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(posts.filter(p => p.url === '/sales-contracts')).toHaveLength(1));
     expect(posts.find(p => p.url === '/sales-contracts')!.body).toMatchObject({ responsibleSalesUserId: 2 });
     view.unmount();
@@ -173,7 +173,7 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Mã hàng theo HĐ 1'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Mã hàng theo HĐ 1' }), { target: { value: 'A' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Tên hàng theo HĐ 1'));
     expect(screen.getByText(/3 ô cần sửa/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Hàng hóa \(1\) \*/ })).toBeTruthy();
@@ -231,9 +231,9 @@ describe('Sales contract Create page (W2, W3, W5)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Số hợp đồng' }), { target: { value: 'HD-01' } });
     await addLine('A', '1');
     tab(/Thông tin chung/);
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /Hàng hóa \(1\) \*/ }).getAttribute('aria-selected')).toBe('true'));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Số hợp đồng đã được dùng cho hợp đồng khác.')).toBeTruthy();
     expect(calls).toHaveLength(2);
     expect(calls[1].body.requestKey).toBe(calls[0].body.requestKey); // same payload → same key
@@ -249,10 +249,10 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Thông tin chung', 'Hàng hóa (1)', 'Đề nghị mua hàng (PR)', 'Ghi chú', 'Lịch sử']);
     expect(screen.queryByText(/Người tạo/)).toBeNull(); // P7: metadata lives in History
     await choosePerson('PM phụ trách', 'PM C');
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Bắt buộc nhập')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: /Lý do đổi PM/ }), { target: { value: 'Workload' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(posts.find(p => p.url === '/sales-contracts/4')).toBeTruthy());
     expect(posts.find(p => p.url === '/sales-contracts/4')!.body).toMatchObject({ intent: 'DRAFT', version: 2, responsiblePmUserId: 6, pmReason: 'Workload',
       lines: [{ id: 12, itemCode: 'SW', quantity: 10 }] });
@@ -264,7 +264,7 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     renderAt('/sales-contracts/4');
     await screen.findByText('Bạn không có quyền phân công PM; PM hiện tại được giữ nguyên.');
     expect(screen.queryByRole('button', { name: 'Chọn PM phụ trách' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(posts.find(p => p.url === '/sales-contracts/4')).toBeTruthy());
     expect(posts.find(p => p.url === '/sales-contracts/4')!.body).not.toHaveProperty('responsiblePmUserId');
   });
@@ -275,7 +275,7 @@ describe('Sales contract Edit and View (W2, W4, W5)', () => {
     renderAt('/sales-contracts/4');
     await screen.findByRole('button', { name: 'Chọn PM phụ trách' });
     expect(screen.queryByRole('button', { name: 'Xóa lựa chọn PM phụ trách' })).toBeNull(); // an ACTIVE contract keeps a PM
-    expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chốt hợp đồng' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm dòng' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Hủy hợp đồng' }) as HTMLButtonElement).disabled).toBe(true);

@@ -449,7 +449,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
         notice={resetNotice ? t(canEditFinance ? 'grrFin.resetNotice' : 'grrFin.resetNoticeGeneric') : imported && !canEditFinance && detail ? t('grrFin.resetNoticeGeneric') : undefined}
         onRestore={() => setLines([...current, ...removed])} />,
       footer: <>
-        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending || !lines || (checkWarehouse && candidate.isFetching)} onClick={() => validate(false)}>{t('grr.save')}</ActionButton>
+        <ActionButton action="save" variant="outlined" disabled={Boolean(detail && !dirty && !dossier?.dirty) || save.isPending || dossier?.pending || !lines || (checkWarehouse && candidate.isFetching)} onClick={() => validate(false)}>{t('doc.save')}</ActionButton>
         <ActionButton action="submit" variant="contained" disabled={save.isPending || dossier?.pending || !lines || (checkWarehouse && candidate.isFetching)} onClick={() => validate(true)}>{t('doc.submit')}</ActionButton>
       </>,
       approver: { role: approverCheck.data?.role, control: warehouseId

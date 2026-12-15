@@ -4,7 +4,7 @@ import { Divider, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, Te
 import { useTranslation } from 'react-i18next';
 import { UNSAFE_DataRouterContext, useBeforeUnload, useLocation, useNavigate } from 'react-router-dom';
 import { useMe } from '../identity';
-import { DocumentDossierPanel, PrNotes, usePrDossier } from '../procurement';
+import { DocumentDossierPanel, FinanceStatus, PrNotes, usePrDossier } from '../procurement';
 import { DocumentHistoryTable } from '../workflow';
 import { api, ApiError } from '../../services/api-client';
 import { ValidationMessage } from '../../shared/components/DocumentValidation';
@@ -23,7 +23,6 @@ import { formatQuantity, quantityHundredths, quantityIssue } from '../../shared/
 import { fmtDate } from '../../shared/utils/format';
 import { formatDocumentAmount, issueValueExact, issueValueVnd } from '../../shared/utils/document-money';
 import { DocumentFinanceLayout, DocumentFinanceRow } from '../../shared/components/DocumentFinanceLayout';
-import { FinanceStatus } from '../procurement/GrrFinance';
 import { LotPicker, SerialPicker } from './GiStockPickers';
 import { GiAllocationWorkspace } from './GiAllocationWorkspace';
 import { GiDocumentHeader } from './GiDocumentHeader';

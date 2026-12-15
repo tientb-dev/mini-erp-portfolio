@@ -373,3 +373,9 @@ BA chấp nhận PO7.1, PO7.2 và PO7.3, đóng PO7 và toàn bộ phạm vi PO0
 | Phân công nghiệp vụ lập ĐNNK | Giai đoạn nhập kho, dùng authorization hiện hành |
 | Nhãn danh mục fixture bị lỗi dấu | Technical debt kiểm thử về mã hóa khi nạp dữ liệu fixture |
 | Cảnh báo chunk Vite và giới hạn picker/filter tại PO6.2b | Giới hạn đã được BA chấp nhận, không chặn nghiệm thu PO |
+
+## COM1 — Common Architecture & Compliance
+
+- [COM1.1 Audit](com1-1-common-architecture-compliance-audit.md): Common component đủ dùng; thiếu điều phối validation dẫn đến COMMON-VAL-01 (PXK/ĐNXK).
+- COM1.2: BA chọn A cho BA-Q1 (hook tối thiểu) và BA-Q2 (ĐNXK không disable theo validation).
+- [COM1.3](com1-3-common-validation-implementation.md): `useActionValidation` + ĐNXK/PXK tuân thủ FE-VALIDATION-001; Validation Contract Quality Gate (COMMON-UI-CHECKLIST-001 4a). BA nghiệm thu: UAT 4/4 PASS. F-07 NOT A DEFECT; F-06 giữ nguyên. Còn lại: footer/action availability (F-04, F-05, F-12) → COM3; list HĐ/PR (F-10) → COM2/COM3; lỗi backend gắn trường PO/ĐNNK/ĐNXK deferred (P3); editor khác chuyển dần.

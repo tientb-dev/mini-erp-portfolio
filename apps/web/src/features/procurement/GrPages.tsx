@@ -13,7 +13,7 @@ import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FilterToolbarItem, GridText, StatusFilterSelect, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActionResultDialog, type ActionResult } from '../../shared/components/ActionResultDialog';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
@@ -62,9 +62,11 @@ function GrList() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const me = useMe();
-  const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching } = useListParams();
+  const { params, get, page, pageSize, paginationModel, filter, onPage, refresh, search, setSearch, applied, searching, filtered } = useListParams();
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'warehouseId', 'assignedToMe']) if (get(key)) query.set(key, get(key));
+  // URL filters (COMMON-LIST-003) and their valid values; anything else reads as no filter.
+  const filters = { status: get('status', STATUSES), warehouseId: get('warehouseId', /^\d+$/), assignedToMe: get('assignedToMe', ['true']) };
+  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
   if (applied) query.set('q', applied);
   const list = useServerList<DocRow>('/goods-receipts', query, Boolean(me.data));
   const warehouses = (list.data as { warehouses?: Option[] } | undefined)?.warehouses ?? [];
@@ -90,24 +92,22 @@ function GrList() {
     // COMMON-LIST-SOURCE-001: Tạo PNK opens the GRR list filtered to sources; it needs GR.CREATE and the right to read GRRs.
     actions={me.data?.permissions.includes('GR.CREATE') && me.data.permissions.includes('GRR.VIEW') && <Button component={Link}
       to={GR_SOURCES} variant="contained" startIcon={<Add />}>{t('gr.create')}</Button>}
-    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { void list.refetch(); reset(); }}>
-      <SearchInput label={t('common.search')} placeholder={t('gr.search')} maxLength={200} value={search} onChange={setSearch} sx={{ width: 270 }} />
-      <TextField select size="small" label={t('common.status')} value={get('status') || 'all'} sx={{ width: 170 }}
-        onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)}>
-        <MenuItem value="all">{t('common.all')}</MenuItem>
-        {STATUSES.map(value => <MenuItem key={value} value={value}>{t(`status.${value}`)}</MenuItem>)}
-      </TextField>
-      <TextField select size="small" label={t('grr.warehouse')} value={get('warehouseId') || 'all'} sx={{ width: 200 }}
+    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => refresh(list.refetch)}>
+      <SearchInput label={t('common.search')} placeholder={t('gr.search')} maxLength={200} value={search} onChange={setSearch} sx={{ flex: '1 1 240px', maxWidth: 360 }} />
+      <StatusFilterSelect label={t('common.status')} value={filters.status} values={STATUSES} width={170}
+        renderStatus={status => <ApprovalStatusChip status={status} />} onChange={value => filter('status', value)} />
+      <TextField select size="small" label={t('grr.warehouse')} value={filters.warehouseId || 'all'} sx={{ width: 200 }}
         onChange={e => filter('warehouseId', e.target.value === 'all' ? '' : e.target.value)}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
+        {filters.warehouseId && !warehouses.some(w => String(w.id) === filters.warehouseId) && <MenuItem value={filters.warehouseId} disabled>—</MenuItem>}
         {warehouses.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
       </TextField>
-      <FilterToolbarItem><FormControlLabel label={t('gr.waitingForMe')} control={<Checkbox size="small" checked={get('assignedToMe') === 'true'}
+      <FilterToolbarItem><FormControlLabel label={t('gr.waitingForMe')} control={<Checkbox size="small" checked={filters.assignedToMe === 'true'}
         onChange={e => filter('assignedToMe', e.target.checked ? 'true' : '')} />} /></FilterToolbarItem>
     </FilterToolbar>}>
-    <DataTable tableId="goodsReceipts" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
-      loading={list.isFetching || searching}
-      emptyHint={t([...params.keys()].some(key => !['page', 'size'].includes(key)) ? 'common.emptyFiltered' : 'gr.empty')} disableColumnSorting maxHeight="clamp(320px, calc(100dvh - 270px), 760px)"
+    <DataTable fill tableId="goodsReceipts" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
+      loading={list.isFetching || searching} error={list.error}
+      emptyHint={t(filtered ? 'common.emptyFiltered' : 'gr.empty')} disableColumnSorting
       paginationMode="server" paginationModel={paginationModel} rowCount={list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
     {leave.dialogs}
   </ListPageLayout>;

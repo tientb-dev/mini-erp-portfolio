@@ -201,7 +201,7 @@ it('blocks save and submit after deleting all selected rows', async () => {
 
 it('clears only the PR search keyword and resets the page', async () => {
   mockApi({ '/auth/me': me(['PR.VIEW']), '/purchase-requisitions': { items: [], total: 100 } });
-  wrap(<PurchaseRequisitionsPage />, '/purchase-requisitions?q=Relay&category=MATERIAL&sort=name&direction=asc&page=2');
+  wrap(<PurchaseRequisitionsPage />, '/purchase-requisitions?q=Relay&category=MATERIAL&sort=name&dir=asc&page=2');
   const search = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Tìm kiếm' });
   expect(search.placeholder).toBe('Nhập mã PR, tên PR, mã HĐ hoặc tên khách hàng...');
   expect(search.value).toBe('Relay');

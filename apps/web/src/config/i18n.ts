@@ -785,7 +785,7 @@ const vi = {
     subtitle: 'Hợp đồng bán của {{customer}}', lineSummary: '{{count}} dòng hàng hóa', createdShort: 'Ngày tạo',
     lineDialogHint: 'Nhập đúng như hợp đồng đã ký; không bắt buộc là mã trong danh mục.',
     activateBar: 'Sau khi chốt, hợp đồng không sửa được và mới tạo được PR, đề nghị xuất.', activateNeedLines: 'Cần ít nhất một dòng hàng hóa để chốt.',
-    activateNeedSales: 'Cần chỉ định Sales phụ trách để chốt.', allStatuses: 'Tất cả trạng thái', view: 'Xem chi tiết', allSales: 'Tất cả Sales', allCustomers: 'Tất cả khách hàng',
+    activateNeedSales: 'Cần chỉ định Sales phụ trách để chốt.', view: 'Xem chi tiết',
   },
   scDoc: {
     createTitle: 'Tạo hợp đồng bán', backToList: 'Danh sách hợp đồng bán', code: 'Mã HĐ', externalNumber: 'Số hợp đồng', name: 'Tên hợp đồng',
@@ -1886,7 +1886,7 @@ const en: typeof vi = {
     subtitle: 'Sales contract for {{customer}}', lineSummary: '{{count}} item lines', createdShort: 'Created',
     lineDialogHint: 'Enter it exactly as signed; it does not need to be a catalog product.',
     activateBar: 'Once active, the contract is locked and PRs and issue requests can be created.', activateNeedLines: 'Add at least one item line to activate.',
-    activateNeedSales: 'Assign a responsible sales to activate.', allStatuses: 'All statuses', view: 'View details', allSales: 'All sales', allCustomers: 'All customers',
+    activateNeedSales: 'Assign a responsible sales to activate.', view: 'View details',
   },
   scDoc: {
     createTitle: 'New sales contract', backToList: 'Sales contracts', code: 'Contract ID', externalNumber: 'Contract number', name: 'Contract name',

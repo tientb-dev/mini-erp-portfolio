@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Button } from '@mui/material';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { TableBody, TableCell, TableHead, TableRow } from '@mui/material';
-import { DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog, ListPageLayout, PageBreadcrumbs, ScrollTable } from '.';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, FilterToolbar, FormDialog, StatusFilterSelect, ListPageLayout, PageBreadcrumbs, ScrollTable } from '.';
 import { ActionResultDialog } from './ActionResultDialog';
 import { DocumentWorkflowStepper } from './DocumentWorkflow';
 import { ActionButton } from './ActionButton';
@@ -308,5 +308,19 @@ describe('FilterToolbar (COMMON-LIST-002)', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
     rerender(<FilterToolbar onRefresh={onRefresh} refreshing><input aria-label="q" /></FilterToolbar>);
     expect((screen.getByRole('button', { name: /Làm mới|Refresh/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('StatusFilterSelect (COM2.3 UAT-F01)', () => {
+  it('shows the column badge for the value and every option, "Tất cả" as plain text, and clears with ""', () => {
+    const onChange = vi.fn();
+    const { container } = render(<StatusFilterSelect label="Trạng thái" value="DRAFT" values={['DRAFT', 'APPROVED']}
+      renderStatus={status => <ApprovalStatusChip status={status} />} onChange={onChange} />);
+    expect(container.querySelector('.MuiSelect-select .MuiChip-root')?.textContent).toBe('Nháp');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Trạng thái' }));
+    const options = screen.getAllByRole('option');
+    expect(options.map(o => !!o.querySelector('.MuiChip-root'))).toEqual([false, true, true]);
+    fireEvent.click(options[0]);
+    expect(onChange).toHaveBeenCalledWith('');
   });
 });

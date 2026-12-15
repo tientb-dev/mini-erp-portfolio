@@ -1,5 +1,5 @@
 import { IsQuantity } from "../../common/quantity";
-import { Body, Controller, Get, Header, HttpCode, Param, ParseBoolPipe, ParseFilePipe, ParseIntPipe,
+import { Body, Controller, Get, Header, HttpCode, Param, ParseFilePipe, ParseIntPipe,
   ParseUUIDPipe, Patch, Post, Put, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -87,6 +87,19 @@ class SubmitGiDto extends PrDecisionDto {
   @ApiProperty() @IsInt() @IsPositive() approverId!: number;
 }
 
+class GirListQuery {
+  @IsOptional() @IsIn(['true', 'false']) assignedToMe?: string;
+  @IsOptional() @IsIn(['DRAFT', 'WAITING_FOR_APPROVE', 'APPROVED', 'REJECTED', 'CANCELED']) status?: string;
+  @IsOptional() @IsIn(['SALES_GOODS', 'MATERIAL']) category?: string;
+  @IsOptional() @IsIn(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED']) execution?: string;
+  @IsOptional() @IsIn(['GI']) eligibleFor?: string;
+  @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) size?: number;
+  @IsOptional() @IsIn(['documentNumber', 'approvalStatus', 'warehouseGroupName', 'category', 'executionStatus', 'createdAt', 'assignedApproverName']) sort?: string;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: string;
+}
+
 class GiListQuery {
   @IsOptional() @Type(() => Number) @IsInt() @IsPositive() warehouseId?: number;
   @IsOptional() @IsIn(['true', 'false']) assignedToMe?: string;
@@ -119,8 +132,11 @@ export class OutboundController {
 
   @Get('goods-issue-requests')
   @RequirePermissions('GIR.VIEW')
-  listGirs(@Req() req: AuthedRequest, @Query('assignedToMe', new ParseBoolPipe({ optional: true })) assignedToMe?: boolean) {
-    return this.gir.list(req.user, assignedToMe ?? false);
+  async listGirs(@Req() req: AuthedRequest, @Query() query: GirListQuery) {
+    // COMMON-LIST-SOURCE-001: the eligibleFor=GI filter and the canCreateGi row flag both come from the GI source query.
+    const canCreateGi = ['GI.VIEW', 'GI.CREATE'].every(p => req.user.permissions.includes(p));
+    const eligible = canCreateGi ? (await this.gi.sources(req.user)).map(({ requestId }: { requestId: number }) => requestId) : null;
+    return this.gir.list(req.user, query, eligible);
   }
 
   @Get('goods-issue-requests/project-group')

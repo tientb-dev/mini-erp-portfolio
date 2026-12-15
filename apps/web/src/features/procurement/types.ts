@@ -1,5 +1,4 @@
 import { ComponentType, ReactNode } from 'react';
-import { GridColDef } from '@mui/x-data-grid';
 import { TFunction } from 'i18next';
 import type { HistoryEntry } from '../workflow';
 
@@ -20,9 +19,6 @@ export interface CreateProps { onClose: () => void; onCreated: (id: number) => v
 export interface DocConfig {
   /** i18n namespace and permission prefix. */
   key: 'pr' | 'po' | 'grr'; perm: 'PR' | 'PO' | 'GRR'; path: string;
-  columns: (t: TFunction) => GridColDef<DocRow>[];
   fields: (d: DocDetail, t: TFunction) => [string, ReactNode][];
   Create?: ComponentType<CreateProps>;
-  /** PO3: the list's create button opens this page instead of the Create popup (which then only edits). */
-  createPath?: string;
 }

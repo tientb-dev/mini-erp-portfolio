@@ -12,7 +12,7 @@ Skill này dạy **cách nghĩ và cách tự kiểm**, không thay thế quy ch
 | Tác vụ | Mục / mã cần đọc |
 |---|---|
 | Mọi tác vụ UI | §6 Shared UI, §7 Quy ước Button/Link (gồm COMMON-DOC-FOOTER-001), §10 Design system, COMMON-BUTTON-001 (gồm *Header grid, trường View và dialog*, COMMON-READONLY-001), COMMON-UI-CHECKLIST-001, UI-EVIDENCE-001 |
-| Danh sách | §11 (phần danh sách và Thanh bộ lọc), COMMON-LIST-001, COMMON-LIST-002, *Common Search Input* (trong *Danh sách và grid chứng từ PR*), COMMON-LIST-TOOLBAR-001, COMMON-DOC-GRID-001 |
+| Danh sách | §11 (phần danh sách và Thanh bộ lọc), COMMON-LIST-001, COMMON-LIST-002, COMMON-LIST-003, *Common Search Input* (trong *Danh sách và grid chứng từ PR*), COMMON-LIST-TOOLBAR-001, COMMON-DOC-GRID-001 |
 | Chi tiết chứng từ / document workspace | §11, COMMON-DETAIL-PAGE-001, FE-VALIDATION-001 (gồm điều phối `useActionValidation`), COMMON-UI-CHECKLIST-001 mục 4a; COMMON-DOC-PAGE-001, COMMON-DOC-FORM-001, COMMON-DOC-TABS-001 (gồm quy tắc không lặp tiêu đề khi tên tab đã mô tả nội dung), COMMON-WORKFLOW-CARD-001, *Common Status Badge*, COMMON-DOC-NAV-001 (trong *Chuẩn UAT cho Đề nghị mua hàng*); khi có hồ sơ/file: COMMON-FILE-CELL-001, *Quản trị Common Dossier* |
 | Thêm feature hoặc file mới | §1–§5, §8 Test |
 | Grid nhập liệu | COMMON-DOC-GRID-001, COMMON-EDITABLE-GRID-001/002, *Chỉnh sửa trực tiếp*, COMMON-DOC-TOTAL-001, *Nhập ngày và số*, *Validation trên grid* (trong *Danh sách và grid chứng từ PR*), FE-VALIDATION-001 |

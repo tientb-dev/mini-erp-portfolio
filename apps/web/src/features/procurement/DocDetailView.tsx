@@ -264,7 +264,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
       {editorActive
         ? <PrPageEditor key={editorRevision} detail={creating ? undefined : d} user={me.data} onBack={onBack} dossier={dossier}
             onResult={setResult} onSaved={(savedId, number, submit) => {
-              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'),
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'doc.save'),
                 message: t(`pr.result.success.${submit ? 'submit' : creating ? 'create' : 'save'}`, { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               void qc.invalidateQueries({ queryKey: ['pr', 'list'] });
@@ -281,7 +281,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         : poEditorActive ? <PoPageEditor key={editorRevision} initial={initialPo} detail={creating ? undefined : d}
             dossier={{ ...dossier, pending: dossier.pending || dossierSave.isPending }} ownerId={ownerId} setOwner={setOwner}
             onBack={onBack} onResult={setResult} onSaved={async (savedId, number, submit) => {
-              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'), message: t(submit ? 'po.result.success.submit' : 'po.saved', { number }),
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'doc.save'), message: t(submit ? 'po.result.success.submit' : 'po.saved', { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               if (creating) navigate(`/${cfg.path}/${savedId}`, { replace: true, state: { prResult: outcome } });
               else {
@@ -294,7 +294,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           : grrEditorActive ? <GrrPageEditor key={editorRevision} poId={sourcePoId} detail={creating ? undefined : d}
             dossier={{ ...dossier, pending: dossier.pending || dossierSave.isPending }} onBack={onBack} onResult={setResult}
             onSaved={async (savedId, number, submit) => {
-              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'grr.save'), message: t(submit ? 'grr.result.submit' : 'grr.result.save', { number }),
+              const outcome: ActionResult = { success: true, action: t(submit ? 'doc.submit' : 'doc.save'), message: t(submit ? 'grr.result.submit' : 'grr.result.save', { number }),
                 status: submit ? t('pr.resultStatus', { status: t('status.WAITING_FOR_APPROVE') }) : undefined };
               if (creating) navigate(`/${cfg.path}/${savedId}`, { replace: true, state: { prResult: outcome } });
               else {

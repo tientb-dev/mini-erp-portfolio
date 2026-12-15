@@ -137,7 +137,7 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
     }}
     onCancel={d.canCancel ? () => setAction('cancel') : undefined} />
     {result && <ActionResultDialog result={result} onClose={() => setResult(undefined)} />}</>;
-  return <DetailPageLayout compact naturalFlow title={t('gi.title')} documentNumber={d.documentNumber} onBack={back} backLabel={t('nav.goodsIssues')}
+  return <DetailPageLayout compact naturalFlow={tab !== 'details'} title={t('gi.title')} documentNumber={d.documentNumber} onBack={back} backLabel={t('nav.goodsIssues')}
     breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.warehouseOps') }, { label: t('nav.goodsIssues'), onClick: back }, { label: d.documentNumber }]} />}
     status={<ApprovalStatusChip status={d.approvalStatus} />} footer={actions}>
     <DocumentWorkflowStepper steps={[...steps]} />

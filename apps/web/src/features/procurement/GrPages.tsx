@@ -406,8 +406,8 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
   const savedAll = () => { refresh(); dossier.revert(); void qc.invalidateQueries({ queryKey: ['gr-dossier', id] }); };
   const save = useMutation({
     mutationFn: () => api(`/goods-receipts/${id}/details`, { method: 'PATCH', body: JSON.stringify({ version: doc.data!.version, details: [], ...unsavedDraft() }) }),
-    onSuccess: () => { savedAll(); setResult({ success: true, action: t('grr.save'), message: t('gr.result.saveDetails', { number: doc.data?.documentNumber }) }); },
-    onError: error => { if (!focusError(error)) setResult({ success: false, action: t('grr.save'), reference: doc.data?.documentNumber, error }); },
+    onSuccess: () => { savedAll(); setResult({ success: true, action: t('doc.save'), message: t('gr.result.saveDetails', { number: doc.data?.documentNumber }) }); },
+    onError: error => { if (!focusError(error)) setResult({ success: false, action: t('doc.save'), reference: doc.data?.documentNumber, error }); },
   });
   const submit = useMutation({
     mutationFn: () => api(`/goods-receipts/${id}/submit`, { method: 'POST', body: JSON.stringify({ version: doc.data!.version,
@@ -511,7 +511,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
   const footer = creating ? <DocumentFooter
     navigation={<ActionButton action="cancel" disabled={create.isPending} onClick={leave}>{t('common.cancel')}</ActionButton>}
     compose={<>
-      <ActionButton action="save" variant="outlined" disabled={create.isPending || dossier.pending} onClick={() => create.mutate(false)}>{t('grr.save')}</ActionButton>
+      <ActionButton action="save" variant="outlined" disabled={create.isPending || dossier.pending} onClick={() => create.mutate(false)}>{t('doc.save')}</ActionButton>
       <ActionButton action="submit" disabled={create.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>
     </>} /> : <DocumentFooter
     navigation={d.canDeclareDetails
@@ -523,7 +523,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     </>}
     compose={<>
       {d.canDeclareDetails && <ActionButton action="save" variant="outlined" disabled={!formDirty || save.isPending || dossier.pending}
-        onClick={() => save.mutate()}>{t('grr.save')}</ActionButton>}
+        onClick={() => save.mutate()}>{t('doc.save')}</ActionButton>}
       {d.canSubmit && <ActionButton action="submit" disabled={submit.isPending || dossier.pending} onClick={() => openAction('submit')}>{t('gr.submitReview')}</ActionButton>}
     </>}
     workflow={<>

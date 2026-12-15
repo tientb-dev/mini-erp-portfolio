@@ -186,7 +186,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           return;
         }
       }
-      onResult({ success: false, error, action: t(submit ? 'doc.submit' : 'grr.save'), message: detail
+      onResult({ success: false, error, action: t(submit ? 'doc.submit' : 'doc.save'), message: detail
         ? t(`pr.result.failure.${submit ? 'submit' : 'save'}`, { number: detail.documentNumber })
         : t(submit ? 'pr.createSubmitFailed' : 'pr.saveFailed') });
     },
@@ -337,7 +337,7 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
             disabled={(!contract && !detail) || !category || (dual && !route) || save.isPending || contractLines.isFetching} onClick={() => setPicker(true)}>{t('pr.addGoods')}</ActionButton></span></Tooltip>
         </Stack>} />{invalid === 'lines' && <Typography role="alert" color="error">{t('prPhase.needsLine')}</Typography>}</>,
       footer: <>
-        <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate(false)) save.mutate(false); }}>{t('pr.saveDraft')}</ActionButton>
+        <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate(false)) save.mutate(false); }}>{t('doc.save')}</ActionButton>
         <ActionButton action="submit" disabled={busy} onClick={() => { if (validate(true)) setConfirmation(true); }}>{t('doc.submit')}</ActionButton>
       </>,
     })}

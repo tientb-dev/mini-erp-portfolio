@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Box, LinearProgress, Stack, Typography } from '@mui/material';
-import { fillMedia } from '../../config/theme';
+import { fillMedia, tokens } from '../../config/theme';
 import { ErrorAlert } from './ErrorAlert';
 import { ErrorPage } from './ErrorPage';
 import { ApiError } from '../../services/api-client';
@@ -49,7 +49,7 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
           aria-label={t('common.decision')}
           sx={{
             position: 'sticky', bottom: 0, zIndex: 2, mt: 'auto', mx: { xs: -2, md: -3 }, mb: -3, px: { xs: 2, md: 3 }, py: 1.5,
-            bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
+            bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', boxSizing: 'border-box', minHeight: tokens.bottomBar,
           }}
         >
           {/* One structure with or without the aside, so the footer buttons never remount when a note appears. */}

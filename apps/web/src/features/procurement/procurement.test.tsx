@@ -100,7 +100,7 @@ it.each([
   expect(Boolean(screen.queryByText('Chọn người phê duyệt.'))).toBe(!hasApprover);
   await waitFor(() => expect(document.activeElement?.id).toBe(hasApprover ? 'pr-receiver' : 'pr-approver'));
   expect(posts).toHaveLength(0);
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   await waitFor(() => expect(posts[0]?.url).toBe('/purchase-requisitions/5'));
   expect(posts).toHaveLength(1);
   expect(posts[0].body).not.toHaveProperty('approverId');
@@ -127,7 +127,7 @@ it('keeps deletion local, allows cancellation, and blocks save and submit after 
   fireEvent.click(remove);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa hàng hóa' }));
   expect(screen.getByText('Chưa có hàng hóa')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
   expect(screen.getByRole('alert').textContent).toMatch(/ít nhất một dòng/);
   expect((screen.getByRole('textbox', { name: 'Mục đích đề nghị' }) as HTMLTextAreaElement).value).toBe('Retained purpose');
@@ -173,7 +173,7 @@ it('deletes selected PR line IDs locally, preserves order, and saves only retain
   expect(screen.queryByTestId('WarningAmberRoundedIcon')).toBeNull();
   expect((screen.getByRole<HTMLButtonElement>('button', { name: 'Xóa (0)' })).disabled).toBe(true);
   expect(posts).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   await waitFor(() => expect(posts[0]).toMatchObject({
     url: '/purchase-requisitions/5', body: { lines: [{ id: 9 }, { id: 11 }] },
   }));
@@ -193,7 +193,7 @@ it('blocks save and submit after deleting all selected rows', async () => {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Chọn tất cả dòng đang hiển thị' }));
   fireEvent.click(screen.getByRole('button', { name: 'Xóa (1)' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa hàng hóa' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
   expect(screen.getByRole('alert').textContent).toMatch(/ít nhất một dòng/);
   expect(posts).toEqual([]);

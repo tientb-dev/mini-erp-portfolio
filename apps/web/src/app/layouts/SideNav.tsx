@@ -116,7 +116,7 @@ export function SideNav({ active, allowed, onNavigate, withHeaderGroups = true, 
         </List>
       </Box>
       {onToggleMini && (
-        <Box sx={{ borderTop: 1, borderColor: 'divider', p: 1, display: 'flex', justifyContent: mini ? 'center' : 'flex-end' }}>
+        <Box sx={{ borderTop: 1, borderColor: 'divider', p: 1, display: 'flex', alignItems: 'center', boxSizing: 'border-box', minHeight: tokens.bottomBar, justifyContent: mini ? 'center' : 'flex-end' }}>
           <Tooltip title={toggleLabel} placement="right">
             <IconButton size="small" aria-label={toggleLabel} aria-pressed={mini} onClick={onToggleMini}>
               {mini ? <KeyboardDoubleArrowRight fontSize="small" /> : <KeyboardDoubleArrowLeft fontSize="small" />}

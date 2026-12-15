@@ -9,15 +9,16 @@ type Props = Pick<Parameters<typeof DocumentNumericInput>[0], 'id' | 'label' | '
   allowZero?: boolean;
   grid?: boolean;
   validationRequested?: boolean;
+  /** Empty is an error once validation is requested (the line itself must carry a quantity). */ required?: boolean;
   /** Source limit: above it `overText` is shown (a warning only, the server decides). */
   max?: number; overText?: string;
 };
 
 /** Quantity of a document line (QTY-001): locale input, ≤ 2 decimals, whole for SN; the format error shows on blur, never rounded. */
-export function QuantityInput({ value, onChange, serialTracked, max, overText, allowZero, grid, validationRequested, ...props }: Props) {
+export function QuantityInput({ value, onChange, serialTracked, max, overText, allowZero, grid, validationRequested, required, ...props }: Props) {
   const { t } = useTranslation();
   const [blurred, setBlurred] = useState(false);
-  const issue = value === '' || (allowZero && /^0+(\.0{1,2})?$/.test(value)) ? undefined : quantityIssue(value, serialTracked);
+  const issue = value === '' ? (required && validationRequested ? 'badQuantity' : undefined) : allowZero && /^0+(\.0{1,2})?$/.test(value) ? undefined : quantityIssue(value, serialTracked);
   const over = !issue && max !== undefined && Number(value) > max;
   const message = issue && (blurred || validationRequested) ? t(`qty.${issue}`) : over ? overText : undefined;
   const input = <DocumentNumericInput {...props} value={value} precision={QUANTITY_PRECISION} alignRight onChange={onChange}

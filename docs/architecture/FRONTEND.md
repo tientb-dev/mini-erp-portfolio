@@ -347,6 +347,15 @@ Nguồn duy nhất về **thời điểm** validation cho form, dialog và grid 
 - Backend vẫn kiểm tra dữ liệu, quyền, concurrency và tính toàn vẹn; validation frontend chỉ để phản hồi sớm.
 - Lỗi backend gắn đúng trường khi xác định được (ví dụ trùng mã); lưu thất bại giữ nguyên dữ liệu đang nhập; xung đột version nêu cách xử lý.
 
+**Điều phối validation (BA COM1.2, F-03).** Hook `useActionValidation(setTab)` (`shared/components/DocumentValidation.tsx`) là Common cho phần *điều phối*:
+- `attempt` (`'save' | 'submit' | null`): lần bấm hành động gần nhất; `begin(action)` khi bấm Lưu/Gửi duyệt.
+- `reveal(tab, fieldId)`: mở tab chứa lỗi, rồi cuộn và focus trường có `id = fieldId` ngay sau khi tab render (chờ phần tử xuất hiện, không dùng timeout).
+- **Feature** quyết định điều kiện nghiệp vụ, trường bắt buộc theo hành động, thông báo lỗi và thứ tự lỗi; tự truyền `error`/`helperText` vào trường và `invalid` vào `DetailTabs`. Lỗi được **tính từ `attempt` và giá trị hiện tại** (không lưu thành state riêng), nên đổi tab không mất lỗi và sửa hợp lệ chỉ xóa đúng lỗi đó.
+- Validation frontend thất bại thì không gửi request. Không có validation engine/schema registry.
+- **Ba cấp lỗi:** *trường* (input, dropdown, Person Picker: viền, label, helper đỏ) · *grid* (COMMON-EDITABLE-GRID-002: ô lỗi + hàng `ValidationMessage`) · *chứng từ* (không gắn được trường: `ValidationMessage` hoặc `ActionResultDialog`). Banner không thay lỗi trường. Mọi tab chứa lỗi đều được đánh dấu.
+- **Ranh giới action availability:** chỉ dữ liệu nhập được kiểm khi bấm; quyền, scope, trạng thái workflow, điều kiện nghiệp vụ của chứng từ, request đang xử lý và Lưu khi Edit chưa đổi vẫn quyết định disabled/ẩn (policy tổng quát: COM3).
+- Áp dụng: ĐNXK, PXK (COM1.3). Chứng từ mới dùng hook này; editor hiện có (HĐ, PR, PO, ĐNNK, PNK) chuyển dần khi có thay đổi liên quan, không refactor hàng loạt.
+
 ## <a id="common-ui-checklist-001"></a>COMMON-UI-CHECKLIST-001
 
 Checklist bắt buộc trước khi tạo màn hình mới và khi nghiệm thu:
@@ -356,6 +365,7 @@ Checklist bắt buộc trước khi tạo màn hình mới và khi nghiệm thu:
 2. Full page: COMMON-DETAIL-PAGE-001 (header không có nút lưu/thay đổi, trạng thái chỉ ở header, footer cố định đủ thao tác, panel cuộn).
 3. Readonly theo COMMON-READONLY-001, không dùng disabled cho dữ liệu chỉ đọc.
 4. Validation theo FE-VALIDATION-001; Dirty Guard khi rời trang có thay đổi.
+4a. **Validation Contract Quality Gate** (chứng từ mới hoặc thay đổi validation): test hành vi chứng minh Lưu Nháp/Gửi duyệt kiểm đúng điều kiện của từng hành động; nút bấm được khi thiếu dữ liệu; trường lỗi và tab lỗi có `aria-invalid`; focus đúng trường lỗi đầu tiên; đổi tab không mất lỗi; sửa hợp lệ xóa đúng lỗi; validation thất bại không gửi request. Mẫu: `features/outbound/outbound.test.tsx` (COM1.3).
 5. Nút theo COMMON-BUTTON-001; xác nhận theo COMMON-CONFIRM-001; kết quả bằng `ActionResultDialog` (UI-15).
 6. Picker theo COMMON-PICKER-001; lịch sử theo COMMON-ACTIVITY-001 hoặc `DocumentHistoryTable` với chứng từ.
 7. Tự nghiệm thu theo UI-EVIDENCE-001, gồm các màn hình dùng chung component vừa sửa.

@@ -22,6 +22,7 @@ import { GirSourcePicker, sourceKey } from './GirSourcePicker';
 import DeleteOutline from '@mui/icons-material/DeleteOutlined';
 import { IconButton, Tooltip } from '@mui/material';
 import { PersonPickerField, useSelectedPerson } from '../../shared/components/PeoplePicker';
+import { useActionValidation, ValidationMessage, type ValidationAttempt } from '../../shared/components/DocumentValidation';
 
 export interface GirCreateSource {
   contract: { id: number; documentNumber: string };
@@ -69,6 +70,7 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
   const [approver, setApprover] = useState<number | ''>(detail?.draftApproverId ?? '');
   const [approverName, setApproverName] = useState(detail?.draftApproverName ?? '');
   const [tab, setTab] = useState('general');
+  const { attempt, begin, reveal } = useActionValidation(setTab);
   const [discard, setDiscard] = useState(false);
   const [discardToCancel, setDiscardToCancel] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -125,8 +127,25 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
   const close = () => { setDiscardToCancel(false); if (dirty) setDiscard(true); else onClose(); };
   const groupLabel = detail ? [detail.warehouseGroupCode, detail.warehouseGroupName].join(' · ')
     : group.data ? [group.data.code, group.data.name].join(' · ') : undefined;
-  const valid = Boolean(groupLabel && lines.length) && !dossier.pending && !dossier.invalid
-    && lines.every(line => !quantityIssue(line.quantity, line.serial));
+  // FE-VALIDATION-001 (COM1.3): errors follow the last action pressed and the current values; the project group, a running
+  // request or check and an unchanged Edit still decide whether the buttons can be pressed (action availability, COM3).
+  const linesError = attempt && !lines.length ? t('po.lineRequired') : undefined;
+  const badLines = lines.filter(line => quantityIssue(line.quantity, line.serial));
+  const badLine = badLines[0];
+  // COMMON-EDITABLE-GRID-002: one message row for the grid; the cause of each cell is in its tooltip.
+  const gridError = linesError ?? (attempt && badLines.length ? t('scDoc.lineErrors', { count: badLines.length }) : undefined);
+  const dossierError = Boolean(attempt && dossier.invalid);
+  const approverError = attempt === 'submit' && !approver ? t('po.approverRequired')
+    : attempt && approver && checked.isSuccess && !checked.data ? t('gir.approverUnavailable') : undefined;
+  const busy = save.isPending || dossier.pending || Boolean(approver && checked.isFetching);
+  function validate(action: ValidationAttempt) {
+    begin(action);
+    if (!lines.length) return;
+    if (badLine) { reveal(undefined, 'gir-quantity-' + badLine.key); return; }
+    if (dossier.invalid) { setTab('dossier'); return; }
+    if ((action === 'submit' && !approver) || (approver && checked.isSuccess && !checked.data)) { reveal('workflow', 'gir-draft-approver'); return; }
+    if (action === 'submit') setConfirm(true); else save.mutate(false);
+  }
   const workflow = [
     { key: 'create', label: t('pr.step.CREATE'), state: 'creating' as const,
       status: <StatusChip label={t('pr.stepState.creating')} tone="neutral" />,
@@ -134,17 +153,19 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
         <WorkflowCardField label={t('pr.workflowRole')} value={detail?.creatorRole} /></> },
     { key: 'approve', label: t('pr.step.APPROVAL'), state: 'future' as const, status: <StatusChip label={t('pr.stepState.future')} tone="neutral" />, details: <>
       <PersonPickerField fieldId="gir-draft-approver" label={t('gr.approver')} id={String(approver)} name={approverName}
-        path={approverPath} pageType="approvers" disabled={save.isPending} onChange={(id, name) => {
+        path={approverPath} pageType="approvers" disabled={save.isPending}
+        helperText={t('common.requiredToSubmit')} error={approverError} onChange={(id, name) => {
           setApprover(id ? Number(id) : '');
           setApproverName(name);
         }} />
       <WorkflowCardField label={t('pr.workflowRole')} value={checked.data?.role} />
       {candidates.isSuccess && !candidates.data.approvers.length && <Alert severity="info">{t('gir.noApprovers')}</Alert>}
-      {checked.isSuccess && Boolean(approver) && !checked.data && <Alert severity="warning">{t('gir.approverUnavailable')}</Alert>}
+      {!approverError && checked.isSuccess && Boolean(approver) && !checked.data && <Alert severity="warning">{t('gir.approverUnavailable')}</Alert>}
     </> },
   ];
   const goods = <Stack spacing={1} sx={{ px: 2, py: 1.25, minHeight: 0 }}>
-        <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+          {gridError && <ValidationMessage warning>{gridError}</ValidationMessage>}
           <Tooltip title={contractId ? '' : t('gir.chooseContractFirst')}><span>
             <ActionButton action="add" variant="outlined" disabled={!contractId || save.isPending} onClick={() => setPicking(true)}>
               {t('pr.addGoods')}
@@ -168,7 +189,7 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
               <TableCell><GridText value={line.partNumber} trailing={line.sourceId && <LineTraceButton entry="PR" id={line.sourceId}
                 compact partNumber={line.partNumber} productName={line.name} reference={line.number ?? undefined} />} /></TableCell><TableCell><GridText value={line.name} /></TableCell><TableCell>{line.uom}</TableCell>
               <TableCell align="right">{limit == null ? '—' : formatQuantity(limit, i18n.language)}</TableCell>
-              <TableCell align="right"><QuantityInput sx={{ width: '100%' }} inputLabel={`${t('gir.requested')} ${line.partNumber}`} value={line.quantity}
+              <TableCell align="right"><QuantityInput id={'gir-quantity-' + line.key} grid validationRequested={Boolean(attempt)} required sx={{ width: '100%' }} inputLabel={`${t('gir.requested')} ${line.partNumber}`} value={line.quantity}
                 serialTracked={line.serial} max={max} overText={max == null ? undefined : t('gir.overRemaining', { max: formatQuantity(max, i18n.language) })}
                 onChange={quantity => setLines(current => current.map(item => item.key === line.key ? { ...item, quantity } : item))} /></TableCell>
               <TableCell align="center"><IconButton size="small" color="error" aria-label={`${t('grr.removeLine')} ${line.partNumber}`}
@@ -180,15 +201,15 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
   return <DetailPageLayout title={t('gir.title')} documentNumber={detail?.documentNumber} onBack={close}
     status={detail && <ApprovalStatusChip status={detail.approvalStatus} />}
     error={group.error ?? candidates.error ?? limits.error} loading={!detail && group.isLoading}
-    footerAside={!approver ? t('gir.pickApproverToSubmit') : checked.isFetching ? t('common.loading') : undefined}
+    footerAside={approver && checked.isFetching ? t('common.loading') : undefined}
     footer={<Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
       <ActionButton action="cancel" variant="outlined" disabled={save.isPending} onClick={close}>{t('common.cancel')}</ActionButton>
       {onCancelDocument && <ActionButton action="void" variant="outlined" color="error" disabled={save.isPending} onClick={() => {
         if (dirty) { setDiscardToCancel(true); setDiscard(true); } else onCancelDocument();
       }}>{t('doc.cancel')}</ActionButton>}
-      <ActionButton action="save" variant={canSubmit ? 'outlined' : 'contained'} disabled={!valid || save.isPending || Boolean(approver && !canSubmit) || Boolean(detail && !dirty)}
-        onClick={() => save.mutate(false)}>{t('grr.save')}</ActionButton>
-      <ActionButton action="submit" disabled={!valid || !canSubmit || save.isPending} onClick={() => setConfirm(true)}>{t('doc.submit')}</ActionButton>
+      <ActionButton action="save" variant="outlined" disabled={!groupLabel || busy || Boolean(detail && !dirty)}
+        onClick={() => validate('save')}>{t('grr.save')}</ActionButton>
+      <ActionButton action="submit" disabled={!groupLabel || busy} onClick={() => validate('submit')}>{t('doc.submit')}</ActionButton>
     </Stack>}>
     <DocumentWorkflowStepper steps={workflow} />
     <DetailTabs compact below={<><Divider />{goods}</>} value={tab} onChange={setTab} tabs={[
@@ -205,8 +226,8 @@ export function GirEditor({ source, detail, onClose, onCancelDocument }: { sourc
             onChange={event => setPurpose(event.target.value)} /></DocumentFormCell>
         </DocumentFormGrid>
       </> },
-      { key: 'dossier', label: t('pr.dossier'), content: <DocumentDossierPanel model={dossier} saving={save.isPending} onResult={setResult} /> },
-      { key: 'workflow', label: t('gr.tabApprovers'), content: <DocumentWorkflowNodes steps={workflow} compact /> },
+      { key: 'dossier', label: t('pr.dossier'), invalid: dossierError, content: <DocumentDossierPanel model={dossier} saving={save.isPending} onResult={setResult} /> },
+      { key: 'workflow', label: t('gr.tabApprovers'), invalid: Boolean(approverError), content: <DocumentWorkflowNodes steps={workflow} compact /> },
     ]} />
     {router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} allowNavigation={() => allowNavigation.current} />}
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; if (discardToCancel) onCancelDocument?.(); else onClose(); }} />}

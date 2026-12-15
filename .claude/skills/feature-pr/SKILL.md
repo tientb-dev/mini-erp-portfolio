@@ -28,6 +28,7 @@ Yêu cầu: `$ARGUMENTS`. Trao đổi bằng tiếng Việt. Tuân thủ CLAUDE.
 
 ## 4. Test & build
 - Unit test domain; API test cả quyền (loại chứng từ + phạm vi kho); integration test PostgreSQL thật (`pnpm db:up`, `pnpm migrate`) cho hạn mức/tồn kho/SN/đồng thời; UI test vitest; tham chiếu acceptance ID docs/05.
+- Thay đổi validation chứng từ → đạt Validation Contract Quality Gate (COMMON-UI-CHECKLIST-001 mục 4a, FE-VALIDATION-001 trong `docs/architecture/FRONTEND.md`).
 - Mức kiểm chứng local và phần để CI theo [VERIFY-001](../../../AGENTS.md#verify-001). Fail → sửa, không bỏ qua. Báo output thật.
 - **Quality Gate trước commit/push:** liệt kê file từ `git diff --name-only main...HEAD` và `git status --short`, ánh xạ từng nhóm file vào các dòng Verification Matrix của VERIFY-001 (cộng dồn), chạy đủ mọi kiểm chứng bắt buộc. Chưa đủ hoặc còn FAIL → không commit/push. Báo cáo ngắn dạng bảng: phạm vi thay đổi → kiểm chứng → PASS/FAIL (số test).
 

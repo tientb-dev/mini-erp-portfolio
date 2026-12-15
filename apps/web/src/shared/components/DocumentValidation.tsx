@@ -1,6 +1,6 @@
 import { Box, Tooltip, type TooltipProps } from '@mui/material';
 import Warning from '@mui/icons-material/WarningAmberRounded';
-import { cloneElement, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { cloneElement, useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 /**
  * Error of a grid cell (COMMON-EDITABLE-GRID-002). `hint`: neutral context shown in the same tooltip while the cell is
@@ -30,4 +30,36 @@ export function ValidationMessage({ children, warning }: { children?: ReactNode;
     borderColor: warning ? 'error.main' : 'transparent', color: 'error.main', bgcolor: 'background.paper', borderRadius: 1 }}>
     {warning && <Warning fontSize="small" sx={{ flexShrink: 0 }} />}{children}
   </Box>;
+}
+
+export type ValidationAttempt = 'save' | 'submit';
+
+/**
+ * FE-VALIDATION-001 orchestration (COM1.3): the last action pressed and "show this field". The feature owns the rules and
+ * derives every error from `attempt` + current values, so switching tabs keeps errors and a valid edit clears only its own.
+ */
+export function useActionValidation(setTab: (key: string) => void) {
+  const [attempt, setAttempt] = useState<ValidationAttempt | null>(null);
+  const [target, setTarget] = useState<{ id: string }>();
+  useEffect(() => {
+    if (!target) return;
+    const show = (element: HTMLElement) => {
+      element.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+      element.focus({ preventScroll: true });
+    };
+    const found = document.getElementById(target.id);
+    if (found) { show(found); return; }
+    // The tab that holds the field may mount after this commit: wait for the field itself, never for a fixed delay.
+    const observer = new MutationObserver(() => {
+      const element = document.getElementById(target.id);
+      if (element) { observer.disconnect(); show(element); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [target]);
+  const reveal = useCallback((tab: string | undefined, fieldId: string) => {
+    if (tab) setTab(tab);
+    setTarget({ id: fieldId }); // a new object: the same field is revealed again on the next press
+  }, [setTab]);
+  return { attempt, begin: setAttempt as (action: ValidationAttempt) => void, reveal };
 }

@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { me, mockApi, wrap } from '../../test/helpers/api';
+import { choosePerson } from '../../test/helpers/people';
+import { expectFieldError, expectFocused } from '../../test/helpers/validation';
 import { GoodsIssueRequestsPage } from '.';
 import { GiCreatePage } from './GiCreatePage';
 import { GirEditor } from './GirEditor';
@@ -423,5 +425,94 @@ describe('UAT-F03: choose the warehouse before creating a GI', () => {
     second.unmount();
     wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=9');
     expect(await screen.findByText(/Kho trên đường dẫn không lập được phiếu xuất/)).toBeTruthy();
+  });
+});
+
+describe('COM1.3 validation contract (FE-VALIDATION-001): GIR', () => {
+  const routes = () => ({
+    '/auth/me': me(['GIR.VIEW', 'GIR.CREATE']),
+    '/goods-issue-requests/project-group/approvers': { approvers: [{ id: 7, fullName: 'Lan Duyệt', employeeCode: 'E7' }], approverTotal: 1 },
+    '/goods-issue-requests/project-group': { id: 1, code: 'DA', name: 'Project' },
+  });
+  const open = async () => {
+    wrap(<GirEditor source={{ contract: sourceContract, selected: [sourceLine] }} onClose={() => undefined} />);
+    await screen.findByDisplayValue('DA · Project');
+  };
+  const approver = () => screen.getByRole('combobox', { name: /Người duyệt/ });
+
+  it('Submit without an approver stays pressable, marks the field and tab, focuses it and sends nothing; Save drafts without one', async () => {
+    const posts = mockApi(routes());
+    await open();
+    expect(screen.queryByText('Bắt buộc khi gửi duyệt.')).toBeNull(); // the helper sits in the Người phê duyệt tab
+    const submit = screen.getByRole('button', { name: 'Gửi duyệt' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await expectFocused(await screen.findByRole('combobox', { name: /Người duyệt/ }));
+    expectFieldError(approver(), 'Người phê duyệt', 'Chọn người phê duyệt.');
+    fireEvent.click(screen.getByRole('tab', { name: /^Thông tin chung/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Người phê duyệt/ }));
+    expectFieldError(approver(), 'Người phê duyệt', 'Chọn người phê duyệt.');
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({ draftApproverId: null });
+  });
+
+  it('reveals the first of several errors, marks every tab holding one, clears only the fixed error and then continues', async () => {
+    const posts = mockApi(routes());
+    await open();
+    const quantity = await screen.findByDisplayValue('4');
+    fireEvent.change(quantity, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+    await expectFocused(quantity);
+    expect(quantity.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('tab', { name: /^Người phê duyệt/ }).getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(quantity, { target: { value: '3' } });
+    expect(quantity.getAttribute('aria-invalid')).toBe('false');
+    expect(screen.getByRole('tab', { name: /^Người phê duyệt/ }).getAttribute('aria-invalid')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+    await expectFocused(await screen.findByRole('combobox', { name: /Người duyệt/ }));
+    await choosePerson('Người duyệt', 'Lan Duyệt');
+    expect(approver().getAttribute('aria-invalid')).toBe('false');
+    expect(screen.getByRole('tab', { name: /^Người phê duyệt/ }).getAttribute('aria-invalid')).toBeNull();
+    expect(posts).toEqual([]);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Gửi duyệt' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Gửi duyệt' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({ submitApproverId: 7, lines: [{ quantity: 3 }] });
+  });
+});
+
+describe('COM1.3 validation contract (FE-VALIDATION-001): GI', () => {
+  const source = {
+    requestId: 4, requestNumber: 'GIR-2026-000004', warehouseId: 1, warehouseCode: 'HCM', warehouseName: 'Kho HCM',
+    lineId: 41, requestLineNumber: 1, partNumber: 'CB-1', productName: 'Cable', uom: 'PCS', isSerialTracked: false,
+    availableQuantity: '5', remainingQuantity: '4', defaultQuantity: '4',
+  };
+  const lot = { inventoryLotId: 7, goodsReceiptNumber: 'GR-2026-000007', receivedAt: '2026-11-20T00:00:00Z', receivedQuantity: '5', availableQuantity: '5' };
+
+  it('COMMON-VAL-01: Submit without an approver marks the field and tab at the field (no banner), keeps it across tabs; Save drafts', async () => {
+    const posts = mockApi({
+      '/auth/me': me(['GIR.VIEW', 'GI.VIEW', 'GI.CREATE']),
+      '/goods-issues/sources': [source],
+      '/goods-issue-request-lines/41/available-lots': [lot],
+    });
+    wrap(<GiCreatePage />, '/goods-issues/new?requestId=4&warehouseId=1');
+    await screen.findByDisplayValue('4');
+    fireEvent.click(screen.getByRole('tab', { name: 'Chi tiết hàng xuất kho' }));
+    fireEvent.change(await screen.findByLabelText('Xuất từ lô GR-2026-000007'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt' }));
+    const field = await screen.findByRole('combobox', { name: /Người duyệt/ });
+    await expectFocused(field);
+    expectFieldError(field, 'Người phê duyệt', 'Chọn người phê duyệt.');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /^Hồ sơ/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Người phê duyệt/ }));
+    expectFieldError(screen.getByRole('combobox', { name: /Người duyệt/ }), 'Người phê duyệt', 'Chọn người phê duyệt.');
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).not.toHaveProperty('submitApproverId');
   });
 });

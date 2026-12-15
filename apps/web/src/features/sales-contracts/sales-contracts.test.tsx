@@ -54,18 +54,35 @@ const addLine = async (code: string, quantity: string) => {
 };
 
 describe('Sales contract list (W1)', () => {
-  it('shows the Phase 5.2.3 columns without an actions column and opens the contract from its code', async () => {
+  it('shows the list columns with the COM3 actions column and opens the contract from its code', async () => {
     mockApi({ '/auth/me': me(SALES), '/sales-contracts?': { items: [row(4, 'DRAFT')], total: 1 }, ...common });
     renderAt('/sales-contracts');
     const link = await screen.findByRole('link', { name: 'SC-2026-000004' });
     expect(link.getAttribute('href')).toBe('/sales-contracts/4');
     for (const header of ['Mã HĐ', 'Số hợp đồng', 'Tên hợp đồng', 'Khách hàng', 'Sales phụ trách']) expect(screen.getByRole('columnheader', { name: header })).toBeTruthy();
-    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Thao tác' })).toBeTruthy();
     expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25');
     fireEvent.change(screen.getByRole('textbox', { name: 'Tìm kiếm' }), { target: { value: 'hd-01' } });
     await waitFor(() => expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25&q=hd-01'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Ngày HĐ từ' }), { target: { value: '01/11/2026' } });
     await waitFor(() => expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25&contractDateFrom=2026-11-01&q=hd-01'));
+  });
+
+  it('offers Tạo ĐNXK only for rows the backend finds issuable and re-reads it on Làm mới (BA-C3-09)', async () => {
+    mockApi({ '/auth/me': me([...SALES, 'GIR.CREATE', 'GIR.VIEW']), '/sales-contracts?': { items: [row(4, 'ACTIVE'), row(5, 'ACTIVE')], total: 2 },
+      '/gir-source-contracts?ids=4,5': [4], ...common });
+    renderAt('/sales-contracts');
+    const sources = () => fetched().filter(url => url.startsWith('/gir-source-contracts?ids=4,5')).length;
+    await waitFor(() => expect(sources()).toBe(1));
+    fireEvent.click(await screen.findByRole('button', { name: /SC-2026-000004/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Tạo ĐNXK' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: /SC-2026-000005/ }));
+    await screen.findByRole('menuitem', { name: 'Xem chi tiết' });
+    expect(screen.queryByRole('menuitem', { name: 'Tạo ĐNXK' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+    await waitFor(() => expect(sources()).toBe(2));
   });
 
   it('the empty state suggests creating only with SALES_CONTRACT.CREATE (F12)', async () => {

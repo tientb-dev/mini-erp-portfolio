@@ -10,6 +10,7 @@ export type RowActionGroup = 'view' | 'create' | 'leave';
 export interface RowAction {
   key: string; label: string; icon: SvgIconComponent; group: RowActionGroup; onClick: () => void;
   /** Hủy chứng từ: error color. */ destructive?: boolean;
+  /** Thu hồi: warning color (COMMON-ACTION-STYLE-001). */ warning?: boolean;
   /** Only while a mutation of the list runs (no double submit); never for missing permission or condition. */ disabled?: boolean;
 }
 const GROUPS: RowActionGroup[] = ['view', 'create', 'leave'];
@@ -34,11 +35,14 @@ export function RowActionMenu({ documentNumber, actions, tabIndex }: { documentN
       slotProps={{ paper: { sx: { minWidth: 184 } } }}>
       {groups.map((items, index) => <Fragment key={items[0].group}>
         {index > 0 && <Divider />}
-        {items.map(action => <MenuItem key={action.key} disabled={action.disabled} sx={action.destructive ? { color: 'error.main' } : undefined}
+        {items.map(action => {
+          const tone = action.destructive ? { color: 'error.main' } : action.warning ? { color: 'warning.main' } : undefined;
+          return <MenuItem key={action.key} disabled={action.disabled} sx={tone}
           onClick={() => { setAnchor(null); action.onClick(); }}>
-          <ListItemIcon sx={action.destructive ? { color: 'error.main' } : undefined}><action.icon fontSize="small" /></ListItemIcon>
+          <ListItemIcon sx={tone}><action.icon fontSize="small" /></ListItemIcon>
           <ListItemText>{action.label}</ListItemText>
-        </MenuItem>)}
+        </MenuItem>;
+        })}
       </Fragment>)}
     </Menu>
   </>;

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Stack, Typography } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, PageBreadcrumbs, DetailTabs, Field } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DocumentFooter, PageBreadcrumbs, DetailTabs, Field } from '../../shared/components';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField } from '../../shared/components/DocumentWorkflow';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { StatusChip } from '../../shared/components/StatusChip';
@@ -46,7 +46,6 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
   const location = useLocation();
   const router = useContext(UNSAFE_DataRouterContext);
   const [action, setAction] = useState<{ action: DocAction; context?: WorkflowActionContext; completed: boolean; assignee?: string | null } | null>(null);
-  const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<ActionResult | null>(location.state?.prResult ?? null);
   const [editorRevision, setEditorRevision] = useState(0);
   const [reason, setReason] = useState<HistoryEntry | null>(null);
@@ -93,7 +92,6 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
     createdAt: '', lines: [], children: [], history: [],
   };
   const status = d.approvalStatus;
-  const isCreator = d.createdBy === me.data.id;
   const isPr = cfg.key === 'pr';
   const isPo = cfg.key === 'po';
   const isGrr = cfg.key === 'grr';
@@ -102,11 +100,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
   const receiving = status === 'WAITING_FOR_RECEIPT';
   const confirming = status === 'WAITING_FOR_CONFIRMATION';
   const waiting = status === 'WAITING_FOR_APPROVE' || receiving || confirming;
-  const actionPermission = receiving ? 'PR.RECEIVE' : cfg.perm + '.APPROVE';
-  const isApprover = flow ? d.canDecide : waiting && !isCreator && d.assignedApproverId === me.data.id
-    && me.data.permissions.includes(actionPermission);
-  const createPermission = cfg.perm + '.CREATE';
-  const canManage = isCreator && me.data.permissions.includes(createPermission) && (!flow || d.actionPermissions?.includes(createPermission));
+  const isApprover = Boolean(d.canDecide);
   const price = d.canViewPrice !== false;
   const completed = status === (flow && !isGrr ? 'DONE' : 'APPROVED');
   const openAction = (action: DocAction) => {
@@ -139,7 +133,7 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         <WorkflowCardField label={t(index === 0 ? 'pr.createdAt' : 'pr.processedAt')}
           value={index === 0 && d.createdAt ? fmtDate(d.createdAt) : node?.actedAt ? fmtDate(node.actedAt) : null} />
         {waiting && index === activeStep && d.pendingAssigneeEligible === false &&
-          <Alert severity="warning" sx={{ py: 0 }}>{t('doc.assigneeIneligible', { reassign: d.canReassign ? t('doc.orReassign') : '', recall: canManage ? t('doc.orRecall') : '' })}</Alert>}
+          <Alert severity="warning" sx={{ py: 0 }}>{t('doc.assigneeIneligible', { reassign: d.canReassign ? t('doc.orReassign') : '', recall: d.canRecall ? t('doc.orRecall') : '' })}</Alert>}
         {waiting && index === 2 && index !== activeStep && d.receiptAssigneeEligible === false &&
           <Alert severity="warning" sx={{ py: 0 }}>{t('doc.receiverIneligible')}</Alert>}
         {index === activeStep && waiting && d.pendingAssigneeEligible === true && !d.canDecide &&
@@ -169,20 +163,14 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
     ...(hasReceived ? [{ field: 'receivedQuantity', headerName: t('po.received'), type: 'number' as const, width: 120, valueGetter: (v: string) => num(v) }] : []),
     { field: 'uom', headerName: t('product.uom'), width: 70 },
   ];
-  const cancel = canManage && (flow ? d.canCancel : editable || completed)
-    ? <ActionButton action="void" variant="outlined" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton>
-    : null;
-  const actions = (
-    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, justifyContent: 'flex-end' }}>
-      {cancel}
-      {canManage && (waiting || (!flow && completed) || (isGrr && completed && d.canRecall)) && <ActionButton action="refresh" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton>}
-      {!flow && canManage && editable && <ActionButton action="edit" variant="outlined" onClick={() => setEditing(true)}>{t('doc.edit')}</ActionButton>}
-      {!flow && canManage && editable && <ActionButton action="submit" onClick={() => openAction('submit')}>{t('doc.submit')}</ActionButton>}
-      {isPo && d.canConfirm && <ActionButton action="confirm" onClick={() => openAction('confirm')}>{t('po.confirmOrder')}</ActionButton>}
-      {isApprover && <ActionButton action="reject" onClick={() => openAction('reject')}>{t('doc.reject')}</ActionButton>}
-      {isApprover && <ActionButton action="confirm" onClick={() => openAction(receiving ? 'receive' : 'approve')}>{t(receiving ? 'pr.receive' : 'doc.approve')}</ActionButton>}
-    </Stack>
-  );
+  // COMMON-DOC-FOOTER-001 / COMMON-ACTION-AVAIL-001: availability comes from the backend flags; one contained action at most.
+  const cancel = d.canCancel ? <ActionButton action="void" onClick={() => openAction('cancel')}>{t('doc.cancel')}</ActionButton> : null;
+  const recall = d.canRecall ? <ActionButton action="recall" onClick={() => openAction('recall')}>{t('doc.recall')}</ActionButton> : null;
+  const workflow = <>
+    {isApprover && <ActionButton action="reject" onClick={() => openAction('reject')}>{t('doc.reject')}</ActionButton>}
+    {isApprover && <ActionButton action="confirm" onClick={() => openAction(receiving ? 'receive' : 'approve')}>{t(receiving ? 'pr.receive' : 'doc.approve')}</ActionButton>}
+    {isPo && d.canConfirm && <ActionButton action="confirm" onClick={() => openAction('confirm')}>{t('po.confirmOrder')}</ActionButton>}
+  </>;
   const renderPage = (editor?: PrEditorModel) => (
       <DetailPageLayout
         title={t(creating ? isPo ? 'po.create' : isGrr ? 'grr.createTitle' : 'pr.createTitle' : flow ? `${cfg.key}.detailTitle` : `${cfg.key}.title`)} documentNumber={d.documentNumber}
@@ -195,13 +183,11 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
           : isGrr ? <GrrBreadcrumbs current={creating ? t('grr.createTitle') : d.documentNumber} onList={creating ? () => navigate('/goods-receipt-requests') : editor?.onBack ?? onBack} /> : undefined}
         naturalFlow={flow}
         status={flow && !creating ? <ApprovalStatusChip status={status} prominent /> : undefined}
-        footer={editor ? <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          {(isPo || isGrr) && <ActionButton action="cancel" variant="outlined" disabled={editor.saving || dossier.pending}
-            onClick={editor.onBack}>{t('common.cancel')}</ActionButton>}
-          {cancel}{editor.footer}
-        </Stack>
-          : (isApprover || cancel || d.canConfirm || (canManage && waiting) || (!flow && canManage && (editable || completed)) || (isGrr && canManage && completed && d.canRecall)) ? actions : undefined}
-        notice={!flow && waiting && !isApprover && t('doc.waitingFor', { name: d.assignedApproverName })}
+        footer={editor
+          ? <DocumentFooter navigation={<ActionButton action="cancel" disabled={editor.saving || dossier.pending} onClick={editor.onBack}>{t('common.cancel')}</ActionButton>}
+            leave={cancel} compose={editor.footer} />
+          : <DocumentFooter navigation={<ActionButton action="back" onClick={onBack}>{t('common.goBack')}</ActionButton>}
+            leave={<>{cancel}{recall}</>} workflow={workflow} />}
       >
         {flow && <DocumentWorkflowStepper steps={steps} />}
         <DetailTabs compact={isPo || isGrr} value={editor?.tab ?? (flow ? viewTab : undefined)} onChange={editor?.setTab ?? (flow ? setViewTab : undefined)}
@@ -273,7 +259,6 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         ]} />
       </DetailPageLayout>
   );
-  const LegacyEditor = cfg.Create;
   return (
     <>
       {editorActive
@@ -329,9 +314,8 @@ export function DocDetailView({ cfg, id, onBack, initialPo }: { cfg: DocConfig; 
         {t('prDossier.workflowWarning')}
       </FormDialog>}
       {result && <ActionResultDialog result={result} onClose={closeResult} />}
-      {editing && LegacyEditor && <LegacyEditor edit={d} onClose={() => setEditing(false)} onCreated={() => { setEditing(false); void qc.invalidateQueries({ queryKey: [cfg.key] }); }} />}
       {action && (
-        <DocActionDialog basePath={`/${cfg.path}/${id}`} action={action.action} approversPath={flow ? undefined : `/${cfg.path}/${id}/approvers`} approved={isPo || isGrr || action.completed} singleApprover={isPo || isGrr} hintNamespace={isGrr ? 'grr' : undefined} context={action.context}
+        <DocActionDialog basePath={`/${cfg.path}/${id}`} action={action.action} approversPath={flow ? undefined : `/${cfg.path}/${id}/approvers`} singleApprover={isPo || isGrr} hintNamespace={isGrr ? 'grr' : undefined} context={action.context}
           extension={isGrr && action.action === 'approve' && d.canEditFinance && d.finance ? { ...approveFinance, content:
             <GrrApproveFinance type={d.purchaseType as PurchaseType} finance={d.finance as GrrHeaderFinance}
               lines={d.lines as never} onChange={setApproveFinance} /> } : undefined}

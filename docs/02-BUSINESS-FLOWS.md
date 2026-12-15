@@ -89,7 +89,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 
 ### B.5 Luồng tạo ĐNXK và PXK theo Common (INV5.1)
 
-1. **ĐNXK:** HĐ List → Row Action Menu **Xuất hàng cho HĐ** → popup chọn dòng PR đủ điều kiện (PR `PO done`, còn hạn mức dòng PR; một phân loại A hoặc C) → **Create ĐNXK**. Popup chỉ chọn dòng; tại Create số lượng mặc định = số lượng còn được đề nghị xuất, sửa được. Nhóm kho dự án hiển thị chỉ đọc. Không tạo bản ghi trước khi Lưu/Gửi.
+1. **ĐNXK:** HĐ List → Row Action Menu **Tạo ĐNXK** (BA-C3-06; nhãn cũ "Xuất hàng cho HĐ") → popup chọn dòng PR đủ điều kiện (PR `PO done`, còn hạn mức dòng PR; một phân loại A hoặc C) → **Create ĐNXK**. Popup chỉ chọn dòng; tại Create số lượng mặc định = số lượng còn được đề nghị xuất, sửa được. Nhóm kho dự án hiển thị chỉ đọc. Không tạo bản ghi trước khi Lưu/Gửi.
 2. Duyệt ĐNXK theo ứng viên Nhóm kho, được thực hiện khi chưa có ĐNNK/PNK. Trang chi tiết ĐNXK hiển thị kho thực tế, PNK nguồn và tiến độ nhập/xuất theo dòng và theo kho, cập nhật khi đọc; chưa nhập thì để trống.
 3. **PXK:** danh sách ĐNXK Đã duyệt đủ điều kiện (Common List Source Selection) → chọn ĐNXK và kho (thuộc Nhóm kho của ĐNXK, thuộc kho được phân công, có dòng đủ điều kiện) → **Create PXK** chỉ nạp dòng có tồn khả dụng đúng nguồn tại kho và còn hạn mức, số lượng mặc định = min(tồn khả dụng, hạn mức còn lại) → chọn lô/SN (Nháp được lưu khi chưa chọn xong) → Gửi giữ chỗ → Duyệt theo ứng viên Chi nhánh của kho → trừ tồn.
 4. Ví dụ: dòng PR 10 nhập 6 ở HCM và 4 ở HN → một ĐNXK 10 → PXK HCM 6 và PXK HN 4 → Hoàn thành xuất.

@@ -336,10 +336,10 @@ export function PrPageEditor({ detail, user, onBack, onSaved, onResult, dossier,
           <Tooltip title={!contract || !category ? t('prPhase.chooseHeader') : ''}><span><ActionButton action="add"
             disabled={(!contract && !detail) || !category || (dual && !route) || save.isPending || contractLines.isFetching} onClick={() => setPicker(true)}>{t('pr.addGoods')}</ActionButton></span></Tooltip>
         </Stack>} />{invalid === 'lines' && <Typography role="alert" color="error">{t('prPhase.needsLine')}</Typography>}</>,
-      footer: <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+      footer: <>
         <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate(false)) save.mutate(false); }}>{t('pr.saveDraft')}</ActionButton>
         <ActionButton action="submit" disabled={busy} onClick={() => { if (validate(true)) setConfirmation(true); }}>{t('doc.submit')}</ActionButton>
-      </Stack>,
+      </>,
     })}
     {router && <RouteDiscardGuard dirty={dirty} pending={busy} allowNavigation={() => allowNavigation.current} />}
     {discard && <DiscardDialog onKeep={() => setDiscard(false)} onDiscard={() => { allowNavigation.current = true; onBack(); }} />}

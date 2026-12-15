@@ -99,7 +99,39 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
 - Đang chạy: nút chính disabled bởi `pending` của mutation.
 - Thao tác theo dòng trong bảng: danh mục/quản trị dùng `IconButton` + `Tooltip` + `aria-label` (kèm mã); **danh sách chứng từ** dùng menu `⋯` theo [COMMON-ROW-ACTION-001](#common-row-action-001); click thao tác không mở dòng. Mã chứng từ là Link thật (mở tab mới/copy URL được); click vùng còn lại của dòng hoặc Enter cũng mở chi tiết.
 - Vị trí: dialog/form → footer căn phải (Hủy bỏ trước, hành động chính cuối). Trang chi tiết → theo [COMMON-DETAIL-PAGE-001](#common-detail-page-001): Back là mũi tên cạnh tiêu đề; **mọi thao tác lưu/thay đổi đối tượng nằm ở footer cố định** (`DetailPageLayout.footer`), không ở góc trên bên phải. Danh sách → thao tác chung ở header (`ListPageLayout.actions`); thao tác theo dòng ở cột cuối bảng (hoặc bấm dòng để mở).
-- <a id="common-doc-footer-001"></a>**COMMON-DOC-FOOTER-001 — Footer chứng từ (BA PO6.2a, thay mọi mô tả footer chứng từ khác):** căn phải, thứ tự trái → phải **Hủy bỏ → Hủy chứng từ → Lưu → Gửi duyệt**; ẩn theo trạng thái/quyền nhưng giữ thứ tự tương đối. Hủy bỏ có dirty guard. Hủy chứng từ **luôn** `outlined` `color="error"`, kể cả khi là nút duy nhất, xác nhận và bắt buộc lý do. Không có chức năng xóa chứng từ đã lưu. Hồ sơ ở Create/Edit lưu cùng chứng từ; ở View người đủ quyền lưu hồ sơ độc lập.
+- <a id="common-doc-footer-001"></a>**COMMON-DOC-FOOTER-001 — Footer chứng từ (BA PO6.2a, mở rộng COM3.2 BA-C3-01/02, thay mọi mô tả footer chứng từ khác):**
+  - **Điều hướng (BA-C3-01):** Create/Edit luôn có **Hủy bỏ**; View luôn có **Quay lại**, kể cả khi không có action nghiệp vụ. Cả hai rời màn hình về cùng đích với Back cạnh tiêu đề (giữ tham số danh sách, COMMON-DOC-NAV-001) và đi qua dirty guard hiện có, kể cả khi đang sửa hồ sơ ở View. Back và breadcrumb giữ nguyên. Hủy bỏ/Quay lại là **điều hướng**, khác nghiệp vụ **Hủy chứng từ**.
+  - **Thứ tự (BA-C3-02):** căn phải, bốn nhóm trái → phải: (1) Điều hướng: Hủy bỏ / Quay lại · (2) Rút/hủy: Hủy chứng từ → Thu hồi · (3) Soạn thảo: Sửa → Lưu → Gửi duyệt / Gửi xem xét / Chốt · (4) Workflow: Từ chối → Xem xét → Duyệt / Tiếp nhận → Xác nhận / Xác nhận hoàn thành. Action không áp dụng thì không render, thứ tự tương đối giữ nguyên; Lưu và Gửi duyệt luôn liền nhau khi cùng xuất hiện. Một hàng duy nhất, khoảng cách theo `Stack spacing={1}`, wrap khi thiếu chỗ.
+  - Component footer chỉ chịu trách nhiệm trình bày (thứ tự nhóm, căn lề, khoảng cách); feature quyết định nút nào render và trạng thái của nút. Không chứa logic nghiệp vụ, quyền hay điều phối workflow.
+  - Hủy chứng từ: xác nhận và bắt buộc lý do (mọi chứng từ, gồm PR — BA-C3-07). Không có chức năng xóa chứng từ đã lưu. Hồ sơ ở Create/Edit lưu cùng chứng từ; ở View người đủ quyền lưu hồ sơ độc lập.
+- <a id="common-action-style-001"></a>**COMMON-ACTION-STYLE-001 — Semantic action và nút chính (BA-C3-03, COM3.2).** Mức ưu tiên và mức rủi ro là hai khía cạnh độc lập; dùng `ActionButton` + màu theme MUI hiện có, không hardcode màu, không palette mới.
+
+  | Nhóm | Action | Màu | Variant |
+  |---|---|---|---|
+  | Điều hướng | Hủy bỏ, Quay lại | Neutral | Outlined |
+  | Thường | Lưu, Sửa | Primary | Outlined |
+  | Cảnh báo | Thu hồi | Warning | Outlined |
+  | Phá hủy | Hủy chứng từ, Từ chối | Error | Outlined |
+  | Chính | Gửi duyệt, Gửi xem xét, Chốt | Primary | Contained |
+  | Tiến trình workflow | Xem xét, Duyệt, Tiếp nhận, Xác nhận, Xác nhận hoàn thành | Primary | Contained khi là bước xử lý chính, ngược lại Outlined |
+
+  - Mỗi footer **tối đa một** contained; được phép không có. Nút chính là bước tiến chính của workflow theo ngữ cảnh nghiệp vụ (Gửi duyệt ưu tiên hơn Lưu), feature khai báo rõ; **không** suy ra theo số lượng nút và không tự nâng Lưu, Sửa, Thu hồi, Hủy chứng từ, Quay lại thành contained khi là nút duy nhất.
+  - Thu hồi (đảo ngược tiến trình) luôn có xác nhận; Hủy chứng từ xác nhận + lý do bắt buộc; các yêu cầu xác nhận/lý do khác theo Business Rules.
+  - Cùng semantic trên List (`RowActionMenu`: Hủy chứng từ màu error, Thu hồi màu warning), Detail và dialog xác nhận (nút xác nhận mang màu của action), theo cách trình bày của từng Common component.
+  - **Phạm vi (BA-C3-10):** Hủy bỏ neutral outlined áp cho mọi consumer `ActionButton` (gồm dialog/form Admin, Danh mục) — chỉ đổi màu, không đổi behavior/layout/nút chính. Quy tắc Lưu outlined và tối đa một contained chỉ bắt buộc ở Document Footer; dialog/form khác giữ nguyên.
+- <a id="common-action-avail-001"></a>**COMMON-ACTION-AVAIL-001 — Action availability (BA-C3-04, COM3.2).** Backend là nguồn xác định availability nghiệp vụ; frontend không tự tính lại khi backend đã cung cấp cờ.
+
+  | Điều kiện | List | Detail |
+  |---|---|---|
+  | Thiếu quyền/scope hoặc không được phân công | Ẩn | Ẩn |
+  | Không áp dụng theo trạng thái hiện tại | Ẩn | Ẩn |
+  | Phù hợp nhưng bị ràng buộc nghiệp vụ chặn | Ẩn | **Disabled + lý do** (lý do do backend trả) |
+  | Hợp lệ | Hiện | Hiện, enabled |
+  | Dữ liệu form chưa hợp lệ | — | Cho bấm và validate (FE-VALIDATION-001) |
+
+  - Cờ List và Detail của cùng action dùng chung một biểu thức/hàm nghiệp vụ ở backend (cùng tham số trạng thái, người lập, scope, chứng từ con). Backend vẫn kiểm lại quyền, phân công, trạng thái và điều kiện nghiệp vụ khi thực hiện.
+  - Chỉ bổ sung lý do chặn cho action thực sự có ràng buộc nghiệp vụ (vd. HĐ `cancelBlockedReason`); không mở rộng API ngoài nhu cầu.
+  - Không disable Lưu/Gửi duyệt chỉ vì dữ liệu form chưa hợp lệ; request đang xử lý và Lưu khi Edit chưa đổi vẫn disabled (FE-VALIDATION-001).
 - <a id="common-doc-save-001"></a>**COMMON-DOC-SAVE-001 — Lưu chứng từ và dirty state (BA INV2.7 GR14):**
   - **Lưu** ghi đầy đủ mọi thông tin hợp lệ được phép sửa trên form, không phân biệt tab: thông tin chung, hàng hóa, chi tiết nghiệp vụ, hồ sơ và **người xử lý dự kiến** (người xem xét/duyệt/tiếp nhận). Create và Edit cùng semantics; Lưu là một giao dịch.
   - Người xử lý không bắt buộc khi Lưu Nháp: lưu được khi chưa chọn, chọn một phần hoặc đủ; được chọn, đổi, xóa khi chứng từ còn sửa được. Người được chọn phải là ứng viên hợp lệ tại thời điểm lưu (chỉ kiểm giá trị thay đổi). Mở lại Nháp khôi phục đúng giá trị đã lưu.
@@ -107,7 +139,7 @@ Xác nhận dùng `FormDialog` hoặc `DocActionDialog`. `DataTable` và `Detail
   - **Gửi duyệt/Gửi xem xét** lưu thay đổi chưa lưu rồi kiểm tra lại đầy đủ điều kiện, người xử lý hợp lệ và khởi tạo workflow, trong cùng một giao dịch.
   - **Dirty state** ghi nhận mọi thay đổi có thể lưu, kể cả chỉ đổi hoặc xóa người xử lý; nút Lưu enable theo dirty state; chuyển tab không mất dữ liệu đang sửa; sau Lưu thành công dirty state đồng bộ lại theo dữ liệu đã lưu; Hủy bỏ/rời form khi dirty dùng Common dirty guard.
   - *[HT INV2.7]* PR (`draft_approver_id/draft_receiver_id`, mẫu tham chiếu), HĐ (PM/Sales lưu cùng form), PNK (`draft_reviewer_id/draft_approver_id`). *B23:* PO và ĐNNK lưu người duyệt dự kiến trên header. Edit khôi phục lựa chọn, Lưu bật khi form hoặc hồ sơ có thay đổi. View tách người dự kiến của Nháp khỏi người đang nhận việc.
-- Hiển thị thao tác theo quyền + trạng thái + vai trò (người tạo/người duyệt) — do feature quyết định; server kiểm tra lại.
+- Hiển thị thao tác theo quyền + trạng thái + vai trò (người tạo/người duyệt) theo cờ backend ([COMMON-ACTION-AVAIL-001](#common-action-avail-001)); server kiểm tra lại.
 
 ## 8. Test
 
@@ -176,12 +208,12 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 <a id="common-row-action-001"></a>**COMMON-ROW-ACTION-001 — Menu thao tác dòng của danh sách chứng từ (BA INV2.7, 11/12/2026).** Component `RowActionMenu` (`shared/components`); không registry/metadata engine, không bulk action.
 - Cột `actions` "Thao tác" cuối bảng, rộng cố định 72px, căn giữa, không sort, **luôn hiển thị** (kể cả khi chỉ có Xem chi tiết), sticky phải bằng class `common-grid-actions` do `DataTable` gắn (giữ thêm class của caller); cuộn ngang tới cuối vẫn xem đủ mọi cột. Mỗi bảng chỉ một cột sticky phải.
 - Nút `IconButton` `MoreHoriz`, tooltip "Thao tác", `aria-label` "Thao tác {mã chứng từ}"; Enter/Space mở menu, mũi tên di chuyển, Esc đóng và trả focus về nút; click/phím trong ô không kích hoạt điều hướng của dòng.
-- Thứ tự nhóm: (1) **Xem chi tiết** luôn đầu (cùng URL với link mã chứng từ, giữ tham số danh sách); (2) **Tạo chứng từ kế tiếp** ("Tạo …", không dùng "Lập …"); (3) **Thu hồi**, **Hủy chứng từ** (Hủy màu `error`). Divider chỉ giữa hai nhóm cùng có mục; không divider đầu, cuối hoặc liền nhau. Mã chứng từ vẫn là Link.
+- Thứ tự nhóm: (1) **Xem chi tiết** luôn đầu (cùng URL với link mã chứng từ, giữ tham số danh sách); (2) **Tạo chứng từ kế tiếp** ("Tạo …", không dùng "Lập …"); (3) **Thu hồi**, **Hủy chứng từ** (Hủy màu `error`, Thu hồi màu `warning` — COMMON-ACTION-STYLE-001). Thứ tự Thu hồi → Hủy chứng từ trong menu là có chủ đích (BA-C3-11: menu dọc theo rủi ro tăng dần, Hủy cuối), khác footer (Hủy chứng từ → Thu hồi). Divider chỉ giữa hai nhóm cùng có mục; không divider đầu, cuối hoặc liền nhau. Mã chứng từ vẫn là Link.
 - Chỉ hiện action khả dụng theo cờ của API danh sách (cùng quy tắc với Detail); không hiện disabled vì thiếu quyền/điều kiện. **Không** đưa ra List: Gửi duyệt, Phê duyệt, Từ chối, Xem xét, Xác nhận hoàn tất, Giao lại, Khai báo chi tiết, Ghi chú; không có Chỉnh sửa riêng (Detail tự chọn Edit/View). Tạo chứng từ kế tiếp chỉ ở List của chứng từ nguồn, không thêm vào Detail.
 - Thu hồi/Hủy mở `DocActionDialog` như Detail (xác nhận, lý do bắt buộc theo nghiệp vụ hiện hành) với ActionContext (`version`, `round`, `step`) **của dòng người dùng đã xem**; không tự lấy context mới rồi thử lại. Nút xác nhận khóa khi đang gửi. Lỗi (409 stale, điều kiện đổi, chứng từ con) → `ActionResultDialog` + làm mới danh sách để người dùng quyết định lại. Thành công → `ActionResultDialog` kết quả + làm mới danh sách. URL (lọc, trang) giữ nguyên.
 - Action Tạo chứng từ tiếp theo (Tạo ĐNNK, Tạo PNK) chỉ **mở form Create** kế thừa nguồn, không ghi DB; chứng từ được tạo khi Lưu/Gửi ở footer Common (GR-CREATE-01).
 - **Thứ tự cột Document List (BA INV2.7 BD01):** mã chứng từ rồi trạng thái chính ở đầu bảng; trạng thái nghiệp vụ bổ sung (vd. Tình trạng nhập kho) đặt cạnh trạng thái chính khi phù hợp; thứ tự do từng list khai báo, `DataTable` không áp thứ tự. Danh sách rỗng do tìm kiếm/bộ lọc dùng `common.emptyFiltered` (không gợi ý tạo mới); lọc đủ điều kiện có câu riêng. *[HT INV2.7]* List PO, List ĐNNK.
-- Mỗi loại chứng từ có tập action riêng; Common chuẩn hóa tương tác, không ép cùng tập action. *[HT INV2.7]* List PO, List ĐNNK, List PNK (Xem chi tiết, Thu hồi, Hủy chứng từ; Xem xét/Phê duyệt chỉ ở Detail — BA01). *Backlog sau INV2.7:* List HĐ (Xem chi tiết, Chốt HĐ, Hủy HĐ theo availability; bỏ sticky cột Trạng thái), List PR.
+- Mỗi loại chứng từ có tập action riêng; Common chuẩn hóa tương tác, không ép cùng tập action. *[HT INV2.7]* List PO, List ĐNNK, List PNK (Xem chi tiết, Thu hồi, Hủy chứng từ; Xem xét/Phê duyệt chỉ ở Detail — BA01). *COM3.2–COM3.3 (BA-C3-06/08/09):* List HĐ (Xem chi tiết · Tạo ĐNXK theo `canCreateGir` = HĐ ACTIVE ∧ quyền + scope ∧ còn dòng PR đủ điều kiện tạo ĐNXK, BA-C3-09 · Hủy chứng từ theo `canCancel`; **không** Chốt HĐ trên List vì cần validation toàn chứng từ), List PR và List PXK (Xem chi tiết · Thu hồi · Hủy chứng từ theo cờ backend, dùng chung `useListLeaveAction`). HĐ/PR: cột Mã → Trạng thái ở đầu bảng, bỏ sticky cột Trạng thái HĐ, cột Thao tác luôn hiển thị và sticky cuối bảng.
 
 <a id="common-list-source-001"></a>**COMMON-LIST-SOURCE-001 — Chọn chứng từ nguồn bằng List của chứng từ nguồn (BA INV2.7, thay Source Page).** Không có Source Page, Source Mode, breadcrumb hay Back riêng.
 - Nút **Tạo {đích}** ở List đích điều hướng tới List nguồn với `eligibleFor=<ĐÍCH>`; ẩn khi thiếu quyền tạo đích **hoặc** quyền xem nguồn (không tự cấp quyền xem nguồn).
@@ -367,7 +399,7 @@ Nguồn duy nhất về **thời điểm** validation cho form, dialog và grid 
 - **Feature** quyết định điều kiện nghiệp vụ, trường bắt buộc theo hành động, thông báo lỗi và thứ tự lỗi; tự truyền `error`/`helperText` vào trường và `invalid` vào `DetailTabs`. Lỗi được **tính từ `attempt` và giá trị hiện tại** (không lưu thành state riêng), nên đổi tab không mất lỗi và sửa hợp lệ chỉ xóa đúng lỗi đó.
 - Validation frontend thất bại thì không gửi request. Không có validation engine/schema registry.
 - **Ba cấp lỗi:** *trường* (input, dropdown, Person Picker: viền, label, helper đỏ) · *grid* (COMMON-EDITABLE-GRID-002: ô lỗi + hàng `ValidationMessage`) · *chứng từ* (không gắn được trường: `ValidationMessage` hoặc `ActionResultDialog`). Banner không thay lỗi trường. Mọi tab chứa lỗi đều được đánh dấu.
-- **Ranh giới action availability:** chỉ dữ liệu nhập được kiểm khi bấm; quyền, scope, trạng thái workflow, điều kiện nghiệp vụ của chứng từ, request đang xử lý và Lưu khi Edit chưa đổi vẫn quyết định disabled/ẩn (policy tổng quát: COM3).
+- **Ranh giới action availability:** chỉ dữ liệu nhập được kiểm khi bấm; quyền, scope, trạng thái workflow, điều kiện nghiệp vụ của chứng từ, request đang xử lý và Lưu khi Edit chưa đổi vẫn quyết định disabled/ẩn (policy tổng quát: [COMMON-ACTION-AVAIL-001](#common-action-avail-001)).
 - Áp dụng: ĐNXK, PXK (COM1.3). Chứng từ mới dùng hook này; editor hiện có (HĐ, PR, PO, ĐNNK, PNK) chuyển dần khi có thay đổi liên quan, không refactor hàng loạt.
 
 ## <a id="common-ui-checklist-001"></a>COMMON-UI-CHECKLIST-001
@@ -465,7 +497,7 @@ PXK có Diễn giải tùy chọn lưu cùng chứng từ. Tab theo thứ tự T
 
 Quy tắc: [03 §3, §3b, §4](../03-BUSINESS-RULES.md), luồng [02 §B.5](../02-BUSINESS-FLOWS.md). Dùng lại Common, không tạo component riêng khi Common đáp ứng.
 
-- **ĐNXK:** HĐ List → Row Action Menu "Xuất hàng cho HĐ" → popup chọn dòng PR (COMMON-PICKER-001; chỉ chọn dòng, không nhập số lượng) → Create theo COMMON-DETAIL-PAGE-001. Nhóm kho hiển thị chỉ đọc; không có trường kho vật lý; số lượng dùng `QuantityInput` (QTY-001). Không có cột giá. Hạn mức dòng PR và dòng HĐ xác định số mặc định. Tab Người phê duyệt dùng Common Workflow Card và Person Picker, hiển thị người dự kiến khi chưa gửi và người đang nhận việc khi Chờ duyệt.
+- **ĐNXK:** HĐ List → Row Action Menu "Tạo ĐNXK" (BA-C3-06; trước COM3.3 nhãn "Xuất hàng cho HĐ") → popup chọn dòng PR (COMMON-PICKER-001; chỉ chọn dòng, không nhập số lượng) → Create theo COMMON-DETAIL-PAGE-001. Nhóm kho hiển thị chỉ đọc; không có trường kho vật lý; số lượng dùng `QuantityInput` (QTY-001). Không có cột giá. Hạn mức dòng PR và dòng HĐ xác định số mặc định. Tab Người phê duyệt dùng Common Workflow Card và Person Picker, hiển thị người dự kiến khi chưa gửi và người đang nhận việc khi Chờ duyệt.
 - **Chi tiết ĐNXK:** tab theo 02 §F. Dòng hiển thị kho thực tế/PNK nguồn (trống khi chưa nhập) và tiến độ; tiến độ theo kho chỉ ở trang chi tiết (OUT-GIR-03). Mã PNK/PXK trên Document Page luôn là hyperlink theo COMMON-DOC-REF-001. Tham chiếu được trả định danh điều hướng, mã và trạng thái. Màn đích kiểm VIEW + scope độc lập và trả 403 khi thiếu quyền. Trên màn truy vết SN/dòng PR, nút ngoài quyền chỉ hiện mã và trạng thái, không có định danh điều hướng, hyperlink hay chi tiết theo TRACE-04.
 - **Grid ĐNXK:** dùng thứ tự dòng, mã PR, mặt hàng HĐ, PN thực tế, tên hàng và ĐVT nhất quán giữa Tạo/Sửa/Xem. Picker tìm được PN HĐ và PN thực tế. Tạo/Sửa hiển thị hạn mức còn được đề nghị. Xem hiển thị số đề nghị, số đã xuất và tham chiếu PNK/kho đầu tiên. Bảng tiến độ theo kho dùng cùng số thứ tự dòng để phân biệt khi trùng PN, hiển thị riêng đã nhập, đã lập phiếu (PXK chờ duyệt hoặc đã duyệt) và đã xuất (PXK đã duyệt). Lượng nhập lấy từ PNK đã duyệt và dùng để tham khảo nguồn nhập. Mã PR và thao tác truy vết dòng PR dùng quyền nguồn hiện hành. Tab Phiếu xuất dùng bảng tham chiếu chứng từ theo COMMON-DOC-REF-001.
 - **Form và thao tác ĐNXK:** mở trực tiếp chế độ Sửa khi API cho phép. Tab Thông tin chung dùng Common Form Layout cho HĐ, Nhóm kho, loại hàng, khách hàng, Sales, PM và diễn giải. Diễn giải nhiều dòng ở cả Tạo/Sửa/Xem. Người lập nằm trong Approval Card. Chuyển giao nằm ở Approval Card. Từ chối, Duyệt và Xác nhận hoàn thành nằm trong Common Footer theo quyền và trạng thái. Thu hồi ẩn sau khi hoàn thành. Trường hợp còn PXK hoặc đã xuất, Thu hồi bị khóa với lý do tại nút. Common Result Popup hiển thị tên thao tác, mã chứng từ khi đã có mã và trạng thái mới nếu thay đổi. Xung đột phiên bản nhận diện theo mã lỗi; lỗi hạn mức hiển thị nguyên nhân nghiệp vụ. Tạo PXK qua Source List theo INV5.4.

@@ -1312,9 +1312,13 @@ describe('Outbound: GIR → GI (integration)', () => {
     const options = (await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`)).filter((o: { purchaseRequisitionId: number }) => o.purchaseRequisitionId === pr.id);
     expect(options.map((o: { id: number; category: string; remainingQuantity: number; receivedQuantity: string }) => [o.id, o.category, o.remainingQuantity, Number(o.receivedQuantity)]))
       .toEqual([[pr.routerLine, 'SALES_GOODS', 2, 0], [pr.cableLine, 'SALES_GOODS', 3, 0]]);
+    // BA-C3-09: the HĐ is a GIR source while the picker offers a line; ids are validated (GIR.CREATE guards the route).
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([sc.id]);
+    expect((await http().get('/gir-source-contracts?ids=0,x').set(as(pm))).status).toBe(400);
     const gir = await approvedGir(sc, 2, 3, wh, pr);
     const detail = await get(pm, `/goods-issue-requests/${gir.id}`);
     expect([detail.category, detail.approvalStatus]).toEqual(['SALES_GOODS', 'APPROVED']);
+    expect(detail).toMatchObject({ canRecall: true, recallBlockedReason: null, canCancel: false });
     expect(detail.lines.map((l: { purchaseRequisitionLineId: number; salesContractLineId: number; productId: number }) => [l.purchaseRequisitionLineId, l.salesContractLineId, l.productId]))
       .toEqual([[pr.routerLine, sc.routerLine, router], [pr.cableLine, sc.cableLine, cable]]); // inherited from the PR line, never picked by product
     expect((await balance(wh, cable)).onHand).toBe(0);
@@ -1339,6 +1343,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     };
     await order(3); // only 3 of 5 ordered
     expect((await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`)).some((o: { id: number }) => o.id === prLine)).toBe(false);
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([]); // BA-C3-09: no issuable line, no Tạo ĐNXK
     const body = { salesContractId: sc.id, lines: [{ purchaseRequisitionLineId: prLine, quantity: 2 }] };
     const gir = (await post(pm, '/goods-issue-requests', body).expect(201)).body.id; // Draft may be saved
     expect((await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId })).body.code).toBe('PR_NOT_PO_DONE'); // C58
@@ -1826,10 +1831,21 @@ describe('Outbound: GIR → GI (integration)', () => {
     await post(pm, `/goods-issues/${gi}/submit`, { approverId: salesId }).expect(204);
     await post(sales, `/goods-issues/${gi}/approve`).expect(204);
     expect((await post(pm, `/goods-issue-requests/${gir.id}/recall`, { reason: 'x' })).body.code).toBe('GIR_HAS_GOODS_ISSUES'); // C16
+    // COMMON-ACTION-AVAIL-001: the creator sees Thu hồi disabled with the backend reason on the detail; the list hides it.
+    expect(await get(pm, `/goods-issue-requests/${gir.id}`)).toMatchObject({ canRecall: false, recallBlockedReason: 'GIR_HAS_GOODS_ISSUES', canCancel: false });
+    expect((await get(pm, '/goods-issue-requests?size=100')).items.find((r: { id: number }) => r.id === gir.id)).toMatchObject({ canRecall: false, canCancel: false });
+    expect(await get(manager, `/goods-issue-requests/${gir.id}`)).toMatchObject({ canRecall: false, recallBlockedReason: null });
 
     const draft = (await post(pm, '/goods-issues', { goodsIssueRequestId: gir.id, lines: [{ goodsIssueRequestLineId: gir.cableLine, quantity: 1 }] })).body.id;
     expect((await post(manager, `/goods-issue-requests/${gir.id}/complete`, { reason: 'x' })).body.code).toBe('GIR_HAS_OPEN_GOODS_ISSUES'); // C11
+    expect(await get(manager, `/goods-issue-requests/${gir.id}`)).toMatchObject({ canComplete: true, completeBlockedReason: 'GIR_HAS_OPEN_GOODS_ISSUES' });
+    // PXK list flags follow the detail (giLeaveFlags): the creator may cancel the draft, nobody else.
+    const giRow = async (token: string) => (await get(token, '/goods-issues?size=100')).items.find((r: { id: number }) => r.id === draft);
+    expect(await giRow(pm)).toMatchObject({ canCancel: true, canRecall: false, step: 'CREATE', approvalRound: expect.any(Number), version: expect.any(Number) });
+    expect(await get(pm, `/goods-issues/${draft}`)).toMatchObject({ canCancel: true, canRecall: false });
+    expect(await giRow(manager)).toMatchObject({ canCancel: false, canRecall: false });
     await post(pm, `/goods-issues/${draft}/cancel`).expect(204);
+    expect(await get(manager, `/goods-issue-requests/${gir.id}`)).toMatchObject({ completeBlockedReason: null });
     expect((await post(manager, `/goods-issue-requests/${gir.id}/complete`)).body.code).toBe('REASON_REQUIRED'); // C20
     await post(manager, `/goods-issue-requests/${gir.id}/complete`, { reason: 'Customer takes 4 only' }).expect(204);
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { api, ApiError, catalogSelectionPath } from '../../services/api-client';
-import { ActionResultDialog, DetailPageLayout, DetailTabs, FormDialog, PageBreadcrumbs } from '../../shared/components';
+import { ActionResultDialog, DetailPageLayout, DocumentFooter, DetailTabs, FormDialog, PageBreadcrumbs } from '../../shared/components';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
@@ -366,17 +366,21 @@ function ScDocument({ detail: d, permissions, units, onSaved, onResult }: {
     <ScLineGrid lines={form.lines} editable={editable} uoms={uoms.data ?? []} issues={issues} onChange={lines => change({ lines })} />
   </>;
 
-  const status = d?.status;
-  const showCancel = !creating && status !== 'CANCELED' && can(CREATE);
+  // COMMON-ACTION-AVAIL-001: hidden without permission/scope or once canceled; disabled with the reason while PR/ĐNXK use it.
+  const showCancel = !creating && (Boolean(d?.canCancel) || d?.cancelBlockedReason === 'SALES_CONTRACT_IN_USE');
   const cancelBlocked = d?.cancelBlockedReason ? t(`scDoc.cancelBlocked.${d.cancelBlockedReason}`) : '';
   const cancelButton = showCancel && <Tooltip title={d?.canCancel ? '' : cancelBlocked}><span>
     <ActionButton action="void" disabled={busy || !d?.canCancel} onClick={() => { setCancelReason(''); setConfirm('cancel'); }}>{t('scDoc.cancel')}</ActionButton>
   </span></Tooltip>;
-  const footer = editable ? <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-    {cancelButton}
-    <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate('DRAFT')) save.mutate('DRAFT'); }}>{t('scDoc.saveDraft')}</ActionButton>
-    <ActionButton action="confirm" disabled={busy} onClick={() => { if (validate('ACTIVATE')) setConfirm('activate'); }}>{t('scDoc.activate')}</ActionButton>
-  </Stack> : showCancel ? <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>{cancelButton}</Stack> : undefined;
+  // COMMON-DOC-FOOTER-001: Hủy bỏ (Create/Edit) or Quay lại (View) leave through the dirty guard (`back`); Chốt is the step.
+  const footer = <DocumentFooter
+    navigation={editable ? <ActionButton action="cancel" disabled={busy} onClick={back}>{t('common.cancel')}</ActionButton>
+      : <ActionButton action="back" disabled={busy} onClick={back}>{t('common.goBack')}</ActionButton>}
+    leave={cancelButton}
+    compose={editable && <>
+      <ActionButton action="save" variant="outlined" disabled={busy} onClick={() => { if (validate('DRAFT')) save.mutate('DRAFT'); }}>{t('scDoc.saveDraft')}</ActionButton>
+      <ActionButton action="confirm" disabled={busy} onClick={() => { if (validate('ACTIVATE')) setConfirm('activate'); }}>{t('scDoc.activate')}</ActionButton>
+    </>} />;
 
   const prView = permissions.includes('PR.VIEW');
   return <>

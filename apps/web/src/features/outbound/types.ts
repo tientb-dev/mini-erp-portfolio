@@ -29,12 +29,14 @@ export interface GirDetail extends Omit<GirRow, 'step' | 'canRecall' | 'canCance
   completionReason: string | null;
   approvalRound: number; draftApproverId: number | null; draftApproverName: string | null;
   canEdit: boolean; isOwner: boolean; canApprove: boolean; canReassign: boolean; canComplete: boolean;
+  /** Thu hồi/Hủy and the business blocks shown disabled (COMMON-ACTION-AVAIL-001). */
+  canRecall: boolean; canCancel: boolean; recallBlockedReason: string | null; completeBlockedReason: string | null;
   notes: { id: number; body: string; authorName: string; createdAt: string }[]; notesCursor: number | null;
   canCreateGi: boolean; issueWarehouses: { id: number; code: string; name: string }[]; lines: GirLine[];
   goodsIssues: { id: number; documentNumber: string; approvalStatus: string; warehouseCode?: string; warehouseName?: string; createdAt?: string; lineCount?: number }[];
   history: HistoryEntry[];
 }
-export interface GiRow { id: number; documentNumber: string; approvalStatus: string; goodsIssueRequestId: number; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string }
+export interface GiRow { id: number; documentNumber: string; approvalStatus: string; goodsIssueRequestId: number; girNumber: string; warehouseCode: string; createdByName: string; assignedApproverName: string | null; createdAt: string; version?: number; approvalRound?: number; step?: string; canRecall?: boolean; canCancel?: boolean }
 export interface GiHeaderContext {
   warehouseGroupName?: string | null;
   warehouseName?: string;

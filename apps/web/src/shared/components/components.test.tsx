@@ -324,3 +324,19 @@ describe('StatusFilterSelect (COM2.3 UAT-F01)', () => {
     expect(onChange).toHaveBeenCalledWith('');
   });
 });
+
+describe('COM3 DocumentFooter and action style (COMMON-DOC-FOOTER-001, COMMON-ACTION-STYLE-001)', () => {
+  it('keeps navigation → leave → compose → workflow order, cancel/back neutral, recall warning, save default unchanged', async () => {
+    const { DocumentFooter } = await import('.');
+    render(<DocumentFooter workflow={<ActionButton action="confirm" variant="contained">Duyệt</ActionButton>}
+      compose={<ActionButton action="save">Lưu</ActionButton>}
+      leave={<><ActionButton action="recall">Thu hồi</ActionButton></>}
+      navigation={<ActionButton action="cancel">Hủy bỏ</ActionButton>} />);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Hủy bỏ', 'Thu hồi', 'Lưu', 'Duyệt']);
+    const cls = (name: string) => screen.getByRole('button', { name }).className;
+    expect(cls('Hủy bỏ')).toMatch(/MuiButton-outlined/);
+    expect(cls('Hủy bỏ')).toMatch(/colorInherit/);
+    expect(cls('Thu hồi')).toMatch(/colorWarning/);
+    expect(cls('Lưu')).not.toMatch(/colorInherit|colorWarning/);
+  });
+});

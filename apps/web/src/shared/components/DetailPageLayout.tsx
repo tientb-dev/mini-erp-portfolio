@@ -62,3 +62,17 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
     </Stack>
   );
 }
+
+/**
+ * COMMON-DOC-FOOTER-001 (BA-C3-02): the document footer's four groups, right-aligned in a fixed order — navigation
+ * (Hủy bỏ / Quay lại), leave (Hủy chứng từ → Thu hồi), compose (Sửa → Lưu → Gửi duyệt / Chốt) and workflow (Từ chối →
+ * Xem xét → Duyệt / Tiếp nhận → Xác nhận). Presentation only: the feature decides which buttons exist, their state and
+ * the single primary (contained) action; an empty group renders nothing.
+ */
+export function DocumentFooter({ navigation, leave, compose, workflow }: {
+  navigation?: ReactNode; leave?: ReactNode; compose?: ReactNode; workflow?: ReactNode;
+}) {
+  return <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+    {navigation}{leave}{compose}{workflow}
+  </Stack>;
+}

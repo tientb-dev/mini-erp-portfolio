@@ -87,8 +87,9 @@ export class PrRejectDto extends PrDecisionDto {
 export class PrReassignDto extends PrRejectDto {
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) assigneeId!: number;
 }
+/** BA-C3-07 (B22): every PR cancellation carries a reason. */
 class PrCancelDto extends PrDecisionDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
+  @ApiProperty() @IsString() @IsNotEmpty() reason!: string;
 }
 export class CandidatePageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) candidateId?: number;

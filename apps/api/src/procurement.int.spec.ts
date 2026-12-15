@@ -463,7 +463,11 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(detail).toMatchObject({ status: 'ACTIVE', customerName: 'Customer 1' });
     const pr = (await post(admin, '/purchase-requisitions', { salesContractId: sc, lines: [{ salesContractLineId: lineId, productId, quantity: 2 }] }).expect(201)).body.id;
     expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('SALES_CONTRACT_IN_USE');
-    await post(admin, `/purchase-requisitions/${pr}/cancel`, await prContext(ds, pr)).expect(204);
+    // COMMON-ROW-ACTION-001: the list row carries the detail's Hủy rule (cancelBlockReason).
+    expect((await get(admin, '/sales-contracts?page=1&pageSize=100')).body.items.find((r: { id: number }) => r.id === sc)).toMatchObject({ canCancel: false });
+    expect((await get(admin, `/sales-contracts/${sc}`)).body).toMatchObject({ canCancel: false, cancelBlockedReason: 'SALES_CONTRACT_IN_USE' });
+    await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'HĐ đổi' }).expect(204);
+    expect((await get(admin, '/sales-contracts?page=1&pageSize=100')).body.items.find((r: { id: number }) => r.id === sc)).toMatchObject({ canCancel: true });
     await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(204);
     expect((await post(admin, `/sales-contracts/${sc}/cancel`, { version: (await get(admin, `/sales-contracts/${sc}`)).body.version, reason: "Customer withdrew" }).expect(409)).body.code).toBe('INVALID_STATUS');
   });
@@ -492,7 +496,17 @@ describe('Sales contracts and procurement documents (integration)', () => {
     expect(detail).toMatchObject({ approvalStatus: 'REJECTED', salesContractNumber: expect.stringMatching(/^SC-/) });
     expect(detail.lines[0]).toMatchObject({ partNumber: 'PN-P1', ref: 'Switch 24 port' });
     expect(detail.history.map((h: { action: string }) => h.action)).toEqual(['REJECT', 'SUBMIT']);
-    await post(admin, `/purchase-requisitions/${pr}/cancel`, await prContext(ds, pr)).expect(204);
+    // BA-C3-07 (B22): Hủy PR needs a reason in every cancelable status, Bị từ chối included; the cancel rule is unchanged.
+    expect(detail).toMatchObject({ canCancel: true, canRecall: false, step: expect.any(String) });
+    const row = (await get(admin, `/purchase-requisitions?page=1&size=100`).expect(200)).body.items.find((r: { id: number }) => r.id === pr);
+    expect(row).toMatchObject({ canCancel: true, canRecall: false, approvalRound: detail.approvalRound, step: detail.step });
+    await post(admin, `/purchase-requisitions/${pr}/cancel`, await prContext(ds, pr)).expect(400);
+    expect((await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: '   ' }).expect(422)).body.code)
+      .toBe('REASON_REQUIRED');
+    await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'Sai nhu cầu' }).expect(204);
+    const canceled = (await get(admin, `/purchase-requisitions/${pr}`).expect(200)).body;
+    expect(canceled).toMatchObject({ approvalStatus: 'CANCELED', canCancel: false, canRecall: false });
+    expect(canceled.history[0]).toMatchObject({ action: 'CANCEL', reason: 'Sai nhu cầu' });
   });
 
   it('PR18: snapshots both assignments, recalls either step, blocks PO until receipt, and preserves rounds', async () => {
@@ -507,6 +521,10 @@ describe('Sales contracts and procurement documents (integration)', () => {
 
     await post(admin, `${path}/submit`, await prSubmission(ds, id)).expect(204);
     await post(approver, `${path}/approve`, await prContext(ds, id)).expect(403);
+    // COMMON-ACTION-AVAIL-001: Thu hồi comes from the backend for the creator only, on the list and the detail alike.
+    expect((await get(admin, path)).body).toMatchObject({ canRecall: true, canCancel: false, step: 'APPROVAL' });
+    expect((await get(admin, '/purchase-requisitions?page=1&size=100')).body.items.find((r: { id: number }) => r.id === id)).toMatchObject({ canRecall: true, canCancel: false });
+    expect((await get(approver, path)).body).toMatchObject({ canRecall: false, canCancel: false });
     await post(admin, `${path}/recall`, { ...await prContext(ds, id), reason: 'Sửa vòng 1' }).expect(204);
     await post(admin, `${path}/submit`, await prSubmission(ds, id)).expect(204);
     await post(salesHead, `${path}/approve`, await prContext(ds, id)).expect(204);
@@ -917,6 +935,8 @@ describe('Sales contracts and procurement documents (integration)', () => {
 
     const po = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: prLine, quantity: 5 }] }).expect(201)).body.id;
     expect((await get(admin, `/purchase-requisitions/${pr}`)).body.canCancel).toBe(false);
+    // List and detail share prWorkflow.leaveFlags: a live PO hides Hủy on both (A06).
+    expect((await get(admin, '/purchase-requisitions?page=1&size=100')).body.items.find((r: { id: number }) => r.id === pr)).toMatchObject({ canCancel: false, canRecall: false });
     expect((await post(admin, `/purchase-requisitions/${pr}/cancel`, { ...await prContext(ds, pr), reason: 'Đổi nhà cung cấp' }).expect(409)).body.code).toBe('HAS_ACTIVE_CHILD_DOCUMENTS');
     await approved('purchase-orders', po);
     expect((await get(admin, '/purchase-needs')).body.some((l: { id: number }) => l.id === prLine)).toBe(false);

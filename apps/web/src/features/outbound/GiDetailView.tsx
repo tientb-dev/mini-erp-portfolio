@@ -5,13 +5,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Divider, Stack, Typography } from '@mui/material';
 import type { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, GridText, PageBreadcrumbs, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, DetailPageLayout, DetailTabs, DocumentFooter, GridText, PageBreadcrumbs, StatusChip } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActionResultDialog, type ActionResult } from '../../shared/components/ActionResultDialog';
 import { LineTraceButton } from '../../shared/components/DocumentTrace';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { DocumentWorkflowNodes, DocumentWorkflowStepper, WorkflowCardField } from '../../shared/components/DocumentWorkflow';
-import { DiscardDialog, RouteDiscardGuard } from '../../shared/components/FormDialog';
+import { RouteDiscardGuard } from '../../shared/components/FormDialog';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
 import { fmtDate } from '../../shared/utils/format';
 import { formatDocumentAmount } from '../../shared/utils/document-money';
@@ -39,21 +39,16 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
   const router = useContext(UNSAFE_DataRouterContext);
   const [command, setCommand] = useState<{ action: DocAction; context: WorkflowActionContext } | null>(null);
   const [result, setResult] = useState<ActionResult | undefined>(routeResult);
-  const [editing, setEditing] = useState<boolean>();
-  const [submitOnOpen, setSubmitOnOpen] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
   const [tab, setTab] = useState('general');
-  const [discardDossier, setDiscardDossier] = useState<'edit' | 'submit'>();
   const basePath = '/goods-issues/' + id;
   const gi = useQuery({ queryKey: ['gi', id], queryFn: () => api<GiDetail>(basePath) });
   useEffect(() => {
     if (routeResult) navigate(location.pathname + location.search, { replace: true, state: null });
   }, [routeResult, navigate, location.pathname, location.search]);
   const canEdit = gi.data?.canEdit;
-  useEffect(() => {
-    if (canEdit !== undefined) setEditing(previous => previous ?? canEdit);
-  }, [canEdit]);
-  const isEditing = (editing ?? canEdit) && !command;
+  // BA-C3-05 (COM3, supersedes GI-UAT02): an editable PXK opens straight in Edit, like every other document; else View.
+  const isEditing = Boolean(canEdit) && !command;
   const dossier = usePrDossier(id, Boolean(gi.data) && !isEditing, false, 'gi');
   const dossierSave = useMutation({ mutationFn: dossier.save,
     onSuccess: () => setResult({ success: true, action: t('prDossier.save'), reference: gi.data?.documentNumber }),
@@ -69,11 +64,6 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
   const d = gi.data;
   const context = { version: d.version, round: d.approvalRound, step: d.step };
   const setAction = (action: DocAction) => setCommand({ action, context });
-  const openEditor = (intent: 'edit' | 'submit') => {
-    if (dossier.dirty) { setDiscardDossier(intent); return; }
-    setSubmitOnOpen(intent === 'submit');
-    setEditing(true);
-  };
   const refresh = () => {
     for (const key of [['gi', id], ['/goods-issues'], ['girs'], ['gir', d.goodsIssueRequestId], ['gi-sources'], ['pr-notifications']]) {
       void qc.invalidateQueries({ queryKey: key });
@@ -123,32 +113,29 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
     ...(valued ? [{ field: 'issueValue', headerName: valueLabel, width: 160, align: 'right', headerAlign: 'right', sortable: false,
       valueFormatter: (value: string | null) => money(value) } satisfies GridColDef<GiDetail['lines'][number]>] : []),
   ];
-  const actions = (d.canEdit || d.canCancel || d.canRecall || d.canApprove) && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-    {d.canCancel && <ActionButton action="void" onClick={() => setAction('cancel')}>{t('doc.cancel')}</ActionButton>}
-    {d.canEdit && <ActionButton action="edit" variant="outlined" onClick={() => {
-      openEditor('edit');
-    }}>{t('doc.edit')}</ActionButton>}
-    {d.canRecall && <ActionButton action="refresh" onClick={() => setAction('recall')}>{t('doc.recall')}</ActionButton>}
-    {d.canEdit && <ActionButton action="submit" onClick={() => openEditor('submit')}>{t('doc.submit')}</ActionButton>}
-    {d.canApprove && <ActionButton action="reject" onClick={() => setAction('reject')}>{t('doc.reject')}</ActionButton>}
-    {d.canApprove && <ActionButton action="confirm" onClick={() => setAction('approve')}>{t('doc.approve')}</ActionButton>}
-  </Stack>;
+  const actions = <DocumentFooter navigation={<ActionButton action="back" onClick={back}>{t('common.goBack')}</ActionButton>}
+    leave={<>
+      {d.canCancel && <ActionButton action="void" onClick={() => setAction('cancel')}>{t('doc.cancel')}</ActionButton>}
+      {d.canRecall && <ActionButton action="recall" onClick={() => setAction('recall')}>{t('doc.recall')}</ActionButton>}
+    </>}
+    workflow={<>
+      {d.canApprove && <ActionButton action="reject" onClick={() => setAction('reject')}>{t('doc.reject')}</ActionButton>}
+      {d.canApprove && <ActionButton action="confirm" onClick={() => setAction('approve')}>{t('doc.approve')}</ActionButton>}
+    </>} />;
   const approvalStep = { ...steps[1],
     action: d.canReassign ? <ActionButton action="replace" variant="outlined" onClick={() => setAction('reassign')}>
       {t('doc.reassign')}
     </ActionButton> : undefined };
-  if (isEditing) return <><GiCreatePage key={id + ':' + editorRevision} detail={d} submitOnOpen={submitOnOpen}
-    onClose={() => { setSubmitOnOpen(false); setEditing(false); }}
+  if (isEditing) return <><GiCreatePage key={id + ':' + editorRevision} detail={d}
+    onClose={back}
     onSaved={async submitting => {
-      setSubmitOnOpen(false);
       refresh();
       void qc.invalidateQueries({ queryKey: ['gi-dossier', id] });
       const updated = await gi.refetch();
-      if (!updated.isSuccess) { setEditing(false); return; }
-      if (submitting) setEditing(false);
-      else setEditorRevision(previous => previous + 1);
+      // Submitted: canEdit turns false and the View opens; saved: the editor reloads the saved draft.
+      if (updated.isSuccess && !submitting) setEditorRevision(previous => previous + 1);
     }}
-    onCancel={() => { setEditing(false); setAction('cancel'); }} />
+    onCancel={d.canCancel ? () => setAction('cancel') : undefined} />
     {result && <ActionResultDialog result={result} onClose={() => setResult(undefined)} />}</>;
   return <DetailPageLayout compact naturalFlow title={t('gi.title')} documentNumber={d.documentNumber} onBack={back} backLabel={t('nav.goodsIssues')}
     breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.warehouseOps') }, { label: t('nav.goodsIssues'), onClick: back }, { label: d.documentNumber }]} />}
@@ -180,12 +167,6 @@ export function GiDetailView({ id, onBack, backTo }: { id: number; onBack?: () =
         items={d.history} nextCursor={d.historyCursor} render={history => <DocumentHistoryTable history={history} />} /> },
     ]} />
     {router && <RouteDiscardGuard dirty={dossier.dirty} pending={dossierSave.isPending || dossier.pending} />}
-    {discardDossier && <DiscardDialog onKeep={() => setDiscardDossier(undefined)} onDiscard={() => {
-      dossier.revert();
-      setSubmitOnOpen(discardDossier === 'submit');
-      setDiscardDossier(undefined);
-      setEditing(true);
-    }} />}
     {command && <DocActionDialog basePath={basePath} action={command.action} singleApprover hintNamespace="gi"
       suspended={Boolean(result)} formatError={error => new Error(giErrorMessage(i18n, error))}
       context={command.context} contextChanged={d.version !== command.context.version}

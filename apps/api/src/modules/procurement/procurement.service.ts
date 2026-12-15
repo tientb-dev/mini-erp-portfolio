@@ -254,11 +254,11 @@ export class ProcurementFacade {
   }
 
   /** Lines of the HĐ's `PO done` PRs, with the received quantity for reference (PO line aggregates; not a limit, 03 §3). */
-  static async poDoneLines(m: EntityManager, scope: DataScope, salesContractId: number) {
+  static async poDoneLines(m: EntityManager, scope: DataScope, salesContractIds: number[]) {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!filter) return [];
     return m.query(
-      `SELECT prl.id, d.id AS "purchaseRequisitionId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
+      `SELECT prl.id, d.id AS "purchaseRequisitionId", d.sales_contract_id AS "salesContractId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
               actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked", u.code AS uom, prl.quantity,
               actual.received AS "receivedQuantity"
          FROM ${PR_SOURCE.from}
@@ -272,10 +272,10 @@ export class ProcurementFacade {
          ) actual ON true
          JOIN products p ON p.id = actual.product_id
          JOIN units_of_measure u ON u.id = prl.unit_of_measure_id
-        WHERE d.sales_contract_id = $1 AND ${prPoDone('d')} AND ${filter.sql}
+        WHERE d.sales_contract_id = ANY($1::int[]) AND ${prPoDone('d')} AND ${filter.sql}
         ORDER BY d.id, prl.id, actual.product_id`,
-      [salesContractId, ...filter.params],
-    ) as Promise<{ id: number; purchaseRequisitionId: number; prNumber: string; category: LineCategory; salesContractLineId: number | null;
+      [salesContractIds, ...filter.params],
+    ) as Promise<{ id: number; purchaseRequisitionId: number; salesContractId: number; prNumber: string; category: LineCategory; salesContractLineId: number | null;
       productId: number; partNumber: string; productName: string; uom: string; quantity: string; receivedQuantity: string }[]>;
   }
 
@@ -905,14 +905,24 @@ export class ProcurementService {
       const sort = filters.sort === 'salesContractNumber' ? contractNumber : filters.sort === 'customerName' ? customerName
         : filters.sort && Object.hasOwn(PR_SORT, filters.sort) ? PR_SORT[filters.sort] : PR_SORT.createdAt;
       const size = filters.size ?? 25;
+      // COMMON-ROW-ACTION-001 flags in the same query (no N+1), with the detail's rule (prWorkflow.leaveFlags).
+      const create = scopeFilter(s, CREATE, PR_SOURCE.cols, values.length + 1);
+      const selectValues = [...values, ...(create?.params ?? [])];
       const sql = `SELECT ${wf.DOC_COLUMNS}, d.category, d.sales_contract_id AS "salesContractId", ${PR_DETAILS},
+        d.approval_round AS "approvalRound", ${create ? `(d.created_by = $1 AND ${create.sql})` : 'FALSE'} AS "creatorInScope",
+        EXISTS (SELECT 1 FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
+          JOIN purchase_requisition_lines prl ON prl.id = pol.purchase_requisition_line_id
+          WHERE prl.purchase_requisition_id = d.id AND po.approval_status <> 'CANCELED') AS "hasLivePo",
         ${contractNumber} AS "salesContractNumber", ${customerName} AS "customerName"
         ${source} ${PR_TOTALS} ${where} ORDER BY ${sort} ${filters.direction === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, d.id DESC`;
       const price = canViewPrice(user, 'PR');
-      if (filters.page === undefined) return hidePrice(await m.query(sql, values), price);
+      const flags = (rows: { approvalStatus: string; creatorInScope: boolean; hasLivePo: boolean }[]) =>
+        rows.map(({ creatorInScope, hasLivePo, ...row }) => ({ ...row, step: prWorkflow.currentStep(row.approvalStatus),
+          ...prWorkflow.leaveFlags(row.approvalStatus, creatorInScope, hasLivePo) }));
+      if (filters.page === undefined) return hidePrice(flags(await m.query(sql, selectValues)), price);
       const [{ total }] = await m.query(`SELECT count(*)::int AS total ${source} ${where}`, values);
-      const n = values.length;
-      const items = await m.query(`${sql} LIMIT $${n + 1} OFFSET $${n + 2}`, [...values, size, (filters.page - 1) * size]);
+      const n = selectValues.length;
+      const items = flags(await m.query(`${sql} LIMIT $${n + 1} OFFSET $${n + 2}`, [...selectValues, size, (filters.page - 1) * size]));
       return { items: hidePrice(items, price), total };
     });
   }
@@ -1107,15 +1117,14 @@ export class ProcurementService {
     const creatorRole = await grantRole(m, header.createdBy, 'PR.CREATE');
     const rejection = header.approvalStatus === 'REJECTED'
       ? await latestRoundActivity(m, 'PR', id, header.approvalRound, 'REJECT') : null;
-    const canCancel = header.createdBy === user.id && scoped.includes(CREATE)
-      && (['DRAFT', 'REJECTED'].includes(header.approvalStatus)
-        || (header.approvalStatus === 'DONE' && children.every((po: { approvalStatus: string }) => po.approvalStatus === 'CANCELED')));
-    // Child POs are listed only inside the reader's PO.VIEW scope; `canCancel` above still weighs every child.
+    const leave = prWorkflow.leaveFlags(header.approvalStatus, header.createdBy === user.id && scoped.includes(CREATE),
+      children.some((po: { approvalStatus: string }) => po.approvalStatus !== 'CANCELED'));
+    // Child POs are listed only inside the reader's PO.VIEW scope; `leave` above still weighs every child.
     const readablePos = await readablePoIds(m, scope, children.map((po: { id: number }) => po.id));
     const price = canViewPrice(user, 'PR');
     hidePrice([header], price);
     hidePrice(lines, price);
-    return { ...header, canViewPrice: price, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, canCancel, canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
+    return { ...header, canViewPrice: price, ...await prWorkflow.pendingEligibility(m, workflowDoc), actionPermissions: scoped, ...leave, step: prWorkflow.currentStep(header.approvalStatus), canEdit, canDecide, creatorRole: creatorRole?.role ?? null, rejection: !canViewContract && rejection ? this.prHistoryEntry(rejection) : rejection, canReassign,
       lines: canViewPo ? lines : lines.map(({ usedQuantity, ...line }: { usedQuantity: string }) => line),
       children: children.filter((po: { id: number }) => readablePos.has(po.id)), history: canViewContract ? history.items : history.items.map(entry => this.prHistoryEntry(entry)), historyCursor: history.nextCursor,
       nodes: await m.query(`SELECT n.step, n.round, n.assignee_role_label AS "assigneeRoleLabel", n.result, n.assignee_id AS "assigneeId",

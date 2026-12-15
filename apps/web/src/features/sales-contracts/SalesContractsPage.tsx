@@ -1,11 +1,13 @@
 import { MouseEvent, useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Link, Stack, Tooltip, Typography, useMediaQuery } from '@mui/material';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Stack, TextField, Tooltip, Typography, useMediaQuery } from '@mui/material';
 import { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { DataTable, GridText, ListPageLayout, rowActionColumn } from '../../shared/components';
+import { ActionResultDialog, DataTable, FormDialog, GridText, ListPageLayout, rowActionColumn } from '../../shared/components';
+import type { ActionResult } from '../../shared/components/ActionResultDialog';
+import Block from '@mui/icons-material/Block';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import { GirSourcePicker } from '../outbound';
@@ -44,6 +46,10 @@ function ScListView() {
   const manage = can('SALES_CONTRACT.CREATE');
   const canIssue = can('GIR.CREATE') && can('GIR.VIEW') && can('PR.VIEW');
   const [issueSource, setIssueSource] = useState<ScRow | null>(null);
+  const [cancelRow, setCancelRow] = useState<ScRow | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const qc = useQueryClient();
 
   useEffect(() => { rememberListSearch(location.search); }, [location.search]);
 
@@ -64,6 +70,26 @@ function ScListView() {
     queryFn: ({ signal }) => api<{ items: ScRow[]; total: number }>(`/sales-contracts?${query}`, { signal }),
     placeholderData: keepPreviousData, enabled: !invalidRange && !state.searching,
   });
+  // BA-C3-09: Tạo ĐNXK only for rows the backend finds issuable (ACTIVE, scope, a PR line left); one request per page.
+  const pageIds = (list.data?.items ?? []).map(row => row.id);
+  const sources = useQuery({
+    queryKey: ['gir-source-contracts', pageIds.join(',')],
+    queryFn: ({ signal }) => api<number[]>(`/gir-source-contracts?ids=${pageIds.join(',')}`, { signal }),
+    enabled: canIssue && pageIds.length > 0,
+  });
+  const issuable = new Set(sources.data ?? []);
+  // Hủy chứng từ from the list: the detail's confirmation with the row the user saw (version); a stale row is refused (409).
+  const cancel = useMutation({
+    mutationFn: (row: ScRow) => api(`/sales-contracts/${row.id}/cancel`, { method: 'POST', body: JSON.stringify({ version: row.version, reason: cancelReason }) }),
+    onSettled: (_data, error, row) => {
+      setCancelRow(null);
+      void qc.invalidateQueries({ queryKey: ['scs'] });
+      void qc.invalidateQueries({ queryKey: ['sc', row.id] });
+      // Same sentences as the detail (ScEditor).
+      setResult(error ? { success: false, error, message: t('scDoc.result.cancelFailed', { number: row.documentNumber }) }
+        : { success: true, message: t('scDoc.result.cancel', { number: row.documentNumber }) });
+    },
+  });
   // Filter options: candidates need SALES_CONTRACT.VIEW and customers CUSTOMER.VIEW; a filter without options is hidden.
   const salesUsers = useQuery({ queryKey: ['sc-responsible-sales-filter'], queryFn: () => api<{ id: number; fullName: string }[]>('/sales-contracts/responsible-sales-filter') });
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; code: string; name: string }[]>('/customers'), enabled: can('CUSTOMER.VIEW') });
@@ -81,6 +107,8 @@ function ScListView() {
         </Stack>
       ),
     },
+    // COMMON-ROW-ACTION-001 (BA-C3-06): Mã → Trạng thái; the Thao tác column is the only sticky one.
+    { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 110, sortable: false, renderCell: (p) => <ScStatusChip status={p.value} /> },
     { field: 'externalNumber', headerName: t('scDoc.externalNumber'), width: 180, sortable: false, renderCell: (p) => <GridText value={p.value ?? ''} /> },
     { field: 'name', headerName: t('scDoc.name'), width: 280, flex: 2, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
     { field: 'customerName', headerName: t('sc.customer'), width: 220, flex: 1.5, sortable: false, renderCell: (p) => <GridText value={p.value} /> },
@@ -89,13 +117,13 @@ function ScListView() {
     { field: 'expectedDeliveryDate', headerName: t('scDoc.expectedDeliveryDate'), width: 150, sortable: false, valueFormatter: day },
     { field: 'lineCount', headerName: t('sc.lineCount'), type: 'number', width: 80, sortable: false },
     { field: 'createdAt', headerName: t('scDoc.createdAt'), width: 120, renderCell: (p) => <Tooltip title={fmtDate(p.value)}><span>{fmtDay(p.value)}</span></Tooltip> },
-    // Status stays in view on the right (common-grid-actions) and is therefore the last column.
-    { field: 'status', headerName: t('common.status'), width: narrow ? 104 : 110, sortable: false, cellClassName: 'common-grid-actions', headerClassName: 'common-grid-actions', renderCell: (p) => <ScStatusChip status={p.value} /> },
-    ...(canIssue ? [rowActionColumn<ScRow>(t('common.actions'), row => [
+    rowActionColumn<ScRow>(t('common.actions'), row => [
       { key: 'view', label: t('common.viewDetail'), icon: VisibilityOutlined, group: 'view', onClick: () => navigate(toDetail(row.id)) },
-      ...(row.status === 'ACTIVE' ? [{ key: 'issue', label: t('gir.issueForContract'), icon: AddOutlined,
+      ...(issuable.has(row.id) ? [{ key: 'issue', label: t('gir.issueForContract'), icon: AddOutlined,
         group: 'create' as const, onClick: () => setIssueSource(row) }] : []),
-    ], row => row.documentNumber)] : []),
+      ...(row.canCancel ? [{ key: 'cancel', label: t('doc.cancel'), icon: Block, group: 'leave' as const, destructive: true,
+        onClick: () => { setCancelReason(''); setCancelRow(row); } }] : []),
+    ], row => row.documentNumber),
   ];
   const open = (id: number, target: EventTarget) => {
     if ((target as HTMLElement).closest('a')) return; // the code link handles itself
@@ -103,7 +131,7 @@ function ScListView() {
   };
 
   const toolbar = (
-    <ScListFilters state={state} invalidRange={invalidRange} onRefresh={() => state.refresh(list.refetch)} refreshing={list.isFetching}
+    <ScListFilters state={state} invalidRange={invalidRange} onRefresh={() => { if (sources.isEnabled) void sources.refetch(); state.refresh(list.refetch); }} refreshing={list.isFetching}
       salesOptions={salesUsers.data?.map((u) => ({ value: String(u.id), label: u.fullName }))}
       customerOptions={customers.data?.map((c) => ({ value: String(c.id), label: `${c.code}: ${c.name}` }))} />
   );
@@ -116,7 +144,7 @@ function ScListView() {
         fill rows={error ? [] : list.data?.items ?? []} rowCount={error ? 0 : list.data?.total ?? 0} columns={columns} loading={list.isFetching || list.isPlaceholderData || state.searching} error={list.error}
         emptyHint={t(state.filtered ? 'common.emptyFiltered' : manage ? 'scDoc.emptyCreate' : 'sc.empty')}
         paginationMode="server" sortingMode="server" disableColumnFilter
-        // All 10 columns stay rendered, so the sticky status column (right) is always present.
+        // All columns stay rendered, so the sticky Thao tác column (right) is always present.
         columnBufferPx={2400}
         paginationModel={state.paginationModel} onPaginationModelChange={state.onPage}
         sortModel={state.sortModel} sortingOrder={['desc', 'asc']}
@@ -130,6 +158,14 @@ function ScListView() {
       />
     </ListPageLayout>
       {issueSource && <GirSourcePicker contract={issueSource} onClose={() => setIssueSource(null)} />}
+      {cancelRow && <FormDialog title={t('scDoc.confirmCancel')} description={`${cancelRow.documentNumber} · ${cancelRow.name}`}
+        submitLabel={t('scDoc.cancel')} submitAction="void" canSubmit={Boolean(cancelReason.trim())} pending={cancel.isPending} error={null}
+        dirty={Boolean(cancelReason)} onClose={() => setCancelRow(null)} onSubmit={() => cancel.mutate(cancelRow)}>
+        <Typography>{t('scDoc.cancelEffect')}</Typography>
+        <TextField label={t('scDoc.cancelReason')} required multiline minRows={2} value={cancelReason} autoFocus
+          slotProps={{ htmlInput: { maxLength: 4000 } }} onChange={e => setCancelReason(e.target.value)} />
+      </FormDialog>}
+      {result && <ActionResultDialog result={result} onClose={() => setResult(null)} />}
     </>
   );
 }

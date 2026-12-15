@@ -9,7 +9,7 @@ export type { ImpactSection } from './ImpactConfirmDialog';
 export { Field } from './Field';
 export { FilterToolbar, FilterToolbarGroup, FilterToolbarItem, StatusFilterSelect } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';
-export { DetailPageLayout } from './DetailPageLayout';
+export { DetailPageLayout, DocumentFooter } from './DetailPageLayout';
 export { DetailTabs, StickyPanelHeader } from './DetailTabs';
 export type { DetailTab } from './DetailTabs';
 export { PageBreadcrumbs } from './PageBreadcrumbs';

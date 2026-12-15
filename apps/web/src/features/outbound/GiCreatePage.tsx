@@ -10,7 +10,7 @@ import { api, ApiError } from '../../services/api-client';
 import { useActionValidation, ValidationMessage } from '../../shared/components/DocumentValidation';
 import { DocumentRecordList } from '../../shared/components/DocumentRecordList';
 import { giErrorMessage } from './gi-errors';
-import { ApprovalStatusChip, DetailPageLayout, DetailTabs, FormDialog, GridText, PageBreadcrumbs, ScrollTable, StatusChip } from '../../shared/components';
+import { ApprovalStatusChip, DetailPageLayout, DocumentFooter, DetailTabs, FormDialog, GridText, PageBreadcrumbs, ScrollTable, StatusChip } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { ActionResultDialog, type ActionResult } from '../../shared/components/ActionResultDialog';
 import { LineTraceButton } from '../../shared/components/DocumentTrace';
@@ -32,8 +32,8 @@ import type { AvailableLot, GiDetail, GiSourceLine } from './types';
 type Serial = { goodsReceiptDetailId: number; serialNumber: string; unitCost?: string; unavailable?: boolean };
 type DraftLine = { quantity?: string; lots?: Record<number, string>; serials?: Serial[] };
 
-export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved, submitOnOpen }: {
-  detail?: GiDetail; onClose?: () => void; onCancel?: () => void; onSaved?: (submitting: boolean) => void; submitOnOpen?: boolean;
+export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved }: {
+  detail?: GiDetail; onClose?: () => void; onCancel?: () => void; onSaved?: (submitting: boolean) => void;
 } = {}) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
@@ -86,7 +86,6 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] = useState('general');
   const { attempt, begin, reveal } = useActionValidation(setTab);
-  const initialSubmit = useRef(submitOnOpen);
   const [description, setDescription] = useState(detail?.description ?? '');
   const [message, setMessage] = useState<{ text: string; cause?: ValidationCause }>({ text: '' });
   const setValidation = (text: string, cause?: ValidationCause) => setMessage({ text, cause });
@@ -279,11 +278,6 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
     }
     setConfirm(true);
   }
-  useEffect(() => {
-    if (!initialSubmit.current || !sources.isSuccess || dossier.loading) return;
-    initialSubmit.current = false;
-    void requestAction(true);
-  });
   const steps = [
     { key: 'create', label: t('pr.step.CREATE'), state: 'creating' as const,
       status: <StatusChip label={t('pr.stepState.creating')} tone="neutral" />,
@@ -311,13 +305,12 @@ export function GiCreatePage({ detail: openedDetail, onClose, onCancel, onSaved,
       { label: detail?.documentNumber ?? t('gi.create') }]} />}
     status={detail && <ApprovalStatusChip status={detail.approvalStatus} />} onBack={() => leaveEditor(back)} backLabel={t(detail ? 'nav.goodsIssues' : 'nav.goodsIssueRequests')}
     loading={sources.isLoading} error={sources.error}
-    footer={<Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-      <ActionButton action="cancel" variant="outlined" onClick={() => leaveEditor(back)} disabled={pending}>{t('common.cancel')}</ActionButton>
-      {onCancel && <ActionButton action="void" onClick={() => leaveEditor(onCancel)} disabled={pending}>{t('doc.cancel')}</ActionButton>}
-      {ready && <><ActionButton action="save" variant="outlined" onClick={() => void requestAction(false)}
+    footer={<DocumentFooter
+      navigation={<ActionButton action="cancel" onClick={() => leaveEditor(back)} disabled={pending}>{t('common.cancel')}</ActionButton>}
+      leave={onCancel && <ActionButton action="void" onClick={() => leaveEditor(onCancel)} disabled={pending}>{t('doc.cancel')}</ActionButton>}
+      compose={ready && <><ActionButton action="save" variant="outlined" onClick={() => void requestAction(false)}
         disabled={pending || dossier.pending}>{t('grr.save')}</ActionButton>
-      <ActionButton action="submit" onClick={() => void requestAction(true)} disabled={pending || dossier.pending || approverCheck.isFetching}>{t('doc.submit')}</ActionButton></>}
-    </Stack>}>
+      <ActionButton action="submit" onClick={() => void requestAction(true)} disabled={pending || dossier.pending || approverCheck.isFetching}>{t('doc.submit')}</ActionButton></>} />}>
     {unusable && <ValidationMessage warning>{t(warehouses.length ? 'gi.warehouseNotEligible' : 'gi.noEligibleSource')}</ValidationMessage>}
     {ready && <>
       <DocumentWorkflowStepper steps={steps} />

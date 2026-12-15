@@ -98,8 +98,9 @@ describe('Public Demo PROD4/INV4: HĐ → PR → PO → ĐNNK → PNK → Invent
   it('PROD4.1/INV4: apply creates nine non-admin demo accounts; a second run changes nothing', async () => {
     const report = await provisionDemo(ds, config(), true);
     expect(report.filter(l => l.startsWith('CREATED'))).toHaveLength(9);
-    expect(report.filter(l => l.includes('@ HCM'))).toEqual(['GROUP   demo.warehouse-manager → GRR_APPROVE @ HCM',
-      'GROUP   demo.warehouse-manager → GR_REVIEW @ HCM', 'GROUP   demo.chief-accountant → GR_APPROVE @ HCM']);
+    expect(report.filter(l => l.includes(' @ '))).toEqual(['GROUP   demo.warehouse-manager → GRR_APPROVE @ HCM',
+      'GROUP   demo.warehouse-manager → GR_REVIEW @ HCM', 'GROUP   demo.warehouse-manager → GIR_APPROVE @ PROJECT_GROUP',
+      'GROUP   demo.warehouse-manager → GI_APPROVE @ HCM', 'GROUP   demo.chief-accountant → GR_APPROVE @ HCM']);
     const warehouses = await ds.query(`SELECT u.username, array_agg(w.code ORDER BY w.code) AS codes FROM user_warehouses uw
       JOIN users u ON u.id = uw.user_id JOIN warehouses w ON w.id = uw.warehouse_id WHERE u.employee_code LIKE 'DEMO0%' GROUP BY u.username ORDER BY u.username`);
     expect(warehouses).toEqual([{ username: 'demo.warehouse-manager', codes: ['HCM'] }, { username: 'demo.warehouse-staff', codes: ['HCM'] }]);
@@ -135,10 +136,12 @@ describe('Public Demo PROD4/INV4: HĐ → PR → PO → ĐNNK → PNK → Invent
 
     process.env.PUBLIC_DEMO_ENABLED = 'true';
     process.env.PUBLIC_DEMO_ACCOUNTS = publicDemoAccountsValue();
+    process.env.PUBLIC_DEMO_LOGIN_LIMIT_PER_IP = '100'; // the chain signs in 24 times within a minute from one test IP
   });
   afterAll(async () => {
     delete process.env.PUBLIC_DEMO_ENABLED;
     delete process.env.PUBLIC_DEMO_ACCOUNTS;
+    delete process.env.PUBLIC_DEMO_LOGIN_LIMIT_PER_IP;
     await app?.close();
     await rm(storage, { recursive: true, force: true });
   });
@@ -269,9 +272,56 @@ describe('Public Demo PROD4/INV4: HĐ → PR → PO → ĐNNK → PNK → Invent
     const [{ n: moves }] = await ds.query('SELECT count(*)::int AS n FROM inventory_transactions WHERE product_id = $1', [productId]);
     expect(moves).toBe(1);
 
+    // INV5.6 outbound by the roles that own each step (no Admin): PM requests, Thủ kho approves, Nhân viên kho issues 3 of 4 SNs,
+    // Thủ kho approves the PXK and completes the ĐNXK short with a reason.
+    const context = async (table: string, id: number) => {
+      const [doc] = await ds.query(`SELECT version, approval_round AS round, approval_status AS status FROM ${table} WHERE id = $1`, [id]);
+      return { version: doc.version, round: doc.round, step: doc.status === 'WAITING_FOR_APPROVE' ? 'APPROVAL' : ['DRAFT', 'REJECTED'].includes(doc.status) ? 'CREATE' : 'CLOSED' };
+    };
+    const girId = await asRole('demo.pm', async t => {
+      const [line] = ok<{ id: number }[]>(await http().get(`/sales-contracts/${scId}/gir-pr-lines`).set(as(t)), 200);
+      const gir = ok<{ id: number }>(await http().post('/goods-issue-requests').set(as(t)).send({ salesContractId: scId,
+        lines: [{ purchaseRequisitionLineId: line.id, quantity: 4 }] }), 201);
+      expect(JSON.stringify(ok(await http().get(`/goods-issue-requests/${gir.id}/approvers`).set(as(t)), 200))).toContain(`"id":${managerId}`);
+      ok(await http().post(`/goods-issue-requests/${gir.id}/submit`).set(as(t)).send({ ...await context('goods_issue_requests', gir.id), approverId: managerId }), 204);
+      return gir.id;
+    });
+    await asRole('demo.warehouse-manager', async t =>
+      ok(await http().post(`/goods-issue-requests/${girId}/approve`).set(as(t)).send(await context('goods_issue_requests', girId)), 204));
+    const giId = await asRole('demo.warehouse-staff', async t => {
+      const [source] = ok<{ lineId: number; warehouseId: number }[]>(await http().get(`/goods-issues/sources?requestId=${girId}`).set(as(t)), 200);
+      expect(source.warehouseId).toBe(hcm);
+      const offered = ok<{ goodsReceiptDetailId: number; serialNumber: string }[]>(
+        await http().get(`/goods-issue-request-lines/${source.lineId}/available-serials?warehouseId=${hcm}`).set(as(t)), 200);
+      const picked = offered.filter(o => o.serialNumber !== 'DEMO-SN-04').map(o => o.goodsReceiptDetailId);
+      const gi = ok<{ id: number }>(await http().post('/goods-issues').set(as(t)).send({ goodsIssueRequestId: girId, warehouseId: hcm,
+        lines: [{ goodsIssueRequestLineId: source.lineId, quantity: 3, goodsReceiptDetailIds: picked }] }), 201);
+      const { version } = await context('goods_issues', gi.id);
+      expect(JSON.stringify(ok(await http().get(`/goods-issues/${gi.id}/candidates?version=${version}`).set(as(t)), 200))).toContain(`"id":${managerId}`);
+      ok(await http().post(`/goods-issues/${gi.id}/submit`).set(as(t)).send({ ...await context('goods_issues', gi.id), approverId: managerId }), 204);
+      expect(await onHand(t)).toEqual([[4, 1]]); // reserved, not issued
+      return gi.id;
+    });
+    await asRole('demo.warehouse-manager', async t => {
+      ok(await http().post(`/goods-issues/${giId}/approve`).set(as(t)).send(await context('goods_issues', giId)), 204);
+      const complete = (body: object) => http().post(`/goods-issue-requests/${girId}/complete`).set(as(t)).send({ ...body });
+      expect(ok<{ code: string }>(await complete(await context('goods_issue_requests', girId)), 422).code).toBe('REASON_REQUIRED');
+      ok(await complete({ ...await context('goods_issue_requests', girId), reason: 'Khách nhận 3 thiết bị' }), 204);
+    });
+    await asRole('demo.pm', async t => expect(ok(await http().get(`/goods-issue-requests/${girId}`).set(as(t)), 200))
+      .toMatchObject({ approvalStatus: 'APPROVED', executionStatus: 'COMPLETED' }));
+    await asRole('demo.warehouse-staff', async t => {
+      expect(await onHand(t)).toEqual([[1, 1]]);
+      const moves = ok<{ items: { documentId: number; movementType: string }[] }>(await http().get(`/inventories/transactions?warehouseId=${hcm}&q=DEMO-SW-24`).set(as(t)), 200).items;
+      expect(moves.map(m => [m.movementType, m.documentId]).sort()).toEqual([['IN', grId], ['OUT', giId]]);
+      const [hit] = ok<{ id: number }[]>(await http().get('/inventories/serial-lookup').query({ q: 'DEMO-SN-01' }).set(as(t)), 200);
+      expect(ok(await http().get('/inventories/serial-lookup').query({ serialId: hit.id }).set(as(t)), 200)).toMatchObject({ serialStatus: 'ISSUED' });
+    });
+    expect(await ds.query(RECONCILE_SQL)).toEqual([]);
+
     // Every sign-in above was a demo session, audited as such, and each sign-out closed only its own session.
     const [{ n }] = await ds.query(`SELECT count(*)::int AS n FROM user_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.is_demo AND u.username LIKE 'demo.%' AND s.revoke_reason = 'LOGOUT'`);
-    expect(n).toBe(18); // 8 sign-ins to the DONE PO + 10 for ĐNNK, PNK, Inventory, recall and re-approval
+    expect(n).toBe(24); // 8 sign-ins to the DONE PO + 10 for ĐNNK, PNK, Inventory, recall and re-approval + 6 for ĐNXK, PXK and completion
   });
 });

@@ -7,7 +7,7 @@ import Add from '@mui/icons-material/Add';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import type { GridColDef } from '@mui/x-data-grid';
 import { ApiError, api, catalogSelectionPath } from '../../services/api-client';
-import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, StatusFilterSelect, ListPageLayout, PageBreadcrumbs, rowActionColumn, ScrollTable, type RowAction } from '../../shared/components';
 import { useListParams } from '../../shared/utils/list-params';
 import { useListLeaveAction } from './ListLeaveAction';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
@@ -59,9 +59,12 @@ export function GrrList() {
   const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
-  const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching } = useListParams();
+  const { params, get, page, pageSize, paginationModel, filter, onPage, refresh, search, setSearch, applied, searching, filtered } = useListParams();
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'warehouseId', 'purchaseType', 'eligibleFor', 'assignedToMe']) if (get(key)) query.set(key, get(key));
+  // URL filters (COMMON-LIST-003) and their valid values; anything else reads as no filter.
+  const filters = { status: get('status', statuses), warehouseId: get('warehouseId', /^\d+$/), purchaseType: get('purchaseType', ['DOMESTIC', 'IMPORT']),
+    eligibleFor: get('eligibleFor', ['GR']), assignedToMe: get('assignedToMe', ['true']) };
+  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
   if (applied) query.set('q', applied);
   const list = useServerList<DocRow>('/goods-receipt-requests', query, Boolean(me.data));
   const warehouses = (list.data as { warehouses?: Option[] } | undefined)?.warehouses ?? [];
@@ -93,32 +96,30 @@ export function GrrList() {
     // COMMON-LIST-SOURCE-001: Tạo ĐNNK needs GRR.CREATE and the right to read the source PO.
     actions={can('GRR.CREATE') && can('PO.VIEW') && <Button component={Link} to="/purchase-orders?eligibleFor=GRR"
       variant="contained" startIcon={<Add />}>{t('grr.create')}</Button>}
-    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => { void list.refetch(); reset(); }}>
-      <SearchInput label={t('common.search')} placeholder={t('grr.search')} maxLength={200} value={search} onChange={setSearch} sx={{ width: 240 }} />
-      <TextField select size="small" label={t('common.status')} value={get('status') || 'all'} sx={{ width: 150 }}
-        onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)}>
-        <MenuItem value="all">{t('common.all')}</MenuItem>
-        {statuses.map(value => <MenuItem key={value} value={value}>{t(`status.${value}`)}</MenuItem>)}
-      </TextField>
-      <TextField select size="small" label={t('grr.warehouse')} value={get('warehouseId') || 'all'} sx={{ width: 190 }}
+    toolbar={<FilterToolbar refreshing={list.isFetching} onRefresh={() => refresh(list.refetch)}>
+      <SearchInput label={t('common.search')} placeholder={t('grr.search')} maxLength={200} value={search} onChange={setSearch} sx={{ flex: '1 1 240px', maxWidth: 360 }} />
+      <StatusFilterSelect label={t('common.status')} value={filters.status} values={statuses} width={170}
+        renderStatus={status => <ApprovalStatusChip status={status} />} onChange={value => filter('status', value)} />
+      <TextField select size="small" label={t('grr.warehouse')} value={filters.warehouseId || 'all'} sx={{ width: 200 }}
         onChange={e => filter('warehouseId', e.target.value === 'all' ? '' : e.target.value)}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
+        {filters.warehouseId && !warehouses.some(w => String(w.id) === filters.warehouseId) && <MenuItem value={filters.warehouseId} disabled>—</MenuItem>}
         {warehouses.map(w => <MenuItem key={w.id} value={String(w.id)}>{warehouseLabel({ warehouseCode: w.code, warehouseName: w.name })}</MenuItem>)}
       </TextField>
-      <TextField select size="small" label={t('po.purchaseType')} value={get('purchaseType') || 'all'} sx={{ width: 150 }}
+      <TextField select size="small" label={t('po.purchaseType')} value={filters.purchaseType || 'all'} sx={{ width: 150 }}
         onChange={e => filter('purchaseType', e.target.value === 'all' ? '' : e.target.value)}>
         <MenuItem value="all">{t('common.all')}</MenuItem>
         {['DOMESTIC', 'IMPORT'].map(type => <MenuItem key={type} value={type}>{t(`purchaseType.${type}`)}</MenuItem>)}
       </TextField>
       {/* Both list toggles stay together when the toolbar wraps. */}
-      <FilterToolbarItem><FormControlLabel label={t('grr.eligibleForGr')} control={<Checkbox size="small" checked={get('eligibleFor') === 'GR'}
+      <FilterToolbarItem><FormControlLabel label={t('grr.eligibleForGr')} control={<Checkbox size="small" checked={filters.eligibleFor === 'GR'}
         onChange={e => filter('eligibleFor', e.target.checked ? 'GR' : '')} />} />
-      <FormControlLabel label={t('doc.waitingForMe')} control={<Checkbox size="small" checked={get('assignedToMe') === 'true'}
+      <FormControlLabel label={t('doc.waitingForMe')} control={<Checkbox size="small" checked={filters.assignedToMe === 'true'}
         onChange={e => filter('assignedToMe', e.target.checked ? 'true' : '')} />} /></FilterToolbarItem>
     </FilterToolbar>}>
-    <DataTable tableId="goodsReceiptRequests" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
-      loading={list.isFetching || searching}
-      emptyHint={t(get('eligibleFor') ? 'grr.emptyEligible' : [...params.keys()].some(key => !['page', 'size'].includes(key)) ? 'common.emptyFiltered' : 'grr.empty')} disableColumnSorting maxHeight="clamp(320px, calc(100dvh - 270px), 760px)"
+    <DataTable fill tableId="goodsReceiptRequests" rows={list.error ? [] : list.data?.items ?? []} columns={columns}
+      loading={list.isFetching || searching} error={list.error}
+      emptyHint={t(filters.eligibleFor ? 'grr.emptyEligible' : filtered ? 'common.emptyFiltered' : 'grr.empty')} disableColumnSorting
       paginationMode="server" paginationModel={paginationModel} rowCount={list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
     {leave.dialogs}
   </ListPageLayout>;

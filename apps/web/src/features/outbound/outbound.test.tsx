@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -514,5 +514,21 @@ describe('COM1.3 validation contract (FE-VALIDATION-001): GI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).not.toHaveProperty('submitApproverId');
+  });
+});
+
+describe('GIR list (COM2.3, F2-01)', () => {
+  it('asks the server for one page with the URL filters, sort and eligibility, and follows the row flag', async () => {
+    const row = { id: 7, documentNumber: 'GIR-2026-000007', category: 'SALES_GOODS', approvalStatus: 'APPROVED', executionStatus: 'NOT_STARTED',
+      version: 1, approvalRound: 1, step: 'APPROVAL', canRecall: false, canCancel: false, canCreateGi: true, salesContractNumber: null,
+      warehouseGroupCode: 'W', warehouseGroupName: 'Kho dự án', createdByName: 'PM', assignedApproverName: null, createdAt: '2026-12-01T00:00:00Z' };
+    mockApi({ '/auth/me': me(['GIR.VIEW', 'GI.VIEW', 'GI.CREATE']), '/goods-issue-requests?': { items: [row], total: 60 } });
+    wrap(<GoodsIssueRequestsPage />, '/goods-issue-requests?eligibleFor=GI&status=APPROVED&execution=BOGUS&sort=createdAt&dir=asc&page=2');
+    expect(await screen.findByRole('link', { name: 'GIR-2026-000007' })).toBeTruthy();
+    const listed = vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input), 'http://x')).filter(url => url.pathname === '/goods-issue-requests');
+    expect(Object.fromEntries(listed.at(-1)!.searchParams)).toEqual({ page: '2', size: '25', status: 'APPROVED', eligibleFor: 'GI', sort: 'createdAt', dir: 'asc' });
+    expect(document.querySelector('.MuiTablePagination-displayedRows')?.textContent).toMatch(/60/); // server total, not the rows received
+    fireEvent.click(screen.getByRole('button', { name: 'Thao tác GIR-2026-000007' }));
+    expect(await screen.findByRole('menuitem', { name: 'Tạo phiếu xuất' })).toBeTruthy();
   });
 });

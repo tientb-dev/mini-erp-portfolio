@@ -7,7 +7,7 @@ export { FormDialog } from './FormDialog';
 export { ImpactConfirmDialog } from './ImpactConfirmDialog';
 export type { ImpactSection } from './ImpactConfirmDialog';
 export { Field } from './Field';
-export { FilterToolbar, FilterToolbarItem } from './FilterToolbar';
+export { FilterToolbar, FilterToolbarGroup, FilterToolbarItem, StatusFilterSelect } from './FilterToolbar';
 export { ListPageLayout } from './ListPageLayout';
 export { DetailPageLayout } from './DetailPageLayout';
 export { DetailTabs, StickyPanelHeader } from './DetailTabs';

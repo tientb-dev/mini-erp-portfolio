@@ -63,9 +63,9 @@ describe('Sales contract list (W1)', () => {
     expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull();
     expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25');
     fireEvent.change(screen.getByRole('textbox', { name: 'Tìm kiếm' }), { target: { value: 'hd-01' } });
-    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=hd-01&page=1&pageSize=25'));
+    await waitFor(() => expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25&q=hd-01'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Ngày HĐ từ' }), { target: { value: '01/11/2026' } });
-    await waitFor(() => expect(fetched()).toContain('/sales-contracts?q=hd-01&contractDateFrom=2026-11-01&page=1&pageSize=25'));
+    await waitFor(() => expect(fetched()).toContain('/sales-contracts?page=1&pageSize=25&contractDateFrom=2026-11-01&q=hd-01'));
   });
 
   it('the empty state suggests creating only with SALES_CONTRACT.CREATE (F12)', async () => {

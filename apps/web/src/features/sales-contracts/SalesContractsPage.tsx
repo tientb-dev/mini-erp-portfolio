@@ -1,11 +1,11 @@
-import { MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { MouseEvent, useEffect, useState } from 'react';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, Stack, Tooltip, Typography, useMediaQuery } from '@mui/material';
-import { GridColDef, GridSortModel } from '@mui/x-data-grid';
+import { GridColDef } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { DataTable, GridText, ListPageLayout, PageBreadcrumbs, rowActionColumn } from '../../shared/components';
+import { DataTable, GridText, ListPageLayout, rowActionColumn } from '../../shared/components';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import { GirSourcePicker } from '../outbound';
@@ -15,17 +15,18 @@ import { displayDocumentDate } from '../../shared/utils/document-date';
 import { fmtDate, fmtDay } from '../../shared/utils/format';
 import { useMe } from '../identity';
 import { ScEditor } from './ScEditor';
-import { ScListFilters } from './ScListFilters';
+import { ISO_DATE, SC_STATUSES, ScListFilters } from './ScListFilters';
 import { ScStatusChip } from './ScStatusChip';
 import { rememberListSearch, ScRow } from './types';
+import { useListParams } from '../../shared/utils/list-params';
 
 /** `/sales-contracts` lists, `/sales-contracts/new` creates (`initialId` 0), `/sales-contracts/:id` opens one contract. */
 export function SalesContractsPage({ initialId }: { initialId?: number } = {}) {
   return initialId === undefined ? <ScListView /> : <ScEditor id={initialId} />;
 }
 
-const PAGE_SIZE = 25;
 const SORTS = ['documentNumber', 'contractDate', 'createdAt'];
+const DEFAULT_SORT = { field: 'createdAt', dir: 'desc' } as const;
 const toDetail = (id: number) => pagePath('salesContracts', id);
 
 /**
@@ -37,48 +38,31 @@ function ScListView() {
   const me = useMe();
   const navigate = useNavigate();
   const location = useLocation();
-  const [params, setParams] = useSearchParams();
-  const latest = useRef(params);
-  latest.current = params;
-  const [text, setText] = useState(params.get('q') ?? '');
+  const state = useListParams({ sorts: SORTS, defaultSort: DEFAULT_SORT });
   const narrow = useMediaQuery('(max-width:599.95px)');
   const can = (p: string) => Boolean(me.data?.permissions.includes(p));
   const manage = can('SALES_CONTRACT.CREATE');
   const canIssue = can('GIR.CREATE') && can('GIR.VIEW') && can('PR.VIEW');
   const [issueSource, setIssueSource] = useState<ScRow | null>(null);
 
-  const page = Number(params.get('page') ?? 1);
-  const pageSize = Number(params.get('pageSize') ?? PAGE_SIZE);
-  const sort = SORTS.includes(params.get('sort') ?? '') ? params.get('sort')! : 'createdAt';
-  const order = params.get('order') === 'asc' ? 'asc' : 'desc';
-  // Page, sort and filter changes are history entries (Back/Forward walk them); typing in the search box replaces.
-  const update = (next: Record<string, string | number | null>, replace = false) => {
-    // Built from the latest URL, not this render's params: the search debounce fires later and must not restore cleared filters.
-    const p = new URLSearchParams(latest.current);
-    Object.entries(next).forEach(([k, v]) => (v === null || v === '' ? p.delete(k) : p.set(k, String(v))));
-    if (!('page' in next)) p.delete('page'); // a new filter starts from page 1
-    latest.current = p;
-    setParams(p, { replace });
-  };
   useEffect(() => { rememberListSearch(location.search); }, [location.search]);
-  useEffect(() => {
-    const h = setTimeout(() => { if (text.trim() !== (params.get('q') ?? '')) update({ q: text.trim() }, true); }, 300);
-    return () => clearTimeout(h);
-  }, [text]); // debounced on typing only
-  const appliedQ = params.get('q') ?? '';
-  // Back/Forward (or "Làm mới") change the URL: the search box follows it.
-  useEffect(() => { if (appliedQ !== text.trim()) setText(appliedQ); }, [appliedQ]);
 
-  const from = params.get('contractDateFrom');
-  const to = params.get('contractDateTo');
+  const from = state.get('contractDateFrom', ISO_DATE);
+  const to = state.get('contractDateTo', ISO_DATE);
   const invalidRange = Boolean(from && to && from > to);
-  const query = new URLSearchParams(params);
-  query.set('page', String(page));
-  query.set('pageSize', String(pageSize));
+  // URL (COMMON-LIST-003) → API names of this endpoint (pageSize, order).
+  const query = new URLSearchParams({ page: String(state.page + 1), pageSize: String(state.pageSize) });
+  const filters = { status: state.get('status', SC_STATUSES), responsibleSalesUserId: state.get('responsibleSalesUserId', /^\d+$/),
+    customerId: state.get('customerId', /^\d+$/), contractDateFrom: from, contractDateTo: to, q: state.applied };
+  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+  if (state.sort) {
+    query.set('sort', state.sort);
+    query.set('order', state.dir);
+  }
   const list = useQuery({
     queryKey: ['scs', query.toString()],
-    queryFn: () => api<{ items: ScRow[]; total: number }>(`/sales-contracts?${query}`),
-    placeholderData: keepPreviousData, enabled: !invalidRange,
+    queryFn: ({ signal }) => api<{ items: ScRow[]; total: number }>(`/sales-contracts?${query}`, { signal }),
+    placeholderData: keepPreviousData, enabled: !invalidRange && !state.searching,
   });
   // Filter options: candidates need SALES_CONTRACT.VIEW and customers CUSTOMER.VIEW; a filter without options is hidden.
   const salesUsers = useQuery({ queryKey: ['sc-responsible-sales-filter'], queryFn: () => api<{ id: number; fullName: string }[]>('/sales-contracts/responsible-sales-filter') });
@@ -113,16 +97,13 @@ function ScListView() {
         group: 'create' as const, onClick: () => setIssueSource(row) }] : []),
     ], row => row.documentNumber)] : []),
   ];
-  // Stable references: DataGrid treats a new sortModel object as a sort change and jumps back to page 1 (server mode).
-  const sortModel = useMemo<GridSortModel>(() => [{ field: sort, sort: order }], [sort, order]);
-  const paginationModel = useMemo(() => ({ page: page - 1, pageSize }), [page, pageSize]);
   const open = (id: number, target: EventTarget) => {
     if ((target as HTMLElement).closest('a')) return; // the code link handles itself
     navigate(toDetail(id));
   };
 
   const toolbar = (
-    <ScListFilters text={text} onText={setText} params={params} update={update} onRefresh={() => void list.refetch()} refreshing={list.isFetching}
+    <ScListFilters state={state} invalidRange={invalidRange} onRefresh={() => state.refresh(list.refetch)} refreshing={list.isFetching}
       salesOptions={salesUsers.data?.map((u) => ({ value: String(u.id), label: u.fullName }))}
       customerOptions={customers.data?.map((c) => ({ value: String(c.id), label: `${c.code}: ${c.name}` }))} />
   );
@@ -130,18 +111,16 @@ function ScListView() {
 
   return (<>
     <ListPageLayout fill title={t('nav.salesContracts')} toolbar={toolbar} error={error}
-      breadcrumbs={<PageBreadcrumbs items={[{ label: t('nav.sales') }, { label: t('nav.salesContracts') }]} />}
       actions={manage && <ActionButton action="add" onClick={() => navigate(`${pagePath('salesContracts')}/new`)}>{t('sc.create')}</ActionButton>}>
       <DataTable tableId="salesContracts"
-        fill rows={error ? [] : list.data?.items ?? []} rowCount={error ? 0 : list.data?.total ?? 0} columns={columns} loading={list.isFetching || list.isPlaceholderData} error={list.error}
-        emptyHint={t(manage ? 'scDoc.emptyCreate' : 'sc.empty')}
+        fill rows={error ? [] : list.data?.items ?? []} rowCount={error ? 0 : list.data?.total ?? 0} columns={columns} loading={list.isFetching || list.isPlaceholderData || state.searching} error={list.error}
+        emptyHint={t(state.filtered ? 'common.emptyFiltered' : manage ? 'scDoc.emptyCreate' : 'sc.empty')}
         paginationMode="server" sortingMode="server" disableColumnFilter
         // All 10 columns stay rendered, so the sticky status column (right) is always present.
         columnBufferPx={2400}
-        paginationModel={paginationModel}
-        onPaginationModelChange={(m) => update({ page: m.page + 1, pageSize: m.pageSize === PAGE_SIZE ? null : m.pageSize, ...(m.pageSize !== pageSize && { page: null }) })}
-        sortModel={sortModel} sortingOrder={['desc', 'asc']}
-        onSortModelChange={(m) => update({ sort: SORTS.includes(m[0]?.field ?? '') && m[0]?.field !== 'createdAt' ? m[0].field : null, order: m[0]?.sort === 'asc' ? 'asc' : null })}
+        paginationModel={state.paginationModel} onPaginationModelChange={state.onPage}
+        sortModel={state.sortModel} sortingOrder={['desc', 'asc']}
+        onSortModelChange={(m) => state.onSort(m[0]?.field, m[0]?.sort ?? '')}
         onCellClick={(p, e) => open(Number(p.id), e.target)}
         onCellKeyDown={(p, e) => { if (e.key === 'Enter') open(Number(p.id), e.target); }}
         columnVisibilityModel={narrow ? { externalNumber: false, name: false, customerName: false, responsibleSalesName: false, contractDate: false,

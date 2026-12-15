@@ -21,6 +21,13 @@ import { ActionContext, assertActionContext } from '../workflow/action-context';
 
 const GIR_SERIAL_LINES = 'FROM goods_issue_request_lines l JOIN products p ON p.id = l.product_id WHERE l.goods_issue_request_id = $1';
 const editable = ['DRAFT', 'REJECTED'];
+export type GirListOptions = { assignedToMe?: string; status?: string; category?: string; execution?: string; eligibleFor?: string;
+  q?: string; page?: number; size?: number; sort?: string; dir?: string };
+const girListSort = new Map([
+  ['documentNumber', 'g.document_number'], ['approvalStatus', 'g.approval_status'], ['warehouseGroupName', 'w.name'],
+  ['category', 'g.category'], ['executionStatus', 'g.execution_status'], ['createdAt', 'g.created_at'],
+  ['assignedApproverName', 'a.full_name'],
+]);
 const stepOf = (status: string) => status === 'WAITING_FOR_APPROVE' ? 'APPROVAL' : editable.includes(status) ? 'CREATE' : 'CLOSED';
 
 /**
@@ -284,23 +291,46 @@ export class GirService {
     });
   }
 
-  list(user: CurrentUser, assignedToMe: boolean) {
+  /**
+   * COM2.3 (COMMON-LIST-001): search, filters, sort and paging on the server, scope applied before COUNT. `eligibleIds` is
+   * the GI source set of `GiService.sources` (one eligibility expression for the filter and the row flag); `null` when the
+   * user cannot create a GI. The contract number is shown and searched only where the contract is readable.
+   */
+  list(user: CurrentUser, query: GirListOptions, eligibleIds: number[] | null) {
     return readSnapshot(this.ds, async m => {
       const scope = await loadDataScope(m, user.id);
       const scoped = await issueRequestScope(m, scope);
-      const view = scopeFilter(scoped, 'GIR.VIEW', GIR_SCOPE.cols, 3);
-      if (!view) return [];
-      const rows: { salesContractId: number; createdBy: number; approvalStatus: string; executionStatus: string; hasLiveIssues: boolean }[] = await m.query(
+      const view = scopeFilter(scoped, 'GIR.VIEW', GIR_SCOPE.cols, 8);
+      if (!view) return { items: [], total: 0 };
+      const contract = SalesContractFacade.readFilter(scope, 8 + view.params.length);
+      const contractNumber = `CASE WHEN ${contract?.sql ?? 'false'} THEN s.document_number END`;
+      const joins = `FROM goods_issue_requests g
+           JOIN warehouse_groups w ON w.id = g.warehouse_group_id
+           LEFT JOIN sales_contracts s ON s.id = g.sales_contract_id
+           JOIN users c ON c.id = g.created_by
+           LEFT JOIN users a ON a.id = g.assigned_approver_id`;
+      const where = `WHERE ${view.sql}
+            AND (NOT $1 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
+            AND ($3::text IS NULL OR g.approval_status = $3)
+            AND ($4::text IS NULL OR g.category = $4)
+            AND ($5::text IS NULL OR g.execution_status = $5)
+            AND ($6::text IS NULL OR strpos(lower(g.document_number), $6) > 0 OR strpos(lower(${contractNumber}), $6) > 0)
+            AND ($7::int[] IS NULL OR g.id = ANY($7))`;
+      const eligibleOnly = query.eligibleFor === 'GI' ? eligibleIds ?? [] : null;
+      const params = [query.assignedToMe === 'true', user.id, query.status ?? null, query.category ?? null, query.execution ?? null,
+        query.q?.trim().toLowerCase() || null, eligibleOnly, ...view.params, ...(contract?.params ?? [])];
+      const [count] = await m.query(`SELECT COUNT(*)::int AS total ${joins} ${where}`, params);
+      const size = query.size ?? 25;
+      const sort = query.sort && girListSort.get(query.sort);
+      const order = sort ? `${sort} ${query.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, g.id DESC` : 'g.id DESC';
+      const rows: { createdBy: number; approvalStatus: string; executionStatus: string; hasLiveIssues: boolean; id: number }[] = await m.query(
         `SELECT g.id, g.document_number AS "documentNumber", g.category, g.approval_status AS "approvalStatus",
-                g.execution_status AS "executionStatus", g.sales_contract_id AS "salesContractId",
+                g.execution_status AS "executionStatus", ${contractNumber} AS "salesContractNumber",
                 g.version, g.approval_round AS "approvalRound", g.created_by AS "createdBy",
                 EXISTS (SELECT 1 FROM goods_issues gi WHERE gi.goods_issue_request_id = g.id AND gi.approval_status <> 'CANCELED') AS "hasLiveIssues",
                 progress.total AS "lineCount", progress.fulfilled AS "fulfilledLineCount",
                 w.code AS "warehouseGroupCode", w.name AS "warehouseGroupName", c.full_name AS "createdByName", a.full_name AS "assignedApproverName", g.created_at AS "createdAt"
-           FROM goods_issue_requests g
-           JOIN warehouse_groups w ON w.id = g.warehouse_group_id
-           JOIN users c ON c.id = g.created_by
-           LEFT JOIN users a ON a.id = g.assigned_approver_id
+           ${joins}
            CROSS JOIN LATERAL (
              SELECT count(*)::int AS total, count(*) FILTER (WHERE l.quantity <= COALESCE((
                 SELECT SUM(gl.quantity) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
@@ -308,19 +338,19 @@ export class GirService {
              ), 0))::int AS fulfilled
              FROM goods_issue_request_lines l WHERE l.goods_issue_request_id = g.id
            ) progress
-          WHERE ${view.sql}
-            AND (NOT $1 OR (g.approval_status = 'WAITING_FOR_APPROVE' AND g.assigned_approver_id = $2))
-          ORDER BY g.id DESC`,
-        [assignedToMe, user.id, ...view.params],
+           ${where}
+          ORDER BY ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, size, ((query.page ?? 1) - 1) * size],
       );
-      const contracts = await SalesContractFacade.summaries(m, scope, rows.map(row => row.salesContractId));
-      return rows.map(({ salesContractId, createdBy, hasLiveIssues, ...row }) => {
+      const eligible = new Set(eligibleIds ?? []);
+      const items = rows.map(({ createdBy, hasLiveIssues, ...row }) => {
         const owner = createdBy === user.id && matchesDraft(scoped, 'GIR.CREATE', { creatorId: createdBy });
-        return { ...row, salesContractNumber: contracts.get(salesContractId)?.documentNumber ?? null, step: stepOf(row.approvalStatus),
+        return { ...row, step: stepOf(row.approvalStatus), canCreateGi: eligible.has(row.id),
           canCancel: owner && editable.includes(row.approvalStatus),
           canRecall: owner && (row.approvalStatus === 'WAITING_FOR_APPROVE' || (row.approvalStatus === 'APPROVED'
             && row.executionStatus === 'NOT_STARTED' && !hasLiveIssues)) };
       });
+      return { items, total: count.total };
     });
   }
 

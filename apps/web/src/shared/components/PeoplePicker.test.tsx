@@ -22,7 +22,8 @@ it('keeps explicit selections across server pages, a search and refresh', async 
   fireEvent.change(search, { target: { value: 'absent' } });
   expect(await screen.findByText('Không có kết quả tìm kiếm')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
-  await waitFor(() => expect((search as HTMLInputElement).value).toBe(''));
+  // Làm mới remounts the toolbar controls (COMMON-LIST-002), so read the search box again.
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Tìm kiếm' }).value).toBe(''));
   expect(await screen.findByText('Đã chọn 2')).toBeTruthy();
   const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Xác nhận' });
   await waitFor(() => expect(submit.disabled).toBe(false));

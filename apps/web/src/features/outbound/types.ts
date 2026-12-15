@@ -4,7 +4,7 @@ import type { HistoryEntry, WorkflowActionContext } from '../workflow';
 export interface GirRow {
   id: number; documentNumber: string; category: string; approvalStatus: string; executionStatus: string;
   lineCount?: number; fulfilledLineCount?: number;
-  version: number; approvalRound: number; step: WorkflowActionContext['step']; canRecall: boolean; canCancel: boolean;
+  version: number; approvalRound: number; step: WorkflowActionContext['step']; canRecall: boolean; canCancel: boolean; canCreateGi?: boolean;
   salesContractNumber: string | null; warehouseGroupCode: string; warehouseGroupName: string; createdByName: string; assignedApproverName: string | null; createdAt: string;
 }
 export interface PrLineOption {

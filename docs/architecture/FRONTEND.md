@@ -80,7 +80,7 @@ Hướng cho phép: `app → features → (features khác qua index) → shared/
 
 | Component | Dùng khi | Ví dụ thật |
 |---|---|---|
-| `ListPageLayout` | Trang danh sách: `title`, `actions` (header), `toolbar` (tìm kiếm/lọc do feature tự làm), `error`, `breadcrumbs`, `children` (bảng) | `procurement/DocListPage.tsx`, `master-data/CatalogPage.tsx` |
+| `ListPageLayout` | Trang danh sách: `title`, `actions` (header), `toolbar` (tìm kiếm/lọc do feature tự làm), `error`, `children` (bảng). List chứng từ và Tồn kho **không có breadcrumb** (BA INV2.6c R04, INV2.7 GR01, COM2.3 F03); breadcrumb chỉ ở Detail/Create/Edit (`ListPageLayout` không nhận `breadcrumbs`) | `procurement/PoList.tsx`, `master-data/CatalogPage.tsx` |
 | `DataTable` | Bảng: DataGrid compact, sort/phân trang/empty/loading sẵn; `emptyHint` | mọi trang |
 | `DetailPageLayout` | Chi tiết chứng từ: `title` + `documentNumber`, `status`, `actions`, `notice`, `breadcrumbs`, `backTo` (mũi tên Back về route cố định, không dựa browser history); `loading` → thanh tiến trình, `error` khi tải lỗi | `procurement/DocDetailView.tsx` |
 | `DetailTabs` | Tab do feature cấp `{ key, label, content, hidden? }`; tự quản lý hoặc `value`/`onChange` theo key | `procurement/DocDetailView.tsx` |
@@ -158,9 +158,18 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 - **Footer quyết định** (`DetailPageLayout.footer`): ở đáy vùng main, nằm trong luồng trang nên không che dòng cuối.
 - Menu, select, dialog render qua portal nên không bị `overflow` cắt.
 
-**Danh sách phân trang phía server** (mẫu: `SalesContractsPage`):
-- Trạng thái (trang, cỡ trang, sort, lọc, từ khóa) nằm trên URL; mỗi tham số lọc ứng với một bộ lọc **hiển thị** trên thanh lọc. Đổi trang, sort, lọc hoặc **áp dụng** tìm kiếm (từ khóa ổn định sau debounce 300 ms) tạo mục lịch sử (`push`), nên Back/Forward khôi phục đúng trạng thái; không tạo mục theo từng ký tự. Chuẩn hóa URL (Làm mới, bỏ giá trị không hợp lệ) dùng `replace`. *[HT INV2.7]* List PO, ĐNNK, PNK dùng hook chung `useListParams`; List HĐ/PR còn `replace` khi tìm kiếm (backlog đồng bộ). Đổi lọc, sort hoặc cỡ trang thì quay về trang 1.
-- `sortModel`/`paginationModel` truyền cho DataGrid phải **ổn định tham chiếu** (`useMemo` theo giá trị URL). Một object mới mỗi lần render bị grid coi là sort vừa đổi, và grid tự quay về trang 1 (đây là lỗi pagination đã sửa ở PR #17).
+<a id="common-list-003"></a>**Danh sách phân trang phía server — COMMON-LIST-003 (COM2.3, BA COM2.2)** (mẫu: `PoList`, `GoodsIssuesPage`, `InventoryList`):
+- **Server bắt buộc:** List chứng từ tìm kiếm, lọc, sort, phân trang và đếm tổng ở server; API áp quyền và data scope **trước** COUNT, validate trường sort và cỡ trang, thứ tự ổn định giữa các trang (tiêu chí phụ ID giảm dần). Không tải toàn bộ danh sách về frontend rồi lọc.
+- **Hook chung `useListParams`** (`shared/utils/list-params.ts`) là nguồn duy nhất của trạng thái list trên URL; feature không tự quản `useSearchParams` cho list. Hook cấp: `get(key, allowed?)` (giá trị ngoài `allowed` đọc như rỗng), `filter`, `onPage`, `onSort` + `sortModel` ổn định tham chiếu (tùy chọn `sorts`, `defaultSort`), `paginationModel`, `search`/`setSearch`/`applied`/`searching` (debounce 300 ms, chống ghi đè bộ lọc vừa xóa), `filtered` (có điều kiện ngoài `page`/`size` và khóa ngữ cảnh), `refresh(refetch, context?)` (Làm mới).
+- **Tham số URL chuẩn:** `q`, `page` (từ 1), `size` (25/50/100, mặc định 25 không ghi), `sort`, `dir` (`asc`/`desc`); bộ lọc theo tên trường API. Không alias tham số cũ (BA-Q2). Tham số ngữ cảnh (`eligibleFor`, `warehouseId`/`productId`/`lotId`/`serialId` của drill-down, `view`) giữ nguyên tên.
+- **Lịch sử:** áp dụng tìm kiếm, lọc, sort, trang = `push` (Back/Forward khôi phục trạng thái đã áp dụng; ô tìm theo URL); không tạo mục theo từng ký tự. Làm mới = `replace`. Đổi lọc, từ khóa, sort hoặc cỡ trang → trang 1.
+- **Tham số không hợp lệ:** giá trị enum/ID ngoài tập hợp lệ đọc như rỗng (control hiển thị "Tất cả", không gửi lên server), không tự ghi lại URL; `page`/`size` sai về mặc định. ID hợp lệ về dạng nhưng không còn trong lựa chọn hiển thị "—".
+- **Ba loại điều kiện:** (1) mặc định — không nằm trên URL; (2) người dùng chọn — control hiển thị, Làm mới xóa; (3) ngữ cảnh điều hướng — hiển thị rõ (chip, checkbox) và xóa được từng cái. Làm mới giữ (3) chỉ ở màn drill-down đã nghiệm thu (Inventory: view, PN, Lô); `eligibleFor` bị Làm mới xóa (COMMON-LIST-SOURCE-001).
+- **Reload / Làm mới / background refetch:** reload khôi phục từ URL; Làm mới đặt lại điều kiện (2) và tải lại đúng một lần (đã mặc định → `refetch`, ngược lại đổi URL tự tải); refetch nền (invalidate sau thao tác) giữ nguyên trạng thái list.
+- **Empty state:** `filtered` → `common.emptyFiltered` (hoặc câu riêng của module/`eligibleFor`); chưa có dữ liệu → hint của module.
+- List → Detail → Back: link Detail mang `?params` hiện tại; breadcrumb/Back của Detail trở về đúng URL list.
+- *[HT COM2.3]* Consumer `useListParams`: HĐ, PR, PO, ĐNNK, PNK, ĐNXK, PXK, Tồn hiện tại, Lịch sử giao dịch. Danh mục/Admin còn URL riêng (deferred, COM2.1 §7).
+- `sortModel`/`paginationModel` truyền cho DataGrid phải **ổn định tham chiếu** (lấy từ hook). Một object mới mỗi lần render bị grid coi là sort vừa đổi, và grid tự quay về trang 1 (đây là lỗi pagination đã sửa ở PR #17).
 - Query key chứa toàn bộ tham số; `placeholderData: keepPreviousData`. Phản hồi về trễ của tham số cũ chỉ ghi vào cache của key cũ, không đè dữ liệu đang hiển thị.
 - `DataTable`: `loading = isFetching || isPlaceholderData` → lớp mờ + spinner phủ vùng dòng, dữ liệu cũ vẫn ở dưới, không hiện empty state; phân trang bị khóa và vẫn mô tả dữ liệu đang hiển thị cho tới khi trang mới về. `error` → xóa dòng, thông báo không tải được, giữ trang và tổng số (không tự nhảy về trang 1); trang hiển thị chi tiết lỗi qua `ErrorAlert`.
 
@@ -183,9 +192,14 @@ Toàn bộ token và quy tắc component nằm trong `config/theme.ts` (MUI them
 **Thanh bộ lọc** (mọi màn danh sách có bộ lọc; dùng `FilterToolbar` trong `shared/components`, feature chỉ đưa các ô tìm kiếm/lọc vào) — quyết định BA OA1.3 thay "Xóa bộ lọc" bằng **"Làm mới"**:
 - Nút **"Làm mới"** (outlined primary, icon Refresh + chữ, cao 36px) nằm **ngay sau ô lọc cuối cùng**, đúng vị trí cũ của "Xóa bộ lọc", cùng `gap` với các ô lọc; **không** dùng spacer hay `margin-left: auto`. Thiếu chiều ngang thì nút xuống dòng như một ô lọc. Mỗi thanh chỉ có **một** nút Làm mới, không có Xóa bộ lọc.
 - Luôn khả dụng, kể cả khi chưa áp dụng bộ lọc; chỉ disabled khi đang làm mới (hoặc lần tải đầu đang chạy).
-- Bấm: đặt lại từ khóa, mọi bộ lọc và sort về mặc định, quay về trang đầu, **giữ số hàng mỗi trang**, rồi truy vấn lại server. Bảng dùng loading chuẩn ở trên, không giật.
+- Bấm: đặt lại từ khóa, mọi bộ lọc và sort về mặc định, quay về trang đầu, **giữ số hàng mỗi trang** (và ngữ cảnh drill-down theo COMMON-LIST-003), rồi truy vấn lại server đúng một lần. `FilterToolbar` dựng lại các control khi Làm mới, nên text đang gõ dở (ví dụ ngày chưa hợp lệ) cũng bị xóa; feature không dùng `key` riêng để reset. Bảng dùng loading chuẩn ở trên, không giật.
+- **Label (BA-Q3, COM2.2):** mọi control có nhãn **phía trên** ô (như Common Form: Search, Select, Autocomplete, DatePicker); không floating label, không select chỉ có chữ "Tất cả …" thay nhãn. Checkbox/switch nhãn bên cạnh, bọc `FilterToolbarItem`. Select dùng "Tất cả" cho giá trị rỗng.
+- **Thứ tự và độ rộng:** Tìm kiếm → bộ lọc chính (trạng thái, kho, đối tác) → khoảng ngày → toggle → Làm mới. Nút Tạo ở `ListPageLayout.actions`. Độ rộng theo nội dung và mức quan trọng (định hướng): Search co giãn `1 1 240px`, tối đa 360px; select enum 150–170px; kho/đối tác 190–220px; ngày 155–165px. Mục tiêu ≤ 2 hàng control ở 1366×768 (không tính hàng label); không cắt chữ để đạt mục tiêu.
+- **Bộ lọc trạng thái (COM2.3 UAT-F01):** bộ lọc Trạng thái và các bộ lọc trạng thái/tiến độ nghiệp vụ có badge trong DataTable (vd. Tình trạng nhập kho của PO, Tiến độ xuất của ĐNXK) dùng `StatusFilterSelect` với `renderStatus` = đúng chip của cột tương ứng (`ApprovalStatusChip`, `ScStatusChip`, `ReceiptStatusChip`, `ExecutionChip`); giá trị đã chọn và mọi option hiển thị badge, "Tất cả" là chữ thường. Không tạo mapping màu riêng cho filter. Filter thường (phân loại, kho, nhà cung cấp…) giữ `TextField select`. Mẫu: PR, PO, ĐNXK.
+- **Nhóm thị giác (COM2.3 F02):** control đọc cùng nhau (Từ ngày + Đến ngày, các toggle cùng loại) đặt cạnh nhau và wrap như **một khối**: khoảng ngày bọc `FilterToolbarGroup`, toggle bọc chung một `FilterToolbarItem`. Không để một nửa khoảng ngày sang hàng khác. Mẫu: HĐ, PR, PO.
+- **Bộ lọc mở rộng và chip (BA-Q4, tùy chọn):** chỉ khi list có nhiều bộ lọc ít dùng. Nút "Bộ lọc khác (N)" (`aria-expanded`) trong toolbar; vùng mở rộng ngay dưới toolbar; khi thu gọn, mỗi bộ lọc đang áp dụng hiện chip xóa được. Bộ lọc ngữ cảnh điều hướng hiện chip `Nhãn · giá trị` có nút xóa. Mẫu: `InventoryList` (Theo lô).
 
-**Trạng thái áp dụng:** Hợp đồng bán (danh sách + chi tiết, kể cả `FilterToolbar`) đã áp dụng và kiểm chứng ở 1440×900, 1366×768, 768×1024, 390×844. Các màn PR, PO, GRR, PNK, PXK, kho, danh mục chuyển sang `fill`/`ScrollTable` ở PR sau, theo đúng quy chuẩn này.
+**Trạng thái áp dụng (COM2.3, BA-Q5):** List chứng từ độc lập dùng `ListPageLayout fill` + `DataTable fill`, không `maxHeight` cố định: HĐ, PR, PO, ĐNNK, PNK, ĐNXK, PXK, Tồn hiện tại, Lịch sử giao dịch. Không áp máy móc cho bảng trong Detail, dialog, dashboard hoặc vùng nhiều bảng.
 
 ## Chuẩn UAT cho Đề nghị mua hàng
 
@@ -360,8 +374,9 @@ Nguồn duy nhất về **thời điểm** validation cho form, dialog và grid 
 
 Checklist bắt buộc trước khi tạo màn hình mới và khi nghiệm thu:
 
-1. List: `ListPageLayout` + `FilterToolbar` (Làm mới sau bộ lọc cuối, không có Xóa bộ lọc) + `DataTable`; trạng thái list trên URL; quay lại giữ trạng thái; `sortModel`/`paginationModel` ổn định tham chiếu; server áp điều kiện lọc/loại trừ trước COUNT.
+1. List: `ListPageLayout fill` + `FilterToolbar` (Làm mới sau bộ lọc cuối, không có Xóa bộ lọc; label phía trên) + `DataTable fill`; trạng thái list qua `useListParams` theo [COMMON-LIST-003](#common-list-003) (tham số chuẩn, push/replace, tham số không hợp lệ, empty state đã lọc); quay lại giữ trạng thái; server tìm/lọc/sort/phân trang và áp điều kiện lọc/loại trừ trước COUNT. Kiểm trình duyệt 1366×768: Back/Forward, reload, List → Detail → Back, Làm mới.
 1a. Toolbar theo COMMON-LIST-TOOLBAR-001 (căn theo ô nhập; toolbar danh sách dài không cuộn theo danh sách).
+1b. Bộ lọc trạng thái/tiến độ có badge trong bảng dùng `StatusFilterSelect` cùng chip với cột; kiểm trên trình duyệt cả giá trị đã chọn và danh sách option (COM2.3 UAT-F01).
 2. Full page: COMMON-DETAIL-PAGE-001 (header không có nút lưu/thay đổi, trạng thái chỉ ở header, footer cố định đủ thao tác, panel cuộn).
 3. Readonly theo COMMON-READONLY-001, không dùng disabled cho dữ liệu chỉ đọc.
 4. Validation theo FE-VALIDATION-001; Dirty Guard khi rời trang có thay đổi.

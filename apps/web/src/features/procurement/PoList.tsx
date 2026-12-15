@@ -1,12 +1,11 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Autocomplete, Button, Checkbox, createFilterOptions, FormControlLabel, MenuItem, TextField } from '@mui/material';
+import { Autocomplete, Button, Checkbox, createFilterOptions, FormControlLabel, TextField } from '@mui/material';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import Add from '@mui/icons-material/Add';
 import type { GridColDef } from '@mui/x-data-grid';
-import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarItem, GridText, ListPageLayout, rowActionColumn, type RowAction } from '../../shared/components';
+import { ApprovalStatusChip, DataTable, FilterToolbar, FilterToolbarGroup, FilterToolbarItem, GridText, StatusFilterSelect, ListPageLayout, rowActionColumn, type RowAction } from '../../shared/components';
 import { DocumentDatePicker } from '../../shared/components/DocumentDatePicker';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { displayDocumentDate } from '../../shared/utils/document-date';
@@ -23,6 +22,11 @@ const statuses = ['DRAFT', 'WAITING_FOR_APPROVE', 'WAITING_FOR_CONFIRMATION', 'D
 const receiptStatuses = ['NOT_RECEIVED', 'PARTIALLY_RECEIVED', 'RECEIVED'];
 type FilterOption = { id: number; name: string; code: string };
 const filterPath = '/purchase-orders/filter-options';
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^\d+$/;
+// URL filters (COMMON-LIST-003) and their valid values; anything else reads as no filter.
+const FILTERS: Record<string, readonly string[] | RegExp> = { status: statuses, receipt: receiptStatuses, from: ISO_DATE, to: ISO_DATE,
+  supplierId: ID, buyerId: ID, eligibleFor: ['GRR'] };
 const filterOptionLabel = (option: FilterOption) => `${option.name} · ${option.code}`;
 const searchOptions = createFilterOptions<FilterOption>({ stringify: filterOptionLabel });
 
@@ -30,17 +34,16 @@ export function PoList() {
   const { t, i18n } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
-  const [dateReset, setDateReset] = useState(0);
-  const { params, get, page, pageSize, paginationModel, filter, onPage, reset, search, setSearch, applied, searching: debouncing } = useListParams();
+  const { get, page, pageSize, paginationModel, filter, onPage, refresh, search, setSearch, applied, searching: debouncing, filtered, params } = useListParams();
   const options = useQuery({
     queryKey: [filterPath], enabled: Boolean(me.data),
     queryFn: ({ signal }) => api<{ suppliers: FilterOption[]; buyers: FilterOption[] }>(filterPath, { signal }),
   });
-  const invalid = Boolean(get('from') && get('to') && get('from') > get('to'));
+  const from = get('from', ISO_DATE);
+  const to = get('to', ISO_DATE);
+  const invalid = Boolean(from && to && from > to);
   const query = new URLSearchParams({ page: String(page + 1), size: String(pageSize) });
-  for (const key of ['status', 'receipt', 'from', 'to', 'supplierId', 'buyerId', 'eligibleFor']) {
-    if (get(key)) query.set(key, get(key));
-  }
+  for (const [key, allowed] of Object.entries(FILTERS)) if (get(key, allowed)) query.set(key, get(key, allowed));
   if (applied) query.set('q', applied);
   const list = useServerList<DocRow>('/purchase-orders/list', query, !invalid && !debouncing && Boolean(me.data));
   const detailPath = (id: number) => `/purchase-orders/${id}${params.size ? '?' + params : ''}`;
@@ -89,37 +92,29 @@ export function PoList() {
       renderInput={input => <TextField {...input} label={t(label)} title={value?.name} />}
       sx={{ width: 210, '& .MuiAutocomplete-clearIndicator': { visibility: 'visible' } }} />;
   };
-  return <ListPageLayout title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error ?? options.error}
+  return <ListPageLayout fill title={t('po.title')} error={invalid ? new Error(t('prPhase.invalidRange')) : list.error ?? options.error}
     actions={me.data?.permissions.includes('PO.CREATE') && <Button component={Link} to="/purchase-needs"
       variant="contained" startIcon={<Add />}>{t('po.create')}</Button>}
     toolbar={<FilterToolbar refreshing={list.isFetching || options.isFetching} onRefresh={() => {
-      setDateReset(previous => previous + 1);
       void options.refetch();
-      if (!invalid && !debouncing && query.size === 2 && page === 0) void list.refetch();
-      reset();
+      refresh(list.refetch);
     }}>
       <SearchInput label={t('common.search')} placeholder={t('po.search')} maxLength={200}
-        value={search} onChange={setSearch} sx={{ width: 240 }} />
+        value={search} onChange={setSearch} sx={{ flex: '1 1 240px', maxWidth: 360 }} />
       {nameFilter('supplierId', options.data?.suppliers, 'po.supplier')}
       {nameFilter('buyerId', options.data?.buyers, 'po.buyer')}
-      <TextField select size="small" label={t('common.status')} value={get('status') || 'all'}
-        onChange={e => filter('status', e.target.value === 'all' ? '' : e.target.value)} sx={{ width: 155 }}>
-        <MenuItem value="all">{t('common.all')}</MenuItem>
-        {statuses.map(value => <MenuItem key={value} value={value}>{t(`status.${value}`)}</MenuItem>)}
-      </TextField>
-      <TextField select size="small" label={t('po.receiptStatus')} value={get('receipt') || 'all'}
-        onChange={e => filter('receipt', e.target.value === 'all' ? '' : e.target.value)} sx={{ width: 170 }}>
-        <MenuItem value="all">{t('common.all')}</MenuItem>
-        {receiptStatuses.map(value => <MenuItem key={value} value={value}>{t(`po.receipt.${value}`)}</MenuItem>)}
-      </TextField>
-      {(['from', 'to'] as const).map(key => <DocumentDatePicker key={key + dateReset} label={t(`po.${key}`)}
-        value={get(key)} error={invalid} onChange={value => filter(key, value)} sx={{ width: 155 }} />)}
+      <StatusFilterSelect label={t('common.status')} value={get('status', statuses)} values={statuses} width={170}
+        renderStatus={status => <ApprovalStatusChip status={status} />} onChange={value => filter('status', value)} />
+      <StatusFilterSelect label={t('po.receiptStatus')} value={get('receipt', receiptStatuses)} values={receiptStatuses} width={190}
+        renderStatus={status => <ReceiptStatusChip status={status} />} onChange={value => filter('receipt', value)} />
+      <FilterToolbarGroup>{(['from', 'to'] as const).map(key => <DocumentDatePicker key={key} label={t(`po.${key}`)}
+        value={key === 'from' ? from : to} error={invalid} onChange={value => filter(key, value)} sx={{ width: 155 }} />)}</FilterToolbarGroup>
       <FilterToolbarItem><FormControlLabel label={t('po.eligibleForGrr')} control={<Checkbox size="small" checked={get('eligibleFor') === 'GRR'}
         onChange={e => filter('eligibleFor', e.target.checked ? 'GRR' : '')} />} /></FilterToolbarItem>
     </FilterToolbar>}>
     <DataTable tableId="purchaseOrders" rows={invalid || list.error ? [] : list.data?.items ?? []} columns={columns}
-      loading={list.isFetching || debouncing} emptyHint={t(get('eligibleFor') ? 'po.emptyEligible' : [...params.keys()].some(key => !['page', 'size'].includes(key)) ? 'common.emptyFiltered' : 'po.empty')} disableColumnSorting
-      maxHeight="clamp(320px, calc(100dvh - 270px), 760px)" paginationMode="server" paginationModel={paginationModel}
+      loading={list.isFetching || debouncing} emptyHint={t(get('eligibleFor') ? 'po.emptyEligible' : filtered ? 'common.emptyFiltered' : 'po.empty')} disableColumnSorting
+      fill paginationMode="server" paginationModel={paginationModel}
       rowCount={invalid || list.error ? 0 : list.data?.total ?? 0} onPaginationModelChange={onPage} />
     {leave.dialogs}
   </ListPageLayout>;

@@ -382,7 +382,7 @@ describe('Outbound: GIR → GI (integration)', () => {
       receivedQuantity: 2, firstGoodsReceipt: { approvalStatus: 'APPROVED', warehouseCode: 'HCM' },
       warehouseProgress: [{ warehouseId: hcm, warehouseCode: 'HCM', receivedQuantity: 2, committedQuantity: 0, issuedQuantity: 0 }],
     });
-    const listed = await get(outsider, '/goods-issue-requests');
+    const listed = (await get(outsider, '/goods-issue-requests')).items;
     expect(listed).not.toContainEqual(expect.objectContaining({ id: gir }));
     const exclude = `/sales-contracts/${sc.id}/gir-quota?excludeGirId=${gir}`;
     await http().get(exclude).set(as(pm)).expect(200);
@@ -556,6 +556,38 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await get(pm, `/goods-issue-requests/${inherited}`)).purpose).toBe('Dự phòng bảo trì');
     const own = (await post(pm, '/goods-issue-requests', { ...body, purpose: 'Thay cáp tầng 3' }).expect(201)).body.id;
     expect((await get(pm, `/goods-issue-requests/${own}`)).purpose).toBe('Thay cáp tầng 3');
+  });
+
+  it('COM2.3 lists GIRs on the server: search, filters, sort, paging, eligibility, scope and invalid parameters', async () => {
+    const sc = await contract(2, 2);
+    await receive(hcm, 2, 2, sc);
+    const approved = await approvedGir(sc, 1, 1);
+    const { documentNumber } = await get(pm, `/goods-issue-requests/${approved.id}`);
+    const [{ document_number: contractNumber }] = await ds.query('SELECT document_number FROM sales_contracts WHERE id = $1', [sc.id]);
+    expect(await get(pm, '/goods-issue-requests?size=1&q=' + documentNumber.toLowerCase())).toMatchObject({
+      total: 1, items: [{ id: approved.id, salesContractNumber: contractNumber, approvalStatus: 'APPROVED', canCreateGi: true }],
+    });
+    expect((await get(pm, '/goods-issue-requests?q=' + contractNumber)).items.map((r: { id: number }) => r.id)).toContain(approved.id);
+    expect(await get(pm, `/goods-issue-requests?status=DRAFT&q=${documentNumber}`)).toEqual({ items: [], total: 0 });
+    expect(await get(pm, `/goods-issue-requests?category=MATERIAL&q=${documentNumber}`)).toEqual({ items: [], total: 0 });
+    expect((await get(pm, `/goods-issue-requests?status=APPROVED&execution=NOT_STARTED&eligibleFor=GI&q=${documentNumber}`)).total).toBe(1);
+    expect((await get(pm, '/goods-issue-requests?eligibleFor=GI&size=100')).items.every((r: { canCreateGi: boolean }) => r.canCreateGi)).toBe(true);
+
+    // Stable order across pages: page 2 of size 1 is the second row of the full list, and the total does not depend on paging.
+    const all = await get(pm, '/goods-issue-requests?sort=documentNumber&dir=asc&size=100');
+    const second = await get(pm, '/goods-issue-requests?sort=documentNumber&dir=asc&size=1&page=2');
+    expect(second.total).toBe(all.total);
+    expect(second.items.map((r: { id: number }) => r.id)).toEqual([all.items[1].id]);
+
+    // Scope: a reader who cannot read the contract neither sees its number nor finds the GIR by it.
+    const reader = await login(app, 'warehouse', 'role-users-test');
+    expect((await get(reader, '/goods-issue-requests?q=' + documentNumber)).items)
+      .toEqual([expect.objectContaining({ id: approved.id, salesContractNumber: null })]);
+    expect(await get(reader, '/goods-issue-requests?q=' + contractNumber)).toEqual({ items: [], total: 0 });
+
+    for (const invalid of ['sort=id', 'size=500', 'page=0', 'status=OPEN', 'eligibleFor=GR', 'dir=up', 'execution=DONE']) {
+      await http().get('/goods-issue-requests?' + invalid).set(as(pm)).expect(400);
+    }
   });
 
   // ---------- GI ----------
@@ -958,7 +990,7 @@ describe('Outbound: GIR → GI (integration)', () => {
     await ds.query('INSERT INTO user_warehouses (user_id, warehouse_id) VALUES ($1, $2)', [outsideReader, outsideWarehouse]);
     const denied = await login(app, 'w3-outside', 'inv53-reader-test');
     await http().get(`/goods-issue-requests/${gir}`).set(as(denied)).expect(403);
-    expect(await get(denied, '/goods-issue-requests')).toEqual([]);
+    expect(await get(denied, '/goods-issue-requests')).toEqual({ items: [], total: 0 });
     expect((await get(pm, `/goods-issues/${gi}`)).lines[0].lots.map((l: { inventoryLotId: number; quantity: string }) => [l.inventoryLotId, Number(l.quantity)]))
       .toEqual([[lot1, 1], [lot2, 4]]);
     expect(await allocationsOf(gi)).toEqual([]); // a DRAFT reserves nothing

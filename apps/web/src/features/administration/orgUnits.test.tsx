@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router-dom';
 import { wrap } from '../../test/helpers/api';
 import { forgetOrgTreeState, OrgUnitsPage } from './OrgUnitsPage';
 
@@ -121,6 +123,29 @@ describe('Organization structure', () => {
     expect(within(dialog).getByText(/không thể hoàn tác/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa' }));
     await waitFor(() => expect(calls.find(c => c.method === 'DELETE')).toEqual({ method: 'DELETE', url: '/admin/org-units/3', body: { version: 1 } }));
+  });
+
+  it('ORG-UX-01: after a delete the parent unit opens with the success result, shown once (data router, as in the app)', async () => {
+    serve();
+    // A real network delay: the dialog renders as pending (its navigation guard mounted) before the DELETE resolves.
+    const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') await new Promise(resolve => setTimeout(resolve, 50));
+      return served(input, init);
+    });
+    // As AppShell: `/:page/:id` keyed by id, inside a data router so the dialog's navigation guard is live.
+    const Page = () => { const { id } = useParams(); return <OrgUnitsPage key={id ?? ''} initialId={id ? Number(id) : undefined} />; };
+    const router = createMemoryRouter([{ path: '/org-units/:id?', element: <Page /> }], { initialEntries: ['/org-units/3'] });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xóa' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xóa' }));
+    const result = await screen.findByRole('dialog', { name: /Xóa thành công/ });
+    expect(router.state.location.pathname).toBe('/org-units/2');
+    expect(within(result).getByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+    fireEvent.keyDown(result, { key: 'Escape' }); // success closes itself after 3 s, or on Escape/backdrop
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Closing clears the history state: a reload of the parent does not show the result again.
+    expect(router.state.location.state).toBeNull();
   });
 
   it('ORG-01: a used unit shows Xóa disabled with the reason, apart from Ngừng hoạt động', async () => {

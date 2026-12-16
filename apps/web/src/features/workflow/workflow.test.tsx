@@ -93,4 +93,20 @@ it('INV2.2: no branch yet → empty state instead of the steps table', async () 
   wrap(<WorkflowConfigurationPage />, '/workflow-configuration?type=GRR');
   expect(await screen.findByText(/Chưa có Chi nhánh/)).toBeTruthy();
   expect(screen.queryByRole('grid')).toBeNull();
+  // WF-VIZ: the fixed flow stays; the missing branch only affects the members, which are not fetched.
+  const diagram = screen.getByRole('img', { name: 'Sơ đồ luồng xử lý' });
+  expect(within(diagram).getByText('Cấu hình theo Chi nhánh/Nhóm kho')).toBeTruthy();
+  expect(vi.mocked(globalThis.fetch).mock.calls.some(call => String(call[0]).includes('/admin/workflow-groups/10'))).toBe(false);
 });
+
+it.each([['GIR', 'GIR_APPROVE', 'Duyệt đề nghị xuất kho'], ['GI', 'GI_APPROVE', 'Duyệt phiếu xuất kho']])(
+  'WF-VIZ: %s draws creator → approval', async (type, code, name) => {
+    mockApi({
+      '/auth/me': me(['ADMIN.WORKFLOW_CONFIG']),
+      '/admin/workflow-groups/branches': [], '/admin/workflow-groups/warehouse-groups': [],
+      '/admin/workflow-groups': [{ id: 20, code, name, documentType: type, processPermission: `${type}.APPROVE`, branchScoped: type === 'GI', version: 1 }],
+    });
+    wrap(<WorkflowConfigurationPage />, `/workflow-configuration?type=${type}`);
+    const diagram = await screen.findByRole('img', { name: 'Sơ đồ luồng xử lý' });
+    expect(within(diagram).getAllByText(/Khởi tạo|Duyệt/).map(node => node.textContent)).toEqual(['Khởi tạo', name]);
+  });

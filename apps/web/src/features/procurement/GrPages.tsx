@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { measureElement, observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { Link, Navigate, UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +33,7 @@ import { useMe } from '../identity';
 import { DocActionDialog, DocumentActivityDialog, DocumentHistoryTable, type DocAction, type HistoryEntry, type WorkflowActionContext } from '../workflow';
 import { DocumentDossierPanel } from './DocumentDossierPanel';
 import { GrrDocInfoSection, GrrFinancePanel, docInfoFrom, type GrrHeaderFinance, type GrrLineFinance, type PurchaseType } from './GrrFinance';
-import { GrrGeneral, GrrLineGrid } from './GrrPages';
+import { DescriptionInput, GrrGeneral, GrrLineGrid } from './GrrPages';
 import { useListParams } from '../../shared/utils/list-params';
 import { PrNotes } from './PrNotes';
 import { usePrDossier } from './pr-dossier';
@@ -290,11 +290,13 @@ function DetailsTab({ d, editable, edits, onChange, fieldError }: {
   </Stack>;
 }
 
-function GrGeneral({ d }: { d: GrDoc }) {
+/** INB-DESC-01: `description` is the editable input while the PNK can be saved; otherwise the read-only field. */
+function GrGeneral({ d, description }: { d: GrDoc; description?: ReactNode }) {
   const { t } = useTranslation();
   const type = d.purchaseType as PurchaseType;
   const finance = d.finance as GrrHeaderFinance | null | undefined;
   return <GrrGeneral purchaseType={type} complete={Boolean(d.financeComplete)}
+    description={description || <ReadOnlyField label={t('grr.description')} value={String(d.description ?? '')} multiline />}
     docInfo={<GrrDocInfoSection type={type} info={docInfoFrom(d)} span={finance ? 4 : 3} />}
     finance={finance && <GrrFinancePanel type={type} finance={finance} />}
     source={<ReadOnlyField label={t('gr.sourceGrr')} value={d.source.documentNumber} to={d.source.id ? `/goods-receipt-requests/${d.source.id}` : undefined} />}
@@ -346,7 +348,12 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
   const saved0 = savedAssignees(creating ? undefined : doc.data);
   const assigneesDirty = assignees.reviewer.id !== saved0.reviewer.id || assignees.approver.id !== saved0.approver.id;
   const planned = () => ({ reviewerId: assignees.reviewer.id ? Number(assignees.reviewer.id) : null, approverId: assignees.approver.id ? Number(assignees.approver.id) : null });
-  const formDirty = dirty || dossier.dirty || assigneesDirty;
+  // INB-DESC-01: Diễn giải starts empty on Create (never copied from the ĐNNK) and resets to the saved text on each new version.
+  const savedDescription = creating ? '' : String(doc.data?.description ?? '');
+  const [description, setDescription] = useState(savedDescription);
+  useEffect(() => setDescription(savedDescription), [doc.data?.version, savedDescription]); // eslint-disable-line react-hooks/exhaustive-deps
+  const descriptionDirty = description !== savedDescription;
+  const formDirty = dirty || dossier.dirty || assigneesDirty || descriptionDirty;
   const refresh = () => {
     setEdits(new Map());
     setFieldError(undefined);
@@ -379,7 +386,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
       sent.current = doc.data!.details.filter(row => edits.has(row.id));
       const values = new Map(body().map(({ id: rowId, ...fields }) => [rowId, fields]));
       return api<{ id: number; documentNumber: string }>('/goods-receipts', { method: 'POST', body: JSON.stringify({
-        goodsReceiptRequestId: grrId,
+        goodsReceiptRequestId: grrId, description: description.trim() || null,
         details: sent.current.map(row => ({ sourceLineId: lineOf.get(row.lineId)!.grrLineId, unit: row.unit, ...values.get(row.id) })),
         ...(submitting ? { submitReviewerId: Number(assignees.reviewer.id), submitApproverId: Number(assignees.approver.id) } : planned()),
         ...(dossier.dirty && dossier.payload ? { dossier: dossier.payload } : {}) }) });
@@ -401,7 +408,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     },
   });
   /** GR10 (COMMON-DOC-FOOTER-001): Lưu of a Draft writes every allowed change (details and dossier) in one request, as ĐNNK Edit. */
-  const unsaved = () => ({ ...(dirty && { details: body() }), ...(dossier.dirty && dossier.payload ? { dossier: dossier.payload } : {}) });
+  const unsaved = () => ({ ...(dirty && { details: body() }), ...(descriptionDirty && { description: description.trim() || null }), ...(dossier.dirty && dossier.payload ? { dossier: dossier.payload } : {}) });
   const unsavedDraft = () => ({ ...unsaved(), ...(assigneesDirty && planned()) });
   const savedAll = () => { refresh(); dossier.revert(); void qc.invalidateQueries({ queryKey: ['gr-dossier', id] }); };
   const save = useMutation({
@@ -460,7 +467,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     // Workflow actions run on saved data: unsaved details or dossier edits block first, except Xem xét (sends the details) and
     // Gửi xem xét (GR10: saves details and dossier with the submit). A dossier upload in progress always waits.
     const sends = next === 'review' || next === 'submit';
-    if (!creating && dirty && !sends) { setBlocked('details'); return; }
+    if (!creating && (dirty || descriptionDirty) && !sends) { setBlocked('details'); return; }
     if (!creating && (dossier.pending || (dossier.dirty && next !== 'submit'))) { setBlocked('dossier'); return; }
     if (next === 'submit') {
       setSubmitAttempt(true);
@@ -547,7 +554,8 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
             partNumber={line.partNumber} productName={line.productName} reference={d.documentNumber} />}
           price={price ? { type: d.purchaseType as PurchaseType, decimals: price.currencyDecimalPlaces, editable: false } : undefined} /> : undefined}
         tabs={[
-          { key: 'general', label: t('gr.tabGeneral'), content: <GrGeneral d={d} /> },
+          { key: 'general', label: t('gr.tabGeneral'), content: <GrGeneral d={d} description={(creating || d.canDeclareDetails) && <DescriptionInput id="gr-description" value={description}
+            onChange={setDescription} disabled={create.isPending || save.isPending || submit.isPending} />} /> },
           { key: 'details', label: t('gr.tabDetails'), invalid: fieldError !== undefined, keepMounted: true,
             content: <DetailsTab d={d} editable={editable} edits={edits} fieldError={fieldError} onChange={(detailId, field, value) => {
               setFieldError(undefined);
@@ -574,7 +582,7 @@ function GrDetailPage({ id, grrId, onBack }: { id: number; grrId?: number; onBac
     {reason && <DocumentActivityDialog title={t('pr.viewReason')} entry={reason} onClose={() => setReason(null)} />}
     {blocked && <FormDialog title={t(blocked === 'details' ? 'gr.unsavedDetails' : 'prDossier.dirty')} closeLabel={t('prDossier.continueEditing')}
       submitLabel={t('common.discard')} submitAction="delete" pageGuardsNavigation canSubmit pending={false} error={null}
-      onClose={() => setBlocked(null)} onSubmit={() => { if (blocked === 'details') setEdits(new Map()); else dossier.revert(); setBlocked(null); }}>
+      onClose={() => setBlocked(null)} onSubmit={() => { if (blocked === 'details') { setEdits(new Map()); setDescription(savedDescription); } else dossier.revert(); setBlocked(null); }}>
       {t(blocked === 'details' ? 'gr.unsavedDetailsHint' : 'prDossier.workflowWarning')}
     </FormDialog>}
     {confirmSubmit && <FormDialog title={t('gr.submitReview')} description={d.documentNumber || d.source.documentNumber} submitAction="submit" submitLabel={t('gr.submitReview')}

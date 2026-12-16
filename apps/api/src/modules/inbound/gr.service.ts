@@ -37,7 +37,7 @@ const DETAIL_FIELDS = [['serialNumber', 'serial_number'], ['storageLocationId', 
 
 /** GR-CREATE-01: a detail of the PNK being created, addressed by its ĐNNK line and unit (1-based, serial-tracked lines have one per unit). */
 export type NewDetailInput = Omit<DetailInput, 'id'> & { sourceLineId: number; unit: number };
-export interface GrCreateInput extends flow.DraftAssignees { details?: NewDetailInput[]; submitReviewerId?: number; submitApproverId?: number; dossier?: NewDossierUpdate }
+export interface GrCreateInput extends flow.DraftAssignees { details?: NewDetailInput[]; submitReviewerId?: number; submitApproverId?: number; dossier?: NewDossierUpdate; description?: string | null }
 const dossierChanged = (d?: DossierUpdate) => Boolean(d && (d.rows.length || d.added?.length || d.removed?.length));
 
 /** A detail-level error the UI can mark and focus (BA05): `fieldIssue.index` is the detail id. */
@@ -60,7 +60,7 @@ export class GrService {
   create(user: CurrentUser, grrId: number, input: GrCreateInput = {}) {
     return this.ds.transaction(async m => {
       const s = await loadDataScope(m, user.id, true);
-      const created = await this.insert(m, s, user, grrId, input.dossier);
+      const created = await this.insert(m, s, user, grrId, input.dossier, input.description);
       if (input.details?.length) {
         const ids = new Map<string, number>((await m.query(`SELECT d.id, l.goods_receipt_request_line_id AS "lineId",
             row_number() OVER (PARTITION BY l.id ORDER BY d.id)::int AS unit
@@ -162,11 +162,12 @@ export class GrService {
     });
   }
 
-  private async insert(m: EntityManager, s: DataScope, user: CurrentUser, grrId: number, dossier?: NewDossierUpdate) {
+  private async insert(m: EntityManager, s: DataScope, user: CurrentUser, grrId: number, dossier?: NewDossierUpdate, description?: string | null) {
       const grr = { warehouse_id: (await this.checkCreate(m, s, user, grrId, true)).warehouseId };
       const number = await wf.nextDocumentNumber(m, 'GR');
-      const [gr] = await m.query(`INSERT INTO goods_receipts (document_number, goods_receipt_request_id, warehouse_id, created_by)
-        VALUES ($1, $2, $3, $4) RETURNING id`, [number, grrId, grr.warehouse_id, user.id]);
+      // INB-DESC-01: the PNK's own Diễn giải, never copied from the ĐNNK.
+      const [gr] = await m.query(`INSERT INTO goods_receipts (document_number, goods_receipt_request_id, warehouse_id, created_by, description)
+        VALUES ($1, $2, $3, $4, $5) RETURNING id`, [number, grrId, grr.warehouse_id, user.id, description?.trim() || null]);
       const lines: { id: number; product_id: number; unit_of_measure_id: number; quantity: string; is_serial_tracked: boolean }[] = await m.query(
         `SELECT gl.id, gl.product_id, gl.unit_of_measure_id, gl.quantity, p.is_serial_tracked FROM goods_receipt_request_lines gl
           JOIN products p ON p.id = gl.product_id WHERE gl.goods_receipt_request_id = $1 ORDER BY gl.id`, [grrId]);
@@ -214,7 +215,9 @@ export class GrService {
    * GR10 (COMMON-DOC-FOOTER-001, as ĐNNK Edit): Lưu of a DRAFT/REJECTED PNK writes every allowed change in one transaction:
    * the details (GR-DET-03) and, with GR.DOSSIER_MANAGE in scope, the dossier. Also run by Gửi xem xét before the submit.
    */
-  private async saveDraft(m: EntityManager, s: DataScope, doc: flow.GrHeader, user: CurrentUser, details: DetailInput[], dossier?: DossierUpdate) {
+  private async saveDraft(m: EntityManager, s: DataScope, doc: flow.GrHeader, user: CurrentUser, details: DetailInput[], dossier?: DossierUpdate, description?: string | null) {
+    // INB-DESC-01: omitted = unchanged, blank or null = cleared.
+    if (description !== undefined) await m.query('UPDATE goods_receipts SET description = $2 WHERE id = $1', [doc.id, description?.trim() || null]);
     const changes = details.length ? await this.writeDetails(m, doc.id, details, user.id) : [];
     // GR-DET-06 (BA02): missing SNs may wait; a declared SN must be unique and never received, checked on save.
     await this.checkSerials(m, doc.id, 'declared');
@@ -230,7 +233,7 @@ export class GrService {
   }
 
   /** DRAFT/REJECTED: the creator (GR.CREATE in scope) or a declarer; only detail fields (+ dossier, GR10); never submit for the creator. */
-  declareDetails(id: number, user: CurrentUser, version: number, details: DetailInput[], dossier?: DossierUpdate, assignees: flow.DraftAssignees = {}) {
+  declareDetails(id: number, user: CurrentUser, version: number, details: DetailInput[], dossier?: DossierUpdate, assignees: flow.DraftAssignees = {}, description?: string | null) {
     return this.ds.transaction(async m => {
       const s = await loadDataScope(m, user.id, true);
       const doc = await flow.lock(m, id);
@@ -239,7 +242,7 @@ export class GrService {
       if (!creator && !this.declarer(s, doc.warehouse_id)) throw new ForbiddenException('Only the creator or a GR detail declarer may edit details');
       wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
       wf.assertVersion(doc, version);
-      await this.saveDraft(m, s, doc, user, details, dossier);
+      await this.saveDraft(m, s, doc, user, details, dossier, description);
       await flow.saveDraftAssignees(m, doc, user, assignees);
       await m.query('UPDATE goods_receipts SET version = version + 1, updated_at = now() WHERE id = $1', [id]);
     });
@@ -332,18 +335,18 @@ export class GrService {
    * GR-WF-02: both assignees chosen; incomplete details allowed (GR-DET-01), declared SNs still checked. GR10: unsaved details
    * and dossier of the form are saved first in the same transaction (as ĐNNK Gửi duyệt); any failure leaves nothing.
    */
-  submit(id: number, user: CurrentUser, dto: ActionContext & { reviewerId: number; approverId: number; details?: DetailInput[]; dossier?: DossierUpdate }) {
+  submit(id: number, user: CurrentUser, dto: ActionContext & { reviewerId: number; approverId: number; details?: DetailInput[]; dossier?: DossierUpdate; description?: string | null }) {
     return this.ds.transaction(async m => {
       const s = await loadDataScope(m, user.id, true);
       await assertCanAct(m, s, GR_VIEW, GR_CREATE, GR_SOURCE, id);
       const doc = await flow.lock(m, id);
       await this.checkSource(m, id);
-      const { details = [], dossier, ...context } = dto;
-      if (details.length || dossierChanged(dossier)) {
+      const { details = [], dossier, description, ...context } = dto;
+      if (details.length || dossierChanged(dossier) || description !== undefined) {
         wf.assertCreator(doc, user);
         wf.assertStatus(doc, ['DRAFT', 'REJECTED']);
         wf.assertVersion(doc, context.version);
-        await this.saveDraft(m, s, doc, user, details, dossier);
+        await this.saveDraft(m, s, doc, user, details, dossier, description);
       } else await this.checkSerials(m, id, 'declared');
       await flow.submit(m, doc, user, context);
     });
@@ -558,7 +561,7 @@ export class GrService {
 
   private async read(m: EntityManager, user: CurrentUser, scope: DataScope, id: number) {
       const [gr] = await m.query(`SELECT ${wf.DOC_COLUMNS}, d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
-          d.approved_at AS "approvedAt", g.id AS "grrId", g.document_number AS "grrNumber", g.approval_status AS "grrStatus",
+          d.approved_at AS "approvedAt", d.description, g.id AS "grrId", g.document_number AS "grrNumber", g.approval_status AS "grrStatus",
           po.id AS "purchaseOrderId", po.document_number AS "poNumber", po.supplier_name AS "supplierName", po.supplier_contract_number AS "supplierContractNumber",
           po.purchase_type AS "purchaseType", w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName",
           d.draft_reviewer_id AS "draftReviewerId", (SELECT full_name FROM users WHERE id = d.draft_reviewer_id) AS "draftReviewerName",

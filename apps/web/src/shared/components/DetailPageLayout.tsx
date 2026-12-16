@@ -48,7 +48,10 @@ export function DetailPageLayout({ title, documentNumber, status, subtitle, acti
           component="section"
           aria-label={t('common.decision')}
           sx={{
-            position: 'sticky', bottom: 0, zIndex: 2, mt: 'auto', mx: { xs: -2, md: -3 }, mb: -3, px: { xs: 2, md: 3 }, py: 1.5,
+            position: 'sticky', bottom: 0, zIndex: 2, mt: 'auto', mx: { xs: -2, md: -3 }, mb: -3, px: { xs: 2, md: 3 }, py: 0.75,
+            // UI-F04: buttons are 36.5px (line-height), so fixed 12px padding made the bar 61.5px; centring inside the
+            // token height keeps it exactly tokens.bottomBar, like the sidebar bar, and still grows if the content wraps.
+            display: 'flex', flexDirection: 'column', justifyContent: 'center',
             bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', boxSizing: 'border-box', minHeight: tokens.bottomBar,
           }}
         >

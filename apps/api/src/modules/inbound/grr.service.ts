@@ -58,9 +58,14 @@ const dossierChanged = (d?: DossierUpdate): d is DossierUpdate => Boolean(d && (
 export interface SourceLineInput extends fin.GrrLineFinance { id?: number; sourceLineId: number; quantity: number; productChange?: ProductChangeDto }
 export interface GrrSave extends fin.GrrDocInfo, fin.GrrHeaderFinance {
   warehouseId?: number; lines: SourceLineInput[]; draftApproverId?: number | null; submitApproverId?: number; dossier?: DossierUpdate | NewDossierUpdate;
+  /** INB-DESC-01: omitted = unchanged, blank or null = cleared. */ description?: string | null;
 }
 /** Approve payload (GRR-FIN-07, ADR-0020 §11): only the finance fields allowed for the purchase type, by GRR line id. */
 export interface GrrApproveFinance extends fin.GrrHeaderFinance { lines?: (fin.GrrLineFinance & { id: number })[] }
+
+/** INB-DESC-01: the ĐNNK's own Diễn giải (never copied from the PO). */
+const writeDescription = (m: EntityManager, id: number, description?: string | null) => description === undefined ? undefined
+  : m.query('UPDATE goods_receipt_requests SET description = $2 WHERE id = $1', [id, description?.trim() || null]);
 
 async function assertReadablePo(m: EntityManager, s: DataScope, poId: number) {
   if (!(await ProcurementFacade.readablePoIds(m, s, [poId])).has(poId)) throw new NotFoundException('PO not found');
@@ -132,6 +137,7 @@ export class GrrService {
       const [grr] = await m.query(`INSERT INTO goods_receipt_requests (document_number, purchase_order_id, warehouse_id, created_by, exchange_rate)
         SELECT $1, $2, $3, $4, exchange_rate FROM purchase_orders WHERE id = $2 RETURNING id`, [number, purchaseOrderId, dto.warehouseId, user.id]);
       await fin.writeDocInfo(m, grr.id, dto);
+      await writeDescription(m, grr.id, dto.description);
       await fin.writeExchangeRate(m, grr.id, dto.exchangeRate);
       await this.writeLines(m, grr.id, purchaseOrderId, dto.lines, user.id);
       await fin.writeImportVat(m, grr.id, dto.importVatAmount);
@@ -171,6 +177,7 @@ export class GrrService {
       await assertReadablePo(m, s, poId);
       await this.checkSource(m, id);
       await fin.writeDocInfo(m, id, dto);
+      await writeDescription(m, id, dto.description);
       // GRR-FIN-08 runs for every writer, with or without GRR.VIEW_PRICE: rate first, then lines, then the header VAT.
       await fin.writeExchangeRate(m, id, dto.exchangeRate);
       const kept = dto.lines.flatMap(l => (l.id ? [l.id] : []));
@@ -429,7 +436,7 @@ export class GrrService {
                 (SELECT full_name FROM users WHERE id = d.draft_approver_id) AS "draftApproverName", d.approval_round AS "approvalRound", d.warehouse_id AS "warehouseId",
           d.purchase_order_id AS "purchaseOrderId", po.document_number AS "poNumber", po.supplier_name AS "supplierName", po.supplier_contract_number AS "supplierContractNumber",
           w.code AS "warehouseCode", w.name AS "warehouseName", b.name AS "branchName",
-          po.purchase_type AS "purchaseType", ${fin.DOC_INFO_SELECT}
+          po.purchase_type AS "purchaseType", d.description, ${fin.DOC_INFO_SELECT}
         FROM goods_receipt_requests d JOIN purchase_orders po ON po.id = d.purchase_order_id
         JOIN warehouses w ON w.id = d.warehouse_id LEFT JOIN branches b ON b.id = w.branch_id WHERE d.id = $1`, [id]);
       const [doc]: flow.GrrHeader[] = await m.query('SELECT * FROM goods_receipt_requests WHERE id = $1', [id]);

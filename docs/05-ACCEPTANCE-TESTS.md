@@ -321,6 +321,9 @@ Căn cứ: 03 BRANCH-001, §1e, §2a–§2c, §5a; 04 §Quyền ĐNNK và PNK; A
 | I-GRR-07 | Hai ĐNNK cùng dòng PO tạo/lưu/Gửi/Duyệt đồng thời, tổng vượt PO | Chỉ một thành công; không vượt PO (khóa dòng PO) |
 | I-GRR-10 | Dòng PO 10; lưu ĐNNK Nháp A = 6; tạo ĐNNK B = 5 | B bị chặn; khả dụng hiển thị 4 |
 | I-GRR-11 | A Nháp 6 → Gửi → Bị từ chối; tạo B = 5 | Vẫn chặn (Bị từ chối vẫn giữ) |
+| I-GRR-DESC-01 | Tạo ĐNNK từ PO, mở Create PNK từ ĐNNK có Diễn giải | Diễn giải trống, không kế thừa chứng từ nguồn (INB-DESC-01) |
+| I-GRR-DESC-02 | Lưu/sửa Diễn giải ĐNNK và PNK ở Nháp; xem lại ở View | Lưu thành công, hiển thị nhiều dòng chỉ đọc; chứng từ cũ (null) mở bình thường |
+| I-GRR-DESC-03 | Gửi Diễn giải 1.001 ký tự | Bị từ chối (400); 1.000 ký tự được lưu |
 | I-GRR-12 | A Chờ duyệt → Thu hồi về Nháp | Vẫn giữ 6 |
 | I-GRR-13 | Sửa A từ 6 xuống 2 | Giải phóng 4; khả dụng 8 |
 | I-GRR-14 | Hủy A | Giải phóng toàn bộ |

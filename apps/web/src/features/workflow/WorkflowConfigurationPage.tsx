@@ -55,14 +55,14 @@ const memberName = (t: TFunction, member: Member) =>
   t('workflowConfig.memberName', { kind: kindName(t, member.kind), code: member.code, name: member.name });
 const key = (member: Member) => `${member.kind}:${member.id}`;
 const groupPath = (group: Group) => `${root}/${group.id}`;
-const useGroupDetail = (group: Group, branchId: Location) => useQuery({ queryKey: ['workflow-groups', groupPath(group), branchId ?? null],
+const useGroupDetail = (group: Group, branchId: Location, enabled = true) => useQuery({ queryKey: ['workflow-groups', groupPath(group), branchId ?? null], enabled,
   queryFn: ({ signal }) => api<GroupDetail>(withLocation(groupPath(group), branchId), { signal }) });
 const useEligibleCount = (group: Group, branchId: Location) => useQuery({ queryKey: ['workflow-groups', groupPath(group), 'count', branchId ?? null],
   queryFn: ({ signal }) => api<{ total: number }>(withLocation(`${groupPath(group)}/candidates?status=ELIGIBLE&pageSize=1`, branchId), { signal }) });
 /**
  * Fixed workflows approved by BA, drawn for reading only (not a designer, runtime unaffected). Each column holds one node or
  * two parallel ones; a group code is a step handled by its configured candidate group, a `creator` key a step the document
- * creator performs. `assign` draws dashed links: responsibility assignment, not an approval step. GIR/GI: no diagram yet.
+ * creator performs. `assign` draws dashed links: responsibility assignment, not an approval step.
  */
 type FlowStep = string | { creator: string; subtitle: string; done?: boolean };
 const flows: Partial<Record<typeof documents[number], { columns: FlowStep[][]; assign?: boolean }>> = {
@@ -71,6 +71,8 @@ const flows: Partial<Record<typeof documents[number], { columns: FlowStep[][]; a
   PO: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['PO_APPROVE'], [{ creator: 'stepConfirmOrder', subtitle: 'creator', done: true }]] },
   GRR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GRR_APPROVE']] },
   GR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GR_REVIEW'], ['GR_APPROVE']] },
+  GIR: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GIR_APPROVE']] },
+  GI: { columns: [[{ creator: 'stepCreate', subtitle: 'creator' }], ['GI_APPROVE']] },
 };
 /** Table rows follow the diagram order. */
 const stepOrder = Object.values(flows).flatMap(flow => flow.columns.flat().filter((step): step is string => typeof step === 'string'));
@@ -132,7 +134,8 @@ export function WorkflowConfigurationPage() {
                 {t(warehouse ? 'workflowConfig.warehouseGroupNote' : 'workflowConfig.branchNote')}</Typography>
             </Box>}
           </Stack>}
-          {ready && flows[document] && <WorkflowDiagram {...flows[document]!} groups={rows} branchId={branchId} />}
+          {/* WF-VIZ: the fixed flow is drawn even before a branch / warehouse group exists. */}
+          {flows[document] && <WorkflowDiagram {...flows[document]!} groups={rows} branchId={branchId} />}
           {ready && <><Typography variant="subtitle1">{t('workflowConfig.steps')}</Typography>
           <DataTable rows={rows} hideFooter getRowHeight={() => 'auto'} disableColumnSorting
             sx={{ '& .MuiDataGrid-cell': { py: 1 } }} columns={[
@@ -210,10 +213,13 @@ function Legend({ tone, label, dashed }: { tone: Tone; label: string; dashed?: b
 /** Members of the group (at the selected branch for branch-scoped groups): configured data, never a hardcoded title. */
 function GroupNode({ group, branchId, done }: { group: Group; branchId: Location; done?: boolean }) {
   const { t } = useTranslation();
-  const detail = useGroupDetail(group, branchId);
+  // Scoped groups have members only per branch / warehouse group: without one there is nothing to read.
+  const located = Boolean(branchId) || !(group.branchScoped || warehouseScoped(group));
+  const detail = useGroupDetail(group, branchId, located);
   const members = detail.data?.members;
   return <FlowNode icon={done ? <TaskAlt /> : <Groups />} tone={done ? 'success' : 'primary'} title={groupName(t, group)}
-    subtitle={members ? members.map(member => member.name).join(', ') || t('workflowConfig.noMembers') : '…'} />;
+    subtitle={!located ? t('workflowConfig.noLocation') : detail.error ? t('common.loadFailed')
+      : members ? members.map(member => member.name).join(', ') || t('workflowConfig.noMembers') : '…'} />;
 }
 
 type Tone = 'primary' | 'success' | 'neutral';

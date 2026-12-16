@@ -175,6 +175,8 @@ Lưu ý: restore cũng đưa tài khoản/quyền/mật khẩu admin về trạn
 
 ### 4.1. Dữ liệu trải nghiệm (PROD5.5b)
 
+**Trạng thái: Deferred** (BA/PO, [PROD5 Closure](prod5-closure.md)). Chưa có bản chuẩn demo riêng.
+
 Giữ nguyên dữ liệu nghiệp vụ đã nghiệm thu (không reset, không xóa). Bổ sung **bằng UI, bằng chính các tài khoản demo**
 (không seed, không SQL), để người xem làm được Outbound ngay mà không phải đi lại từ HĐ:
 

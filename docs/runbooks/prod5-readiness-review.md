@@ -256,3 +256,5 @@ Chạy trên VPS với image release, project/network/volume riêng (theo PROD3 
 xác định ở PROD Preflight). BR-01…BR-10 ACCEPTED làm tiêu chí B-03. R-02, R-03, R-05, R-07 giữ quyết định PO (§10).
 
 PROD Readiness vẫn **CONDITIONAL GO**. Chưa phải PROD Deployment READY. Release Freeze bắt đầu khi PO merge PR PROD5.1, sync `main` và CI `main` PASS.
+
+**Đóng milestone (16/12/2026):** PROD5 đã deploy và nghiệm thu kỹ thuật. Xem [PROD5 Closure](prod5-closure.md).

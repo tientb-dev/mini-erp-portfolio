@@ -197,3 +197,10 @@ nhóm dự án Active (gán kho không giải quyết). Ghi rõ script không ki
   ở FRONTEND; ngoài phạm vi rà soát toàn hệ thống của checkpoint này.
 - Thông báo kết quả nằm trong history state: tải lại **trong 3 s** trước khi dialog tự đóng thì dialog hiện lại một lần (cùng
   hành vi các màn dùng `listResult`).
+
+## 9. Kết quả PROD5.6
+
+Release `e86dd67` (#79) đã deploy (PO xác nhận). §6.1–6.3, §6.4.1–6.4.2 và §6.4.5 PASS (9/9 login, kho và nhóm ứng viên,
+ORG-UX-01). §6.4.3 (lặp lại Outbound bằng tài khoản demo trên PROD): **WAIVED — PO Accepted Risk**. §6.4.4 (dữ liệu trải
+nghiệm có tồn kho sẵn): **Deferred**. §6.4.6: Final Backup `20261216T081916Z` PASS, nhưng **không** phải bản chuẩn demo
+(chưa có dữ liệu trải nghiệm). Chi tiết: [PROD5 Closure](prod5-closure.md).

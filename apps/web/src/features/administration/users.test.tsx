@@ -62,14 +62,16 @@ describe('applyMembership', () => {
 describe('Users list', () => {
   it('shows employment and account statuses separately and sends filters, sort and page to the server', async () => {
     const calls = serve();
-    wrap(<UsersPage />, '/users?q=an&accountStatus=LOCKED&orgUnitId=2&sort=fullName&direction=desc');
+    wrap(<Routes><Route path='/users' element={<UsersPage />} /><Route path='/users/:id' element={<p>user detail route</p>} /></Routes>, '/users?q=an&accountStatus=LOCKED&orgUnitId=2&sort=fullName&direction=desc');
     expect(await screen.findByRole('link', { name: 'E07' })).toBeTruthy();
     expect(screen.getByText('Đang làm việc')).toBeTruthy();
     expect(screen.getAllByText('Khóa tạm thời').length).toBeGreaterThan(0);
     expect(screen.getAllByText('KD · Kinh doanh').length).toBeGreaterThan(0);
     expect(Object.fromEntries(new URL('http://x' + calls.find(c => c.url.startsWith('/admin/users?'))!.url).searchParams))
       .toMatchObject({ q: 'an', accountStatus: 'LOCKED', orgUnitId: '2', sort: 'fullName', direction: 'desc', page: '0' });
-    expect(screen.getByRole('button', { name: 'Chỉnh sửa E07' })).toBeTruthy();
+    // Row action: Common Xem chi tiết, opening the Detail route (no ?mode=edit since PROD5.4).
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết E07' }));
+    expect(await screen.findByText('user detail route')).toBeTruthy();
   });
 });
 
@@ -101,29 +103,32 @@ describe('User detail', () => {
       account: { username: 'binh', initialPassword: 'mot-cum-tu-dai' }, memberships: [], roleIds: [3], warehouseIds: [] }));
   });
 
-  it('edits, confirms the permission change and sends only the changed lists with the version', async () => {
+  it('UX-01: Detail has no page edit mode; the General tab saves only the profile with its own Hủy bỏ → Lưu', async () => {
     const calls = serve();
-    // Opened in Edit from the list: saving returns to that list with the result (AO3.2 F12).
-    wrap(<Routes><Route path="/users" element={<UsersPage />} /><Route path="/users/:id" element={<UsersPage initialId={7} />} /></Routes>, '/users/7?mode=edit');
-    fireEvent.change(await screen.findByLabelText(/Họ tên/), { target: { value: 'Nguyễn Văn An' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
-    const confirm = await screen.findByRole('dialog');
-    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Gỡ 1 vai trò']);
-    expect(confirm.querySelector('[data-change="roles-removed"]')!.textContent).toContain('SALES');
-    expect(within(confirm).getByText(/Quyền từ các vai trò còn lại không đổi/)).toBeTruthy();
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
-    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({
-      profile: { fullName: 'Nguyễn Văn An', email: 'an@x.vn', phone: null }, roleIds: [], version: 5 }));
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    const name = await screen.findByLabelText(/Họ tên/) as HTMLInputElement;
+    expect(name.readOnly).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
+    expect(within(footer()).queryByRole('button', { name: 'Lưu' })).toBeNull();
+    const panel = screen.getByRole('tabpanel');
+    const save = within(panel).getByRole('button', { name: 'Lưu' });
+    const cancel = within(panel).getByRole('button', { name: 'Hủy bỏ' });
+    expect([save, cancel].map(b => (b as HTMLButtonElement).disabled)).toEqual([true, true]);
+    fireEvent.change(name, { target: { value: 'Tạm' } });
+    fireEvent.click(cancel);
+    expect(name.value).toBe('Nguyễn An');
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(name, { target: { value: 'Nguyễn Văn An' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ profile: { fullName: 'Nguyễn Văn An', email: 'an@x.vn', phone: null }, version: 5 }));
     expect(await screen.findByText('Đã lưu người dùng')).toBeTruthy();
   });
 
-  it('keeps the draft on 409 VERSION_CONFLICT and explains it', async () => {
+  it('keeps the profile input on 409 VERSION_CONFLICT and explains it', async () => {
     serve({ 'PUT /admin/users/7': () => [409, { code: 'VERSION_CONFLICT', detail: 'changed' }] });
-    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    wrap(<UsersPage initialId={7} />, '/users/7');
     fireEvent.change(await screen.findByLabelText(/Họ tên/), { target: { value: 'An mới' } });
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Lưu người dùng không thành công')).toBeTruthy();
     expect(screen.getByText(/Dữ liệu bạn nhập vẫn được giữ/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }));
@@ -141,18 +146,18 @@ describe('User detail', () => {
     expect(await screen.findByText('Đã mở khóa tài khoản')).toBeTruthy();
   });
 
-  it('UAT R15: manages roles in place from View, confirmed, sending only the roles with the draft version', async () => {
+  it('UX-01: a role change is confirmed and saved at once, sending only the roles with the draft version', async () => {
     let reads = 0;
     // F01: the user is reloaded at version 6 after the draft started; the save keeps the draft's version 5.
     const calls = serve({ 'GET /admin/users/7': () => [200, { ...an, version: reads++ ? 6 : 5 }] });
     wrap(<UsersPage initialId={7} />, '/users/7');
     fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
-    expect(screen.queryByRole('button', { name: 'Lưu vai trò' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    const confirm = await screen.findByRole('dialog');
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Gỡ 1 vai trò']);
+    expect(within(confirm).getByText(/Quyền từ các vai trò còn lại không đổi/)).toBeTruthy();
     act(() => { focusManager.setFocused(false); focusManager.setFocused(true); }); // another admin's save is reloaded
     await waitFor(() => expect(reads).toBeGreaterThan(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu vai trò' }));
-    const confirm = await screen.findByRole('dialog');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ roleIds: [], version: 5 }));
     expect(await screen.findByText('Đã lưu người dùng')).toBeTruthy();
@@ -164,6 +169,7 @@ describe('User detail', () => {
     expect((await screen.findByLabelText('Họ tên') as HTMLInputElement).readOnly).toBe(true);
     expect(screen.queryByRole('region', { name: 'Thao tác quyết định' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Mở khóa' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull();
   });
 });
 
@@ -216,6 +222,23 @@ describe('OA2.3c closure', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm vào danh sách' }));
     expect(await screen.findByText('R125')).toBeTruthy();
     expect(screen.getByText('R003')).toBeTruthy();
+  });
+
+  it('UX-02: Thêm đơn vị searches units by code or name as `Mã · Tên`, only active ones not yet assigned', async () => {
+    serve({ 'GET /admin/org-units/tree': () => [200, [{ ...KD, parentId: null, isActive: true, version: 1 }, { ...KT, parentId: null, isActive: true, version: 1 },
+      { id: 6, code: 'NS', name: 'Nhân sự', parentId: null, isActive: true, version: 1 }, { id: 5, code: 'OLD', name: 'Kho cũ', parentId: null, isActive: false, version: 2 }]] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm đơn vị' }));
+    const unit = within(await screen.findByRole('dialog')).getByRole('combobox', { name: /Đơn vị/ });
+    // KD is already assigned, OLD is inactive: neither is offered.
+    act(() => unit.focus());
+    fireEvent.mouseDown(unit);
+    expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual(['KT · Kế toán', 'NS · Nhân sự']);
+    fireEvent.change(unit, { target: { value: 'kế' } });
+    await waitFor(() => expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['KT · Kế toán']));
+    fireEvent.change(unit, { target: { value: 'ns' } });
+    await waitFor(() => expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['NS · Nhân sự']));
   });
 
   it('F04: marking a secondary unit primary names the unit that becomes secondary', async () => {
@@ -317,16 +340,15 @@ describe('OA5.3 user detail (W3)', () => {
     expect(screen.getByText('Tài khoản: Vô hiệu hóa')).toBeTruthy();
   });
 
-  it('F14: an organization change is confirmed with the possible unit-scope effect, without counting affected permissions', async () => {
+  it('F14: an organization change is confirmed with the possible unit-scope effect and saved at once, memberships only', async () => {
     const withTwo = { ...an, memberships: [...an.memberships, { id: 12, orgUnit: KT, jobTitle: NV, isPrimary: false, manager: null, isHead: false, startedAt: '2026-11-02T00:00:00Z', version: 1 }] };
     const calls = serve({ 'GET /admin/users/7': () => [200, withTwo] });
-    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    wrap(<UsersPage initialId={7} />, '/users/7');
     fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh sửa phân công KT' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Đơn vị chính' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Áp dụng' }));
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
     const confirm = await screen.findByRole('dialog');
     // FIX04: the primary moves from KD to KT — two changed assignments, with before/after of the primary flag.
     expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Chỉnh sửa 2 phân công']);
@@ -336,7 +358,7 @@ describe('OA5.3 user detail (W3)', () => {
     expect(confirm.textContent).not.toMatch(/\d+ người|bị ảnh hưởng/);
     fireEvent.click(within(confirm).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toMatchObject({ memberships: expect.any(Array), version: 5 }));
-    expect(calls.find(c => c.method === 'PUT')!.body).not.toHaveProperty('roleIds');
+    expect(Object.keys(calls.find(c => c.method === 'PUT')!.body).sort()).toEqual(['memberships', 'version']);
   });
 });
 
@@ -358,45 +380,68 @@ describe('OA5.3 revision', () => {
     expect(screen.getByRole('region', { name: 'Chi tiết quyền PR.VIEW' })).toBeTruthy();
   });
 
-  it('FIX04: several kinds at once — roles, warehouses, added, changed and ended assignments — then Cancel keeps the draft', async () => {
-    const withTwo = { ...an, memberships: [...an.memberships, { id: 12, orgUnit: KT, jobTitle: NV, isPrimary: false, manager: null, isHead: false, startedAt: '2026-11-02T00:00:00Z', version: 1 }] };
-    const calls = serve({ 'GET /admin/users/7': () => [200, withTwo], 'GET /admin/users?': () => [200, { items: [], total: 0 }] });
-    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Kho' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cấp kho' }));
+  it('UX-01: a warehouse grant is saved at once with only warehouseIds; the confirm button is locked while it is sent', async () => {
+    let release!: () => void;
+    const calls = serve({ 'PUT /admin/users/7': () => [204] });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (init?.method === 'PUT' ? new Promise<Response>(resolve => { release = () => resolve(original(input, init) as unknown as Response); }) : original(input, init)));
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Kho' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cấp kho' }));
     const picker = await screen.findByRole('dialog');
     fireEvent.click(await within(picker).findByRole('checkbox', { name: 'HN · Hà Nội' }));
     fireEvent.click(within(picker).getByRole('button', { name: 'Thêm vào danh sách' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Tổ chức' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Kết thúc phân công KT' }));
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
     const confirm = await screen.findByRole('dialog');
-    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Gỡ 1 vai trò', 'Cấp 1 kho', 'Kết thúc 1 phân công']);
-    expect(confirm.querySelector('[data-change="roles-removed"]')!.textContent).toContain('SALES · Sales');
-    expect(confirm.querySelector('[data-change="warehouses-added"]')!.textContent).toContain('HN · Hà Nội');
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Cấp 1 kho']);
+    const save = within(confirm).getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
+    fireEvent.click(save);
+    await waitFor(() => expect(save.disabled).toBe(true));
+    fireEvent.click(save);
+    release();
+    expect(await screen.findByText('Đã lưu người dùng')).toBeTruthy();
+    expect(calls.filter(c => c.method === 'PUT').map(c => c.body)).toEqual([{ warehouseIds: [1], version: 5 }]);
+  });
+
+  it('UX-01: after a cancelled confirmation the next save sends the reloaded version (no false conflict)', async () => {
+    let reads = 0;
+    const calls = serve({ 'GET /admin/users/7': () => [200, { ...an, version: reads++ ? 6 : 5 }] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hủy bỏ' }));
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); }); // another admin's save is reloaded
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ roleIds: [], version: 6 }));
+  });
+
+  it('UX-01: cancelling the confirmation sends nothing and shows the saved list again', async () => {
+    const withTwo = { ...an, memberships: [...an.memberships, { id: 12, orgUnit: KT, jobTitle: NV, isPrimary: false, manager: null, isHead: false, startedAt: '2026-11-02T00:00:00Z', version: 1 }] };
+    const calls = serve({ 'GET /admin/users/7': () => [200, withTwo] });
+    wrap(<UsersPage initialId={7} />, '/users/7');
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tổ chức' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết thúc phân công KT' }));
+    const confirm = await screen.findByRole('dialog');
+    expect([...confirm.querySelector('[data-impact-summary]')!.children].map(c => c.textContent)).toEqual(['Kết thúc 1 phân công']);
     expect(confirm.querySelector('[data-change="memberships-ended"]')!.textContent).toContain('KT · Kế toán');
     expect(confirm.querySelector('[data-change="memberships-kept"]')!.textContent).toContain('KD · Kinh doanh');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Hủy bỏ' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
-    expect(screen.queryByText('KT · Kế toán')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Vai trò' }));
-    expect(screen.queryByText('SALES')).toBeNull();
+    expect(screen.getByText('KT · Kế toán')).toBeTruthy();
   });
 
-  it('FIX04: a version conflict after confirming keeps the draft and explains it', async () => {
+  it('UX-01: a failed relation save explains it and shows the saved list, not the unsaved one', async () => {
     serve({ 'PUT /admin/users/7': () => [409, { code: 'VERSION_CONFLICT', detail: 'changed' }] });
-    wrap(<UsersPage initialId={7} />, '/users/7?mode=edit');
+    wrap(<UsersPage initialId={7} />, '/users/7');
     fireEvent.click(await screen.findByRole('tab', { name: 'Vai trò' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Gỡ vai trò SALES' }));
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Lưu' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Lưu người dùng không thành công')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }));
-    expect(screen.queryByText('SALES')).toBeNull();
-    expect(within(footer()).getByRole('button', { name: 'Lưu' })).toBeTruthy();
+    expect(screen.getByText('SALES')).toBeTruthy();
   });
 
   it('FIX03: a user without an account sees only the explanation on Effective access', async () => {

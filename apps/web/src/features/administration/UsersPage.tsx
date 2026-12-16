@@ -1,13 +1,12 @@
-import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { IconButton, MenuItem, TextField, Tooltip } from '@mui/material';
-import Edit from '@mui/icons-material/EditOutlined';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import type { GridColDef, GridSortDirection } from '@mui/x-data-grid';
 import { api } from '../../services/api-client';
-import { ActionResultDialog, DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
+import { DataTable, FilterToolbar, GridText, ListPageLayout } from '../../shared/components';
 import { ActionButton } from '../../shared/components/ActionButton';
 import { SearchInput } from '../../shared/components/SearchInput';
 import { useDebouncedText, useServerList } from '../../shared/utils/server-list';
@@ -50,7 +49,7 @@ export function UsersPage({ initialId }: { initialId?: number }) {
 
   if (initialId !== undefined) {
     const backTo = '/users' + (typeof state?.listSearch === 'string' ? state.listSearch : listSearch);
-    return <UserDetailPage key={initialId} id={initialId} startEditing={params.get('mode') === 'edit'} backTo={backTo} />;
+    return <UserDetailPage key={initialId} id={initialId} backTo={backTo} />;
   }
   const open = (url: string) => navigate(url, { state: { listSearch } });
   const set = (changes: Record<string, string>) => setParams(previous => {
@@ -77,8 +76,8 @@ export function UsersPage({ initialId }: { initialId?: number }) {
   ];
   if (canManage) columns.push({
     field: 'actions', headerName: t('common.actions'), width: 76, sortable: false, align: 'center',
-    renderCell: ({ row, tabIndex }) => <Tooltip title={t('users.edit')}><IconButton size="small" color="primary" tabIndex={tabIndex}
-      aria-label={`${t('users.edit')} ${row.employeeCode}`} onClick={() => open(`/users/${row.id}?mode=edit`)}><Edit fontSize="small" /></IconButton></Tooltip>,
+    renderCell: ({ row, tabIndex }) => <Tooltip title={t('common.viewDetail')}><IconButton size="small" color="primary" tabIndex={tabIndex}
+      aria-label={`${t('common.viewDetail')} ${row.employeeCode}`} onClick={() => open(`/users/${row.id}`)}><VisibilityOutlined fontSize="small" /></IconButton></Tooltip>,
   });
   const select = (key: string, label: string, options: [string, string][], width = 140) =>
     <TextField select size="small" label={label} value={value(key) || 'all'} sx={{ width: { xs: '100%', sm: width } }}
@@ -87,8 +86,6 @@ export function UsersPage({ initialId }: { initialId?: number }) {
       <MenuItem value="all">{t('common.all')}</MenuItem>
       {options.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
     </TextField>;
-  // Result of an edit opened from this list (AO3.2 F12), shown once.
-  const listResult = (state as { listResult?: ActionResult } | null)?.listResult;
   return (
     <ListPageLayout fill title={t('nav.users')} error={list.error}
       actions={canManage && <ActionButton action="add" onClick={() => open('/users/new')}>{t('users.create')}</ActionButton>}
@@ -108,7 +105,6 @@ export function UsersPage({ initialId }: { initialId?: number }) {
         onSortModelChange={model => set({ sort: model[0]?.field ?? '', direction: model[0]?.sort ?? '', page: '' })}
         paginationModel={paginationModel}
         onPaginationModelChange={model => set({ page: model.page ? String(model.page) : '', size: model.pageSize !== 25 ? String(model.pageSize) : '' })} />
-      {listResult && <ActionResultDialog result={listResult} onClose={() => navigate({ search }, { replace: true, state: null })} />}
     </ListPageLayout>
   );
 }

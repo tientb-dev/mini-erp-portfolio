@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { FormDialog } from '../../shared/components';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -78,10 +78,12 @@ export function MembershipDialog({ employee, orgUnit, initial, takenUnitIds = []
           <PersonAutocomplete label={t('users.employee')} value={person} onChange={setPerson} required error={shown('person')} disabled={pending} />
         </DocumentFormCell>}
         <DocumentFormCell span={6}>{fixedUnit ? <ReadOnlyField label={t('users.orgUnit')} value={refLabel(fixedUnit)} />
-          : <TextField select fullWidth size="small" required label={t('users.orgUnit')} value={unitId} disabled={pending}
-              error={Boolean(shown('unit'))} helperText={shown('unit')} onChange={e => setUnitId(Number(e.target.value))}>
-              {units.map(n => <MenuItem key={n.id} value={n.id}>{refLabel(n)}</MenuItem>)}
-            </TextField>}</DocumentFormCell>
+          // UX-02: same Common Autocomplete look as Chức danh; the tree is already loaded whole, so it filters locally on `Mã · Tên`.
+          : <Autocomplete size="small" options={units} value={units.find(n => n.id === unitId) ?? null} disabled={pending} autoHighlight
+              getOptionLabel={refLabel} isOptionEqualToValue={(a, b) => a.id === b.id} onChange={(_e, next) => setUnitId(next?.id ?? '')}
+              loading={tree.isFetching} noOptionsText={t('users.noOptionMatch')} loadingText={t('common.loading')}
+              renderInput={props => <TextField {...props} required label={t('users.orgUnit')} placeholder={t('searchFields.codeOrName')}
+                error={Boolean(shown('unit'))} helperText={shown('unit')} slotProps={{ ...props.slotProps, inputLabel: { shrink: true } }} />} />}</DocumentFormCell>
         <DocumentFormCell span={6}>
           {/* Active titles only for a new choice (JOB_TITLE_INACTIVE on the server); a stored title stays as the value. */}
           <ServerAutocomplete<Ref> path="/admin/job-titles" fixed={{ status: 'true' }} sort="code" label={t('users.jobTitle')} getLabel={refLabel}

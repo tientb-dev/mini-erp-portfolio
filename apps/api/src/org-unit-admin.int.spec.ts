@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { bootTestApp, login } from './test-utils';
+import { bootTestApp, includeAssignmentCandidate, login, PCS_UOM_ID, scBody } from './test-utils';
 
 describe('Organization units OA2.2 (PostgreSQL, HTTP)', () => {
   let app: INestApplication;
@@ -14,6 +14,10 @@ describe('Organization units OA2.2 (PostgreSQL, HTTP)', () => {
   const put = (id: number, body: object, t = admin) => http().put(`/admin/org-units/${id}`).set(bearer(t)).send(body);
   const status = (id: number, isActive: boolean, version: number, t = admin) =>
     http().patch(`/admin/org-units/${id}/status`).set(bearer(t)).send({ isActive, version });
+  const del = (id: number, version: number, t = admin) => http().delete(`/admin/org-units/${id}`).set(bearer(t)).send({ version });
+  const jobTitle = async (code: string) => (await http().post('/admin/job-titles').set(bearer(admin)).send({ code, name: code }).expect(201)).body.id as number;
+  const employee = async (code: string, memberships: object[]) => (await http().post('/admin/users').set(bearer(admin))
+    .send({ profile: { employeeCode: code, fullName: code }, memberships }).expect(201)).body.id as number;
   const detail = async (id: number) => (await get(admin, `/admin/org-units/${id}`).expect(200)).body;
   const unit = async (code: string, parentId?: number) => (await create({ code, name: code, parentId }).expect(201)).body.id as number;
   const actions = async (id: number) => (await ds.query(`SELECT action, metadata FROM approval_histories
@@ -65,7 +69,7 @@ describe('Organization units OA2.2 (PostgreSQL, HTTP)', () => {
     ]);
   });
 
-  it('updates with the version, keeps the code, records no-op saves nowhere and has no delete', async () => {
+  it('updates with the version, keeps the code and records no-op saves nowhere', async () => {
     const id = await unit('OA22-EDIT');
     await put(id, { name: 'Mới', description: 'Mô tả', version: 1 }).expect(204);
     expect(await detail(id)).toMatchObject({ code: 'OA22-EDIT', name: 'Mới', description: 'Mô tả', version: 2 });
@@ -73,7 +77,6 @@ describe('Organization units OA2.2 (PostgreSQL, HTTP)', () => {
     await put(id, { code: 'OTHER', name: 'Mới', version: 2 }).expect(400);
     await put(id, { name: 'Mới', description: 'Mô tả', version: 2 }).expect(204);
     expect((await detail(id)).version).toBe(2);
-    await http().delete(`/admin/org-units/${id}`).set(bearer(admin)).expect(404);
     await put(999999, { name: 'x', version: 1 }).expect(404);
     expect(await actions(id)).toEqual([
       { action: 'ORG_UNIT_CREATED', metadata: { after: { code: 'OA22-EDIT', name: 'OA22-EDIT', description: null, parent: null } } },
@@ -122,12 +125,70 @@ describe('Organization units OA2.2 (PostgreSQL, HTTP)', () => {
     }
   });
 
+  it('ORG-01: deletes a never-used unit, keeps its history and blocks any used one', async () => {
+    const root = await unit('P54-ROOT');
+    const child = await unit('P54-CHILD', root);
+    await status(child, false, 1).expect(204);
+    // A child of any status blocks; the inactive child itself is deletable.
+    expect(await detail(root)).toMatchObject({ deleteBlocker: 'ORG_UNIT_HAS_CHILDREN' });
+    expect((await del(root, 1).expect(409)).body.code).toBe('ORG_UNIT_HAS_CHILDREN');
+    expect((await del(child, 1).expect(409)).body.code).toBe('VERSION_CONFLICT');
+    expect(await detail(child)).toMatchObject({ deleteBlocker: null });
+    await del(child, 2).expect(204);
+    await del(root, 1).expect(204);
+    await get(admin, `/admin/org-units/${root}`).expect(404);
+    await del(root, 1).expect(404);
+    expect((await actions(child)).map(a => a.action)).toEqual(['ORG_UNIT_CREATED', 'ORG_UNIT_DISABLED', 'ORG_UNIT_DELETED']);
+    expect((await actions(root)).at(-1)).toEqual({ action: 'ORG_UNIT_DELETED', metadata: { before: { code: 'P54-ROOT', name: 'P54-ROOT', description: null, parent: null } } });
+
+    // Current and ended memberships both block (never only the current member count).
+    const [a, b] = [await unit('P54-MA'), await unit('P54-MB')];
+    const title = await jobTitle('P54-TITLE');
+    const user = await employee('P54-EMP', [{ orgUnitId: a, jobTitleId: title, isPrimary: true }, { orgUnitId: b, jobTitleId: title, isPrimary: false }]);
+    const { version } = (await get(admin, `/admin/users/${user}`).expect(200)).body;
+    await http().put(`/admin/users/${user}`).set(bearer(admin)).send({ memberships: [{ orgUnitId: a, jobTitleId: title, isPrimary: true }], version }).expect(204);
+    expect((await get(admin, '/admin/org-units/tree').expect(200)).body.find((n: { id: number }) => n.id === b).memberCount).toBe(0);
+    expect((await del(a, 1).expect(409)).body.code).toBe('ORG_UNIT_HAS_MEMBERSHIPS');
+    expect((await del(b, 1).expect(409)).body.code).toBe('ORG_UNIT_HAS_MEMBERSHIPS');
+
+    // A document owner reference blocks; nothing is detached or cascaded. The admin has no membership, so the HĐ is
+    // created with no owner and the owner is set directly (a membership would block first). PR/PO use the same query.
+    const [{ id: adminId }] = await ds.query('SELECT id FROM users WHERE username = $1', [process.env.SEED_ADMIN_USERNAME]);
+    await includeAssignmentCandidate(ds, 'SALES', adminId);
+    const customerId = (await http().post('/customers').set(bearer(admin)).send({ code: 'P54-CUS', name: 'x' }).expect(201)).body.id;
+    const sc = (await http().post('/sales-contracts').set(bearer(admin)).send(scBody({ customerId, responsibleSalesUserId: adminId,
+      lines: [{ itemCode: 'X', itemName: 'Item', unitOfMeasureId: PCS_UOM_ID, quantity: 1 }] })).expect(201)).body.id;
+    const owned = await unit('P54-DOC');
+    await ds.query('UPDATE sales_contracts SET owner_org_unit_id = $1 WHERE id = $2', [owned, sc]);
+    expect((await del(owned, 1).expect(409)).body.code).toBe('ORG_UNIT_HAS_DOCUMENTS');
+    expect(await ds.query('SELECT owner_org_unit_id AS owner FROM sales_contracts WHERE id = $1', [sc])).toEqual([{ owner: owned }]);
+  });
+
+  it('ORG-01: serializes deleting a unit with adding a child or a member to it', async () => {
+    const title = await jobTitle('P54-RACE');
+    for (let round = 0; round < 3; round++) {
+      const p = await unit(`P54-RP${round}`);
+      const [removed, added] = await Promise.all([del(p, 1), round % 2
+        ? create({ code: `P54-RC${round}`, name: 'x', parentId: p })
+        : http().post('/admin/users').set(bearer(admin)).send({ profile: { employeeCode: `P54-RE${round}`, fullName: 'x' },
+          memberships: [{ orgUnitId: p, jobTitleId: title, isPrimary: true }] })]);
+      const [exists] = await ds.query('SELECT 1 FROM org_units WHERE id = $1', [p]);
+      if (removed.status === 204) {
+        expect(exists).toBeUndefined();
+        expect(added.status).toBeGreaterThanOrEqual(400);
+      } else {
+        expect([removed.status, added.status]).toEqual([409, 201]);
+        expect(exists).toBeDefined();
+      }
+    }
+  });
+
   it('keeps every endpoint to ORGANIZATION.VIEW / ORGANIZATION.MANAGE holders and re-checks the session', async () => {
     const sales = await login(app, 'sales', 'role-users-test');
     const id = await unit('OA22-AUTH');
     for (const res of [await get(sales, '/admin/org-units/tree'), await get(sales, `/admin/org-units/${id}`),
       await get(sales, `/admin/org-units/${id}/history`), await create({ code: 'OA22-NO', name: 'x' }, sales),
-      await put(id, { name: 'x', version: 1 }, sales), await status(id, false, 1, sales)]) {
+      await put(id, { name: 'x', version: 1 }, sales), await status(id, false, 1, sales), await del(id, 1, sales)]) {
       expect(res.status).toBe(403);
     }
     await http().get('/admin/org-units/tree').expect(401);

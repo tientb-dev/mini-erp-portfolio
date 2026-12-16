@@ -668,3 +668,23 @@ PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purch
 | C3-AC11 | PXK Nháp/Bị từ chối của người lập đủ điều kiện | Mở thẳng Edit như chứng từ khác (BA-C3-05) |
 | C3-AC12 | HĐ ACTIVE không còn dòng PR đủ điều kiện; HĐ ACTIVE còn dòng; người thiếu quyền/ngoài scope | Tạo ĐNXK chỉ hiện khi còn dòng đủ điều kiện và đủ quyền/scope; picker và tạo vẫn kiểm lại (BA-C3-09) |
 | C3-AC13 | Mở dialog Admin/Danh mục có Hủy bỏ | Hủy bỏ neutral outlined; hành vi, layout, nút chính không đổi (BA-C3-10) |
+
+### User & Organization Management UX — PROD5.4 (UX-01, UX-02, ORG-01)
+
+[Runbook PROD5.4](runbooks/prod5.4-user-organization-ux.md). Supersede ca "lưu tập trung/Edit mode" cho Detail Người dùng; Create không đổi.
+
+| Ca | Thao tác | Kết quả |
+|---|---|---|
+| P54-AC01 | Tạo người dùng (Create) | Không đổi: footer Hủy bỏ → Lưu, một request gửi hồ sơ, tài khoản, quan hệ |
+| P54-AC02 | Mở Detail người dùng có `USER.MANAGE`; List | Không có Chỉnh sửa/Lưu toàn trang; footer chỉ Quay lại và Ngừng/Kích hoạt nhân sự; action dòng List là Xem chi tiết, mở Detail (không còn `?mode=edit`); 7 tab giữ thứ tự |
+| P54-AC03 | Tab Thông tin chung: sửa, Hủy bỏ, Lưu | Hủy bỏ → Lưu dưới form, căn phải; disabled khi chưa đổi; Hủy bỏ khôi phục dữ liệu đã lưu; Lưu chỉ gửi `profile` + `version`; sau lưu vẫn editable, hết dirty; lỗi validation COM1 |
+| P54-AC04 | Có thay đổi chưa lưu rồi rời trang | Dirty guard hỏi |
+| P54-AC05 | Người chỉ có `USER.VIEW` | Mọi tab chỉ đọc, không có action cập nhật |
+| P54-AC06 | Tab Tài khoản | Action Cấp/Đặt lại mật khẩu/Bật–Tắt/Mở khóa dưới form, căn phải; mỗi action Confirm riêng như trước |
+| P54-AC07 | Tổ chức/Vai trò/Kho: thêm/sửa/gỡ rồi xác nhận | Gọi API ngay (chỉ gửi danh sách đã đổi + `version`); bảng, Quyền hiệu lực, Lịch sử phản ánh dữ liệu đã lưu; Hủy xác nhận trả lại dữ liệu đã lưu; nút xác nhận khóa khi đang gửi |
+| P54-AC08 | API lưu quan hệ thất bại (409/422) | Thông báo lỗi; bảng quay về dữ liệu đã lưu, không hiện dữ liệu chưa lưu |
+| P54-AC09 | Dialog Thêm đơn vị (Create và Detail) | Đơn vị là Autocomplete, tìm theo mã hoặc tên, hiện `Mã · Tên`; chỉ đơn vị ACTIVE chưa gán; đơn vị ngừng của membership cũ vẫn hiện ở bảng |
+| P54-AC10 | Xóa đơn vị chưa từng dùng (`ORGANIZATION.MANAGE`) | Confirm nêu đơn vị và "không thể hoàn tác"; xóa xong cây làm mới, chọn đơn vị cha (hoặc không chọn); lịch sử `ORG_UNIT` còn, có `ORG_UNIT_DELETED` |
+| P54-AC11 | Xóa đơn vị có con (kể cả ngừng), membership (ACTIVE/ENDED), là đơn vị chịu trách nhiệm của HĐ/PR/PO | Nút Xóa disabled kèm lý do; API 409 `ORG_UNIT_HAS_CHILDREN` / `ORG_UNIT_HAS_MEMBERSHIPS` / `ORG_UNIT_HAS_DOCUMENTS`; không xóa gì |
+| P54-AC12 | Không có `ORGANIZATION.MANAGE` | Không thấy Xóa; API 403 |
+| P54-AC13 | Đồng thời xóa đơn vị và thêm membership/đơn vị con | Tuần tự hóa: một bên thành công, bên kia bị chặn; không có dữ liệu mồ côi |

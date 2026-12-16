@@ -29,6 +29,8 @@ interface UnitRef { id: number; code: string; name: string }
 interface OrgUnit {
   id: number; code: string; name: string; description: string | null; isActive: boolean; version: number; parent: UnitRef | null; headUserId: number | null;
   head: PersonRef | null;
+  /** ORG-01: why it cannot be deleted (error code), or null for a never-used unit; the server checks again. */
+  deleteBlocker: string | null;
 }
 
 const PATH = '/admin/org-units';
@@ -182,7 +184,12 @@ export function OrgUnitsPage({ initialId }: { initialId?: number }) {
           <Box sx={{ flex: 1, minWidth: 0, width: '100%', [fillMedia]: { display: 'flex', flexDirection: 'column', minHeight: 0 } }}>
             {initialId ? <OrgUnitDetail key={initialId} id={initialId} canManage={canManage}
               childCount={children.get(initialId)?.length ?? 0} memberCount={nodes.find(n => n.id === initialId)?.memberCount ?? 0} activeChildCount={children.get(initialId)?.filter(c => c.isActive).length ?? 0}
-              onAddChild={parentId => setDialog({ parentId })} onEdit={edit => setDialog({ edit })} onResult={setResult} onChanged={refresh} />
+              onAddChild={parentId => setDialog({ parentId })} onEdit={edit => setDialog({ edit })} onResult={setResult} onChanged={refresh}
+              // ORG-01: the deleted unit's parent stays selected (its branch is already open), or nothing for a root.
+              onDeleted={(deleted, parentId) => {
+                void qc.invalidateQueries({ queryKey: [PATH], predicate: q => !q.queryKey.includes(initialId) });
+                navigate(parentId ? `/org-units/${parentId}` : '/org-units', { replace: true, state: { listResult: deleted } });
+              }} />
               : <Paper sx={{ p: 3 }}><Typography color="text.secondary">{t('orgUnits.selectHint')}</Typography></Paper>}
           </Box>
         </Stack>
@@ -207,13 +214,14 @@ function OverflowTooltip({ text }: { text: string }) {
   </Tooltip>;
 }
 
-function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCount, onAddChild, onEdit, onResult, onChanged }: {
+function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCount, onAddChild, onEdit, onResult, onChanged, onDeleted }: {
   id: number; canManage: boolean; childCount: number; memberCount: number; activeChildCount: number; onAddChild: (parentId: number) => void; onEdit: (unit: OrgUnit) => void;
-  onResult: (result: ActionResult) => void; onChanged: () => void;
+  onResult: (result: ActionResult) => void; onChanged: () => void; onDeleted: (result: ActionResult, parentId: number | null) => void;
 }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState('general');
   const [confirmStatus, setConfirmStatus] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const unit = useQuery({ queryKey: [PATH, 'detail', id], queryFn: () => api<OrgUnit>(`${PATH}/${id}`) });
   const history = useQuery({ queryKey: [PATH, 'history', id, unit.data?.version], enabled: tab === 'history' && unit.isSuccess,
     queryFn: () => api<{ items: ActivityEntry[]; nextCursor: number | null }>(`${PATH}/${id}/history`) });
@@ -226,11 +234,19 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
     onError: error => onResult({ success: false, error, message: label(u!),
       title: t('master.resultFailure', { action: t(u!.isActive ? 'master.disable' : 'master.activate') }) }),
   });
+  const remove = useMutation({
+    mutationFn: () => api(`${PATH}/${id}`, { method: 'DELETE', body: JSON.stringify({ version: u!.version }) }),
+    onSettled: () => setConfirmDelete(false),
+    // The page refreshes everything but this unit's own queries (a 404 while it moves to the parent).
+    onSuccess: () => { onDeleted({ success: true, message: label(u!), title: t('master.resultSuccess', { action: t('orgUnits.delete') }) }, u!.parent?.id ?? null); },
+    onError: error => { onChanged(); onResult({ success: false, error, message: label(u!), title: t('master.resultFailure', { action: t('orgUnits.delete') }) }); },
+  });
   if (!u) return <Paper sx={{ p: 3 }}>{unit.isError ? <ErrorAlert error={unit.error} /> : <LinearProgress aria-label={t('common.loading')} />}</Paper>;
   return (
     <Stack spacing={1.5} sx={{ [fillMedia]: { flex: '1 1 0', minHeight: 0 } }}>
       <Paper sx={{ p: 2, flexShrink: 0 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+        {/* ORG-01: four actions no longer fit beside the title at 1366px; below xl they wrap under it instead of squeezing the name. */}
+        <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1.5} sx={{ alignItems: { xl: 'center' } }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{u.name}</Typography>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -239,6 +255,11 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
             </Stack>
           </Box>
           {canManage && <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+            {/* ORG-01: only a never-used unit; otherwise disabled with the reason (the server decides on delete). */}
+            <Tooltip title={u.deleteBlocker ? t(`errors.${u.deleteBlocker}`) : ''}>
+              <span><ActionButton action="delete" variant="outlined" disabled={Boolean(u.deleteBlocker)}
+                onClick={() => setConfirmDelete(true)}>{t('orgUnits.delete')}</ActionButton></span>
+            </Tooltip>
             {/* F05: blocked up front from the loaded tree; the server still enforces ORG_UNIT_HAS_ACTIVE_CHILDREN. */}
             {/* ORG_UNIT_IN_USE: ACTIVE memberships block it too (server re-checks under org-tree). */}
             <Tooltip title={!u.isActive ? '' : activeChildCount ? t('orgUnits.disableBlocked', { count: activeChildCount }) : memberCount ? t('orgUnits.disableBlockedMembers', { count: memberCount }) : ''}>
@@ -273,6 +294,10 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
         submitLabel={t(u.isActive ? 'master.disable' : 'master.activate')} submitAction={u.isActive ? 'void' : 'confirm'}
         pending={status.isPending} canSubmit error={null} onClose={() => setConfirmStatus(false)} onSubmit={() => status.mutate()}>
         {t(u.isActive ? 'orgUnits.disableHint' : 'orgUnits.enableHint')}
+      </FormDialog>}
+      {confirmDelete && <FormDialog title={t('orgUnits.deleteTitle')} description={label(u)} submitLabel={t('orgUnits.delete')} submitAction="delete"
+        pending={remove.isPending} canSubmit error={null} onClose={() => setConfirmDelete(false)} onSubmit={() => remove.mutate()}>
+        {t('orgUnits.deleteHint')}
       </FormDialog>}
     </Stack>
   );

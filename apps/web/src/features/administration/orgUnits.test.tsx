@@ -10,7 +10,7 @@ const nodes = [
   { id: 4, code: 'KT', name: 'Phòng kế toán', parentId: 1, isActive: false, version: 2 },
 ];
 const kd = { id: 2, code: 'KD', name: 'Khối kinh doanh', description: 'Bán hàng', isActive: true, version: 3, headUserId: null,
-  parent: { id: 1, code: 'CTY', name: 'Công ty' } };
+  parent: { id: 1, code: 'CTY', name: 'Công ty' }, deleteBlocker: 'ORG_UNIT_HAS_CHILDREN' };
 const me = (permissions: string[]) => ({ id: 1, username: 'admin', permissions, warehouseIds: [] });
 
 type Call = { method: string; url: string; body: unknown };
@@ -26,7 +26,7 @@ function serve(permissions = ['ORGANIZATION.VIEW', 'ORGANIZATION.MANAGE']) {
     if (url === '/admin/org-units/2' && method === 'GET') return reply(200, kd);
     if (url === '/admin/org-units/2/history') return reply(200, { items: [], nextCursor: null });
     if (method === 'POST') return reply(201, { id: 9 });
-    if (method === 'PUT') return reply(204);
+    if (method === 'PUT' || method === 'DELETE') return reply(204);
     if (url === '/admin/org-units/9') return reply(200, { ...kd, id: 9 });
     if (/^\/admin\/org-units\/\d+\/members/.test(url)) return reply(200, []);
     if (/^\/admin\/org-units\/\d+\/history/.test(url)) return reply(200, { items: [], nextCursor: null });
@@ -112,6 +112,26 @@ describe('Organization structure', () => {
       .toEqual({ name: 'Khối kinh doanh', description: 'Bán hàng', parentId: null, version: 3 }));
   });
 
+  it('ORG-01: deletes a never-used unit after an irreversible-action confirmation', async () => {
+    const calls = serve();
+    wrap(<OrgUnitsPage initialId={3} />, '/org-units/3');
+    fireEvent.click(await screen.findByRole('button', { name: 'Xóa' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('KD1 · Phòng kinh doanh 1')).toBeTruthy();
+    expect(within(dialog).getByText(/không thể hoàn tác/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'DELETE')).toEqual({ method: 'DELETE', url: '/admin/org-units/3', body: { version: 1 } }));
+  });
+
+  it('ORG-01: a used unit shows Xóa disabled with the reason, apart from Ngừng hoạt động', async () => {
+    serve();
+    wrap(<OrgUnitsPage initialId={2} />, '/org-units/2');
+    const remove = await screen.findByRole('button', { name: 'Xóa' }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    fireEvent.mouseOver(remove.parentElement!);
+    expect(await screen.findByText(/Xóa các đơn vị con trước/)).toBeTruthy();
+  });
+
   it('hides every write action from a viewer', async () => {
     serve(['ORGANIZATION.VIEW']);
     wrap(<OrgUnitsPage initialId={2} />, '/org-units/2');
@@ -119,6 +139,7 @@ describe('Organization structure', () => {
     expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm đơn vị con' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Thêm đơn vị' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Xóa' })).toBeNull();
   });
 });
 

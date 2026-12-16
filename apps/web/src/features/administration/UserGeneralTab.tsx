@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Alert, Checkbox, FormControlLabel, TextField, Typography } from '@mui/material';
+import { Checkbox, FormControlLabel, TextField, Typography } from '@mui/material';
 import type { ActionResult } from '../../shared/components/ActionResultDialog';
 import { DocumentFormCell, DocumentFormGrid } from '../../shared/components/DocumentFormGrid';
 import { ReadOnlyField } from '../../shared/components/ReadOnlyField';
@@ -94,8 +94,7 @@ export function AccountTab({ value, user, editing, creating, self, canManage, er
           </DocumentFormCell>
         </>}
       </> : user && <DocumentFormCell span={12}>
-        {editing && <Alert severity="info" sx={{ mb: 1.5 }}>{t('users.accountWhileEditing')}</Alert>}
-        <AccountPanel user={user} actions={canManage && !editing && !self} self={self} onResult={onResult} onChanged={onChanged} />
+        <AccountPanel user={user} actions={canManage && !self} self={self} onResult={onResult} onChanged={onChanged} />
       </DocumentFormCell>}
     </DocumentFormGrid>
   );

@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, HttpCode, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, Req,
+  Body, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
@@ -29,6 +29,9 @@ class OrgUnitStatusInput {
   @ApiProperty() @IsBoolean() isActive!: boolean;
   @ApiProperty() @IsInt() @Min(1) version!: number;
 }
+class OrgUnitVersionInput {
+  @ApiProperty() @IsInt() @Min(1) version!: number;
+}
 
 interface OrgUnitRow { id: number; code: string; name: string; parent_id: number | null; head_user_id: number | null; description: string | null; status: string; version: number }
 interface UnitRef { id: number; code: string; name: string }
@@ -37,7 +40,7 @@ const MANAGE = 'ORGANIZATION.MANAGE';
 const ref = (u?: UnitRef | null) => (u ? { id: u.id, code: u.code, name: u.name } : null);
 
 /**
- * Organization units (OA2.2, ADR-0018 §4.3, BA-ORG-01/09, BA-UI-02): a tree of any depth, no hard delete.
+ * Organization units (OA2.2, ADR-0018 §4.3, BA-ORG-01/09, BA-UI-02): a tree of any depth; hard delete only for a never-used unit (PROD5.4 ORG-01).
  * Lock order: grants exclusive → lockActor/users row → org-tree → org_units rows.
  * Unit writes can change scope evaluation, so the gate is held through commit (BA-ORG-08, OA3.2).
  */
@@ -59,7 +62,8 @@ export class OrgUnitAdminService {
         CASE WHEN p.id IS NULL THEN NULL ELSE json_build_object('id', p.id, 'code', p.code, 'name', p.name) END AS parent
       FROM org_units o LEFT JOIN org_units p ON p.id = o.parent_id LEFT JOIN users h ON h.id = o.head_user_id WHERE o.id = $1`, [id]);
     if (!row) throw new NotFoundException();
-    return row;
+    // A hint for the UI only; remove() checks again under its locks.
+    return { ...row, deleteBlocker: await orgUnitDeleteBlocker(this.ds.manager, id) };
   }
 
   history(id: number, before?: number) {
@@ -141,6 +145,24 @@ export class OrgUnitAdminService {
   }
 
   /**
+   * ORG-01: physical delete of a unit created by mistake. Same locks as every unit write (gate exclusive, org-tree, row
+   * FOR UPDATE), so no child or membership can be added meanwhile; document owner FKs take KEY SHARE on the row and wait.
+   * No cascade: the FKs stay the last guard. The ORG_UNIT history stays (no FK) and records the delete.
+   */
+  async remove(actor: Actor, id: number, input: OrgUnitVersionInput) {
+    await this.ds.transaction(async m => {
+      await this.lockTree(m, actor);
+      const row = await this.lock(m, id, input.version);
+      const blocker = await orgUnitDeleteBlocker(m, id);
+      if (blocker) throw new BusinessError(blocker, 'This unit has been used; deactivate it instead', HttpStatus.CONFLICT);
+      const [parent] = row.parent_id ? await m.query('SELECT id, code, name FROM org_units WHERE id = $1', [row.parent_id]) : [];
+      await appendActivity(m, 'ORG_UNIT', id, 'ORG_UNIT_DELETED', actor.id, undefined,
+        { metadata: { before: { code: row.code, name: row.name, description: row.description, parent: ref(parent) } } });
+      await m.query('DELETE FROM org_units WHERE id = $1', [id]);
+    });
+  }
+
+  /**
    * ACTIVE members of a unit for its Nhân sự tab (BA-UI-09). Same rows as `GET /admin/users?orgUnitId=`; both read
    * org_memberships directly.
    */
@@ -198,6 +220,20 @@ export async function assertOrgUnitUnused(m: EntityManager, id: number): Promise
   if (used) throw new BusinessError('ORG_UNIT_IN_USE', 'End the active memberships of this unit first', HttpStatus.CONFLICT);
 }
 
+/**
+ * ORG-01: why a unit cannot be deleted, or null when it was never used: no child of any status, no membership ACTIVE or
+ * ENDED (a head is always a member), and no document owning it. Every FK to org_units is covered here.
+ */
+export async function orgUnitDeleteBlocker(m: EntityManager, id: number): Promise<string | null> {
+  const [row] = await m.query(`SELECT
+      EXISTS (SELECT 1 FROM org_units WHERE parent_id = $1) AS children,
+      EXISTS (SELECT 1 FROM org_memberships WHERE org_unit_id = $1) AS members,
+      EXISTS (SELECT 1 FROM sales_contracts WHERE owner_org_unit_id = $1)
+        OR EXISTS (SELECT 1 FROM purchase_requisitions WHERE owner_org_unit_id = $1)
+        OR EXISTS (SELECT 1 FROM purchase_orders WHERE owner_org_unit_id = $1) AS documents`, [id]);
+  return row.children ? 'ORG_UNIT_HAS_CHILDREN' : row.members ? 'ORG_UNIT_HAS_MEMBERSHIPS' : row.documents ? 'ORG_UNIT_HAS_DOCUMENTS' : null;
+}
+
 const actorOf = (req: AuthedRequest): Actor => ({ id: req.user.id, sessionId: req.user.sessionId });
 
 @ApiTags('admin')
@@ -232,5 +268,10 @@ export class OrgUnitAdminController {
   @Patch(':id/status') @HttpCode(204) @RequirePermissions(MANAGE)
   setStatus(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() input: OrgUnitStatusInput) {
     return this.units.setStatus(actorOf(req), id, input);
+  }
+
+  @Delete(':id') @HttpCode(204) @RequirePermissions(MANAGE)
+  remove(@Req() req: AuthedRequest, @Param('id', ParseIntPipe) id: number, @Body() input: OrgUnitVersionInput) {
+    return this.units.remove(actorOf(req), id, input);
   }
 }

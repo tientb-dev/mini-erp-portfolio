@@ -40,12 +40,16 @@ const tabOfField = (field: Field) => (field === 'username' || field === 'passwor
 const PROFILE_FIELDS: Field[] = ['employeeCode', 'fullName', 'email', 'phone'];
 const FIELD_LABEL = { jobTitle: 'users.jobTitle', manager: 'users.manager', isPrimary: 'users.primaryUnit' } as const;
 
+type Part = 'profile' | 'memberships' | 'roles' | 'warehouses';
+const RELATION_BODY = { memberships: 'memberships', roles: 'roleIds', warehouses: 'warehouseIds' } as const;
+
 /**
- * Create / View / Edit of one employee (BA-UI-04) on the Common Full Page Detail. Every tab edits one draft held here, so
- * switching tabs or a failed save keeps the input; one Save sends profile, memberships, roles and warehouses in a single
- * request (atomic on the server). Account security actions are separate, each with its own confirmation (UserAccount).
+ * Create / Detail of one employee (BA-UI-04, PROD5.4 UX-01) on the Common Full Page Detail. Create keeps one draft and one
+ * Save (atomic on the server). Detail has no page-level edit mode: the General tab saves the profile with its own
+ * Hủy bỏ → Lưu, and each confirmed change on Tổ chức/Vai trò/Kho is saved at once (only that list and `version`).
+ * Account security actions stay separate, each with its own confirmation (UserAccount).
  */
-export function UserDetailPage({ id, startEditing, backTo }: { id: number; startEditing: boolean; backTo: string }) {
+export function UserDetailPage({ id, backTo }: { id: number; backTo: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -68,28 +72,20 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
     if (next === undefined) setDraftVersion(undefined); else setDraftVersion(previous => previous ?? loaded?.version);
     setDraftState(next);
   };
-  const [editRequested, setEditing] = useState(creating || startEditing);
-  const editing = editRequested && canManage;
+  const editing = canManage;
+  // Detail: the relation list waiting for its confirmation (applied to the draft, saved on confirm, reverted on cancel/failure).
+  const [confirmPart, setConfirmPart] = useState<Exclude<Part, 'profile'>>();
   const [tab, setTab] = useState('general');
   // FIX02: the effective-access view survives tab switches; a new user mounts a new page (UsersPage keys it by id).
   const [accessView, setAccessView] = useState(initialAccessView);
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Partial<Record<Field, string>>>({});
-  const [confirmSave, setConfirmSave] = useState(false);
   const [employment, setEmployment] = useState(false);
   const [result, setResult] = useState<ActionResult | undefined>(locationState?.userResult);
   const [created, setCreated] = useState<{ id: number; result: ActionResult }>();
   const refs = { employeeCode: useRef<HTMLInputElement>(null), fullName: useRef<HTMLInputElement>(null), email: useRef<HTMLInputElement>(null),
     phone: useRef<HTMLInputElement>(null), username: useRef<HTMLInputElement>(null), password: useRef<HTMLInputElement>(null) };
-  useEffect(() => {
-    if (created && !editing) navigate(`/users/${created.id}`, { replace: true, state: { listSearch: backTo.replace(/^\/users/, ''), userResult: created.result } });
-  }, [created, editing, navigate, backTo]);
-  // AO3.2 F12: an edit opened from the list returns to that list (filters, sort, page) with the result.
-  const [returning, setReturning] = useState<ActionResult>();
-  useEffect(() => {
-    if (returning && !editing) navigate(backTo, { replace: true, state: { listResult: returning } });
-  }, [returning, editing, navigate, backTo]);
   const history = useUserHistory(id, loaded?.version, tab === 'history' && Boolean(loaded));
   const value = draft ?? initial;
   const changed = value && initial ? {
@@ -105,83 +101,92 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
   };
   const refresh = async () => { await qc.invalidateQueries({ queryKey: [USERS] }); await qc.invalidateQueries({ queryKey: ['/admin/org-units'] }); };
 
+  // A created user opens its Detail once the draft is cleared (no dirty guard on the way).
+  useEffect(() => {
+    if (created && !dirty) navigate(`/users/${created.id}`, { replace: true, state: { listSearch: backTo.replace(/^\/users/, ''), userResult: created.result } });
+  }, [created, dirty, navigate, backTo]);
+  /** Detail: the saved value of one part goes back into the draft (cancel, failed save); other parts keep their input. */
+  // With nothing else unsaved the draft goes away, so its captured version does too (no false 409 on the next save).
+  const revert = (part: Part) => {
+    if (!initial) return;
+    if (part === 'profile' || !changed?.profile) setDraft(undefined);
+    else setDraft((previous = initial) => ({ ...previous, [part]: initial[part] }));
+  };
+
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (part?: Part) => {
       const v = value!;
       const profile = { fullName: v.fullName.trim(), email: v.email.trim() || null, phone: v.phone.trim() || null };
-      const memberships = v.memberships.map(m => ({ orgUnitId: m.orgUnit.id, jobTitleId: m.jobTitle.id, managerUserId: m.manager?.id ?? null, isPrimary: m.isPrimary }));
-      // Absent lists stay unchanged on the server (no needless grant gate, no self-change on parts not edited).
       const relations = {
-        ...((creating || changed!.memberships) && { memberships }), ...((creating || changed!.roles) && { roleIds: v.roles.map(r => r.id) }),
-        ...((creating || changed!.warehouses) && { warehouseIds: v.warehouses.map(w => w.id) }),
+        memberships: v.memberships.map(m => ({ orgUnitId: m.orgUnit.id, jobTitleId: m.jobTitle.id, managerUserId: m.manager?.id ?? null, isPrimary: m.isPrimary })),
+        roleIds: v.roles.map(r => r.id), warehouseIds: v.warehouses.map(w => w.id),
       };
       if (creating) return api<{ id: number }>(USERS, { method: 'POST', body: JSON.stringify({ profile: { ...profile, employeeCode: v.employeeCode.trim() },
         ...(v.withAccount && { account: { username: v.username.trim(), initialPassword: v.password } }), ...relations }) });
-      const version = draftVersion ?? loaded!.version;
-      // Roles managed from View change the roles only, never the profile (UAT R15, F01).
-      const body = editing ? { profile, ...relations, version } : { roleIds: v.roles.map(r => r.id), version };
-      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      // UX-01: one part per request; absent lists and profile stay unchanged on the server (no needless grant gate, no self-change).
+      const body = part === 'profile' ? { profile } : { [RELATION_BODY[part!]]: relations[RELATION_BODY[part!]] };
+      await api(`${USERS}/${id}`, { method: 'PUT', body: JSON.stringify({ ...body, version: draftVersion ?? loaded!.version }) });
       return { id };
     },
-    onSuccess: async ({ id: saved }) => {
-      setConfirmSave(false);
+    onSuccess: async ({ id: saved }, part) => {
+      setConfirmPart(undefined);
       await refresh();
       await qc.invalidateQueries({ queryKey: userKey(saved) });
       await qc.invalidateQueries({ queryKey: ['/admin/roles'] });
       // AO3.1 F02: my own units/warehouses change my effective scope; refresh identity (warehouses, menus).
       if (self) await qc.invalidateQueries({ queryKey: ['me'] });
-      setDraft(undefined);
-      setEditing(false);
-      setSubmitted(false);
-      setTouched({});
+      // A relation saved while the profile has unsaved input keeps that input; the next save reads the refreshed version.
+      if (creating || part === 'profile' || !changed?.profile) setDraft(undefined); else setDraftVersion(undefined);
+      if (creating || part === 'profile') { setSubmitted(false); setTouched({}); }
       const done: ActionResult = { success: true, title: t(creating ? 'users.created' : 'users.saved'), message: `${value!.employeeCode.trim()} · ${value!.fullName.trim()}` };
-      if (creating) setCreated({ id: saved, result: done }); else if (startEditing && editing) setReturning(done); else setResult(done);
+      if (creating) setCreated({ id: saved, result: done }); else setResult(done);
     },
-    onError: error => {
-      setConfirmSave(false);
+    onError: (error, part) => {
+      setConfirmPart(undefined);
+      // A failed relation save never leaves unsaved rows on screen as if they were saved.
+      if (part && part !== 'profile') revert(part);
       const code = error instanceof ApiError ? error.code ?? '' : '';
       const field = FIELD_ERRORS[code];
       if (field) {
         setServerErrors({ [field]: t(`errors.${code}`) });
         setTab(tabOfField(field));
         queueMicrotask(() => refs[field].current?.focus());
-      } else if (TAB_OF_ERROR[code]) setTab(TAB_OF_ERROR[code]);
-      setResult({ success: false, error, title: t('users.saveFailed'), hint: code === 'VERSION_CONFLICT' ? t('users.conflictHint') : undefined });
+      } else if (creating && TAB_OF_ERROR[code]) setTab(TAB_OF_ERROR[code]);
+      setResult({ success: false, error, title: t('users.saveFailed'), hint: code === 'VERSION_CONFLICT' && (creating || part === 'profile') ? t('users.conflictHint') : undefined });
     },
   });
 
   const title = creating ? t('users.createTitle') : t('users.detailTitle');
   if (!value) return <DetailPageLayout title={title} loading error={user.error} backTo={backTo} />;
-  const requestSave = () => {
-    const first = (Object.keys(refs) as Field[]).find(field => rules[field]);
+  /** Create: every field; Detail: the General tab's profile fields only. */
+  const requestSave = (part?: 'profile') => {
+    const first = (part ? PROFILE_FIELDS : Object.keys(refs) as Field[]).find(field => rules[field]);
     if (first) {
       setSubmitted(true);
       setTab(tabOfField(first));
       queueMicrotask(() => refs[first].current?.focus());
       return;
     }
-    // F14: organization changes can move unit-scoped access, so they are confirmed like roles and warehouses.
-    if (!creating && (changed!.roles || changed!.warehouses || changed!.memberships)) setConfirmSave(true); else save.mutate();
+    save.mutate(part);
   };
-  const cancelEdit = () => {
-    if (creating) { navigate(backTo); return; }
-    setDraft(undefined); setEditing(false); setSubmitted(false); setTouched({}); setServerErrors({});
+  const cancelProfile = () => { revert('profile'); setSubmitted(false); setTouched({}); setServerErrors({}); };
+  /** Detail: a change on Tổ chức/Vai trò/Kho goes to the draft and asks for confirmation; confirm saves it at once. */
+  const changeRelation = (part: Exclude<Part, 'profile'>, changes: Partial<Draft>) => {
+    update(changes);
+    if (!creating) setConfirmPart(part);
   };
+  const cancelRelation = () => { if (confirmPart) revert(confirmPart); setConfirmPart(undefined); };
   const active = loaded?.employmentStatus === 'ACTIVE';
-  const footer = editing
+  const footer = creating
     ? <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-        <ActionButton action="cancel" onClick={cancelEdit} disabled={save.isPending}>{t('common.cancel')}</ActionButton>
-        <ActionButton action="save" onClick={requestSave} disabled={save.isPending}>{t('users.save')}</ActionButton>
+        <ActionButton action="cancel" onClick={() => navigate(backTo)} disabled={save.isPending}>{t('common.cancel')}</ActionButton>
+        <ActionButton action="save" onClick={() => requestSave()} disabled={save.isPending}>{t('users.save')}</ActionButton>
       </Stack>
-    : canManage && loaded && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-        {!self && (active ? <ActionButton action="void" onClick={() => setEmployment(true)}>{t('users.deactivate')}</ActionButton>
-          : <ActionButton action="confirm" variant="outlined" onClick={() => setEmployment(true)}>{t('users.activate')}</ActionButton>)}
-        <ActionButton action="edit" onClick={() => setEditing(true)}>{t('users.edit')}</ActionButton>
+    : canManage && loaded && !self && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        {active ? <ActionButton action="void" onClick={() => setEmployment(true)}>{t('users.deactivate')}</ActionButton>
+          : <ActionButton action="confirm" variant="outlined" onClick={() => setEmployment(true)}>{t('users.activate')}</ActionButton>}
       </Stack>;
   const relationsLocked = !editing || self;
-  // UAT R15: roles are managed in place from View (same permission, confirmation and request as Edit, roles only).
-  const quickRoles = !editing && canManage && !self && Boolean(loaded?.username);
-  const quickRolesDirty = quickRoles && Boolean(changed?.roles);
   const touch = (field: Field) => setTouched(previous => ({ ...previous, [field]: true }));
   const added = (key: 'roles' | 'warehouses') => value[key].filter(x => !initial![key].some(y => y.id === x.id));
   const removed = (key: 'roles' | 'warehouses') => initial![key].filter(x => !value[key].some(y => y.id === x.id));
@@ -228,26 +233,27 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
         </Stack>} subtitle={loaded?.fullName} footer={footer || undefined}>
         <DetailTabs value={tab} onChange={setTab} tabs={[
           { key: 'general', label: t('users.tabGeneral'), invalid: PROFILE_FIELDS.some(f => errorOf(f)), content:
-            <GeneralTab {...tabProps} /> },
+            <Stack spacing={2}>
+              <GeneralTab {...tabProps} />
+              {/* UX-01: form-level actions below the form, right-aligned; enabled only with unsaved profile input. */}
+              {editing && !creating && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                <ActionButton action="cancel" onClick={cancelProfile} disabled={!changed?.profile || save.isPending}>{t('common.cancel')}</ActionButton>
+                <ActionButton action="save" variant="outlined" onClick={() => requestSave('profile')} disabled={!changed?.profile || save.isPending}>{t('users.save')}</ActionButton>
+              </Stack>}
+            </Stack> },
           { key: 'account', label: t('users.tabAccount'), invalid: Boolean(errorOf('username') || errorOf('password')), content:
             <AccountTab {...tabProps} /> },
           { key: 'org', label: t('users.tabOrg'), content:
             <OrgTab employee={loaded ?? { id: 0, employeeCode: value.employeeCode, fullName: value.fullName }} memberships={value.memberships}
-              readOnly={!editing} self={self} onChange={memberships => update({ memberships })} /> },
+              readOnly={!editing} self={self} onChange={memberships => changeRelation('memberships', { memberships })} /> },
           { key: 'roles', label: t('users.tabRoles'), content:
-            <Stack spacing={1.5}>
-              <RefListTab kind="roles" items={value.roles} readOnly={relationsLocked && !quickRoles} self={self} onChange={roles => update({ roles })}
-                blockedReason={(creating ? !value.withAccount : !loaded?.username) ? t('users.rolesNeedAccount') : undefined}
-                blockedAction={{ label: t('users.goToAccount'), onClick: () => setTab('account') }} />
-              {quickRolesDirty && <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                <ActionButton action="cancel" onClick={() => setDraft(undefined)} disabled={save.isPending}>{t('common.cancel')}</ActionButton>
-                <ActionButton action="save" onClick={requestSave} disabled={save.isPending}>{t('users.saveRoles')}</ActionButton>
-              </Stack>}
-            </Stack> },
+            <RefListTab kind="roles" items={value.roles} readOnly={relationsLocked} self={self} onChange={roles => changeRelation('roles', { roles })}
+              blockedReason={(creating ? !value.withAccount : !loaded?.username) ? t('users.rolesNeedAccount') : undefined}
+              blockedAction={{ label: t('users.goToAccount'), onClick: () => setTab('account') }} /> },
           { key: 'warehouses', label: t('users.tabWarehouses'), content:
-            <RefListTab kind="warehouses" items={value.warehouses} readOnly={!editing} self={self} onChange={warehouses => update({ warehouses })} /> },
+            <RefListTab kind="warehouses" items={value.warehouses} readOnly={!editing} self={self} onChange={warehouses => changeRelation('warehouses', { warehouses })} /> },
           { key: 'access', label: t('users.tabAccess'), content:
-            <EffectiveAccess id={id} view={accessView} onViewChange={setAccessView} pending={editing && Boolean(changed?.roles || changed?.memberships || changed?.warehouses)}
+            <EffectiveAccess id={id} view={accessView} onViewChange={setAccessView} pending={creating && Boolean(changed?.roles || changed?.memberships || changed?.warehouses)}
               inactiveReason={!loaded ? undefined : !loaded.username ? t('users.accessNoAccount') : !loaded.accountActive ? t('users.accessAccountInactive') : undefined} /> },
           { key: 'history', label: t('users.tabHistory'), hidden: creating, content: history.data
             ? <DocumentRecordList key={loaded?.version} path={`${USERS}/${id}/history`} items={history.data.items} nextCursor={history.data.nextCursor}
@@ -260,8 +266,8 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
             : history.error ? <ErrorAlert error={history.error} /> : <LinearProgress aria-label={t('common.loading')} /> },
         ]} />
       </DetailPageLayout>
-      {(editing || quickRolesDirty) && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
-      {confirmSave && <ImpactConfirmDialog title={t('users.confirmSaveTitle')} target={`${value.employeeCode} · ${value.fullName}`}
+      {editing && router && <RouteDiscardGuard dirty={dirty} pending={save.isPending} />}
+      {confirmPart && <ImpactConfirmDialog title={t('users.confirmSaveTitle')} target={`${value.employeeCode} · ${value.fullName}`}
         summary={[...(['roles', 'warehouses'] as const).flatMap(key => (['added', 'removed'] as const).map(kind => {
           const list = kind === 'added' ? added(key) : removed(key);
           return list.length > 0 && t(`users.impact.${key}_${kind}`, { count: list.length });
@@ -269,7 +275,7 @@ export function UserDetailPage({ id, startEditing, backTo }: { id: number; start
           orgChanges[kind].length > 0 && t(`users.impact.memberships_${kind}`, { count: orgChanges[kind].length }))]}
         note={<>{t('users.impact.nextRequest')}{changed?.memberships && <> {t('users.impact.orgScope')}</>}</>}
         sections={confirmSections} submitLabel={t('users.save')} submitAction="save" pending={save.isPending}
-        onConfirm={() => save.mutate()} onClose={() => setConfirmSave(false)} />}
+        onConfirm={() => save.mutate(confirmPart)} onClose={cancelRelation} />}
       {employment && loaded && <EmploymentDialog user={loaded} onClose={() => setEmployment(false)} onResult={setResult} onChanged={refresh} />}
       {result && <ActionResultDialog result={result} onClose={() => setResult(undefined)} />}
     </>

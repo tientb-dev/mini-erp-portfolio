@@ -21,7 +21,7 @@ const USERNAME = /^[A-Za-z0-9][A-Za-z0-9_.@-]{0,99}$/;
 
 /**
  * Account block of a saved employee (§9): its own actions, each with its own confirmation and the employee `version`
- * (OA2.3b F01), separate from the centralized Save. Enabling never follows employment reactivation (BA-USR-04).
+ * (OA2.3b F01), separate from any save of the profile or relations (PROD5.4 UX-01). Enabling never follows employment reactivation (BA-USR-04).
  */
 export function AccountPanel({ user, actions, self, onResult, onChanged }: {
   user: UserDetail; actions: boolean; self: boolean; onResult: (result: ActionResult) => void; onChanged: () => Promise<void>;
@@ -43,7 +43,8 @@ export function AccountPanel({ user, actions, self, onResult, onChanged }: {
         {user.lockedUntil && <DocumentFormCell span={3}><ReadOnlyField label={t('users.lockedUntil')} value={fmtDate(user.lockedUntil)} /></DocumentFormCell>}
       </DocumentFormGrid>
       {self && <Typography variant="body2" color="text.secondary">{t('users.selfAccountHint')}</Typography>}
-      {actions && <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+      {/* UX-01: form-level actions below the form, right-aligned like the General tab. */}
+      {actions && <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, justifyContent: 'flex-end' }}>
         {!has ? <Tooltip title={employed ? '' : t('users.accountNeedsEmployment')}><span>
             <ActionButton action="add" variant="outlined" disabled={!employed} onClick={() => setKind('create')}>{t('users.createAccount')}</ActionButton></span></Tooltip>
           : <>

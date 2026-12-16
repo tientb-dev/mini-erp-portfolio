@@ -17,7 +17,7 @@
 - Người tạo có thể lưu lựa chọn ở Nháp hoặc chọn lại khi Gửi duyệt. Submit lưu snapshot người xử lý và tên vai trò cấp quyền theo vòng. Action xử lý kiểm tra lại assignment, tư cách ứng viên, tài khoản hoạt động và permission trong transaction. Thu hồi eligibility tác động ngay sau commit, giữ nguyên phân công và trạng thái PR.
 - Người tạo thu hồi ở hai trạng thái chờ, nhập lý do, quay về Nháp và vô hiệu hóa các bước của vòng đã thu hồi. Gửi lại mở vòng mới. Hai bước đều cho từ chối và bắt buộc lý do.
 - Người tạo được hủy Nháp hoặc Bị từ chối. Với PR Hoàn tất, hủy yêu cầu không còn PO chưa hủy. *Cập nhật BA-C3-07 (COM3.2, 15/12/2026):* mọi lần Hủy PR bắt buộc lý do (trước đây chỉ khi Hoàn tất); `POST /purchase-requisitions/:id/cancel` nhận `reason` bắt buộc, thiếu → 400 validation hoặc `REASON_REQUIRED`. PR Hoàn tất không thể thu hồi. Quyết định Final Fix Phase 4.1 giữ kiểm tra PO trực tiếp. Các chứng từ từ PO trở đi kiểm tra phụ thuộc theo nghiệp vụ tương ứng. GIR/GI không chặn trực tiếp Hủy PR.
-- PO chỉ lấy dòng PR Hoàn tất. GIR A/C giữ quy tắc `PO done` dựa trên tổng số lượng của PO đã duyệt cho từng dòng. GRR/GR tiếp tục kiểm tra trạng thái của chứng từ nguồn trực tiếp.
+- PO chỉ lấy dòng PR Hoàn tất. GIR A/C lập theo hạn mức SL đã đặt PO `DONE` của từng dòng PR (CT1 sửa đổi PROD5.2a, 03 §3; thay quy tắc `PO done`). GRR/GR tiếp tục kiểm tra trạng thái của chứng từ nguồn trực tiếp.
 
 ## Xem chứng từ, ghi chú và thông báo
 

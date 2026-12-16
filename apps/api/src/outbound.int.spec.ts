@@ -1324,35 +1324,86 @@ describe('Outbound: GIR → GI (integration)', () => {
     expect((await balance(wh, cable)).onHand).toBe(0);
   });
 
-  it('PO done is required at submit, re-checked on resubmit, not retroactive after submit (C58–C61)', async () => {
-    const sc = await contract(10, 10);
+  /** A DONE PR of `sc` with the given lines (HĐ line, product, quantity) and no PO yet; `order` puts quantities on a PO (DONE unless `draft`). */
+  async function donePrWithoutPo(sc: Contract, lines: { hd: number; product: number; quantity: number }[]) {
     const proc = app.get(ProcurementService);
-    const pr = await proc.createPurchaseRequisition(pmUser, sc.id, [{ ...prFixturePrice, salesContractLineId: sc.cableLine, productId: cable, quantity: 5 }], undefined, undefined, undefined, prFixtureHeader);
+    const pr = await proc.createPurchaseRequisition(pmUser, sc.id, lines.map(l => ({ ...prFixturePrice, salesContractLineId: l.hd, productId: l.product, quantity: l.quantity })),
+      undefined, undefined, undefined, prFixtureHeader);
     await proc.submitPr(pr.id, pmUser, await prSubmission(ds, pr.id, 'PM'));
     for (const username of ['pm-head', 'purchaser']) {
       const [{ id }] = await ds.query('SELECT id FROM users WHERE username = $1', [username]);
       await proc.actOnPr(pr.id, (await app.get(IdentityService).loadCurrentUser(id))!,
         username === 'pm-head' ? 'approve' : 'receive', await prContext(ds, pr.id));
     }
-    const [{ id: prLine }] = await ds.query(`SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1`, [pr.id]);
-    const sup = prFixturePrice.supplierId;
-    const order = async (qty: number) => {
-      const po = await proc.createPurchaseOrder(pmUser, sup, [{ sourceLineId: prLine, quantity: qty }]);
-      await completePoAs(app, ds, po.id, pmUser, salesUser);
-      return po.id;
+    const ids: number[] = (await ds.query(`SELECT id FROM purchase_requisition_lines WHERE purchase_requisition_id = $1 ORDER BY id`, [pr.id])).map((r: { id: number }) => r.id);
+    const order = async (quantities: number[], draft = false) => {
+      const po = await proc.createPurchaseOrder(pmUser, prFixturePrice.supplierId,
+        quantities.flatMap((quantity, i) => quantity ? [{ sourceLineId: ids[i], quantity }] : []));
+      if (!draft) await completePoAs(app, ds, po.id, pmUser, salesUser);
+      return po.id as number;
     };
-    await order(3); // only 3 of 5 ordered
-    expect((await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`)).some((o: { id: number }) => o.id === prLine)).toBe(false);
-    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([]); // BA-C3-09: no issuable line, no Tạo ĐNXK
-    const body = { salesContractId: sc.id, lines: [{ purchaseRequisitionLineId: prLine, quantity: 2 }] };
-    const gir = (await post(pm, '/goods-issue-requests', body).expect(201)).body.id; // Draft may be saved
-    expect((await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId })).body.code).toBe('PR_NOT_PO_DONE'); // C58
+    return { ids, order };
+  }
+  const remaining = async (sc: Contract) => new Map((await get(pm, `/sales-contracts/${sc.id}/gir-pr-lines`))
+    .map((o: { id: number; remainingQuantity: number }) => [o.id, o.remainingQuantity]));
+
+  it('C49a (PROD5 smoke): PR 6/10/10 ordered 4/6/10 on DONE POs is issuable with quota 4/6/10, no stock needed', async () => {
+    const sc = await contract(6, 20);
+    const pr = await donePrWithoutPo(sc, [{ hd: sc.routerLine, product: router, quantity: 6 }, { hd: sc.cableLine, product: cable, quantity: 10 }, { hd: sc.cableLine, product: cable, quantity: 10 }]);
+    await pr.order([4, 6, 10]);
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([sc.id]); // Tạo ĐNXK on the HĐ list (CT1-04)
+    const quota = await remaining(sc);
+    expect(pr.ids.map(id => quota.get(id))).toEqual([4, 6, 10]);
+    const body = (q: number[]) => ({ salesContractId: sc.id, lines: pr.ids.flatMap((id, i) => q[i] ? [{ purchaseRequisitionLineId: id, quantity: q[i] }] : []) });
+    const over = (await post(pm, '/goods-issue-requests', body([5, 0, 0])).expect(201)).body.id; // DRAFT is never blocked
+    expect((await post(pm, `/goods-issue-requests/${over}/submit`, { approverId: salesId })).body.code).toBe('PR_LINE_QUOTA_EXCEEDED');
+    const gir = (await post(pm, '/goods-issue-requests', body([4, 6, 10])).expect(201)).body.id;
+    await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204);
+    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204); // D3: approve re-checks the same quota
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([]); // every line used up
+  });
+
+  it('CT1: only DONE POs count, summed over POs; resubmit re-checks; DONE-PO cancel guarded by held quota (C46–C49f, C58, C61)', async () => {
+    const sc = await contract(10, 10);
+    const proc = app.get(ProcurementService);
+    const pr = await donePrWithoutPo(sc, [{ hd: sc.cableLine, product: cable, quantity: 5 }]);
+    const [prLine] = pr.ids;
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([]); // C33: nothing ordered on a DONE PO
+    await pr.order([3]);
+    const pending = await pr.order([2], true); // C47: a PO not DONE does not count
+    expect((await remaining(sc)).get(prLine)).toBe(3);
+    expect(await get(pm, `/gir-source-contracts?ids=${sc.id}`)).toEqual([sc.id]);
+    const body = { salesContractId: sc.id, lines: [{ purchaseRequisitionLineId: prLine, quantity: 4 }] };
+    const gir = (await post(pm, '/goods-issue-requests', body).expect(201)).body.id;
+    expect((await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId })).body.code).toBe('PR_LINE_QUOTA_EXCEEDED'); // C58
     expect(await status('goods_issue_requests', gir)).toBe('DRAFT');
-    const last = await order(2); // now PO done
+    await completePoAs(app, ds, pending, pmUser, salesUser); // C46: 3 + 2 on two DONE POs
     await post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }).expect(204); // C61
-    await proc.actOnPo(last, pmUser, 'cancel', await poContext(ds, last), 'supplier change'); // PR loses PO done after submit
-    await post(sales, `/goods-issue-requests/${gir}/approve`).expect(204); // C60: not retroactive
-    expect(await status('goods_issue_requests', gir)).toBe('APPROVED');
+    await expect((async () => proc.actOnPo(pending, pmUser, 'cancel', await poContext(ds, pending), 'supplier change'))())
+      .rejects.toMatchObject({ code: 'PO_IN_USE_BY_GIR' }); // C49e: 3 left < 4 held
+    expect(await status('purchase_orders', pending)).toBe('DONE');
+    await post(pm, `/goods-issue-requests/${gir}/recall`, { reason: 'x' }).expect(204); // DRAFT holds nothing
+    await proc.actOnPo(pending, pmUser, 'cancel', await poContext(ds, pending), 'supplier change'); // C49f / C48
+    expect((await remaining(sc)).get(prLine)).toBe(3);
+  });
+
+  it('C49g: a GIR submit and a DONE-PO cancel racing on one PR line never leave the GIR over the DONE quantity', async () => {
+    const sc = await contract(10, 10);
+    const proc = app.get(ProcurementService);
+    const pr = await donePrWithoutPo(sc, [{ hd: sc.cableLine, product: cable, quantity: 5 }]);
+    await pr.order([3]);
+    const second = await pr.order([2]);
+    const gir = (await post(pm, '/goods-issue-requests', { salesContractId: sc.id, lines: [{ purchaseRequisitionLineId: pr.ids[0], quantity: 4 }] }).expect(201)).body.id;
+    const context = await poContext(ds, second);
+    const [submit, cancel] = await Promise.allSettled([
+      post(pm, `/goods-issue-requests/${gir}/submit`, { approverId: salesId }),
+      proc.actOnPo(second, pmUser, 'cancel', context, 'supplier change'),
+    ]);
+    const submitted = submit.status === 'fulfilled' && submit.value.status === 204;
+    expect([submitted, cancel.status === 'fulfilled'].filter(Boolean)).toHaveLength(1);
+    const [{ ordered }] = await ds.query(`SELECT COALESCE(SUM(pol.quantity), 0)::float AS ordered FROM purchase_order_lines pol
+      JOIN purchase_orders po ON po.id = pol.purchase_order_id WHERE pol.purchase_requisition_line_id = $1 AND po.approval_status = 'DONE'`, [pr.ids[0]]);
+    expect(ordered).toBe(submitted ? 5 : 3);
   });
 
   it('PR-line quota: DRAFT does not hold it, WAITING/REJECTED/APPROVED do, CANCELED frees it; checked at submit and approve (C55, CT2)', async () => {

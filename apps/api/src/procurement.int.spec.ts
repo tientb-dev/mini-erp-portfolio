@@ -187,13 +187,13 @@ describe('Sales contracts and procurement documents (integration)', () => {
       sourceLineId: line.id, quantity: 2,
     })) }).expect(201)).body.id;
     await approved('purchase-orders', po);
-    // Q2: the temporary line counts for `PO done`; while it is not on a DONE PO the PR is not PO done.
-    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body).toEqual([]);
+    // CT1 revised (PROD5.2a): main lines on a DONE PO are GIR sources although the temporary line is not ordered yet.
+    expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
     const tempPo = (await post(admin, '/purchase-orders', { supplierId: prFixturePrice.supplierId, lines: [{ sourceLineId: lines[2].id, quantity: 1 }] }).expect(201)).body.id;
     await approved('purchase-orders', tempPo);
     const tempLine = (await get(admin, `/purchase-orders/${tempPo}`).expect(200)).body.lines[0];
     expect(tempLine).toMatchObject({ sourceType: 'TEMPORARY', productName: 'Temporary fixture' });
-    // PO done now; the temporary line itself stays out of GIR sources until PO5.
+    // The temporary line itself stays out of GIR sources until it has a main product (CT1-06).
     expect((await get(admin, `/sales-contracts/${sc}/gir-pr-lines`).expect(200)).body.map((line: { id: number }) => line.id)).toEqual([lines[0].id, lines[1].id]);
     const grrInput = { sourceLineId: tempLine.id, quantity: 1 };
     const grrId = (await post(admin, '/goods-receipt-requests', {

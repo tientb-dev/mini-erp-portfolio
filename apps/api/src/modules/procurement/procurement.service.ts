@@ -20,6 +20,7 @@ import { ActionContext, assertActionContext } from '../workflow/action-context';
 import { documentPage, insertNote, latestRoundActivity } from '../document-records/document-records';
 import * as wf from '../workflow/workflow';
 import { BusinessError } from '../workflow/workflow';
+import { GIR_HOLDING, GIR_USED_EXPR } from '../outbound/gir-quota';
 import { DossierDocuments } from '../document-dossier/dossier-documents';
 import { dossierTemplate, hasDossierSnapshot, snapshotDocumentDossier } from '../document-dossier/dossier-snapshot';
 import type { IncomingDossierFile } from '../document-dossier/dossier-storage';
@@ -80,10 +81,10 @@ export type LineCategory = 'SALES_GOODS' | 'MATERIAL';
 /** Create-only header: `ownerOrgUnitId` is fixed at creation (BA-OA3-06), so edits never accept it. */
 export type PrCreateSelection = prWorkflow.PrSelection & PrCommercialHeader & { ownerOrgUnitId?: number | null };
 
-/** A PR line as seen by a GIR (A/C): its PR, HĐ, category and approved PO coverage. */
+/** A PR line as seen by a GIR (A/C): its PR, HĐ, category and quota cap min(PR line, ordered on DONE POs) (CT1-03). */
 export interface PrLineForIssue {
   id: number; category: LineCategory;
-  salesContractLineId: number | null; originalProductId: number | null; quantity: number; poDone: boolean;
+  salesContractLineId: number | null; originalProductId: number | null; quantity: number; orderedQuantity: number; quotaQuantity: number;
 }
 
 interface PoReceiptProduct {
@@ -133,13 +134,30 @@ const RECEIPT_STATUS_SQL = `CASE
     ELSE 'PARTIALLY_RECEIVED' END`;
 
 /** `PO done` (Q1, Q2): every PR line, temporary item included, fully ordered on DONE POs. */
-const prPoDone = (alias: string) => `${alias}.approval_status = 'DONE' AND NOT EXISTS (
-  SELECT 1 FROM purchase_requisition_lines x
-   WHERE x.purchase_requisition_id = ${alias}.id
-     AND x.quantity <> COALESCE((
-       SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
-        WHERE pol.purchase_requisition_line_id = x.id AND po.approval_status = 'DONE'
-     ), 0))`;
+/**
+ * PO-CANCEL-GIR (03 §6, BA D1): canceling a DONE PO may not leave any of its PR lines ordered on DONE POs below the quantity
+ * GIRs hold on it (CT1-03). Runs after the existing cancel guards, under the PR-line locks.
+ * shortcut: reads Outbound's GIR tables directly (Outbound → Procurement already exists; a facade back would be a cycle), like
+ * the GRR check of IM22; replace with a usage count kept by Outbound if this grows.
+ */
+async function assertDoneCancelKeepsGirQuota(m: EntityManager, poId: number, prLineIds: number[]) {
+  const short: { id: number }[] = await m.query(`
+    SELECT x.id FROM unnest($1::int[]) AS x(id)
+     WHERE ${doneOrderedQuantity('x.id', '$2')} < COALESCE((
+       SELECT SUM(${GIR_USED_EXPR}) FROM goods_issue_request_lines l JOIN goods_issue_requests g ON g.id = l.goods_issue_request_id
+        WHERE l.purchase_requisition_line_id = x.id AND g.approval_status IN (${GIR_HOLDING})), 0)
+     ORDER BY x.id`, [[...new Set(prLineIds)], poId]);
+  if (short.length) {
+    throw new BusinessError('PO_IN_USE_BY_GIR',
+      `Canceling would leave PR line(s) ${short.map(row => row.id).join(', ')} ordered below the quantity held by goods issue requests`);
+  }
+}
+
+/** CT1 (PROD5.2a): quantity of a PR line ordered on DONE POs, optionally without one PO (PO-CANCEL-GIR). Not PR ordering progress. */
+const doneOrderedQuantity = (prLineId: string, excludePoId = 'NULL') => `COALESCE((
+  SELECT SUM(pol.quantity) FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.purchase_order_id
+   WHERE pol.purchase_requisition_line_id = ${prLineId} AND po.approval_status = 'DONE' AND po.id IS DISTINCT FROM ${excludePoId}
+), 0)`;
 
 /**
  * Facade for Inbound (ADR-0003): Inbound calls Procurement, never the reverse. Runs inside the caller's transaction.
@@ -204,15 +222,17 @@ export class ProcurementFacade {
 
   /**
    * PR lines for a GIR (A/C), locked FOR UPDATE in id order (lock order HĐ lines → PR lines → GIR, CT8).
-   * `poDone`: every main PR line is fully covered by approved POs (03 section 3, CT1).
+   * `quotaQuantity` (CT1-03): min(PR line, ordered on DONE POs); 0 unless the PR is DONE. Read under the PR-line lock, which a
+   * DONE-PO cancel also takes (PO-CANCEL-GIR), so the cap cannot shrink before the caller commits.
    */
   static async lockLinesForIssue(m: EntityManager, ids: number[]): Promise<Map<number, PrLineForIssue>> {
     const sorted = [...new Set(ids)].sort((a, b) => a - b);
     await m.query(`SELECT id FROM purchase_requisition_lines WHERE id = ANY($1) ORDER BY id FOR UPDATE`, [sorted]);
     const rows: PrLineForIssue[] = await m.query(
-      `SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "originalProductId", l.quantity::float AS quantity,
-              ${prPoDone('pr')} AS "poDone"
-         FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)`,
+      `SELECT x.*, CASE WHEN x.pr_done THEN LEAST(x.quantity, x."orderedQuantity") ELSE 0 END AS "quotaQuantity" FROM (
+         SELECT l.id, pr.category, l.sales_contract_line_id AS "salesContractLineId", l.product_id AS "originalProductId", l.quantity::float AS quantity,
+                ${doneOrderedQuantity('l.id')}::float AS "orderedQuantity", pr.approval_status = 'DONE' AS pr_done
+           FROM purchase_requisition_lines l JOIN purchase_requisitions pr ON pr.id = l.purchase_requisition_id WHERE l.id = ANY($1)) x`,
       [sorted],
     );
     return new Map(rows.map((r) => [r.id, r]));
@@ -253,14 +273,17 @@ export class ProcurementFacade {
     );
   }
 
-  /** Lines of the HĐ's `PO done` PRs, with the received quantity for reference (PO line aggregates; not a limit, 03 §3). */
-  static async poDoneLines(m: EntityManager, scope: DataScope, salesContractIds: number[]) {
+  /**
+   * GIR A/C sources (CT1-01): lines of the HĐ's DONE PRs with an actual product on a DONE PO, one row per (PR line, product),
+   * with the quantity ordered on DONE POs (quota cap, CT1-03) and the received quantity for reference (not a limit, 03 §3).
+   */
+  static async doneOrderedLines(m: EntityManager, scope: DataScope, salesContractIds: number[]) {
     const filter = scopeFilter(scope, VIEW, PR_SOURCE.cols, 2);
     if (!filter) return [];
     return m.query(
       `SELECT prl.id, d.id AS "purchaseRequisitionId", d.sales_contract_id AS "salesContractId", d.document_number AS "prNumber", d.category, prl.sales_contract_line_id AS "salesContractLineId",
               actual.product_id AS "productId", p.part_number AS "partNumber", p.name AS "productName", p.is_serial_tracked AS "isSerialTracked", u.code AS uom, prl.quantity,
-              actual.received AS "receivedQuantity"
+              ${doneOrderedQuantity('prl.id')} AS "orderedQuantity", actual.received AS "receivedQuantity"
          FROM ${PR_SOURCE.from}
          JOIN purchase_requisition_lines prl ON prl.purchase_requisition_id = d.id
          JOIN LATERAL (
@@ -272,11 +295,11 @@ export class ProcurementFacade {
          ) actual ON true
          JOIN products p ON p.id = actual.product_id
          JOIN units_of_measure u ON u.id = prl.unit_of_measure_id
-        WHERE d.sales_contract_id = ANY($1::int[]) AND ${prPoDone('d')} AND ${filter.sql}
+        WHERE d.sales_contract_id = ANY($1::int[]) AND d.approval_status = 'DONE' AND ${filter.sql}
         ORDER BY d.id, prl.id, actual.product_id`,
       [salesContractIds, ...filter.params],
     ) as Promise<{ id: number; purchaseRequisitionId: number; salesContractId: number; prNumber: string; category: LineCategory; salesContractLineId: number | null;
-      productId: number; partNumber: string; productName: string; uom: string; quantity: string; receivedQuantity: string }[]>;
+      productId: number; partNumber: string; productName: string; uom: string; quantity: string; orderedQuantity: string; receivedQuantity: string }[]>;
   }
 
   /** Provenance of each PO line (PO line → PR line → PR): the PR line and its HĐ, for inventory lots (ADR-0013, OA6.3c). */
@@ -811,14 +834,18 @@ export class ProcurementService {
     return this.ds.transaction(async m => {
       await this.assertCanActOnPo(m, user, id, action === 'approve' || action === 'reject' ? 'PO.APPROVE' : PO_CREATE);
       const doc = await poWorkflow.lock(m, id);
+      const cancelsDone = action === 'cancel' && doc.approval_status === 'DONE';
       if (action === 'approve' && doc.approval_status === 'WAITING_FOR_APPROVE') {
         await this.checkPoSources(m, id); await assertPoSerialQuantities(m, id); await this.checkPoLimits(m, id);
       }
       const sourceIds = action === 'cancel' || action === 'confirm'
         ? (await m.query('SELECT purchase_requisition_line_id AS id FROM purchase_order_lines WHERE purchase_order_id = $1', [id]))
           .map((line: { id: number }) => line.id) : [];
+      // PO row → PR lines FOR UPDATE (id order): the same PR-line lock GIR submit/approve take after HĐ lines, so a cancel and a
+      // GIR action on one PR line serialize; GIR never locks a PO row, so no cycle.
       if (sourceIds.length) await lockProductSources(m, sourceIds);
       await poWorkflow.decide(m, doc, user, action, reason, context, () => this.poHasChildren(m, id));
+      if (cancelsDone) await assertDoneCancelKeepsGirQuota(m, id, sourceIds);
       if (action === 'cancel') await releaseUnusedMappings(m, sourceIds);
     });
   }

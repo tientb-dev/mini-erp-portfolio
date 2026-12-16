@@ -12,7 +12,8 @@ Quản lý hợp đồng bán hàng (HĐ) ở mức danh mục đơn giản; yê
 - **Dòng hàng bán / dòng vật tư (PR, GIR):** phân loại tường minh trên từng dòng. Dòng hàng bán tham chiếu `sales_contract_line_id`; dòng vật tư (vật tư/phụ kiện triển khai, dự phòng) không bắt buộc. MVP không trộn hai loại trong một PR/GIR (ADR-0012).
 - **Người phụ trách nguồn hàng:** người được ghi nhận khi duyệt GR là người phụ trách lượng hàng nhập đó (Sales phụ trách HĐ mà hàng được mua để phục vụ); lưu trên lô để truy vết. Vai trò đồng ý GIR `AVAILABLE_STOCK` đã gỡ (OA6.3b).
 - **Chi nhánh:** danh mục nhóm các kho; mỗi kho thuộc một Chi nhánh. Chỉ dùng để xác định ứng viên workflow kho (03 BRANCH-001).
-- **`PO done`:** PR có mọi dòng được đặt mua đủ đúng số lượng trên các PO `DONE`, kể cả mã tạm; là điều kiện để PR xuất hiện khi lập GIR theo PR và để Gửi duyệt GIR A/C (không hồi tố GIR đã Gửi duyệt); **không** có nghĩa đã nhập kho (03 §3).
+- **SL đã đặt PO `DONE` (của dòng PR):** tổng số lượng dòng PO tham chiếu dòng PR trên các PO ở trạng thái `DONE`. Là trần hạn mức lập GIR A/C của dòng PR (CT1 sửa đổi PROD5.2a, 03 §3); **không** có nghĩa đã nhập kho. Khác với **tiến độ đặt mua của PR** (SL đã phân bổ/còn được đặt, 03 §1), vốn tính trên mọi PO chưa `CANCELED` và không đổi nghĩa.
+- **`PO done`** *(superseded PROD5.2a)*: "PR có mọi dòng được đặt mua đủ trên các PO `DONE`" không còn là điều kiện lập/Gửi duyệt GIR A/C.
 - **PO:** đơn đặt mua từ **một** nhà cung cấp.
 - **GRR / GR:** yêu cầu nhập / nhập kho thực tế.
 - **GIR / GI:** yêu cầu xuất / xuất kho thực tế.
@@ -25,7 +26,7 @@ Quản lý hợp đồng bán hàng (HĐ) ở mức danh mục đơn giản; yê
 1. HĐ bán: trạng thái `DRAFT`/`ACTIVE`/`CANCELED`, do Sales tạo và chốt; không có duyệt HĐ riêng. Dòng HĐ lưu nguyên hàng hóa khách ký; mã nội bộ xác định tại dòng PR (đề xuất/xác nhận Product được phép giao đã gỡ ở OA6.3a).
 2. Danh mục hàng hóa (mã tạm, mã chính, cờ SN), khách hàng, nhà cung cấp, Chi nhánh, kho; phân quyền User → Role → Permission + Data Scope (gồm kho được phép).
 3. Sáu chứng từ PR, PO, GRR, GR, GIR, GI.
-4. GIR theo PR đã `PO done`, hai luồng A (hàng bán) và C (vật tư); mọi GIR gắn HĐ ở cấp chứng từ (ADR-0012, 03 §3). Luồng B/D `AVAILABLE_STOCK` đã gỡ (OA6.3b).
+4. GIR theo dòng PR (PR `DONE`) trong phạm vi SL đã đặt PO `DONE`, hai luồng A (hàng bán) và C (vật tư); mọi GIR gắn HĐ ở cấp chứng từ (ADR-0012, 03 §3). Luồng B/D `AVAILABLE_STOCK` đã gỡ (OA6.3b).
 5. Một cấp phê duyệt mặc định (ngoại lệ: PR, PO, PNK hai bước — 03 §6), người xử lý chọn từ nhóm ứng viên (ĐNNK/PNK theo Chi nhánh của kho), thu hồi/từ chối/hủy theo điều kiện, thông báo trong ứng dụng.
 5a. Số chứng từ tự sinh, bất biến; không xóa chứng từ, chỉ Hủy. File đính kèm và ghi chú cơ bản trên chứng từ.
 6. Tồn kho báo cáo theo **Kho + PN** và theo lô; tồn thực tế, giữ chỗ, khả dụng; lịch sử giao dịch còn hiệu lực.

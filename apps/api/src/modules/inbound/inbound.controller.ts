@@ -34,6 +34,8 @@ class GrrHeaderFieldsDto {
   @ApiPropertyOptional({ nullable: true, format: 'date' }) @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) customsDeclarationDate?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) customsTypeCode?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) noDeclarationReason?: string | null;
+  /** INB-DESC-01: optional Diễn giải, never inherited; omitted = unchanged, blank = cleared. */
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 }) @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
   @ApiPropertyOptional({ type: String }) @IsOptional() @IsString() exchangeRate?: string;
   @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString() importVatAmount?: string | null;
 }
@@ -92,6 +94,7 @@ class NewGrDetailDto {
 /** GR-CREATE-01: Lưu = details + dossier + planned assignees (GR-WF-02a); Gửi xem xét = the same plus both submit assignees, in one transaction. */
 class CreateGrDto {
   @ApiProperty() @IsInt() @Min(1) @Max(2147483647) goodsReceiptRequestId!: number;
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 }) @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
   @ApiPropertyOptional({ type: [NewGrDetailDto] }) @IsOptional() @ValidateNested({ each: true }) @Type(() => NewGrDetailDto) details?: NewGrDetailDto[];
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() @Max(2147483647) submitReviewerId?: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() @Max(2147483647) submitApproverId?: number;
@@ -116,6 +119,7 @@ class DetailDto {
 /** GR10: Lưu of a Draft PNK = details + dossier (COMMON-DOC-FOOTER-001). */
 class UpdateDetailsDto {
   @ApiProperty() @IsInt() version!: number;
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 }) @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
   @ApiProperty({ type: [DetailDto] }) @ValidateNested({ each: true }) @Type(() => DetailDto) details!: DetailDto[];
   @ApiPropertyOptional({ type: DossierUpdate }) @IsOptional() @ValidateNested() @Type(() => DossierUpdate) dossier?: DossierUpdate;
   /** GR-WF-02a: planned assignees; omitted = unchanged, null = cleared. */
@@ -124,6 +128,7 @@ class UpdateDetailsDto {
 }
 /** GR10: Gửi xem xét also saves the form's unsaved details and dossier, in the same transaction. */
 class GrSubmitDto extends PrDecisionDto {
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 1000 }) @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) reviewerId!: number;
   @ApiProperty() @IsInt() @IsPositive() @Max(2147483647) approverId!: number;
   @ApiPropertyOptional({ type: [DetailDto] }) @IsOptional() @ValidateNested({ each: true }) @Type(() => DetailDto) details?: DetailDto[];
@@ -399,7 +404,7 @@ export class InboundController {
   @HttpCode(204)
   @RequirePermissions('GR.VIEW')
   declareDetails(@Req() req: AuthedRequest, @Param('id', ParseIntPipe, dossierIdRange) id: number, @Body() dto: UpdateDetailsDto) {
-    return this.gr.declareDetails(id, req.user, dto.version, dto.details, dto.dossier, { reviewerId: dto.reviewerId, approverId: dto.approverId });
+    return this.gr.declareDetails(id, req.user, dto.version, dto.details, dto.dossier, { reviewerId: dto.reviewerId, approverId: dto.approverId }, dto.description);
   }
 
   @Get('goods-receipts/:id/candidates')

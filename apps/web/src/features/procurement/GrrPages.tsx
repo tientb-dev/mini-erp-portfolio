@@ -235,11 +235,12 @@ export function GrrLineGrid({ lines, onChange, removed = [], onRestore, validati
 }
 
 /** Thông tin chung: PO source fixed; Kho nhập chosen in the header (BA 09/12/2026); business fields only (finance: INV2.6d). */
-export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt, purchaseType, docInfo, finance, complete, source }: {
+export function GrrGeneral({ po, supplier, contract, warehouse, creator, createdAt, receipt, purchaseType, docInfo, finance, complete, source, description }: {
   po: ReactNode; supplier: string; contract?: string | null; warehouse: ReactNode; creator: string; createdAt?: string;
   /** Saved GRR: the current (non-canceled) PNK reference (COMMON-DOC-REF-001); omitted on Create. */ receipt?: { id: number; documentNumber: string } | null;
   /** INV2.6d: inherited from the PO, read only (PURCHASE-TYPE-05). */ purchaseType: PurchaseType;
   /** PNK (INV2.7): the source ĐNNK reference cell. */ source?: ReactNode;
+  /** INB-DESC-01: Diễn giải (multiline input or read-only field), full row of the business grid. */ description: ReactNode;
   docInfo: ReactNode; /** Finance panel (GRR.VIEW_PRICE) or nothing. */ finance?: ReactNode; /** Shown when there is no panel (PRICE-AUTH-11). */ complete?: boolean;
 }) {
   const { t } = useTranslation();
@@ -260,7 +261,17 @@ export function GrrGeneral({ po, supplier, contract, warehouse, creator, created
     <DocumentFormCell span={s}><ReadOnlyField label={t('pr.createdAt')} value={createdAt ? fmtDate(createdAt) : ''} /></DocumentFormCell>
     <DocumentFormCell span={s}><ReadOnlyField label={t('po.purchaseType')} value={t(`purchaseType.${purchaseType}`)} /></DocumentFormCell>
     {!finance && complete !== undefined && <DocumentFormCell span={receipt !== undefined ? 6 : 9}><FinanceStatus complete={complete} /></DocumentFormCell>}
+    <DocumentFormCell span={12}>{description}</DocumentFormCell>
   </DocumentFormGrid>{docInfo}</Stack>} />;
+}
+
+/** INB-DESC-01: Diễn giải of ĐNNK/PNK, multiline as PXK; the 1,000-character limit is enforced while typing and by the API. */
+export const DESCRIPTION_MAX = 1000;
+export function DescriptionInput({ id, value, onChange, disabled }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  return <TextField id={id} fullWidth size="small" multiline minRows={2} label={t('grr.description')} value={value} disabled={disabled}
+    onChange={event => onChange(event.target.value)} slotProps={{ htmlInput: { maxLength: DESCRIPTION_MAX } }}
+    helperText={value.length > DESCRIPTION_MAX * 0.9 ? `${value.length}/${DESCRIPTION_MAX}` : undefined} />;
 }
 
 export function GrrReadonlyGeneral({ detail }: { detail: DocDetail }) {
@@ -268,6 +279,7 @@ export function GrrReadonlyGeneral({ detail }: { detail: DocDetail }) {
   const type = detail.purchaseType as PurchaseType;
   const finance = detail.finance as GrrHeaderFinance | null | undefined;
   return <GrrGeneral purchaseType={type} complete={Boolean(detail.financeComplete)}
+    description={<ReadOnlyField label={t('grr.description')} value={String(detail.description ?? '')} multiline />}
     docInfo={<GrrDocInfoSection type={type} info={docInfoFrom(detail)} span={finance ? 4 : 3} />}
     finance={finance && <GrrFinancePanel type={type} finance={finance} />} po={<ReadOnlyField label={t('gr.po')} value={String(detail.poNumber ?? '')} to={`/purchase-orders/${detail.purchaseOrderId}`} />}
     receipt={(detail.receipt as { id: number; documentNumber: string } | null | undefined) ?? null} supplier={String(detail.supplierName ?? '')}
@@ -294,6 +306,8 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   const [warehouseId, setWarehouseId] = useState(String(detail?.warehouseId ?? ''));
   const [lines, setLinesState] = useState<GrrLine[] | null>(() => detail ? detail.lines.map(grrLineFromSaved) : null);
   const [docInfo, setDocInfo] = useState<GrrDocInfo>(() => docInfoFrom(detail ?? {}));
+  // INB-DESC-01: the ĐNNK's own text; Create starts empty (never copied from the PO).
+  const [description, setDescription] = useState(String(detail?.description ?? ''));
   const savedFinance = detail?.finance as GrrHeaderFinance | null | undefined;
   const [rate, setRate] = useState(savedFinance?.exchangeRate ?? '');
   const [vat, setVat] = useState(savedFinance?.importVatAmount ?? '');
@@ -347,7 +361,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
   // G2: totals follow the data being typed (same formulas as the backend, which recomputes on save).
   const preview = previewGrrFinance(type, rate, vat, (lines ?? []).map(line => ({ quantity: line.quantity, unitPrice: line.finance?.unitPrice,
     taxRate: line.taxRate, importDuty: line.importDuty })));
-  const editorState = JSON.stringify([warehouseId, lines, approver, docInfo, rate, vat]);
+  const editorState = JSON.stringify([warehouseId, lines, approver, docInfo, rate, vat, description]);
   const initialState = useRef<string | undefined>(undefined);
   if (lines && initialState.current === undefined) initialState.current = editorState;
   const dirty = initialState.current !== undefined && editorState !== initialState.current;
@@ -358,7 +372,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
     mutationFn: (submit: boolean) => api<{ id: number; documentNumber: string } | undefined>(
       detail ? `/goods-receipt-requests/${detail.id}` : '/goods-receipt-requests',
       { method: detail ? 'PATCH' : 'POST', body: JSON.stringify({
-        ...(detail ? { version } : { purchaseOrderId }), warehouseId: Number(warehouseId), ...docInfoBody(docInfo),
+        ...(detail ? { version } : { purchaseOrderId }), warehouseId: Number(warehouseId), ...docInfoBody(docInfo), description: description.trim() || null,
         // PRICE-AUTH-08: finance keys only when the API allows editing them; absent = kept by the backend.
         ...(canEditFinance && imported && { importVatAmount: vat || null,
           ...(rate && rate !== (savedFinance?.exchangeRate ?? source.data?.purchaseOrder.finance?.exchangeRate) && { exchangeRate: rate }) }),
@@ -434,6 +448,7 @@ export function GrrPageEditor({ poId, detail, onBack, onResult, onSaved, childre
         po={<ReadOnlyField label={t('gr.po')} value={header?.documentNumber ?? String(detail?.poNumber ?? '')} to={`/purchase-orders/${purchaseOrderId}`} />}
         receipt={detail ? (detail.receipt as { id: number; documentNumber: string } | null | undefined) ?? null : undefined}
         purchaseType={type} complete={canEditFinance ? preview.complete : detail ? Boolean(detail.financeComplete) : undefined}
+        description={<DescriptionInput id="grr-description" value={description} onChange={setDescription} disabled={save.isPending} />}
         docInfo={<GrrDocInfoSection type={type} info={docInfo} onChange={setDocInfo} errors={missing} span={canEditFinance ? 4 : 3} />}
         finance={canEditFinance && (savedFinance ?? source.data?.purchaseOrder.finance) && <GrrFinancePanel type={type}
           finance={{ ...(savedFinance ?? { ...source.data!.purchaseOrder.finance!, poExchangeRate: source.data!.purchaseOrder.finance!.exchangeRate, importVatAmount: null }), ...preview.totals }}

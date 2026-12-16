@@ -1611,6 +1611,37 @@ describe('Inbound chain and GR (integration)', () => {
     expect(sent.details.map((d: { serialNumber: string | null }) => d.serialNumber)).toContain('SN-GR10');
   });
 
+  it('INB-DESC-01 (I-GRR-DESC-01..03): ĐNNK and PNK keep their own optional Diễn giải, ≤ 1,000 chars, never inherited', async () => {
+    const { po, poLines } = await donePo(1, 1);
+    const lines = poLines.map((l: { id: number; quantity: string }) => ({ sourceLineId: l.id, quantity: Number(l.quantity) }));
+    const tooLong = await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines, description: 'x'.repeat(1001) });
+    expect(tooLong.status).toBe(400);
+    const grr = (await post(creator, '/goods-receipt-requests', { purchaseOrderId: po, warehouseId: hcmId, lines, description: '  Nhập đợt 1  ' }).expect(201)).body.id;
+    const read = async () => (await http().get(`/goods-receipt-requests/${grr}`).set(as(creator)).expect(200)).body;
+    const created = await read();
+    expect(created.description).toBe('Nhập đợt 1');
+    // Omitted = unchanged (other edits keep it); a value replaces it; 1,000 characters is accepted.
+    const saved = created.lines.map((l: { id: number; sourceLineId: number; quantity: string }) => ({ id: l.id, sourceLineId: l.sourceLineId, quantity: Number(l.quantity) }));
+    await http().patch(`/goods-receipt-requests/${grr}`).set(as(creator)).send(grrInvoiced('/goods-receipt-requests', { version: created.version, warehouseId: hcmId, lines: saved })).expect(204);
+    expect((await read()).description).toBe('Nhập đợt 1');
+    const max = 'y'.repeat(1000);
+    await http().patch(`/goods-receipt-requests/${grr}`).set(as(creator)).send(grrInvoiced('/goods-receipt-requests', { version: (await read()).version, warehouseId: hcmId, lines: saved, description: max })).expect(204);
+    expect((await read()).description).toBe(max);
+    await approveDoc('goods-receipt-requests', grr);
+    // PNK: the Create form and a created PNK start empty (not the ĐNNK text); Lưu sets, blank clears; over the limit is refused.
+    expect((await http().get(`/goods-receipts/new?grrId=${grr}`).set(as(creator)).expect(200)).body.description ?? null).toBeNull();
+    const gr = (await post(creator, '/goods-receipts', { goodsReceiptRequestId: grr }).expect(201)).body.id;
+    const grRead = async () => (await http().get(`/goods-receipts/${gr}`).set(as(creator)).expect(200)).body;
+    expect((await grRead()).description).toBeNull();
+    const patch = async (body: object) => http().patch(`/goods-receipts/${gr}/details`).set(as(creator)).send({ version: (await grRead()).version, details: [], ...body });
+    expect((await patch({ description: 'z'.repeat(1001) })).status).toBe(400);
+    expect((await patch({ description: 'Kiểm đếm tại cổng' })).status).toBe(204);
+    expect((await grRead()).description).toBe('Kiểm đếm tại cổng');
+    expect((await patch({ description: '   ' })).status).toBe(204);
+    expect((await grRead()).description).toBeNull();
+    expect((await read()).description).toBe(max); // the ĐNNK keeps its own text
+  });
+
   describe('INV2.7 GR03 Create form (GR-CREATE-01, 05 I-GR-02a)', () => {
     const count = async (grr: number) => (await ds.query('SELECT count(*)::int AS n FROM goods_receipts WHERE goods_receipt_request_id = $1', [grr]))[0].n;
     const sequence = async () => (await ds.query(`SELECT COALESCE(max(last_value), 0) AS v FROM document_sequences WHERE document_type = 'GR'`))[0].v;

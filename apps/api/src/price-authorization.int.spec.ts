@@ -282,7 +282,7 @@ describe('INV2.6b price authorization (PostgreSQL)', () => {
     await ds.query('DELETE FROM roles WHERE id = $1', [role]);
     await ds.undoLastMigration();
     expect(await ds.query(`SELECT 1 FROM permissions WHERE code = 'GI.VIEW_PRICE'`)).toEqual([]);
-    expect((await ds.runMigrations()).map(m => m.name)).toEqual([name]);
+    expect((await ds.runMigrations()).map(m => m.name)[0]).toBe(name); // later migrations (e.g. InboundDescription) rerun after it
     await new (await import('./database/migrations/1737158400000-GoodsIssueViewPrice')).GoodsIssueViewPrice1737158400000().up(ds.createQueryRunner());
     expect(await holders()).toEqual(['CHIEF_ACCOUNTANT', 'COO', 'PURCHASING', 'WAREHOUSE_MANAGER']); // rerun adds nothing
   });

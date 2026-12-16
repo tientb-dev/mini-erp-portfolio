@@ -207,6 +207,7 @@ Thiết kế: [ADR-0020](architecture/decisions/ADR-0020-price-authorization-and
 
 Các quy tắc số lượng/nguồn ở §1 và §1a giữ nguyên. Mục này bổ sung phần authorization, workflow và hồ sơ; phần không ghi ở đây kế thừa Common (§6, [04](04-PERMISSIONS.md), DOSSIER-001…009).
 
+- **INB-DESC-01 (BA PROD5.3 IN-F01).** ĐNNK và PNK có trường **Diễn giải** tùy chọn ở tab Thông tin chung, tối đa 1.000 ký tự (backend từ chối khi vượt), lưu cột `description` nullable; chứng từ cũ để trống, không backfill. Mỗi chứng từ có Diễn giải độc lập: **không kế thừa** PO → ĐNNK → PNK. Sửa theo quy tắc Edit hiện hành của từng chứng từ (ĐNNK: người lập ở Nháp/Bị từ chối; PNK: thao tác Lưu/Gửi xem xét ở Nháp/Bị từ chối); không tham gia workflow, số lượng, tồn kho. Hiển thị nhiều dòng ở Create/Edit/View, View chỉ đọc. Ghi chú vẫn là tab riêng.
 - **GRR-AUTH-01.** Người lập cần `GRR.CREATE` với scope hợp lệ và quyền đọc PO nguồn (`PO.VIEW` + scope khớp PO). Không bắt buộc thuộc kho hay Chi nhánh; không cần được phân công. Picker PO `DONE`, API dòng PO khả dụng và lưu nguồn mới đều kiểm quyền đọc PO; PO không đọc được xử lý như không tồn tại.
 - **GRR-AUTH-02.** Đọc ĐNNK theo `GRR.VIEW` + Data Scope (04). Không giới hạn cứng theo `user_warehouses` hay Chi nhánh; không đọc ngầm vì là người tạo hoặc người được giao.
 - **GRR-01.** Bắt buộc chọn kho Active **thuộc Nhóm kho dự án** (WH-GROUP-002, INV5.1 B6; áp dụng cả hàng bán và vật tư) khi tạo; backend kiểm lại khi sửa và Gửi. Kho cố định nguồn Chi nhánh để xác định ứng viên. PNK kế thừa kho từ ĐNNK.

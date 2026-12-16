@@ -684,7 +684,7 @@ PR = Purchase Requisition (`purchase_requisitions`); PO = Purchase Order (`purch
 | P54-AC07 | Tổ chức/Vai trò/Kho: thêm/sửa/gỡ rồi xác nhận | Gọi API ngay (chỉ gửi danh sách đã đổi + `version`); bảng, Quyền hiệu lực, Lịch sử phản ánh dữ liệu đã lưu; Hủy xác nhận trả lại dữ liệu đã lưu; nút xác nhận khóa khi đang gửi |
 | P54-AC08 | API lưu quan hệ thất bại (409/422) | Thông báo lỗi; bảng quay về dữ liệu đã lưu, không hiện dữ liệu chưa lưu |
 | P54-AC09 | Dialog Thêm đơn vị (Create và Detail) | Đơn vị là Autocomplete, tìm theo mã hoặc tên, hiện `Mã · Tên`; chỉ đơn vị ACTIVE chưa gán; đơn vị ngừng của membership cũ vẫn hiện ở bảng |
-| P54-AC10 | Xóa đơn vị chưa từng dùng (`ORGANIZATION.MANAGE`) | Confirm nêu đơn vị và "không thể hoàn tác"; xóa xong cây làm mới, chọn đơn vị cha (hoặc không chọn); lịch sử `ORG_UNIT` còn, có `ORG_UNIT_DELETED` |
+| P54-AC10 | Xóa đơn vị chưa từng dùng (`ORGANIZATION.MANAGE`) | Confirm nêu đơn vị và "không thể hoàn tác"; xóa xong cây làm mới, chọn đơn vị cha (hoặc không chọn) và hiện `ActionResultDialog` "Xóa thành công" một lần (đóng hoặc tải lại không hiện lại; ORG-UX-01, PROD5.5b); lịch sử `ORG_UNIT` còn, có `ORG_UNIT_DELETED` |
 | P54-AC11 | Xóa đơn vị có con (kể cả ngừng), membership (ACTIVE/ENDED), là đơn vị chịu trách nhiệm của HĐ/PR/PO | Nút Xóa disabled kèm lý do; API 409 `ORG_UNIT_HAS_CHILDREN` / `ORG_UNIT_HAS_MEMBERSHIPS` / `ORG_UNIT_HAS_DOCUMENTS`; không xóa gì |
 | P54-AC12 | Không có `ORGANIZATION.MANAGE` | Không thấy Xóa; API 403 |
 | P54-AC13 | Đồng thời xóa đơn vị và thêm membership/đơn vị con | Tuần tự hóa: một bên thành công, bên kia bị chặn; không có dữ liệu mồ côi |

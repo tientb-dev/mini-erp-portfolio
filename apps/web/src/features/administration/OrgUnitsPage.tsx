@@ -295,7 +295,8 @@ function OrgUnitDetail({ id, canManage, childCount, memberCount, activeChildCoun
         pending={status.isPending} canSubmit error={null} onClose={() => setConfirmStatus(false)} onSubmit={() => status.mutate()}>
         {t(u.isActive ? 'orgUnits.disableHint' : 'orgUnits.enableHint')}
       </FormDialog>}
-      {confirmDelete && <FormDialog title={t('orgUnits.deleteTitle')} description={label(u)} submitLabel={t('orgUnits.delete')} submitAction="delete"
+      {/* ORG-UX-01: onSuccess navigates to the parent while the mutation is still pending; the pending guard would drop it. */}
+      {confirmDelete && <FormDialog pageGuardsNavigation title={t('orgUnits.deleteTitle')} description={label(u)} submitLabel={t('orgUnits.delete')} submitAction="delete"
         pending={remove.isPending} canSubmit error={null} onClose={() => setConfirmDelete(false)} onSubmit={() => remove.mutate()}>
         {t('orgUnits.deleteHint')}
       </FormDialog>}

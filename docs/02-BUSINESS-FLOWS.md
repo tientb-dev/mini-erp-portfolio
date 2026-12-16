@@ -39,26 +39,26 @@ Chỉ luồng A (hàng bán) và C (vật tư) theo PR còn hiệu lực. Bảng
 **INV5.1 (14/12/2026):** ĐNXK thuộc **Nhóm kho dự án** (tự xác định, chỉ đọc), không chọn kho vật lý; một ĐNXK có nhiều PXK tại các kho vật lý thuộc nhóm, mỗi PXK một kho (03 §3, §3b, §4). Câu "chọn HĐ `ACTIVE` và một kho" ở đoạn Chung dưới đây bị thay thế. Luồng tạo: §B.5.
 
 Hai luồng chính trước OA6.3b (lịch sử, cập nhật 2026-11-13, ADR-0013):
-- **Mua HĐ nào xuất HĐ đó** (luồng A/C): chọn hàng từ các PR của chính HĐ đã `PO done`; khi thực xuất (GI) chỉ dùng tồn có HĐ nguồn là chính HĐ đó.
+- **Mua HĐ nào xuất HĐ đó** (luồng A/C): chọn hàng từ các dòng PR của chính HĐ trong phạm vi SL đã đặt PO `DONE` (CT1 sửa đổi PROD5.2a; trước đây: PR đã `PO done`); khi thực xuất (GI) chỉ dùng tồn có HĐ nguồn là chính HĐ đó.
 - **Hàng có sẵn trong kho** (luồng B/D, `AVAILABLE_STOCK`): được dùng tồn thuộc HĐ/Sales khác; cần Sales quản lý nguồn đồng ý và Quản lý kho (Trưởng kho) duyệt. Hoàn bù (nếu có) là quyết định thủ công, không tự động.
 
 PM lập GIR theo nhu cầu HĐ, không phụ thuộc tồn thực tế; GIR luồng A/C được lập/duyệt khi chưa có GR; GI mới kiểm tra tồn khả dụng.
 
 | Luồng | Phân loại | Nguồn | Hạn mức |
 |---|---|---|---|
-| A. Hàng bán theo PR | Hàng bán | PR đã `PO done` | dòng PR **và** hạn mức giao dòng HĐ |
+| A. Hàng bán theo PR | Hàng bán | Dòng PR của PR `DONE`, có SL đã đặt PO `DONE` | SL đã đặt PO `DONE` của dòng PR **và** hạn mức giao dòng HĐ |
 | B. Hàng bán trực tiếp | Hàng bán | `AVAILABLE_STOCK` | hạn mức giao dòng HĐ; tồn khả dụng của người phụ trách |
-| C. Vật tư theo PR | Vật tư | PR đã `PO done` | dòng PR |
+| C. Vật tư theo PR | Vật tư | Dòng PR của PR `DONE`, có SL đã đặt PO `DONE` | SL đã đặt PO `DONE` của dòng PR |
 | D. Vật tư trực tiếp | Vật tư | `AVAILABLE_STOCK` | tồn khả dụng của người phụ trách; không áp hạn mức PR/HĐ |
 
 Chung: PM tạo GIR, chọn HĐ `ACTIVE` và một kho; một GIR chỉ một phân loại (không trộn hàng bán và vật tư). Luồng A và B dùng chung hạn mức giao của dòng HĐ (03 §10.1), kể cả khi nhiều PR tham chiếu cùng dòng HĐ.
 
 ### B.1 Luồng A/C — theo PR
-1. Chỉ PR đã `PO done` của HĐ xuất hiện để chọn: mọi dòng PR đã được đặt mua đủ đúng số lượng trên các PO `DONE`, kể cả dòng mã tạm (có thể qua nhiều PO, cộng theo dòng PR). `PO done` không có nghĩa là đã nhập kho; có thể lập và duyệt GIR khi hàng chưa về.
-1b. `PO done` được kiểm tra lại khi Gửi duyệt GIR (kể cả GIR `REJECTED` Gửi duyệt lại); mất `PO done` → chặn Gửi duyệt. GIR đã Gửi duyệt hợp lệ tiếp tục theo workflow, không bị hồi tố (03 §3).
+1. **CT1 sửa đổi (PROD5.2a):** nguồn chọn là **từng dòng PR** của PR `DONE` thuộc HĐ, có SL đã đặt PO `DONE` > 0 và còn hạn mức (bước 3). Không yêu cầu toàn bộ PR hay từng dòng PR được đặt mua đủ. SL đã đặt PO `DONE` cộng theo dòng PR qua nhiều PO; PO chưa `DONE` không tính. Không có nghĩa là đã nhập kho; có thể lập và duyệt GIR khi hàng chưa về. *Superseded:* "chỉ PR đã `PO done` (mọi dòng đặt đủ) xuất hiện để chọn".
+1b. Hạn mức theo SL đã đặt PO `DONE` được kiểm tra lại khi Gửi duyệt (kể cả GIR `REJECTED` Gửi duyệt lại) và khi Duyệt; vượt → chặn. GIR đã Gửi duyệt hợp lệ không bị hồi tố (03 §3). *Superseded:* "mất `PO done` → chặn Gửi duyệt".
 1a. Luồng C: mục đích sử dụng chỉ là thông tin tham khảo, có thể kế thừa từ PR nếu PR có; không bắt buộc nhập lại tại GIR; không ảnh hưởng hạn mức hay phê duyệt. *Superseded (OA6.3b):* "Luồng A/C lưu `issue_type = PURCHASE_REQUISITION` (CT10)" — cột đã bỏ, phân loại ở `category`.
 2. Mỗi dòng GIR tham chiếu đúng một cặp (dòng PR, mã chính thực tế). Một dòng PR có thể xuất hiện nhiều lần với các mã khác nhau. Dòng hàng bán giữ `sales_contract_line_id` từ dòng PR.
-3. Số lượng đề nghị không vượt hạn mức còn lại của dòng PR; luồng A còn không vượt hạn mức giao còn lại của dòng HĐ. Hạn mức được kiểm tra khi Gửi duyệt và Duyệt; GIR `DRAFT` không chiếm hạn mức (03 §10.1).
+3. Số lượng đề nghị không vượt hạn mức còn lại của dòng PR = min(SL dòng PR, SL đã đặt PO `DONE`) − SL GIR khác đang chiếm; luồng A còn không vượt hạn mức giao còn lại của dòng HĐ. Hạn mức được kiểm tra khi Gửi duyệt và Duyệt; GIR `DRAFT` không chiếm hạn mức (03 §10.1).
 4. UI hiển thị lượng đã nhập thực tế theo cặp dòng PR và mã thực tế (dòng PR → PO → GRR → GR `APPROVED`, cộng nhiều đợt nhập; chưa nhập = 0). Chỉ để tham khảo, không phải hạn mức.
 5. Luồng A/C kế thừa mã thực tế từ PO theo dòng PR. ĐNXK dùng mã chính và không đổi mã. Phê duyệt một cấp.
 6. **GR tham chiếu (luồng A/C):** mỗi dòng GIR hiển thị tối đa **một GR và kho tương ứng** — GR `APPROVED` đầu tiên của đúng cặp (dòng PR, mã thực tế) trong chuỗi PR → PO → GRR → GR. Chưa có GR được duyệt → để trống. Khi GR đầu tiên được duyệt, hệ thống tự cập nhật trên mọi dòng GIR liên quan, kể cả GIR `WAITING_FOR_APPROVE`/`APPROVED`; GR tiếp theo không ghi đè. Không đổi số lượng đề nghị hay trạng thái GIR; không giữ chỗ hay phân bổ tồn (03 §3a).
@@ -89,7 +89,7 @@ Dòng hàng bán (A, B) tham chiếu `sales_contract_line_id` và một Product.
 
 ### B.5 Luồng tạo ĐNXK và PXK theo Common (INV5.1)
 
-1. **ĐNXK:** HĐ List → Row Action Menu **Tạo ĐNXK** (BA-C3-06; nhãn cũ "Xuất hàng cho HĐ") → popup chọn dòng PR đủ điều kiện (PR `PO done`, còn hạn mức dòng PR; một phân loại A hoặc C) → **Create ĐNXK**. Popup chỉ chọn dòng; tại Create số lượng mặc định = số lượng còn được đề nghị xuất, sửa được. Nhóm kho dự án hiển thị chỉ đọc. Không tạo bản ghi trước khi Lưu/Gửi.
+1. **ĐNXK:** HĐ List → Row Action Menu **Tạo ĐNXK** (BA-C3-06; nhãn cũ "Xuất hàng cho HĐ") → popup chọn dòng PR đủ điều kiện (PR `DONE`, dòng còn hạn mức theo SL đã đặt PO `DONE`, luồng A còn hạn mức dòng HĐ; một phân loại A hoặc C). Action chỉ hiện khi HĐ có ít nhất một dòng như vậy — cùng quy tắc với popup và Gửi duyệt → **Create ĐNXK**. Popup chỉ chọn dòng; tại Create số lượng mặc định = số lượng còn được đề nghị xuất, sửa được. Nhóm kho dự án hiển thị chỉ đọc. Không tạo bản ghi trước khi Lưu/Gửi.
 2. Duyệt ĐNXK theo ứng viên Nhóm kho, được thực hiện khi chưa có ĐNNK/PNK. Trang chi tiết ĐNXK hiển thị kho thực tế, PNK nguồn và tiến độ nhập/xuất theo dòng và theo kho, cập nhật khi đọc; chưa nhập thì để trống.
 3. **PXK:** danh sách ĐNXK Đã duyệt đủ điều kiện (Common List Source Selection) → chọn ĐNXK và kho (thuộc Nhóm kho của ĐNXK, thuộc kho được phân công, có dòng đủ điều kiện) → **Create PXK** chỉ nạp dòng có tồn khả dụng đúng nguồn tại kho và còn hạn mức, số lượng mặc định = min(tồn khả dụng, hạn mức còn lại) → chọn lô/SN (Nháp được lưu khi chưa chọn xong) → Gửi giữ chỗ → Duyệt theo ứng viên Chi nhánh của kho → trừ tồn.
 4. Ví dụ: dòng PR 10 nhập 6 ở HCM và 4 ở HN → một ĐNXK 10 → PXK HCM 6 và PXK HN 4 → Hoàn thành xuất.

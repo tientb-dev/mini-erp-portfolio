@@ -4,6 +4,7 @@ import type { CurrentUser } from '../identity/auth';
 import { grantRole } from '../identity/authorization';
 import { ProductUsage } from '../master-data/product-usage';
 import { InboundFacade } from '../inbound/inbound.service';
+import { GIR_HOLDING, GIR_USED_EXPR } from './gir-quota';
 import { LineCategory, PrLineForIssue, ProcurementFacade } from '../procurement/procurement.service';
 import { assertCanAct, assertCanRead, canAccessDraft, DataScope, hasPermission, inScope, loadDataScope, loadDataScopes, matchesDraft, scopeFilter } from '../identity/data-scope';
 import { SalesContractFacade, readSnapshot } from '../sales-contracts/sales-contracts.service';
@@ -602,7 +603,7 @@ export class GirService {
     const prCategory = [...categories][0]; // PR-based: the category always comes from the PRs
     const lines = input.map((line) => {
       const p = pr.get(line.purchaseRequisitionLineId!)!;
-      const choices = products.get(p.id) ?? (!p.poDone && p.originalProductId !== null ? [p.originalProductId] : []);
+      const choices = products.get(p.id) ?? (p.orderedQuantity === 0 && p.originalProductId !== null ? [p.originalProductId] : []);
       const saved = line.id === undefined ? undefined : retained.get(line.id);
       const productId = saved?.productId ?? line.productId ?? (choices.length === 1 ? choices[0] : undefined);
       if (productId === undefined || (!saved && !choices.includes(productId))) {
@@ -664,14 +665,11 @@ export class GirService {
   }
 
   /**
-   * Checks at Submit and at approval (03 §3, §10.1): lines, PR-line quota, HĐ-line quota; `PO done` only at Submit
-   * (not retroactive, C60). Stock is checked by the GI, never here (GIR reserves nothing).
+   * Checks at Submit and at approval (03 §3 CT1-05, §10.1; BA D3 same rule at both): lines, PR-line quota capped by the
+   * quantity ordered on DONE POs (CT1-03), HĐ-line quota. Stock is checked by the GI, never here (GIR reserves nothing).
    */
   private async checkBeforeApproval(m: EntityManager, doc: GirHeader & { prLines: Map<number, PrLineForIssue> }, phase: 'submit' | 'approve') {
     if (!doc.prLines.size) throw new BusinessError('GIR_EMPTY', 'The request has no lines');
-    if (phase === 'submit' && [...doc.prLines.values()].some(line => !line.poDone)) {
-      throw new BusinessError('PR_NOT_PO_DONE', 'A source PR is not fully ordered on approved POs (PO done)');
-    }
     const ids = [...doc.prLines.keys()];
     if (phase === 'submit') {
       const products = await ProcurementFacade.doneProductsForIssue(m, ids);
@@ -683,8 +681,8 @@ export class GirService {
       }
     }
     const used = await prLineUsage(m, ids, null, doc.id);
-    if (ids.some((id) => (used.get(id) ?? 0) > doc.prLines.get(id)!.quantity)) {
-      throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the source PR line limit');
+    if (ids.some((id) => quantityHundredths(used.get(id) ?? 0) > quantityHundredths(doc.prLines.get(id)!.quotaQuantity))) {
+      throw new BusinessError('PR_LINE_QUOTA_EXCEEDED', 'Requested quantity exceeds the PR line quantity ordered on DONE POs');
     }
     await this.checkQuota(m, doc.id);
     await assertSerialQuantities(m, GIR_SERIAL_LINES, [doc.id]);
@@ -958,14 +956,8 @@ export class GirService {
 
 }
 
-/** Statuses that hold HĐ-line and PR-line quota (CT2); DRAFT and CANCELED never do. */
-const HOLDING = `'WAITING_FOR_APPROVE', 'REJECTED', 'APPROVED'`;
-
-/** Quota usage of one GIR line: requested quantity, or only the issued quantity once the GIR is COMPLETED (03 §10.1). */
-const USED_EXPR = `CASE WHEN g.execution_status = 'COMPLETED' THEN
-    (SELECT COALESCE(SUM(gl.quantity), 0) FROM goods_issue_lines gl JOIN goods_issues gi ON gi.id = gl.goods_issue_id
-      WHERE gl.goods_issue_request_line_id = l.id AND gi.approval_status = 'APPROVED')
-  ELSE l.quantity END`;
+const HOLDING = GIR_HOLDING;
+const USED_EXPR = GIR_USED_EXPR;
 
 /** Quota used on each PR line by GIRs holding it (CT2), optionally without/with one GIR. */
 async function prLineUsage(m: EntityManager, prLineIds: number[], excludeGirId: number | null, includeGirId: number | null = null) {
@@ -981,12 +973,12 @@ async function prLineUsage(m: EntityManager, prLineIds: number[], excludeGirId: 
 }
 
 /**
- * PR lines of the HĐs the user may request for issue (A/C picker and BA-C3-09 `canCreateGir`): PO-done lines readable in
- * PR.VIEW scope, with PR-line quota and HĐ-line quota left (CT2, 03 §10.1). `excludeGirId`: an editable GIR whose own hold
- * is not counted. Set-based over `contractIds`.
+ * PR lines of the HĐs the user may request for issue (A/C picker and BA-C3-09 `canCreateGir`; one rule with submit/approve,
+ * CT1-04): DONE-PR lines ordered on DONE POs, readable in PR.VIEW scope, with quota min(PR line, ordered) − held (CT1-03) and
+ * HĐ-line quota left (CT2, 03 §10.1). `excludeGirId`: an editable GIR whose own hold is not counted. Set-based over `contractIds`.
  */
 async function issuableLines(m: EntityManager, scope: DataScope, contractIds: number[], excludeGirId: number | null) {
-  const lines = await ProcurementFacade.poDoneLines(m, scope, contractIds);
+  const lines = await ProcurementFacade.doneOrderedLines(m, scope, contractIds);
   if (!lines.length) return [];
   const used = await prLineUsage(m, lines.map(line => line.id), excludeGirId);
   const contract: { id: number; remaining: string }[] = await m.query(`
@@ -999,7 +991,8 @@ async function issuableLines(m: EntityManager, scope: DataScope, contractIds: nu
   const remaining = new Map(contract.map(row => [row.id, Number(row.remaining)]));
   return lines.map(line => {
     const usedQuantity = used.get(line.id) ?? 0;
-    const prRemaining = (quantityHundredths(line.quantity) - quantityHundredths(usedQuantity)) / 100;
+    const cap = Math.min(quantityHundredths(line.quantity), quantityHundredths(line.orderedQuantity));
+    const prRemaining = (cap - quantityHundredths(usedQuantity)) / 100;
     const remainingQuantity = line.salesContractLineId == null ? prRemaining
       : Math.min(prRemaining, remaining.get(line.salesContractLineId) ?? 0);
     return { ...line, usedQuantity, remainingQuantity };

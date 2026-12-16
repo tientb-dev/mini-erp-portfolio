@@ -105,8 +105,8 @@
 | C30 | Sales thu hồi xác nhận Product chỉ được dòng GIR vật tư chưa `CANCELED` dùng | ~~Không bị chặn bởi dòng vật tư (G12 chỉ xét dòng hàng bán)~~ Gỡ tại OA6.3a (D01) |
 | C31 | GIR vật tư Gửi duyệt/Duyệt; GI xuất vật tư có SN | Theo quy tắc duyệt, người tạo không tự duyệt, phạm vi kho, SN, tồn khả dụng như GIR hàng bán |
 | C32 | GIR trộn dòng hàng bán và dòng vật tư | Không cho phép trong MVP |
-| C33 | Luồng A/C: PR chưa `PO done` | Không xuất hiện khi lập GIR theo PR |
-| C34 | Luồng A/C: PR đã `PO done` nhưng chưa có GR `APPROVED` | PR xuất hiện; lượng đã nhập hiển thị 0; vẫn lập và duyệt được GIR; GI chưa xuất được khi thiếu tồn |
+| C33 | Luồng A/C: dòng PR chưa có PO `DONE` nào (chỉ PO Nháp/Chờ duyệt), hoặc PR chưa `DONE` | Dòng không xuất hiện khi lập GIR *(CT1 sửa đổi PROD5.2a)* |
+| C34 | Luồng A/C: dòng PR có PO `DONE` nhưng chưa có GR `APPROVED` | Dòng xuất hiện; lượng đã nhập hiển thị 0; vẫn lập và duyệt được GIR; GI chưa xuất được khi thiếu tồn |
 | C35 | Dòng PR 10, nhập hai đợt GR `APPROVED` 4 và 3, một GR khác `DRAFT` 2 | Lượng đã nhập hiển thị 7 (chỉ GR `APPROVED`, theo chuỗi dòng PR → PO → GRR → GR) |
 | C36 | Như C35, GIR đề nghị 9 | Cho phép (≤ 10 của dòng PR); lượng nhập 7 không phải hạn mức GIR |
 | C37 | Hai dòng PR cùng Product, mỗi dòng 5; GIR đề nghị 6 trên một dòng PR | Chặn — hạn mức tính riêng từng dòng PR, không cộng gộp theo Product |
@@ -118,11 +118,19 @@
 | C42 | Luồng C: dòng PR vật tư 5, GIR đề nghị 5 | Chỉ kiểm soát hạn mức dòng PR; không đụng hạn mức dòng HĐ |
 | C43 | Luồng A với Product chưa được Sales xác nhận cho dòng HĐ | ~~Lưu `DRAFT` được; Gửi duyệt bị chặn~~ Gỡ tại OA6.3a (D01) |
 | C44 | Luồng A/C | Phê duyệt một cấp; không có bước người phụ trách nguồn hàng |
-| C45 | PR 2 dòng; dòng 1 có PO `DONE` đủ, dòng 2 có PO `DONE` 6/10 | Chưa `PO done`; PR không xuất hiện khi lập GIR theo PR |
-| C46 | Dòng PR 10 mua qua PO-1 `DONE` 4 và PO-2 `DONE` 6; các dòng khác đủ | `PO done` |
-| C47 | Dòng PR 10: PO `DONE` 6 và PO `WAITING_FOR_APPROVE` 4 | Chưa `PO done` (chỉ tính PO `DONE`) |
-| C48 | Đã `PO done`, sau đó một PO `DONE` được Hủy | Không còn `PO done`; PR không xuất hiện khi lập GIR mới; GIR đã có xử lý theo C58–C61 |
-| C49 | Hai dòng PR cùng Product, dòng 1 có PO đủ, dòng 2 chưa | Chưa `PO done` — cộng theo dòng PR, không theo Product |
+| C45 | PR 2 dòng; dòng 1 có PO `DONE` đủ 5/5, dòng 2 có PO `DONE` 6/10 | *(CT1 sửa đổi PROD5.2a; thay "chưa `PO done`, PR không xuất hiện")* Cả hai dòng xuất hiện; hạn mức 5 và 6 |
+| C46 | Dòng PR 10 mua qua PO-1 `DONE` 4 và PO-2 `DONE` 6 | Hạn mức 10 — cộng qua nhiều PO theo dòng PR |
+| C47 | Dòng PR 10: PO `DONE` 6 và PO `WAITING_FOR_APPROVE` 4 | Hạn mức 6 (chỉ tính PO `DONE`); đề nghị 7 bị chặn khi Gửi duyệt |
+| C48 | Dòng PR 10: PO-1 `DONE` 4, PO-2 `DONE` 6; chưa có GIR chiếm; Hủy PO-2 (không có GRR) | Hủy được; hạn mức còn 4 |
+| C49 | Hai dòng PR cùng Product: dòng 1 PO `DONE` 5/5, dòng 2 chưa có PO `DONE` | Chỉ dòng 1 xuất hiện; không cộng gộp theo Product |
+| C49a | **Smoke PROD5:** PR `DONE` 3 dòng SL 6/10/10, PO `DONE` 4/6/10, tồn khả dụng 2/3/5, chưa có GIR | HĐ có action Tạo ĐNXK (danh sách HĐ); popup hiện 3 dòng hạn mức 4/6/10; Gửi duyệt 4/6/10 thành công; 5 trên dòng 1 bị chặn. Tồn không ảnh hưởng GIR; GI chỉ xuất được ≤ 2/3/5 |
+| C49b | Dòng PR 10: PO `DONE` 6, GIR `APPROVED` 6; sau đó PO mới `DONE` 4 | Dòng xuất hiện lại với hạn mức 4 |
+| C49c | Dòng PR 10, PO `DONE` 6; luồng A, dòng HĐ còn 3 | Hạn mức đề nghị = 3 (min hạn mức dòng PR và dòng HĐ) |
+| C49d | Dòng PR 10, PO `DONE` 6; GIR `DRAFT` 6 và GIR `REJECTED` 4 | GIR `DRAFT` Gửi duyệt bị chặn (6 + 4 > 6) |
+| C49e | Như C48 nhưng đã có GIR `APPROVED` 8 trên dòng PR; Hủy PO-2 | **PO-CANCEL-GIR:** chặn Hủy (còn 4 < 8 đang chiếm); PO-2 giữ `DONE` |
+| C49f | Như C49e nhưng GIR đã Hủy, hoặc GIR chiếm ≤ 4 | Hủy PO-2 được |
+| C49g | Hai thao tác đồng thời: Gửi duyệt GIR và Hủy PO `DONE` cùng dòng PR, tổng vượt hạn mức | Chỉ một thành công; không có GIR chiếm vượt SL đã đặt PO `DONE` |
+| C49h | Danh sách HĐ, popup chọn dòng và Gửi duyệt trên cùng dữ liệu | Cùng kết quả đủ điều kiện (không có HĐ hiện action nhưng popup rỗng, trừ khi dữ liệu đổi giữa hai lần đọc) |
 | C50 | Dòng HĐ 10 đã có GIR `APPROVED` 10; lưu GIR `DRAFT` mới 5 cùng dòng HĐ | Lưu được (`DRAFT` không chiếm); Gửi duyệt bị chặn |
 | C51 | Hai GIR `DRAFT` cùng dòng HĐ 10, mỗi GIR 8 | Lưu được cả hai; GIR Gửi duyệt trước thành công, GIR sau bị chặn |
 | C52 | Dòng HĐ 10; GIR `REJECTED` 6 và GIR `APPROVED` 4; sửa GIR `REJECTED` thành 5 rồi Gửi duyệt | Cho phép (5 + 4 ≤ 10; không tính trùng 6 đang giữ) |
@@ -131,11 +139,11 @@
 | C55 | Hạn mức dòng PR: GIR `DRAFT` không chiếm; `WAITING_FOR_APPROVE`/`REJECTED`/`APPROVED` chiếm; `CANCELED` không | Như hạn mức dòng HĐ |
 | C56 | Luồng C, PR có mục đích sử dụng | GIR kế thừa để tham khảo; không bắt buộc nhập lại; không ảnh hưởng hạn mức/duyệt |
 | C57 | Luồng C, PR không có mục đích sử dụng | Gửi duyệt không bị chặn |
-| C58 | GIR `DRAFT` luồng A/C lập khi PR `PO done`; trước khi Gửi duyệt, PR mất `PO done` | Gửi duyệt bị chặn (backend); GIR vẫn `DRAFT` |
-| C59 | GIR `REJECTED` luồng A/C sửa và Gửi duyệt lại khi PR không còn `PO done` | Gửi duyệt bị chặn; GIR vẫn `REJECTED` |
-| C60 | GIR luồng A/C đã Gửi duyệt hợp lệ (`WAITING_FOR_APPROVE` hoặc `APPROVED`), sau đó PR mất `PO done` | GIR không bị tự Hủy/Thu hồi/đổi trạng thái; tiếp tục duyệt, lập GI theo workflow và hạn mức hiện hữu |
-| C61 | Như C58, sau đó PR đạt lại `PO done` (PO `DONE` mới bù đủ) | Gửi duyệt được |
-| C62 | GIR luồng A lập và Gửi duyệt khi PR `PO done` nhưng chưa có GR | Được lập, Gửi duyệt, Duyệt; không kiểm tồn *PR code #5: GIR `PURCHASE_REQUISITION`.* |
+| C58 | GIR `DRAFT` 6 lập khi dòng PR có PO `DONE` 6; trước khi Gửi duyệt, PO `DONE` 2 bị Hủy (hợp lệ vì `DRAFT` không chiếm) | *(CT1 sửa đổi)* Gửi duyệt bị chặn (6 > 4); GIR vẫn `DRAFT` |
+| C59 | GIR `REJECTED` sửa tăng vượt SL đã đặt PO `DONE` rồi Gửi duyệt lại | Gửi duyệt bị chặn; GIR vẫn `REJECTED` |
+| C60 | GIR luồng A/C đã Gửi duyệt hợp lệ, sau đó có thao tác làm giảm SL đã đặt PO `DONE` | Bị chặn bởi PO-CANCEL-GIR (C49e); GIR không bị hồi tố |
+| C61 | Như C58, sau đó PO `DONE` mới bù 2 | Gửi duyệt được |
+| C62 | GIR luồng A lập và Gửi duyệt khi dòng PR có PO `DONE` nhưng chưa có GR | Được lập, Gửi duyệt, Duyệt; không kiểm tồn *PR code #5: GIR `PURCHASE_REQUISITION`.* |
 | C63 | Dòng GIR A/C chưa có GR `APPROVED` trong chuỗi dòng PR | GR tham chiếu và kho để trống *PR code #6.* |
 | C64 | GIR A `APPROVED`; GR đầu tiên của dòng PR (kho HCM) được duyệt | Dòng GIR tự hiển thị GR đó + kho HCM; số lượng, trạng thái, người duyệt GIR không đổi *PR code #6.* |
 | C65 | Như C64, GIR đang `WAITING_FOR_APPROVE` | Vẫn tự cập nhật GR tham chiếu; GIR tiếp tục chờ duyệt *PR code #6.* |
@@ -508,7 +516,7 @@ Quy tắc: 03 WH-GROUP-001…003, §3 OUT-GIR, §3b OUT-INV, §4 OUT-GI, §10.3;
 
 | ID | Tình huống | Kết quả mong đợi |
 |---|---|---|
-| J-GIR-01 | HĐ List → Xuất hàng cho HĐ → popup chỉ chọn dòng → Create | Chỉ dòng PR `PO done` còn hạn mức; số lượng mặc định = còn được đề nghị, sửa được; chưa có bản ghi đến khi Lưu |
+| J-GIR-01 | HĐ List → Xuất hàng cho HĐ → popup chỉ chọn dòng → Create | Chỉ dòng PR (PR `DONE`) còn hạn mức theo SL đã đặt PO `DONE` (CT1 sửa đổi); số lượng mặc định = còn được đề nghị, sửa được; chưa có bản ghi đến khi Lưu |
 | J-GIR-02 | Chọn dòng A và C cùng lúc | Chặn |
 | J-GIR-03 | Nhóm kho trên ĐNXK | Tự xác định DA, chỉ đọc; không có trường kho vật lý |
 | J-GIR-04 | PM không thuộc kho nào lập và Gửi ĐNXK | Cho phép |

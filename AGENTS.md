@@ -31,6 +31,7 @@
   - Chỉ đọc tài liệu và code cần cho nhiệm vụ; dùng Graphify hoặc tìm kiếm có mục tiêu thay vì khảo sát toàn repo.
   - Báo kết quả thực tế: đã chạy gì, PASS/FAIL, phần để CI hoặc BA kiểm, giới hạn còn lại.
 - **Bắt buộc với mọi việc tạo, sửa, polish hoặc review UI trong `apps/web`:** (1) dùng skill [mini-erp-ui-ux](.agents/skills/mini-erp-ui-ux/SKILL.md) (nguồn duy nhất; `.claude/skills/mini-erp-ui-ux` chỉ trỏ tới đây); (2) đọc các mục FRONTEND liên quan theo bảng định tuyến của skill, luôn gồm [COMMON-UI-CHECKLIST-001](docs/architecture/FRONTEND.md#common-ui-checklist-001) và [COMMON-BUTTON-001](docs/architecture/FRONTEND.md#common-button-001); (3) tham chiếu màn hình đã nghiệm thu trước khi sửa và thực hiện Quality Gate (skill §6), kiểm trên trình duyệt theo [UI-EVIDENCE-001](docs/architecture/FRONTEND.md#ui-evidence-001). Sửa ở Common component và FRONTEND.md trước khi thêm style riêng cho một màn hình.
+- **Bắt buộc với mọi việc tạo, sửa, render hoặc review video trong `docs/videos`:** dùng skill [mini-erp-video-production](.agents/skills/mini-erp-video-production/SKILL.md) (nguồn duy nhất; `.claude/skills/mini-erp-video-production` chỉ trỏ tới đây), theo quy trình và Quality Gate VQ của skill; pipeline và house style ở [docs/videos/README.md](docs/videos/README.md).
 - Bám phạm vi đợt đang làm. Thực hiện commit, push, PR hoặc merge theo phạm vi đã được người dùng cho phép.
 
 ## Graphify — Phân tích source code

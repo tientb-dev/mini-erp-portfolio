@@ -1,0 +1,13 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s) of ElevenLabs_Mark_02-sales-contract.mp3, cut at the pauses ffmpeg silencedetect finds (-35 dB, 0.25 s).",
+  "cues": [
+    { "start": 0.0, "end": 2.2, "vi": "Mọi hoạt động bắt đầu từ một hợp đồng bán.", "en": "Every operation starts with a sales contract." },
+    { "start": 2.45, "end": 8.2, "vi": "Trong ví dụ này, khách hàng có nhu cầu mua 4 máy chủ,\n6 thiết bị chuyển mạch và 20 thùng cáp mạng.", "en": "In this example, the customer needs 4 servers,\n6 network switches and 20 boxes of network cable." },
+    { "start": 8.6, "end": 12.6, "vi": "Nhân viên kinh doanh tạo hợp đồng trên Mini ERP,\nxác định thông tin khách hàng,", "en": "A sales executive creates the contract in Mini ERP,\nrecording the customer details,"},
+    { "start": 12.96, "end": 15.6, "vi": "các điều khoản thương mại\nvà danh sách hàng hóa cần cung cấp.", "en": "the commercial terms\nand the list of items to supply." },
+    { "start": 16.56, "end": 18.75, "vi": "Hợp đồng không chỉ ghi nhận cam kết với khách hàng,", "en": "The contract does more than record the commitment to the customer," },
+    { "start": 19.1, "end": 25.05, "vi": "mà còn là cơ sở để xác định nhu cầu mua hàng, kiểm soát nguồn hàng\nvà truy xuất nguồn gốc trong suốt quá trình thực hiện.", "en": "it is the basis for purchasing demand, stock source control\nand traceability throughout fulfillment." },
+    { "start": 25.8, "end": 30.6, "vi": "Từ nhu cầu này, bộ phận phụ trách có thể lập\nđề nghị mua hàng để bắt đầu quá trình cung ứng.", "en": "From this demand, the responsible team can raise\na purchase requisition to start procurement." }
+  ]
+}

@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- F · Done PR → purchase order with the supplier. Voice (audio 26.04–30.85): "Sau khi đề nghị mua hàng hoàn tất, bộ phận mua hàng có thể bắt đầu
+     lập đơn đặt hàng với nhà cung cấp." Segment starts at video 26.2 (after the F1 real-UI shot; all times −2.0 s): --d = audio − 25.425. Dataset: PR-2026-000001 Done (Creation · Approval ·
+     Receipt all ticked, as on the PR page); supplier Viet Tin Distribution Co., Ltd. One PO only: splitting a PR line over several POs is scene 04. -->
+<body class="soft"><style>
+  #pr { left:80px; top:330px; width:310px; height:420px; }
+  #pr .status { position:static; margin-top:18px; }
+  .steps { display:flex; align-items:center; margin-top:22px; }
+  .steps i { width:34px; height:34px; border-radius:50%; background:var(--ok); display:grid; place-items:center; }
+  .steps i svg { width:20px; height:20px; } .steps b { width:46px; height:4px; background:#BFE2CB; }
+  #pu { left:553px; top:400px; width:280px; height:280px; }
+  #po, #slot { left:996px; top:390px; width:300px; height:300px; }
+  #slot { position:absolute; border:3px dashed #C3CCD8; border-radius:22px; display:grid; place-items:center; font-size:30px; font-weight:600; color:#94A3B8; }
+  #sup { left:1459px; top:345px; width:380px; height:390px; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #sup .art { width:270px; height:200px; } #sup .art svg { width:100%; height:100%; }
+  #sup .t { margin-top:16px; font-size:26px; font-weight:600; color:var(--muted); letter-spacing:2px; text-transform:uppercase; }
+  #sup .n { margin-top:6px; font-size:34px; font-weight:700; text-align:center; line-height:1.15; }
+</style>
+<div class="brandline"></div>
+<div class="headline">Done, and ready <em>for a purchase order</em></div>
+
+<div class="tile" id="pr" data-tile="PR|Purchase<br>Requisition|PR-2026-000001">
+  <div class="steps"><i><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><b></b><i><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><b></b><i><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i></div>
+  <span class="status done">Done</span>
+  <div class="ring flash" style="--d:-0.65;--o:0.35"></div><div class="soft-ring flash" style="--d:0.35"></div></div>
+
+<div class="disc" id="pu"><i data-person="cap,clipboard"></i></div>
+<div class="disc-ring flash" style="--d:0.35;--o:1.35;left:545px;top:392px;width:296px;height:296px"></div>
+<div class="who" style="left:533px;top:700px;width:320px">Purchasing</div>
+
+<div id="slot">PO</div>
+<div class="tile pop" id="po" data-tile="PO|Purchase<br>Order" style="--d:1.35"><div class="ring flash" style="--d:1.55;--o:2.40"></div><div class="soft-ring flash" style="--d:2.40"></div></div>
+
+<div class="card" id="sup">
+  <div class="art"><svg viewBox="0 0 270 200"><!-- supplier office + warehouse, flat, palette only -->
+    <ellipse cx="135" cy="188" rx="125" ry="10" fill="#DCE7F8"/>
+    <rect x="22" y="58" width="112" height="128" rx="6" fill="#1F5FC4"/><rect x="22" y="58" width="112" height="16" rx="6" fill="#174A9C"/>
+    <g fill="#DCE7F8"><rect x="38" y="86" width="22" height="18" rx="3"/><rect x="68" y="86" width="22" height="18" rx="3"/><rect x="98" y="86" width="22" height="18" rx="3"/>
+      <rect x="38" y="114" width="22" height="18" rx="3"/><rect x="68" y="114" width="22" height="18" rx="3"/><rect x="98" y="114" width="22" height="18" rx="3"/></g>
+    <rect x="64" y="148" width="28" height="38" rx="3" fill="#8DB3EC"/>
+    <path d="M134 98l60-34 60 34v88H134z" fill="#E3ECFA" stroke="#1F5FC4" stroke-width="5" stroke-linejoin="round"/>
+    <rect x="160" y="126" width="68" height="60" rx="4" fill="#fff" stroke="#1F5FC4" stroke-width="4"/>
+    <path d="M160 142h68M160 158h68M160 174h68" stroke="#8DB3EC" stroke-width="4"/>
+    <rect x="178" y="88" width="32" height="20" rx="4" fill="#D9A066"/><path d="M178 96h32M194 88v8" stroke="#B97C43" stroke-width="3"/></svg></div>
+  <div class="t">Supplier</div><div class="n">Viet Tin Distribution</div>
+  <div class="ring flash" style="--d:2.40"></div></div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+  <g stroke="#B6C3D6"><path data-wire="#pr@r+40 #pu@l+40 -"/><path data-wire="#pu@r+40 #slot@l+40 -"/><path data-wire="#slot@r+40 #sup@l+40 -"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:0.10" data-wire="#pr@r+40 #pu@l+40 -" data-arrow="0.55"/><path class="draw" pathLength="1" style="--d:1.10" data-wire="#pu@r+40 #slot@l+40 -" data-arrow="1.55"/>
+    <path class="draw" pathLength="1" style="--d:2.10" data-wire="#slot@r+40 #sup@l+40 -" data-arrow="2.55"/></g>
+</svg>
+<script src="tile.js"></script><script src="../../../tools/templates/wire.js"></script>
+</body>

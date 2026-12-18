@@ -1,0 +1,448 @@
+1
+00:00:00,400 --> 00:00:05,730
+In a trading business, meeting customer demand is more than
+creating a purchase order or a goods issue,
+
+2
+00:00:05,990 --> 00:00:11,190
+it is a process coordinated across departments,
+from sales and purchasing to warehouse and accounting.
+
+3
+00:00:11,850 --> 00:00:16,300
+With Mini ERP, this entire process
+is connected on a single system,
+
+4
+00:00:16,350 --> 00:00:22,030
+from sales contracts, purchase requisitions and purchase orders
+to goods receipt, goods issue and traceability.
+
+5
+00:00:22,720 --> 00:00:26,000
+Let's see how a contract
+is fulfilled in Mini ERP.
+
+6
+00:00:27,134 --> 00:00:29,334
+Every operation starts with a sales contract.
+
+7
+00:00:29,584 --> 00:00:35,334
+In this example, the customer needs 4 servers,
+6 network switches and 20 boxes of network cable.
+
+8
+00:00:35,734 --> 00:00:39,734
+A sales executive creates the contract in Mini ERP,
+recording the customer details,
+
+9
+00:00:40,094 --> 00:00:42,734
+the commercial terms
+and the list of items to supply.
+
+10
+00:00:43,694 --> 00:00:45,884
+The contract does more than record the commitment to the customer,
+
+11
+00:00:46,234 --> 00:00:52,184
+it is the basis for purchasing demand, stock source control
+and traceability throughout fulfillment.
+
+12
+00:00:52,934 --> 00:00:57,734
+From this demand, the responsible team can raise
+a purchase requisition to start procurement.
+
+13
+00:00:58,934 --> 00:01:03,534
+From the contract's demand,
+the team in charge raises a requisition in Mini ERP.
+
+14
+00:01:03,684 --> 00:01:08,384
+The requester sets the items and quantities to buy
+and links each to a contract line,
+
+15
+00:01:08,574 --> 00:01:11,384
+keeping the link
+to the customer's original demand.
+
+16
+00:01:11,534 --> 00:01:15,934
+The requisition goes through approval
+before it is handed over to Purchasing.
+
+17
+00:01:16,244 --> 00:01:20,334
+As a result, purchasing is based on demand
+that is defined and controlled,
+
+18
+00:01:20,524 --> 00:01:23,284
+not on scattered requests between departments.
+
+19
+00:01:23,444 --> 00:01:28,004
+Once the requisition is done,
+Purchasing can start a purchase order with the supplier.
+
+20
+00:01:28,768 --> 00:01:33,468
+From a completed requisition,
+Purchasing places an order with the supplier.
+
+21
+00:01:33,888 --> 00:01:38,468
+Depending on supply, one requisition
+can lead to several purchase orders.
+
+22
+00:01:38,888 --> 00:01:43,168
+Here, four servers are split evenly
+between two purchase orders.
+
+23
+00:01:43,588 --> 00:01:47,468
+Mini ERP tracks quantities ordered
+and left to order,
+
+24
+00:01:47,598 --> 00:01:50,668
+and blocks any order
+over the requested quantity.
+
+25
+00:01:50,878 --> 00:01:57,268
+Purchasing can split orders as needed
+while keeping the total within the original request.
+
+26
+00:01:57,668 --> 00:02:01,838
+Once the purchase order is complete,
+receiving can begin.
+
+27
+00:02:02,602 --> 00:02:07,522
+Once the purchase order is complete,
+receiving starts with a goods receipt request.
+
+28
+00:02:07,752 --> 00:02:13,422
+In Mini ERP, the requester uses the order
+to specify the items and quantities expected.
+
+29
+00:02:13,752 --> 00:02:19,172
+Depending on the supplier’s schedule,
+goods can arrive all at once or in batches.
+
+30
+00:02:19,482 --> 00:02:24,582
+Mini ERP limits the quantity requested
+and keeps the link to the original order.
+
+31
+00:02:24,822 --> 00:02:26,822
+Once the request is approved,
+
+32
+00:02:27,052 --> 00:02:30,732
+warehouse staff can record what arrived
+on a goods receipt.
+
+33
+00:02:31,302 --> 00:02:33,322
+From an approved receipt request,
+
+34
+00:02:33,322 --> 00:02:36,602
+warehouse staff log arrivals
+on a goods receipt.
+
+35
+00:02:37,002 --> 00:02:39,502
+They check quantities and locations
+
+36
+00:02:39,502 --> 00:02:41,322
+and record warranty details.
+
+37
+00:02:41,702 --> 00:02:44,282
+For serial-tracked items,
+
+38
+00:02:44,282 --> 00:02:47,172
+each device gets its own serial number.
+
+39
+00:02:47,172 --> 00:02:50,522
+Staff can trace each device
+throughout its service life.
+
+40
+00:02:50,902 --> 00:02:53,072
+Once the goods receipt is approved,
+
+41
+00:02:53,072 --> 00:02:55,062
+stock updates automatically
+
+42
+00:02:55,062 --> 00:02:57,962
+and keeps links to the source documents.
+
+43
+00:02:58,162 --> 00:03:01,382
+The business can see how much stock it has,
+
+44
+00:03:01,382 --> 00:03:05,072
+where it came from and where it’s stored.
+
+45
+00:03:05,602 --> 00:03:07,242
+Once goods are received,
+
+46
+00:03:07,302 --> 00:03:11,192
+you can track stock levels
+directly in Mini ERP.
+
+47
+00:03:11,802 --> 00:03:14,232
+You can see how much stock is on hand,
+
+48
+00:03:14,382 --> 00:03:16,592
+how much is reserved,
+
+49
+00:03:16,702 --> 00:03:18,182
+and what’s available.
+
+50
+00:03:18,632 --> 00:03:21,452
+For example, six switches are in stock,
+
+51
+00:03:21,602 --> 00:03:24,722
+but three are reserved for a goods issue.
+
+52
+00:03:25,102 --> 00:03:27,602
+That leaves three available.
+
+53
+00:03:27,942 --> 00:03:30,582
+You can also look up stock by product,
+
+54
+00:03:30,722 --> 00:03:33,102
+warehouse and source.
+
+55
+00:03:33,402 --> 00:03:36,522
+Teams can see what they can supply,
+
+56
+00:03:36,652 --> 00:03:38,552
+avoid double allocation
+
+57
+00:03:38,662 --> 00:03:40,922
+and decide what to issue.
+
+58
+00:03:41,502 --> 00:03:43,582
+When a customer needs a delivery,
+
+59
+00:03:43,622 --> 00:03:46,962
+the team creates a goods issue request in Mini ERP.
+
+60
+00:03:47,272 --> 00:03:51,052
+Each item links to a purchase requisition
+and the corresponding contract.
+
+61
+00:03:51,182 --> 00:03:54,402
+This shows what the goods are for
+and where they come from.
+
+62
+00:03:54,792 --> 00:03:59,032
+The system limits requests based on demand
+and quantities on completed purchase orders.
+
+63
+00:03:59,222 --> 00:04:02,422
+It also accounts for earlier requests.
+
+64
+00:04:02,882 --> 00:04:04,582
+Once the request is approved,
+
+65
+00:04:04,832 --> 00:04:07,412
+the warehouse can issue goods in batches,
+
+66
+00:04:07,582 --> 00:04:10,022
+depending on available stock.
+
+67
+00:04:10,372 --> 00:04:13,822
+This gives the business control over demand
+from the moment a request is made,
+
+68
+00:04:13,962 --> 00:04:15,502
+before any goods leave the warehouse.
+
+69
+00:04:16,002 --> 00:04:17,942
+Once the request is approved,
+
+70
+00:04:18,002 --> 00:04:21,972
+the warehouse creates a goods issue
+based on available stock.
+
+71
+00:04:22,262 --> 00:04:25,882
+Staff select stock for the corresponding contract.
+
+72
+00:04:26,052 --> 00:04:28,512
+For equipment tracked by serial number,
+
+73
+00:04:28,612 --> 00:04:31,272
+Mini ERP records each unit issued.
+
+74
+00:04:31,512 --> 00:04:33,322
+Submitting a goods issue
+
+75
+00:04:33,402 --> 00:04:35,392
+reserves the selected stock
+
+76
+00:04:35,492 --> 00:04:38,532
+so other issues cannot use the same stock.
+
+77
+00:04:38,712 --> 00:04:40,602
+Once a goods issue is approved,
+
+78
+00:04:40,702 --> 00:04:44,872
+Mini ERP updates stock levels
+and request progress automatically.
+
+79
+00:04:45,102 --> 00:04:47,582
+Each step links to its source documents,
+
+80
+00:04:47,682 --> 00:04:51,732
+so firms can track goods from purchase
+to shipment to customers.
+
+81
+00:04:52,502 --> 00:04:55,362
+In Mini ERP, no document stands alone.
+
+82
+00:04:55,632 --> 00:04:57,472
+Each one is part of a continuous chain.
+
+83
+00:04:58,412 --> 00:05:00,692
+Take a server that has already been issued.
+
+84
+00:05:01,022 --> 00:05:03,212
+Look up its serial number
+
+85
+00:05:03,402 --> 00:05:05,092
+to see where it was received,
+
+86
+00:05:05,492 --> 00:05:07,702
+which purchase order it came from,
+and which contract it serves.
+
+87
+00:05:08,752 --> 00:05:11,302
+From the customer's original need,
+through purchasing,
+
+88
+00:05:11,422 --> 00:05:12,622
+receipt and issue,
+
+89
+00:05:13,072 --> 00:05:15,302
+the documents stay consistently linked.
+
+90
+00:05:15,972 --> 00:05:18,582
+So you can trace where goods came from,
+
+91
+00:05:18,902 --> 00:05:20,552
+cross-check information between teams
+
+92
+00:05:20,812 --> 00:05:22,972
+and follow the whole contract through.
+
+93
+00:05:23,772 --> 00:05:25,732
+It's all connected in one system,
+
+94
+00:05:26,052 --> 00:05:28,352
+instead of searching and cross-checking
+across separate sources.
+
+95
+00:05:29,852 --> 00:05:32,702
+From contracts and purchasing
+to goods receipt and issue,
+
+96
+00:05:33,112 --> 00:05:35,732
+Mini ERP connects every team
+in one unified system.
+
+97
+00:05:36,422 --> 00:05:38,442
+Businesses can organize supply flexibly,
+
+98
+00:05:38,732 --> 00:05:40,282
+control goods at every stage
+
+99
+00:05:40,562 --> 00:05:42,692
+and trace their origin
+throughout operations.
+
+100
+00:05:43,742 --> 00:05:48,302
+Try these workflows yourself
+in the Mini ERP Public Demo.
+
+101
+00:05:49,232 --> 00:05:53,552
+Mini ERP — flexible, controlled, traceable.

@@ -1,0 +1,13 @@
+{
+  "id": "01-operations-intro",
+  "output": "01-operations-intro",
+  "audio": "source/audio/vi/ElevenLabs_Mark_01-oparation-intro.mp3",
+  "cues": "scenes/01-operations-intro.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    { "card": "title", "title": "Mini ERP", "subtitle": "Procurement & Inventory Operations", "duration": 1.75 },
+    { "motion": "scenes/01-operations-intro/a-operations.html", "duration": 14.8 },
+    { "motion": "scenes/01-operations-intro/b-document-flow.html", "duration": 10.78 }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "audioOffset": 0.3,
+  "cues": [
+    {
+      "start": 0,
+      "end": 4.92,
+      "vi": "Sau khi đơn đặt hàng hoàn tất,\nquá trình tiếp nhận hàng hóa được bắt đầu bằng đề nghị nhập kho.",
+      "en": "Once the purchase order is complete,\nreceiving starts with a goods receipt request."
+    },
+    {
+      "start": 5.15,
+      "end": 10.82,
+      "vi": "Trên Mini ERP, người phụ trách xác định mặt hàng\nvà số lượng dự kiến nhập dựa trên đơn đặt hàng.",
+      "en": "In Mini ERP, the requester uses the order\nto specify the items and quantities expected."
+    },
+    {
+      "start": 11.15,
+      "end": 16.57,
+      "vi": "Tùy theo tiến độ giao hàng của nhà cung cấp,\nhàng hóa có thể được tiếp nhận toàn bộ hoặc chia thành nhiều đợt.",
+      "en": "Depending on the supplier’s schedule,\ngoods can arrive all at once or in batches."
+    },
+    {
+      "start": 16.88,
+      "end": 21.98,
+      "vi": "Hệ thống kiểm soát số lượng đề nghị nhập,\nđồng thời duy trì liên kết với đơn đặt hàng ban đầu.",
+      "en": "Mini ERP limits the quantity requested\nand keeps the link to the original order."
+    },
+    {
+      "start": 22.22,
+      "end": 24.22,
+      "vi": "Sau khi đề nghị nhập kho được phê duyệt,",
+      "en": "Once the request is approved,"
+    },
+    {
+      "start": 24.45,
+      "end": 28.13,
+      "vi": "bộ phận kho có thể lập phiếu nhập kho\nđể ghi nhận hàng hóa thực tế.",
+      "en": "warehouse staff can record what arrived\non a goods receipt."
+    }
+  ]
+}

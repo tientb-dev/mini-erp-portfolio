@@ -1,0 +1,50 @@
+1
+00:00:00,300 --> 00:00:02,240
+Once the request is approved,
+
+2
+00:00:02,300 --> 00:00:06,270
+the warehouse creates a goods issue
+based on available stock.
+
+3
+00:00:06,560 --> 00:00:10,180
+Staff select stock for the corresponding contract.
+
+4
+00:00:10,350 --> 00:00:12,810
+For equipment tracked by serial number,
+
+5
+00:00:12,910 --> 00:00:15,570
+Mini ERP records each unit issued.
+
+6
+00:00:15,810 --> 00:00:17,620
+Submitting a goods issue
+
+7
+00:00:17,700 --> 00:00:19,690
+reserves the selected stock
+
+8
+00:00:19,790 --> 00:00:22,830
+so other issues cannot use the same stock.
+
+9
+00:00:23,010 --> 00:00:24,900
+Once a goods issue is approved,
+
+10
+00:00:25,000 --> 00:00:29,170
+Mini ERP updates stock levels
+and request progress automatically.
+
+11
+00:00:29,400 --> 00:00:31,880
+Each step links to its source documents,
+
+12
+00:00:31,980 --> 00:00:36,030
+so firms can track goods from purchase
+to shipment to customers.

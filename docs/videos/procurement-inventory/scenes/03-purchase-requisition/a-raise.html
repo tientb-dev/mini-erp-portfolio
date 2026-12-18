@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- A · From contract demand to a PR. Voice (audio 0–4.60): "Từ nhu cầu hàng hóa trong hợp đồng, | bộ phận phụ trách lập đề nghị mua hàng trên Mini ERP."
+     Segment starts at video 0: --d = audio + 0.3. Demand = SC-2026-000001 lines; creator = Sales or PM in charge of the contract (02 §A.1);
+     a new PR is a Draft. -->
+<body class="soft"><style>
+  #sc { left:80px; top:290px; width:620px; height:500px; padding:30px 34px; }
+  #sc .hd { display:flex; align-items:center; gap:22px; } #sc .hd .tile { position:static; border:0; box-shadow:none; padding:0; }
+  #sc .hd b { display:block; font-size:38px; color:#173A7A; line-height:1.1; } #sc .hd span { font-size:26px; font-weight:600; color:var(--muted); }
+  .need { position:relative; margin-top:16px; display:flex; align-items:center; gap:18px; height:80px; padding:0 22px; border-radius:16px; background:#F3F7FD; font-size:30px; font-weight:600; white-space:nowrap; }
+  .need b { min-width:175px; font-size:34px; color:var(--blue); white-space:nowrap; }
+  #needs { position:relative; margin-top:26px; }
+  #needs .ring { inset:-12px; border-radius:24px; }
+  #app { left:1220px; top:290px; width:620px; height:500px; overflow:visible; }
+  #app .bar { height:72px; border-bottom:2px solid var(--line); display:flex; align-items:center; gap:14px; padding:0 26px; font-size:30px; font-weight:700; color:var(--blue); }
+  #app .bar svg { width:40px; height:40px; } #app .dots { margin-left:auto; display:flex; gap:10px; } #app .dots i { width:14px; height:14px; border-radius:50%; background:#D8E0EC; }
+  #app .side { position:absolute; left:26px; top:102px; width:120px; display:flex; flex-direction:column; gap:20px; }
+  #app .side i { height:14px; border-radius:7px; background:#E3EAF4; } #app .side i:first-child { background:#C9DAF4; }
+  #pr { left:200px; top:106px; width:330px; height:320px; }
+  #pr .status { left:50%; transform:translateX(-50%); bottom:-25px; }
+</style>
+<div class="brandline"></div>
+<div class="headline">Contract demand <em>becomes a requisition</em></div>
+
+<div class="card" id="sc">
+  <div class="hd"><div class="tile" data-tile="SC|"></div><div><b>Sales Contract</b><span>SC-2026-000001</span></div></div>
+  <div id="needs">
+    <div class="need"><b>4 pcs</b>Dell PowerEdge R760</div>
+    <div class="need"><b>6 pcs</b>Cisco Catalyst C9300</div>
+    <div class="need"><b>20 boxes</b>Cat6A Network Cable</div>
+    <div class="ring flash" style="--d:0.45;--o:2.1"></div><div class="soft-ring flash" style="--d:2.1;inset:-9px;border-radius:22px"></div>
+  </div>
+</div>
+
+<div class="disc" id="who" style="left:840px;top:420px;width:240px;height:240px"><i data-person="short,laptop,glasses"></i></div>
+<div class="disc-ring flash" style="--d:2.1;--o:3.15;left:832px;top:412px;width:256px;height:256px"></div>
+<div class="who" style="left:750px;top:690px;width:420px">Team in charge<small>Sales or PM of the contract</small></div>
+
+<div class="card" id="app">
+  <div class="bar"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1F5FC4"/><g fill="#fff"><rect x="15" y="15" width="14" height="14" rx="2.5"/><rect x="35" y="15" width="14" height="14" rx="2.5"/><rect x="15" y="35" width="14" height="14" rx="2.5"/><rect x="35" y="35" width="14" height="14" rx="2.5"/></g></svg>Mini ERP<span class="dots"><i></i><i></i><i></i></span></div>
+  <div class="side"><i></i><i></i><i></i><i></i></div>
+  <div class="tile pop" id="pr" data-tile="PR|Purchase<br>Requisition|PR-2026-000001" style="--d:3.1"><span class="status draft">Draft</span></div>
+  <div class="ring flash" style="--d:3.85;inset:-8px"></div>
+</div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+  <g stroke="#B6C3D6"><path data-wire="#sc@r+40 #who@l+40 -"/><path data-wire="#who@r+40 #app@l+40 -"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:1.5" data-wire="#sc@r+40 #who@l+40 -" data-arrow="2.0"/><path class="draw" pathLength="1" style="--d:2.6" data-wire="#who@r+40 #app@l+40 -" data-arrow="3.05"/></g>
+</svg>
+<script src="tile.js"></script><script src="../../../tools/templates/wire.js"></script>
+</body>

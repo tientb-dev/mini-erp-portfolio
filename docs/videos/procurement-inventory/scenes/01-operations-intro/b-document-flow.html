@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- B · From sales contract to fulfillment (ref 08-B). Voice (audio 15.9 s → end): "…từ hợp đồng bán, đề nghị mua hàng, đơn mua hàng,
+     cho đến nhập kho, xuất kho và truy vết hàng hóa. Hãy cùng tìm hiểu cách một hợp đồng được thực hiện trên Mini ERP."
+     Seven linked documents; Inventory and Traceability are capabilities across the flow, not documents. --d = audio time − 15.65. -->
+<body class="soft"><style>
+  .chain { position:absolute; top:272px; left:56px; right:56px; display:flex; justify-content:space-between; align-items:center; }
+  .doc { position:relative; width:214px; height:296px; border-radius:22px; background:#fff; border:2px solid var(--c2);
+         box-shadow:0 12px 30px rgba(15,23,42,.07); display:flex; flex-direction:column; align-items:center; padding-top:24px; }
+  .doc .file { position:relative; width:92px; height:104px; }
+  .doc .file svg { width:100%; height:100%; display:block; }
+  .doc .code { position:absolute; left:0; right:6px; bottom:12px; text-align:center; color:#fff; font-size:30px; font-weight:700; letter-spacing:.5px; }
+  .doc .name { margin-top:16px; height:112px; display:flex; align-items:center; text-align:center; font-size:29px; font-weight:700; line-height:1.15; }
+  .doc .act { position:absolute; inset:-5px; border:5px solid var(--c); border-radius:26px; box-shadow:0 16px 36px rgba(15,23,42,.18); }
+  .doc .all { position:absolute; inset:-3px; border:3px solid var(--c); border-radius:24px; }
+  .buy { --c:#1F5FC4; --c2:#C9DAF4; } .rcv { --c:#15803D; --c2:#BFE2CB; } .iss { --c:#C27803; --c2:#F2D9A8; }
+  .arrow { width:36px; height:36px; color:#1F5FC4; }
+  .hub { position:absolute; top:640px; left:50%; transform:translateX(-50%); width:880px; height:112px; border-radius:56px;
+         background:linear-gradient(90deg,#2A6DD6,#1A55B5); color:#fff; display:flex; align-items:center; justify-content:center; gap:34px;
+         font-size:50px; font-weight:700; box-shadow:0 16px 40px rgba(31,95,196,.25); }
+  .hub [data-icon] { width:66px; height:66px; } .hub i.sep { width:3px; height:58px; background:rgba(255,255,255,.6); }
+  .cap { position:absolute; top:774px; height:76px; padding:0 34px; border-radius:38px; background:#fff; border:2px solid var(--line);
+         display:flex; align-items:center; gap:18px; font-size:32px; font-weight:600; color:var(--ink); box-shadow:0 8px 20px rgba(15,23,42,.05); }
+  .cap svg { width:40px; height:40px; color:var(--blue); }
+  .cap .act { position:absolute; inset:-4px; border:4px solid var(--blue); border-radius:42px; box-shadow:0 12px 30px rgba(31,95,196,.25); }
+  .tagline { position:absolute; top:206px; left:0; right:0; text-align:center; font-size:34px; font-weight:500; color:#475569; }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP">  <rect width="64" height="64" rx="14" fill="#1F5FC4"/>  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">    <path d="M28 22h8M28 42h8M22 28v8M42 28v8"/>  </g>  <g fill="#FFFFFF">    <rect x="15" y="15" width="14" height="14" rx="2.5"/>    <rect x="35" y="15" width="14" height="14" rx="2.5"/>    <rect x="15" y="35" width="14" height="14" rx="2.5"/>    <rect x="35" y="35" width="14" height="14" rx="2.5"/>  </g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0">From sales contract <em>to fulfillment</em></div>
+<div class="tagline">A connected process across departments on a single system.</div>
+
+<div class="chain">
+  <div class="doc buy" data-code="SC" style="--d:.5;--o:1.4">Sales<br>Contract</div>
+  <div class="doc buy" data-code="PR" style="--d:1.4;--o:2.35">Purchase<br>Requisition</div>
+  <div class="doc buy" data-code="PO" style="--d:2.35;--o:3.5">Purchase<br>Order</div>
+  <div class="doc rcv" data-code="GRR" style="--d:3.5;--o:4.17">Goods<br>Receipt<br>Request</div>
+  <div class="doc rcv" data-code="GR" style="--d:3.5;--o:4.17">Goods<br>Receipt</div>
+  <div class="doc iss" data-code="GIR" style="--d:4.17;--o:5.25">Goods<br>Issue<br>Request</div>
+  <div class="doc iss" data-code="GI" style="--d:4.17;--o:5.25">Goods<br>Issue</div>
+</div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#B6C3D6" stroke-width="6"><path d="M163 568v32q0 18 18 18h1558q18 0 18-18v-32M960 618v22"/></g>
+  <g stroke="#1F5FC4" stroke-width="6"><path class="draw" pathLength="1" style="--d:6.7" d="M163 568v32q0 18 18 18h779v22"/><path class="draw" pathLength="1" style="--d:6.7" d="M1757 568v32q0 18-18 18H960"/></g>
+  <g fill="#fff" stroke="#8DB3EC" stroke-width="5"><circle cx="163" cy="568" r="9"/><circle cx="1757" cy="568" r="9"/></g>
+</svg>
+
+<div class="hub glow" style="--d:9.2"><i data-icon="layers"></i><i class="sep"></i>Mini ERP Platform</div>
+<div class="cap" style="right:980px"><div class="act flash" style="--d:4.7"></div>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Inventory Management</div>
+<div class="cap" style="left:980px"><div class="act flash" style="--d:5.25"></div>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>End-to-End Traceability</div>
+
+<script>
+  // Card art: a coloured file with the document code, a line icon, the name; a highlight ring for the voiced window,
+  // and from "Hãy cùng tìm hiểu…" (d 6.7) every card stays ringed while the arrows draw left to right.
+  const ICON = {
+    SC: '<path d="M3 12l4-4 4 2 4-2 6 4"/><path d="M7 8l-4 8M17 8l4 8"/><path d="M9 14l2 2M11 12l3 3"/>',
+    PR: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2 3h3l2.4 11.5a1.5 1.5 0 0 0 1.5 1.1h7.4"/><path d="M6 6h6"/><circle cx="18" cy="8" r="4"/><path d="M18 6v4M16 8h4"/>',
+    PO: '<circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2 3h3l2.4 11.5a1.5 1.5 0 0 0 1.5 1.1h8.4a1.5 1.5 0 0 0 1.5-1.2L20 7H6"/><path d="M10 7v5h4V7"/>',
+    GRR: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8 10l1.5 1.5L12 9M8 15l1.5 1.5L12 14M14 10.5h3M14 15.5h3"/>',
+    GR: '<path d="M3 20h18"/><path d="M4 20v-6h7v6M13 20v-6h7v6M8.5 14V8h7v6"/>',
+    GIR: '<rect x="4" y="4" width="13" height="17" rx="2"/><path d="M8 4V3h5v1"/><path d="M7 10h7M7 14h4"/><path d="M14 17h7M18 14l3 3-3 3"/>',
+    GI: '<path d="M3 4h3l3 13h10"/><circle cx="10" cy="19.5" r="1.5"/><path d="M10 6h8v8h-8z"/><path d="M14 6v3"/>',
+  };
+  const chain = document.querySelector('.chain');
+  [...chain.children].forEach((doc, i) => {
+    const code = doc.dataset.code, name = doc.innerHTML, t = doc.style.cssText;
+    doc.style.cssText = '';
+    doc.innerHTML = `<div class="all flash" style="--d:${6.7 + i * 0.22}"></div><div class="act flash" style="${t}"></div>
+      <div class="file"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="var(--c)"/>
+      <path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><div class="code">${code}</div></div>
+      <div class="name">${name}</div>
+      <div style="width:62px;height:62px;color:var(--c)"><svg viewBox="0 0 24 24" width="62" height="62" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[code]}</svg></div>`;
+    if (i < 6) doc.insertAdjacentHTML('afterend', `<svg class="arrow" viewBox="0 0 36 36" fill="none" stroke="#1F5FC4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 18h24" stroke="#B6C3D6"/><path class="draw" pathLength="1" style="--d:${6.8 + i * 0.22}" d="M4 18h24"/><path class="fade" style="--d:${6.9 + i * 0.22}" d="M20 10l8 8-8 8"/></svg>`);
+  });
+</script></body>

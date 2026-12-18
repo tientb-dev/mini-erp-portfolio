@@ -1,0 +1,50 @@
+{
+  "output": "mini-erp-procurement-inventory",
+  "note": "Official BA-accepted scene versions (Video 02 Final Assembly), in order. Never the baselines under output/.work.",
+  "scenes": [
+    {
+      "video": "01-operations-intro.mp4",
+      "subtitles": "01-operations-intro"
+    },
+    {
+      "video": "02-sales-contract.mp4",
+      "subtitles": "02-sales-contract"
+    },
+    {
+      "video": "03-purchase-requisition.mp4",
+      "subtitles": "03-purchase-requisition"
+    },
+    {
+      "video": "04-purchase-order.mp4",
+      "subtitles": "04-purchase-order"
+    },
+    {
+      "video": "05-goods-receipt-request.mp4",
+      "subtitles": "05-goods-receipt-request"
+    },
+    {
+      "video": "06-goods-receipt.mp4",
+      "subtitles": "06-goods-receipt"
+    },
+    {
+      "video": "07-inventory.mp4",
+      "subtitles": "07-inventory"
+    },
+    {
+      "video": "08-goods-issue-request.mp4",
+      "subtitles": "08-goods-issue-request"
+    },
+    {
+      "video": "09-goods-issue.mp4",
+      "subtitles": "09-goods-issue"
+    },
+    {
+      "video": "10-traceability.mp4",
+      "subtitles": "10-traceability"
+    },
+    {
+      "video": "11-product-summary.mp4",
+      "subtitles": "11-product-summary"
+    }
+  ]
+}

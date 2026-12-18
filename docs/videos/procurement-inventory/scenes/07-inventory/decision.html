@@ -1,0 +1,27 @@
+﻿<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../../../tools/templates/motion.css">
+<link rel="stylesheet" href="../04-purchase-order/common.css">
+<body class="soft">
+<style>
+.card{inset:252px 148px auto;padding:45px 66px 48px;text-align:center}
+.total{font-size:52px;font-weight:700;margin-bottom:30px}
+.racks{display:flex;gap:78px}
+section{flex:1;border-radius:26px;padding:34px 42px;background:#edf3fb;color:var(--blue)}
+svg{display:block;width:100%;filter:drop-shadow(0 5px 4px #15244a22)}
+b{display:flex;justify-content:center;align-items:center;gap:20px;font-size:46px;margin-top:24px}
+b svg{width:48px;filter:none}
+.held{background:#e9eef6;color:#475569}
+.free{background:var(--ok-soft);color:var(--ok)}
+</style>
+<div class="brandline"></div><div class="headline">How many switches are <em>available?</em></div>
+<div class="card"><div class="total">6 on hand</div><div class="racks"></div></div>
+<script src="../04-purchase-order/tile.js"></script>
+<script>
+const ports=Array.from({length:24},(_,i)=>'<rect x="'+(82+18*i+9*Math.floor(i/8))+'" y="14" width="14" height="12" rx="2" fill="#b9cbe1"/><rect x="'+(82+18*i+9*Math.floor(i/8))+'" y="30" width="14" height="12" rx="2" fill="#b9cbe1"/>').join('')
+const unit='<svg viewBox="0 0 610 70"><rect x="1" y="5" width="608" height="54" rx="9" fill="#172b49"/><rect x="1" width="608" height="54" rx="9" fill="#334969"/><circle cx="27" cy="27" r="6" fill="#76e5b2"/><circle cx="50" cy="27" r="6" fill="#93bffa"/>'+ports+'<rect x="550" y="14" width="40" height="28" rx="5" fill="#172b49"/></svg>'
+const icon=path=>'<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>'
+document.querySelector('.racks').innerHTML=['held','free'].map((c,i)=>'<section class="'+c+'">'+unit.repeat(3)+'<b>'+icon(i?'<circle cx="24" cy="24" r="20"/><path d="M14 24l7 7 13-14"/>':'<rect x="8" y="20" width="32" height="24" rx="5"/><path d="M14 20V13a10 10 0 0120 0v7M24 30v4"/>')+(i?'3 available':'3 reserved')+'</b></section>').join('')
+</script>
+<style>
+@keyframes focus{to{box-shadow:inset 0 0 0 6px currentColor}}
+.held{animation:focus .3s forwards,unfocus .3s 1.75s forwards}@keyframes unfocus{from{box-shadow:inset 0 0 0 6px currentColor}to{box-shadow:none}}.free{animation:focus .3s 2.05s forwards}</style>

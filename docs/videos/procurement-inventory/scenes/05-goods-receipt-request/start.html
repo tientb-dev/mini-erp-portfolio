@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../../../tools/templates/motion.css">
+<link rel="stylesheet" href="../04-purchase-order/common.css">
+<body class="soft"><style>
+.tile{width:600px;height:422px;top:320px;justify-content:center;padding:0}
+.tile .file{width:132px;height:149px}
+.tile .code{font-size:42px;bottom:19px}
+.tile .name{font-size:41px;margin:28px 0 20px}
+.tile .no{font-size:32px;border-radius:40px;padding:8px 30px;color:var(--ok);background:var(--ok-soft)}
+#po{left:200px}#req{left:1120px;border-color:#BFE2CB}
+#req .file path:first-child{fill:var(--ok)}
+#req .name{color:#14532D}
+#req .no{background:none;color:#475569}
+#req{opacity:.33;animation:fade .48s ease 1.42s forwards,focus .48s ease 2.45s forwards}
+@keyframes focus{to{box-shadow:0 0 0 6px #15803D,0 15px 36px #15803D22}}
+</style>
+<div class="brandline"></div><div class="headline">From purchase order to <em>receipt request</em></div>
+<div id="po" class="tile" data-tile="PO|Purchase order|✓ Done"></div>
+<div id="req" class="tile fade" style="--d:1.42" data-tile="GRR|Goods receipt request|Expected quantities"></div>
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" stroke="#1F5FC4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<path data-wire="#po@r+60 #req@l+60 -" class="draw" pathLength="1" style="--d:1.8" data-arrow="2.22"/></svg>
+<script src="../04-purchase-order/tile.js"></script><script src="../../../tools/templates/wire.js"></script>

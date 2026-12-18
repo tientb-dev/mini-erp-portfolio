@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="../../../tools/templates/motion.css">
+<link rel="stylesheet" href="../04-purchase-order/common.css">
+<body class="soft">
+<style>
+.card{top:275px;width:746px;height:485px;text-align:center;padding:44px;font-size:40px;font-weight:600}
+.card svg{display:block;width:580px;margin:32px auto 34px}
+.sn{animation:tag .42s ease .22s both}@keyframes tag{from{color:#475569;background:#F5F7FB}} .sn{display:inline-block;padding:12px 34px;border-radius:18px;background:#E8F5EC;color:#15803D;font-size:48px;font-weight:700;letter-spacing:2px}
+</style>
+<div class="brandline"></div><div class="headline">Same model, <em>different serial numbers</em></div>
+<script src="../04-purchase-order/tile.js"></script>
+<script>
+for(const i of [0,1]){
+ document.body.insertAdjacentHTML('beforeend',`<div class="card" style="left:${170+i*834}px">Dell PowerEdge R760
+ <svg viewBox="0 0 580 170">
+ <path d="M8 61L72 6H508L572 61" fill="#ADC9F4"/>
+ <path d="M42 55L86 16H494L538 55" fill="#DCE7F8"/>
+ <rect x="4" y="54" width="572" height="112" rx="14" fill="#193764"/>
+ <rect x="26" y="68" width="528" height="84" rx="7" fill="#1F5FC4"/>
+ ${Array.from({length:8},(_,n)=>`<g transform="translate(${40+n%4*110} ${77+Math.floor(n/4)*36})"><rect width="102" height="29" rx="5" fill="#0C2851"/><path d="M10 14H73" stroke="#7099D2" stroke-width="5"/><circle cx="90" cy="14" r="5" fill="#6DE09C"/></g>`).join('')}
+ <circle cx="515" cy="110" r="16" stroke="white" fill="none" stroke-width="5"/><path d="M515 88V109" stroke="white" stroke-width="5"/>
+ </svg><div class="sn">R760-7XK2Q0${i+1}</div></div>`)
+}
+</script>

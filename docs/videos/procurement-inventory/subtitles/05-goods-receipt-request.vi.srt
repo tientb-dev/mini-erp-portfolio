@@ -1,0 +1,28 @@
+1
+00:00:00,300 --> 00:00:05,220
+Sau khi đơn đặt hàng hoàn tất,
+quá trình tiếp nhận hàng hóa được bắt đầu bằng đề nghị nhập kho.
+
+2
+00:00:05,450 --> 00:00:11,120
+Trên Mini ERP, người phụ trách xác định mặt hàng
+và số lượng dự kiến nhập dựa trên đơn đặt hàng.
+
+3
+00:00:11,450 --> 00:00:16,870
+Tùy theo tiến độ giao hàng của nhà cung cấp,
+hàng hóa có thể được tiếp nhận toàn bộ hoặc chia thành nhiều đợt.
+
+4
+00:00:17,180 --> 00:00:22,280
+Hệ thống kiểm soát số lượng đề nghị nhập,
+đồng thời duy trì liên kết với đơn đặt hàng ban đầu.
+
+5
+00:00:22,520 --> 00:00:24,520
+Sau khi đề nghị nhập kho được phê duyệt,
+
+6
+00:00:24,750 --> 00:00:28,430
+bộ phận kho có thể lập phiếu nhập kho
+để ghi nhận hàng hóa thực tế.

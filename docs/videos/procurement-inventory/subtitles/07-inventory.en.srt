@@ -1,0 +1,52 @@
+1
+00:00:00,300 --> 00:00:01,940
+Once goods are received,
+
+2
+00:00:02,000 --> 00:00:05,890
+you can track stock levels
+directly in Mini ERP.
+
+3
+00:00:06,500 --> 00:00:08,930
+You can see how much stock is on hand,
+
+4
+00:00:09,080 --> 00:00:11,290
+how much is reserved,
+
+5
+00:00:11,400 --> 00:00:12,880
+and what’s available.
+
+6
+00:00:13,330 --> 00:00:16,150
+For example, six switches are in stock,
+
+7
+00:00:16,300 --> 00:00:19,420
+but three are reserved for a goods issue.
+
+8
+00:00:19,800 --> 00:00:22,300
+That leaves three available.
+
+9
+00:00:22,640 --> 00:00:25,280
+You can also look up stock by product,
+
+10
+00:00:25,420 --> 00:00:27,800
+warehouse and source.
+
+11
+00:00:28,100 --> 00:00:31,220
+Teams can see what they can supply,
+
+12
+00:00:31,350 --> 00:00:33,250
+avoid double allocation
+
+13
+00:00:33,360 --> 00:00:35,620
+and decide what to issue.

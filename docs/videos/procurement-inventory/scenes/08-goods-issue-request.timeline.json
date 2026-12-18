@@ -1,0 +1,42 @@
+{
+  "id": "08-goods-issue-request",
+  "output": "08-goods-issue-request",
+  "audio": "source/audio/vi/ElevenLabs_Mark_08-goods-issue-request.mp3",
+  "cues": "scenes/08-goods-issue-request.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.03333333333333333,
+  "segments": [
+    {
+      "motion": "scenes/08-goods-issue-request/open.html",
+      "duration": 5.833333333333333
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/origin.html",
+      "duration": 4.133333333333334
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/line.html",
+      "duration": 3.5
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/limit.html",
+      "duration": 4.533333333333333
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/ledger.html",
+      "duration": 3.6333333333333333
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/approve.html",
+      "duration": 2.1333333333333333
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/progress.html",
+      "duration": 5.466666666666667
+    },
+    {
+      "motion": "scenes/08-goods-issue-request/summary.html",
+      "duration": 5.5
+    }
+  ]
+}

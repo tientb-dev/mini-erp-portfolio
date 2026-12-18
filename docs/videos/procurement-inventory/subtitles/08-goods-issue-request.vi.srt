@@ -1,0 +1,43 @@
+1
+00:00:00,300 --> 00:00:02,380
+Khi phát sinh nhu cầu giao hàng cho khách hàng,
+
+2
+00:00:02,420 --> 00:00:05,760
+bộ phận phụ trách lập đề nghị xuất kho trên Mini ERP.
+
+3
+00:00:06,070 --> 00:00:09,850
+Mỗi mặt hàng đề nghị xuất được liên kết với nhu cầu mua hàng và hợp đồng tương ứng,
+
+4
+00:00:09,980 --> 00:00:13,200
+giúp xác định rõ mục đích sử dụng và nguồn hàng phục vụ hợp đồng.
+
+5
+00:00:13,590 --> 00:00:17,830
+Hệ thống kiểm soát số lượng đề nghị xuất dựa trên nhu cầu và số lượng mua hàng đã hoàn tất,
+
+6
+00:00:18,020 --> 00:00:21,220
+đồng thời theo dõi các đề nghị xuất đã được ghi nhận trước đó.
+
+7
+00:00:21,680 --> 00:00:23,380
+Sau khi đề nghị xuất kho được phê duyệt,
+
+8
+00:00:23,630 --> 00:00:26,210
+bộ phận kho có thể tổ chức xuất hàng theo từng đợt,
+
+9
+00:00:26,380 --> 00:00:28,820
+tùy thuộc vào số lượng hàng hóa thực tế khả dụng.
+
+10
+00:00:29,170 --> 00:00:32,620
+Qua đó, doanh nghiệp kiểm soát được nhu cầu xuất hàng ngay từ khâu đề nghị,
+
+11
+00:00:32,760 --> 00:00:34,300
+trước khi thực hiện xuất kho.

@@ -1,0 +1,437 @@
+1
+00:00:00,400 --> 00:00:05,730
+Trong một doanh nghiệp thương mại, việc đáp ứng nhu cầu khách hàng
+không chỉ là tạo một đơn mua hàng hay một phiếu xuất kho,
+
+2
+00:00:05,990 --> 00:00:11,190
+đó là cả một quá trình phối hợp giữa nhiều phòng ban,
+từ kinh doanh, mua hàng, đến kho vận và kế toán.
+
+3
+00:00:11,850 --> 00:00:16,300
+Với Mini ERP, toàn bộ quá trình này
+được kết nối trên cùng một hệ thống,
+
+4
+00:00:16,350 --> 00:00:22,030
+từ hợp đồng bán, đề nghị mua hàng, đơn mua hàng,
+cho đến nhập kho, xuất kho và truy vết hàng hóa.
+
+5
+00:00:22,720 --> 00:00:26,000
+Hãy cùng tìm hiểu cách một hợp đồng
+được thực hiện trên Mini ERP.
+
+6
+00:00:27,134 --> 00:00:29,334
+Mọi hoạt động bắt đầu từ một hợp đồng bán.
+
+7
+00:00:29,584 --> 00:00:35,334
+Trong ví dụ này, khách hàng có nhu cầu mua 4 máy chủ,
+6 thiết bị chuyển mạch và 20 thùng cáp mạng.
+
+8
+00:00:35,734 --> 00:00:39,734
+Nhân viên kinh doanh tạo hợp đồng trên Mini ERP,
+xác định thông tin khách hàng,
+
+9
+00:00:40,094 --> 00:00:42,734
+các điều khoản thương mại
+và danh sách hàng hóa cần cung cấp.
+
+10
+00:00:43,694 --> 00:00:45,884
+Hợp đồng không chỉ ghi nhận cam kết với khách hàng,
+
+11
+00:00:46,234 --> 00:00:52,184
+mà còn là cơ sở để xác định nhu cầu mua hàng, kiểm soát nguồn hàng
+và truy xuất nguồn gốc trong suốt quá trình thực hiện.
+
+12
+00:00:52,934 --> 00:00:57,734
+Từ nhu cầu này, bộ phận phụ trách có thể lập
+đề nghị mua hàng để bắt đầu quá trình cung ứng.
+
+13
+00:00:58,934 --> 00:01:03,534
+Từ nhu cầu hàng hóa trong hợp đồng,
+bộ phận phụ trách lập đề nghị mua hàng trên Mini ERP.
+
+14
+00:01:03,684 --> 00:01:08,384
+Người lập đề nghị xác định mặt hàng, số lượng cần mua
+và liên kết với từng dòng hàng hóa trong hợp đồng,
+
+15
+00:01:08,574 --> 00:01:11,384
+giúp duy trì liên kết
+với nhu cầu ban đầu của khách hàng.
+
+16
+00:01:11,534 --> 00:01:15,934
+Đề nghị mua hàng được chuyển qua quy trình phê duyệt
+trước khi bàn giao cho bộ phận mua hàng tiếp nhận.
+
+17
+00:01:16,244 --> 00:01:20,334
+Nhờ đó, hoạt động mua sắm được thực hiện
+dựa trên nhu cầu đã được xác định và kiểm soát,
+
+18
+00:01:20,524 --> 00:01:23,284
+thay vì những yêu cầu rời rạc giữa các phòng ban.
+
+19
+00:01:23,444 --> 00:01:28,004
+Sau khi đề nghị mua hàng hoàn tất, bộ phận mua hàng
+có thể bắt đầu lập đơn đặt hàng với nhà cung cấp.
+
+20
+00:01:28,768 --> 00:01:33,468
+Từ đề nghị mua hàng đã hoàn tất,
+bộ phận mua hàng tiến hành lập đơn đặt hàng với nhà cung cấp.
+
+21
+00:01:33,888 --> 00:01:38,468
+Tùy theo điều kiện cung ứng, một đề nghị mua hàng
+có thể được chia thành nhiều đơn đặt hàng khác nhau.
+
+22
+00:01:38,888 --> 00:01:43,168
+Trong ví dụ này, nhu cầu bốn máy chủ
+được chia đều cho hai đơn đặt hàng.
+
+23
+00:01:43,588 --> 00:01:47,468
+Mini ERP tự động theo dõi số lượng đã đặt,
+số lượng còn cần đặt
+
+24
+00:01:47,598 --> 00:01:50,668
+và kiểm soát không cho phép
+đặt hàng vượt quá nhu cầu.
+
+25
+00:01:50,878 --> 00:01:57,268
+Nhờ đó, bộ phận mua hàng có thể linh hoạt trong quá trình cung ứng
+mà vẫn đảm bảo kiểm soát được tổng nhu cầu ban đầu.
+
+26
+00:01:57,668 --> 00:02:01,838
+Sau khi đơn đặt hàng hoàn tất,
+doanh nghiệp có thể bắt đầu quy trình tiếp nhận hàng hóa.
+
+27
+00:02:02,602 --> 00:02:07,522
+Sau khi đơn đặt hàng hoàn tất,
+quá trình tiếp nhận hàng hóa được bắt đầu bằng đề nghị nhập kho.
+
+28
+00:02:07,752 --> 00:02:13,422
+Trên Mini ERP, người phụ trách xác định mặt hàng
+và số lượng dự kiến nhập dựa trên đơn đặt hàng.
+
+29
+00:02:13,752 --> 00:02:19,172
+Tùy theo tiến độ giao hàng của nhà cung cấp,
+hàng hóa có thể được tiếp nhận toàn bộ hoặc chia thành nhiều đợt.
+
+30
+00:02:19,482 --> 00:02:24,582
+Hệ thống kiểm soát số lượng đề nghị nhập,
+đồng thời duy trì liên kết với đơn đặt hàng ban đầu.
+
+31
+00:02:24,822 --> 00:02:26,822
+Sau khi đề nghị nhập kho được phê duyệt,
+
+32
+00:02:27,052 --> 00:02:30,732
+bộ phận kho có thể lập phiếu nhập kho
+để ghi nhận hàng hóa thực tế.
+
+33
+00:02:31,302 --> 00:02:33,322
+Từ đề nghị nhập kho đã được phê duyệt,
+
+34
+00:02:33,322 --> 00:02:36,602
+bộ phận kho lập phiếu nhập kho
+để ghi nhận hàng hóa thực tế.
+
+35
+00:02:37,002 --> 00:02:39,502
+Nhân viên kho xác định số lượng, vị trí lưu kho
+
+36
+00:02:39,502 --> 00:02:41,322
+và thông tin bảo hành của hàng hóa.
+
+37
+00:02:41,702 --> 00:02:44,282
+Đối với những mặt hàng được quản lý theo số serial,
+
+38
+00:02:44,282 --> 00:02:47,172
+mỗi thiết bị được ghi nhận bằng một mã serial riêng,
+
+39
+00:02:47,172 --> 00:02:50,522
+giúp nhận diện và truy xuất từng thiết bị
+trong suốt quá trình sử dụng.
+
+40
+00:02:50,902 --> 00:02:53,072
+Sau khi phiếu nhập kho được phê duyệt,
+
+41
+00:02:53,072 --> 00:02:55,062
+hệ thống tự động cập nhật tồn kho,
+
+42
+00:02:55,062 --> 00:02:57,962
+đồng thời duy trì liên kết với các chứng từ nguồn.
+
+43
+00:02:58,162 --> 00:03:01,382
+Nhờ đó, doanh nghiệp không chỉ biết
+mình đang có bao nhiêu hàng,
+
+44
+00:03:01,382 --> 00:03:05,072
+mà còn biết hàng hóa đến từ đâu
+và đang được lưu trữ ở vị trí nào.
+
+45
+00:03:05,602 --> 00:03:07,242
+Sau khi hàng hóa được nhập kho,
+
+46
+00:03:07,302 --> 00:03:11,192
+doanh nghiệp có thể theo dõi tình trạng tồn kho trực tiếp trên Mini ERP.
+
+47
+00:03:11,802 --> 00:03:14,232
+Hệ thống không chỉ hiển thị số lượng tồn thực tế,
+
+48
+00:03:14,382 --> 00:03:16,592
+mà còn phân biệt số lượng đang được giữ chỗ
+
+49
+00:03:16,702 --> 00:03:18,182
+và số lượng còn khả dụng.
+
+50
+00:03:18,632 --> 00:03:21,452
+Ví dụ, trong kho đang có sáu thiết bị chuyển mạch,
+
+51
+00:03:21,602 --> 00:03:24,722
+nhưng ba thiết bị đã được giữ chỗ cho một phiếu xuất kho.
+
+52
+00:03:25,102 --> 00:03:27,602
+Khi đó, số lượng còn khả dụng là ba.
+
+53
+00:03:27,942 --> 00:03:30,582
+Người dùng cũng có thể tra cứu tồn kho theo sản phẩm,
+
+54
+00:03:30,722 --> 00:03:33,102
+kho lưu trữ và nguồn gốc hàng hóa.
+
+55
+00:03:33,402 --> 00:03:36,522
+Nhờ đó, các bộ phận có thể chủ động nắm bắt khả năng cung ứng,
+
+56
+00:03:36,652 --> 00:03:38,552
+hạn chế tình trạng phân bổ trùng lặp
+
+57
+00:03:38,662 --> 00:03:40,922
+và đưa ra quyết định xuất hàng phù hợp.
+
+58
+00:03:41,502 --> 00:03:43,582
+Khi phát sinh nhu cầu giao hàng cho khách hàng,
+
+59
+00:03:43,622 --> 00:03:46,962
+bộ phận phụ trách lập đề nghị xuất kho trên Mini ERP.
+
+60
+00:03:47,272 --> 00:03:51,052
+Mỗi mặt hàng đề nghị xuất được liên kết với nhu cầu mua hàng và hợp đồng tương ứng,
+
+61
+00:03:51,182 --> 00:03:54,402
+giúp xác định rõ mục đích sử dụng và nguồn hàng phục vụ hợp đồng.
+
+62
+00:03:54,792 --> 00:03:59,032
+Hệ thống kiểm soát số lượng đề nghị xuất dựa trên nhu cầu và số lượng mua hàng đã hoàn tất,
+
+63
+00:03:59,222 --> 00:04:02,422
+đồng thời theo dõi các đề nghị xuất đã được ghi nhận trước đó.
+
+64
+00:04:02,882 --> 00:04:04,582
+Sau khi đề nghị xuất kho được phê duyệt,
+
+65
+00:04:04,832 --> 00:04:07,412
+bộ phận kho có thể tổ chức xuất hàng theo từng đợt,
+
+66
+00:04:07,582 --> 00:04:10,022
+tùy thuộc vào số lượng hàng hóa thực tế khả dụng.
+
+67
+00:04:10,372 --> 00:04:13,822
+Qua đó, doanh nghiệp kiểm soát được nhu cầu xuất hàng ngay từ khâu đề nghị,
+
+68
+00:04:13,962 --> 00:04:15,502
+trước khi thực hiện xuất kho.
+
+69
+00:04:16,002 --> 00:04:17,942
+Từ đề nghị xuất kho đã được phê duyệt,
+
+70
+00:04:18,002 --> 00:04:21,972
+bộ phận kho lập phiếu xuất kho dựa trên số lượng hàng hóa thực tế khả dụng.
+
+71
+00:04:22,262 --> 00:04:25,882
+Nhân viên kho lựa chọn hàng hóa từ nguồn hàng phục vụ hợp đồng tương ứng.
+
+72
+00:04:26,052 --> 00:04:28,512
+Đối với thiết bị được quản lý theo số serial,
+
+73
+00:04:28,612 --> 00:04:31,272
+hệ thống ghi nhận chính xác từng thiết bị được xuất.
+
+74
+00:04:31,512 --> 00:04:33,322
+Khi phiếu xuất kho được gửi duyệt,
+
+75
+00:04:33,402 --> 00:04:35,392
+số lượng hàng hóa tương ứng được giữ chỗ,
+
+76
+00:04:35,492 --> 00:04:38,532
+giúp tránh việc phân bổ trùng lặp cho các phiếu xuất khác.
+
+77
+00:04:38,712 --> 00:04:40,602
+Sau khi phiếu xuất kho được phê duyệt,
+
+78
+00:04:40,702 --> 00:04:44,872
+hệ thống tự động cập nhật tồn kho và tiến độ thực hiện của đề nghị xuất kho.
+
+79
+00:04:45,102 --> 00:04:47,582
+Toàn bộ quá trình được liên kết với các chứng từ nguồn,
+
+80
+00:04:47,682 --> 00:04:51,732
+giúp doanh nghiệp kiểm soát hàng hóa từ khi mua vào cho đến khi xuất giao khách hàng.
+
+81
+00:04:52,502 --> 00:04:55,362
+Trên Mini ERP, mỗi chứng từ không tồn tại độc lập,
+
+82
+00:04:55,632 --> 00:04:57,472
+mà là một phần của chuỗi nghiệp vụ xuyên suốt.
+
+83
+00:04:58,412 --> 00:05:00,692
+Ví dụ, với một máy chủ đã được xuất kho,
+
+84
+00:05:01,022 --> 00:05:03,212
+người dùng có thể tra cứu theo số serial
+
+85
+00:05:03,402 --> 00:05:05,092
+để xác định thiết bị đó được nhập từ đâu,
+
+86
+00:05:05,492 --> 00:05:07,702
+thuộc đơn mua hàng nào và phục vụ hợp đồng nào.
+
+87
+00:05:08,752 --> 00:05:11,302
+Từ nhu cầu ban đầu của khách hàng, qua quá trình mua hàng,
+
+88
+00:05:11,422 --> 00:05:12,622
+nhập kho và xuất kho,
+
+89
+00:05:13,072 --> 00:05:15,302
+các chứng từ được liên kết với nhau một cách nhất quán.
+
+90
+00:05:15,972 --> 00:05:18,582
+Nhờ đó, doanh nghiệp có thể truy xuất nguồn gốc hàng hóa,
+
+91
+00:05:18,902 --> 00:05:20,552
+đối chiếu thông tin giữa các bộ phận
+
+92
+00:05:20,812 --> 00:05:22,972
+và theo dõi toàn bộ quá trình thực hiện hợp đồng.
+
+93
+00:05:23,772 --> 00:05:25,732
+Tất cả được kết nối trong cùng một hệ thống,
+
+94
+00:05:26,052 --> 00:05:28,352
+thay vì phải tìm kiếm và đối chiếu thông tin từ nhiều nguồn riêng biệt.
+
+95
+00:05:29,852 --> 00:05:32,702
+Từ quản lý hợp đồng, mua hàng, nhập kho đến xuất kho,
+
+96
+00:05:33,112 --> 00:05:35,732
+Mini ERP kết nối các bộ phận trong một hệ thống thống nhất.
+
+97
+00:05:36,422 --> 00:05:38,442
+Doanh nghiệp có thể linh hoạt tổ chức quá trình cung ứng,
+
+98
+00:05:38,732 --> 00:05:40,282
+kiểm soát hàng hóa trong từng giai đoạn
+
+99
+00:05:40,562 --> 00:05:42,692
+và truy xuất nguồn gốc xuyên suốt quá trình vận hành.
+
+100
+00:05:43,742 --> 00:05:48,302
+Bạn có thể trực tiếp trải nghiệm các nghiệp vụ
+trên phiên bản Public Demo của Mini ERP.
+
+101
+00:05:49,232 --> 00:05:53,552
+Mini ERP — Vận hành linh hoạt,
+kiểm soát chặt chẽ, truy xuất rõ ràng.

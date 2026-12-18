@@ -1,0 +1,24 @@
+1
+00:00:00,400 --> 00:00:05,730
+In a trading business, meeting customer demand is more than
+creating a purchase order or a goods issue,
+
+2
+00:00:05,990 --> 00:00:11,190
+it is a process coordinated across departments,
+from sales and purchasing to warehouse and accounting.
+
+3
+00:00:11,850 --> 00:00:16,300
+With Mini ERP, this entire process
+is connected on a single system,
+
+4
+00:00:16,350 --> 00:00:22,030
+from sales contracts, purchase requisitions and purchase orders
+to goods receipt, goods issue and traceability.
+
+5
+00:00:22,720 --> 00:00:26,000
+Let's see how a contract
+is fulfilled in Mini ERP.

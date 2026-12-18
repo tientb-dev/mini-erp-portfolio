@@ -1,0 +1,74 @@
+{
+  "id": "04-purchase-order",
+  "output": "04-purchase-order",
+  "audio": "source/audio/vi/ElevenLabs_Mark_04-purchase-order.mp3",
+  "cues": "scenes/04-purchase-order.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/04-purchase-order/a-create.html",
+      "duration": 2.9,
+      "warp": [
+        [
+          0,
+          0
+        ],
+        [
+          2.9,
+          3.6
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-purchase-order/a-ui-po.html",
+      "duration": 3.2
+    },
+    {
+      "motion": "scenes/04-purchase-order/b-split.html",
+      "duration": 2.75,
+      "warp": [
+        [
+          0,
+          0.22
+        ],
+        [
+          2.75,
+          3.1
+        ]
+      ]
+    },
+    {
+      "motion": "scenes/04-purchase-order/b-linked.html",
+      "duration": 2.45
+    },
+    {
+      "motion": "scenes/04-purchase-order/c-demand.html",
+      "duration": 2.43
+    },
+    {
+      "motion": "scenes/04-purchase-order/c-orders.html",
+      "duration": 2.79
+    },
+    {
+      "motion": "scenes/04-purchase-order/d-ui-tracking.html",
+      "duration": 4.06
+    },
+    {
+      "motion": "scenes/04-purchase-order/e-control.html",
+      "duration": 7.54
+    },
+    {
+      "motion": "scenes/04-purchase-order/e-balance.html",
+      "duration": 3.01
+    },
+    {
+      "motion": "scenes/04-purchase-order/f-ui-done.html",
+      "duration": 2.2
+    },
+    {
+      "motion": "scenes/04-purchase-order/f-to-receipt.html",
+      "duration": 2.99
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s) of ElevenLabs_Mark_03-purchase-requisition.mp3 (BA re-recorded voice, 29.07 s), cut at the pauses ffmpeg silencedetect finds (-35 dB, 0.25 s). Lines split by meaning, no orphan words (VQ-13).",
+  "cues": [
+    {
+      "start": 0,
+      "end": 4.6,
+      "vi": "Từ nhu cầu hàng hóa trong hợp đồng,\nbộ phận phụ trách lập đề nghị mua hàng trên Mini ERP.",
+      "en": "From the contract's demand,\nthe team in charge raises a requisition in Mini ERP."
+    },
+    {
+      "start": 4.75,
+      "end": 9.45,
+      "vi": "Người lập đề nghị xác định mặt hàng, số lượng cần mua\nvà liên kết với từng dòng hàng hóa trong hợp đồng,",
+      "en": "The requester sets the items and quantities to buy\nand links each to a contract line,"
+    },
+    {
+      "start": 9.64,
+      "end": 12.45,
+      "vi": "giúp duy trì liên kết\nvới nhu cầu ban đầu của khách hàng.",
+      "en": "keeping the link\nto the customer's original demand."
+    },
+    {
+      "start": 12.6,
+      "end": 17,
+      "vi": "Đề nghị mua hàng được chuyển qua quy trình phê duyệt\ntrước khi bàn giao cho bộ phận mua hàng tiếp nhận.",
+      "en": "The requisition goes through approval\nbefore it is handed over to Purchasing."
+    },
+    {
+      "start": 17.31,
+      "end": 21.4,
+      "vi": "Nhờ đó, hoạt động mua sắm được thực hiện\ndựa trên nhu cầu đã được xác định và kiểm soát,",
+      "en": "As a result, purchasing is based on demand\nthat is defined and controlled,"
+    },
+    {
+      "start": 21.59,
+      "end": 24.35,
+      "vi": "thay vì những yêu cầu rời rạc giữa các phòng ban.",
+      "en": "not on scattered requests between departments."
+    },
+    {
+      "start": 24.51,
+      "end": 29.07,
+      "vi": "Sau khi đề nghị mua hàng hoàn tất, bộ phận mua hàng\ncó thể bắt đầu lập đơn đặt hàng với nhà cung cấp.",
+      "en": "Once the requisition is done,\nPurchasing can start a purchase order with the supplier."
+    }
+  ]
+}

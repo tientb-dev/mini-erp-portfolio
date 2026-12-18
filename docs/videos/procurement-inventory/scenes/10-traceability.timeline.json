@@ -1,0 +1,38 @@
+{
+  "id": "10-traceability",
+  "output": "10-traceability",
+  "audio": "source/audio/vi/ElevenLabs_Mark_10-traceability.mp3",
+  "cues": "scenes/10-traceability.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.03333333333333333,
+  "segments": [
+    {
+      "motion": "scenes/10-traceability/hero.html",
+      "duration": 5.933333333333334
+    },
+    {
+      "motion": "scenes/10-traceability/lookup.html",
+      "duration": 5.233333333333333
+    },
+    {
+      "motion": "scenes/10-traceability/answers.html",
+      "duration": 5.233333333333333
+    },
+    {
+      "motion": "scenes/10-traceability/journey.html",
+      "duration": 4.633333333333334
+    },
+    {
+      "motion": "scenes/10-traceability/trace.html",
+      "duration": 2.933333333333333
+    },
+    {
+      "motion": "scenes/10-traceability/value.html",
+      "duration": 7.733333333333333
+    },
+    {
+      "motion": "scenes/10-traceability/close.html",
+      "duration": 5.9
+    }
+  ]
+}

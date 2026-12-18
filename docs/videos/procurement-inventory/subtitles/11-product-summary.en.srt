@@ -1,0 +1,31 @@
+1
+00:00:00,350 --> 00:00:03,200
+From contracts and purchasing
+to goods receipt and issue,
+
+2
+00:00:03,610 --> 00:00:06,230
+Mini ERP connects every team
+in one unified system.
+
+3
+00:00:06,920 --> 00:00:08,940
+Businesses can organize supply flexibly,
+
+4
+00:00:09,230 --> 00:00:10,780
+control goods at every stage
+
+5
+00:00:11,060 --> 00:00:13,190
+and trace their origin
+throughout operations.
+
+6
+00:00:14,240 --> 00:00:18,800
+Try these workflows yourself
+in the Mini ERP Public Demo.
+
+7
+00:00:19,730 --> 00:00:24,050
+Mini ERP — flexible, controlled, traceable.

@@ -1,0 +1,28 @@
+1
+00:00:00,300 --> 00:00:05,220
+Once the purchase order is complete,
+receiving starts with a goods receipt request.
+
+2
+00:00:05,450 --> 00:00:11,120
+In Mini ERP, the requester uses the order
+to specify the items and quantities expected.
+
+3
+00:00:11,450 --> 00:00:16,870
+Depending on the supplier’s schedule,
+goods can arrive all at once or in batches.
+
+4
+00:00:17,180 --> 00:00:22,280
+Mini ERP limits the quantity requested
+and keeps the link to the original order.
+
+5
+00:00:22,520 --> 00:00:24,520
+Once the request is approved,
+
+6
+00:00:24,750 --> 00:00:28,430
+warehouse staff can record what arrived
+on a goods receipt.

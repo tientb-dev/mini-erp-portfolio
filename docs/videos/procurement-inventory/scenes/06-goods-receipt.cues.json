@@ -1,0 +1,77 @@
+{
+  "audioOffset": 0.3,
+  "cues": [
+    {
+      "start": 0,
+      "end": 2.02,
+      "vi": "Từ đề nghị nhập kho đã được phê duyệt,",
+      "en": "From an approved receipt request,"
+    },
+    {
+      "start": 2.02,
+      "end": 5.3,
+      "vi": "bộ phận kho lập phiếu nhập kho\nđể ghi nhận hàng hóa thực tế.",
+      "en": "warehouse staff log arrivals\non a goods receipt."
+    },
+    {
+      "start": 5.7,
+      "end": 8.2,
+      "vi": "Nhân viên kho xác định số lượng, vị trí lưu kho",
+      "en": "They check quantities and locations"
+    },
+    {
+      "start": 8.2,
+      "end": 10.02,
+      "vi": "và thông tin bảo hành của hàng hóa.",
+      "en": "and record warranty details."
+    },
+    {
+      "start": 10.4,
+      "end": 12.98,
+      "vi": "Đối với những mặt hàng được quản lý theo số serial,",
+      "en": "For serial-tracked items,"
+    },
+    {
+      "start": 12.98,
+      "end": 15.87,
+      "vi": "mỗi thiết bị được ghi nhận bằng một mã serial riêng,",
+      "en": "each device gets its own serial number."
+    },
+    {
+      "start": 15.87,
+      "end": 19.22,
+      "vi": "giúp nhận diện và truy xuất từng thiết bị\ntrong suốt quá trình sử dụng.",
+      "en": "Staff can trace each device\nthroughout its service life."
+    },
+    {
+      "start": 19.6,
+      "end": 21.77,
+      "vi": "Sau khi phiếu nhập kho được phê duyệt,",
+      "en": "Once the goods receipt is approved,"
+    },
+    {
+      "start": 21.77,
+      "end": 23.76,
+      "vi": "hệ thống tự động cập nhật tồn kho,",
+      "en": "stock updates automatically"
+    },
+    {
+      "start": 23.76,
+      "end": 26.66,
+      "vi": "đồng thời duy trì liên kết với các chứng từ nguồn.",
+      "en": "and keeps links to the source documents."
+    },
+    {
+      "start": 26.86,
+      "end": 30.08,
+      "vi": "Nhờ đó, doanh nghiệp không chỉ biết\nmình đang có bao nhiêu hàng,",
+      "en": "The business can see how much stock it has,"
+    },
+    {
+      "start": 30.08,
+      "end": 33.77,
+      "vi": "mà còn biết hàng hóa đến từ đâu\nvà đang được lưu trữ ở vị trí nào.",
+      "en": "where it came from and where it’s stored."
+    }
+  ]
+}

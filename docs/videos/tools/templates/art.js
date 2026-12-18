@@ -5,6 +5,7 @@
   const HAIR = {
     short: `<path d="M64 94C60 58 84 46 103 47c23 1 39 17 35 47-8-17-22-24-40-23-15 1-26 9-34 23z" fill="${ink}"/>`,
     long: `<path d="M66 92c4-28 26-40 50-34-8 12-26 24-50 34z" fill="${ink}"/>`,
+    helmet: `<path d="M62 90c0-32 18-46 38-46s38 14 38 46z" fill="#F5B301"/><rect x="56" y="84" width="88" height="10" rx="5" fill="#D99A00"/><rect x="95" y="44" width="10" height="40" rx="4" fill="#D99A00"/>`,
     cap: `<path d="M64 88c0-30 20-41 38-41 21 0 36 13 36 41z" fill="#1F5FC4"/><path d="M118 84l44 5c-2 7-30 9-46 4z" fill="#174A9C"/>`,
   };
   const BACK = { long: `<path d="M58 104C52 58 80 42 104 44c30 2 44 26 38 66 2 30 12 52 0 62H62c-14-18-2-42-4-68z" fill="${ink}"/>` };
@@ -12,8 +13,10 @@
     laptop: `<path d="M110 160l74-8-6 60h-74z" fill="#CBD5E1"/><circle cx="144" cy="183" r="4" fill="#fff"/><path d="M94 211h96l7 9H87z" fill="#94A3B8"/>`,
     clipboard: `<g transform="rotate(-10 142 190)"><rect x="112" y="158" width="62" height="70" rx="7" fill="${ink}"/><rect x="130" y="152" width="26" height="12" rx="4" fill="#64748B"/>
       <path d="M124 178h36M124 190h28" stroke="#fff" stroke-width="3" opacity=".5"/></g><circle cx="118" cy="204" r="11" fill="${skin}"/>`,
+    // Warehouse: a carton held in both hands.
+    box: `<rect x="98" y="160" width="86" height="62" rx="5" fill="#D9A066"/><path d="M98 176h86M141 160v16" stroke="#B97C43" stroke-width="4"/><circle cx="104" cy="200" r="10" fill="${skin}"/><circle cx="178" cy="200" r="10" fill="${skin}"/>`,
   };
-  const JACKET = { laptop: '#1F5FC4', clipboard: '#2F6FD8' };
+  const JACKET = { laptop: '#1F5FC4', clipboard: '#2F6FD8', box: '#2F6FD8' };
   window.person = (spec) => {
     const [hair, prop, glasses] = spec.split(',');
     const suit = prop === 'laptop';

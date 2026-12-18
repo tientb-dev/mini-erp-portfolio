@@ -1,0 +1,15 @@
+{
+  "id": "02-sales-contract",
+  "output": "02-sales-contract",
+  "audio": "source/audio/vi/ElevenLabs_Mark_02-sales-contract.mp3",
+  "cues": "scenes/02-sales-contract.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    { "motion": "scenes/02-sales-contract/a-contract.html", "duration": 2.75 },
+    { "motion": "scenes/02-sales-contract/b-demand.html", "duration": 6.25 },
+    { "motion": "scenes/02-sales-contract/c-ui-general.html", "duration": 6.1 },
+    { "motion": "scenes/02-sales-contract/d-ui-items.html", "duration": 2.5 },
+    { "motion": "scenes/02-sales-contract/e-connected.html", "duration": 15.2 }
+  ]
+}

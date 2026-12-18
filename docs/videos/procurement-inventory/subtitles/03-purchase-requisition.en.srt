@@ -1,0 +1,33 @@
+1
+00:00:00,300 --> 00:00:04,900
+From the contract's demand,
+the team in charge raises a requisition in Mini ERP.
+
+2
+00:00:05,050 --> 00:00:09,750
+The requester sets the items and quantities to buy
+and links each to a contract line,
+
+3
+00:00:09,940 --> 00:00:12,750
+keeping the link
+to the customer's original demand.
+
+4
+00:00:12,900 --> 00:00:17,300
+The requisition goes through approval
+before it is handed over to Purchasing.
+
+5
+00:00:17,610 --> 00:00:21,700
+As a result, purchasing is based on demand
+that is defined and controlled,
+
+6
+00:00:21,890 --> 00:00:24,650
+not on scattered requests between departments.
+
+7
+00:00:24,810 --> 00:00:29,370
+Once the requisition is done,
+Purchasing can start a purchase order with the supplier.

@@ -1,0 +1,14 @@
+{"audioOffset":0.3,"cues":[
+{"start":0,"end":1.94,"vi":"Từ đề nghị xuất kho đã được phê duyệt,","en":"Once the request is approved,"},
+{"start":2,"end":5.97,"vi":"bộ phận kho lập phiếu xuất kho dựa trên số lượng hàng hóa thực tế khả dụng.","en":"the warehouse creates a goods issue\nbased on available stock."},
+{"start":6.26,"end":9.88,"vi":"Nhân viên kho lựa chọn hàng hóa từ nguồn hàng phục vụ hợp đồng tương ứng.","en":"Staff select stock for the corresponding contract."},
+{"start":10.05,"end":12.51,"vi":"Đối với thiết bị được quản lý theo số serial,","en":"For equipment tracked by serial number,"},
+{"start":12.61,"end":15.27,"vi":"hệ thống ghi nhận chính xác từng thiết bị được xuất.","en":"Mini ERP records each unit issued."},
+{"start":15.51,"end":17.32,"vi":"Khi phiếu xuất kho được gửi duyệt,","en":"Submitting a goods issue"},
+{"start":17.4,"end":19.39,"vi":"số lượng hàng hóa tương ứng được giữ chỗ,","en":"reserves the selected stock"},
+{"start":19.49,"end":22.53,"vi":"giúp tránh việc phân bổ trùng lặp cho các phiếu xuất khác.","en":"so other issues cannot use the same stock."},
+{"start":22.71,"end":24.6,"vi":"Sau khi phiếu xuất kho được phê duyệt,","en":"Once a goods issue is approved,"},
+{"start":24.7,"end":28.87,"vi":"hệ thống tự động cập nhật tồn kho và tiến độ thực hiện của đề nghị xuất kho.","en":"Mini ERP updates stock levels\nand request progress automatically."},
+{"start":29.1,"end":31.58,"vi":"Toàn bộ quá trình được liên kết với các chứng từ nguồn,","en":"Each step links to its source documents,"},
+{"start":31.68,"end":35.73,"vi":"giúp doanh nghiệp kiểm soát hàng hóa từ khi mua vào cho đến khi xuất giao khách hàng.","en":"so firms can track goods from purchase\nto shipment to customers."}
+]}

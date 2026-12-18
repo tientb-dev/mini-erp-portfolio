@@ -1,0 +1,38 @@
+{
+  "id": "03-purchase-requisition",
+  "output": "03-purchase-requisition",
+  "audio": "source/audio/vi/ElevenLabs_Mark_03-purchase-requisition.mp3",
+  "cues": "scenes/03-purchase-requisition.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.25,
+  "segments": [
+    {
+      "motion": "scenes/03-purchase-requisition/a-raise.html",
+      "duration": 4.85
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/b-ui-items-link.html",
+      "duration": 8.25
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/d-approval.html",
+      "duration": 2.85
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/d-ui-history.html",
+      "duration": 2.4
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/e-controlled.html",
+      "duration": 7.45
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/f-ui-done.html",
+      "duration": 1.9
+    },
+    {
+      "motion": "scenes/03-purchase-requisition/f-to-po.html",
+      "duration": 3.62
+    }
+  ]
+}

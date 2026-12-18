@@ -1,0 +1,50 @@
+{
+  "id": "05-goods-receipt-request",
+  "output": "05-goods-receipt-request",
+  "audio": "source/audio/vi/ElevenLabs_Mark_05-goods-receipt-request.mp3",
+  "cues": "scenes/05-goods-receipt-request.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.03333333333333333,
+  "segments": [
+    {
+      "motion": "scenes/05-goods-receipt-request/start.html",
+      "duration": 3.5
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/items.html",
+      "duration": 3.7666666666666666
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/draft.html",
+      "duration": 2.3666666666666667
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/order.html",
+      "duration": 2
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/full.html",
+      "duration": 3.2666666666666666
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/partial.html",
+      "duration": 2.3333333333333335
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/limit.html",
+      "duration": 2.3
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/source.html",
+      "duration": 3.066666666666667
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/approval.html",
+      "duration": 2.5
+    },
+    {
+      "motion": "scenes/05-goods-receipt-request/receipt.html",
+      "duration": 3.9
+    }
+  ]
+}

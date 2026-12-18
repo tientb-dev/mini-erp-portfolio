@@ -1,0 +1,32 @@
+1
+00:00:00,300 --> 00:00:02,500
+Mọi hoạt động bắt đầu từ một hợp đồng bán.
+
+2
+00:00:02,750 --> 00:00:08,500
+Trong ví dụ này, khách hàng có nhu cầu mua 4 máy chủ,
+6 thiết bị chuyển mạch và 20 thùng cáp mạng.
+
+3
+00:00:08,900 --> 00:00:12,900
+Nhân viên kinh doanh tạo hợp đồng trên Mini ERP,
+xác định thông tin khách hàng,
+
+4
+00:00:13,260 --> 00:00:15,900
+các điều khoản thương mại
+và danh sách hàng hóa cần cung cấp.
+
+5
+00:00:16,860 --> 00:00:19,050
+Hợp đồng không chỉ ghi nhận cam kết với khách hàng,
+
+6
+00:00:19,400 --> 00:00:25,350
+mà còn là cơ sở để xác định nhu cầu mua hàng, kiểm soát nguồn hàng
+và truy xuất nguồn gốc trong suốt quá trình thực hiện.
+
+7
+00:00:26,100 --> 00:00:30,900
+Từ nhu cầu này, bộ phận phụ trách có thể lập
+đề nghị mua hàng để bắt đầu quá trình cung ứng.

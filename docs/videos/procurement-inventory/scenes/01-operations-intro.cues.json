@@ -1,0 +1,36 @@
+{
+  "audioOffset": 0.4,
+  "note": "Cue times are audio time (s) of ElevenLabs_Mark_01-oparation-intro.mp3, cut at the pauses ffmpeg silencedetect finds (-35 dB, 0.25 s) and at word starts.",
+  "cues": [
+    {
+      "start": 0.0,
+      "end": 5.33,
+      "vi": "Trong một doanh nghiệp thương mại, việc đáp ứng nhu cầu khách hàng\nkhông chỉ là tạo một đơn mua hàng hay một phiếu xuất kho,",
+      "en": "In a trading business, meeting customer demand is more than\ncreating a purchase order or a goods issue,"
+    },
+    {
+      "start": 5.59,
+      "end": 10.79,
+      "vi": "đó là cả một quá trình phối hợp giữa nhiều phòng ban,\ntừ kinh doanh, mua hàng, đến kho vận và kế toán.",
+      "en": "it is a process coordinated across departments,\nfrom sales and purchasing to warehouse and accounting."
+    },
+    {
+      "start": 11.45,
+      "end": 15.9,
+      "vi": "Với Mini ERP, toàn bộ quá trình này\nđược kết nối trên cùng một hệ thống,",
+      "en": "With Mini ERP, this entire process\nis connected on a single system,"
+    },
+    {
+      "start": 15.95,
+      "end": 21.63,
+      "vi": "từ hợp đồng bán, đề nghị mua hàng, đơn mua hàng,\ncho đến nhập kho, xuất kho và truy vết hàng hóa.",
+      "en": "from sales contracts, purchase requisitions and purchase orders\nto goods receipt, goods issue and traceability."
+    },
+    {
+      "start": 22.32,
+      "end": 25.6,
+      "vi": "Hãy cùng tìm hiểu cách một hợp đồng\nđược thực hiện trên Mini ERP.",
+      "en": "Let's see how a contract\nis fulfilled in Mini ERP."
+    }
+  ]
+}

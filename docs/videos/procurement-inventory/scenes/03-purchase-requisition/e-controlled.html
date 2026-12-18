@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- E · Value: defined, controlled demand instead of scattered requests. Voice (audio 21.59–23.83): "Nhờ đó, hoạt động mua sắm được thực hiện dựa
+     trên nhu cầu đã được xác định và kiểm soát, | thay vì những yêu cầu rời rạc giữa các phòng ban." Segment starts at video 17.35: --d = audio − 17.05 (VP02 times −0.18 s). Problem left / solution right (reading order); the voice names the solution first, so the right side lights first.
+     Left notes are illustrative ("how it goes without a PR"), not product data; neutral grey, no red. -->
+<body class="soft"><style>
+  .panel { position:absolute; top:240px; height:590px; border-radius:28px; }
+  #bad { left:80px; width:820px; background:#F1F4F8; border:2px dashed #C3CCD8; }
+  #good { left:1020px; width:820px; background:#fff; border:2px solid #C9DAF4; box-shadow:0 14px 36px rgba(31,95,196,.1); }
+  .ptitle { position:absolute; top:28px; left:0; right:0; text-align:center; font-size:36px; font-weight:700; }
+  #bad .ptitle { color:#64748B; } #good .ptitle { color:#173A7A; }
+  .note { position:absolute; height:96px; background:#fff; border:2px solid #CBD5E1; border-radius:16px; display:flex; align-items:center; gap:16px;
+          padding:0 20px; font-size:28px; font-weight:600; color:#475569; box-shadow:0 8px 18px rgba(15,23,42,.06); white-space:nowrap; }
+  .note svg { flex:none; width:40px; height:40px; color:#94A3B8; }
+  .q { position:absolute; width:64px; height:64px; border-radius:50%; background:#fff; border:3px solid #94A3B8; color:#64748B; display:grid; place-items:center; font-size:38px; font-weight:700; }
+  .dim { animation:dim .6s ease calc(var(--d) * 1s) forwards; } @keyframes dim { to { opacity:.45; } }
+  .flow { position:absolute; left:40px; right:40px; top:120px; display:flex; align-items:center; justify-content:space-between; }
+  .g .tile { position:relative; width:210px; height:220px; } .g .tile .name { font-size:26px; }
+  .arr { width:60px; height:36px; flex:none; }
+  .pu { width:210px; display:flex; flex-direction:column; align-items:center; gap:10px; } .pu .disc { position:relative; width:190px; height:190px; } .pu .lbl { font-size:30px; font-weight:700; }
+  .ok { position:absolute; right:-14px; top:-14px; width:58px; height:58px; border-radius:50%; background:var(--ok); color:#fff; display:grid; place-items:center; border:4px solid #fff; }
+  .ok svg { width:32px; height:32px; }
+  .pill { position:absolute; left:40px; right:40px; height:72px; border-radius:36px; background:#EEF3FB; display:flex; align-items:center; gap:16px; padding:0 26px; font-size:30px; font-weight:600; color:#173A7A; }
+  .pill .on { position:absolute; inset:0; border-radius:36px; background:var(--blue); color:#fff; display:flex; align-items:center; gap:16px; padding:0 26px; }
+  .pill svg { width:36px; height:36px; flex:none; }
+</style>
+<div class="brandline"></div>
+<div class="headline">Purchasing on <em>defined, controlled demand</em></div>
+
+<div class="panel" id="bad"><div class="ptitle">Scattered requests</div>
+  <div class="dim" style="--d:5.82;position:absolute;inset:0">
+  <div class="note" id="n1" style="left:50px;top:108px;transform:rotate(-4deg)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Need servers?</div>
+  <div class="note" id="n2" style="left:440px;top:122px;transform:rotate(3deg)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Cable ASAP!</div>
+  <div class="note" id="n3" style="left:40px;top:262px;transform:rotate(2deg)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6"/></svg>How many switches?</div>
+  <div class="note" id="n4" style="left:450px;top:272px;transform:rotate(-3deg)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>Urgent, 2 more?</div>
+  <div class="disc" id="pb" style="left:330px;top:410px;width:150px;height:150px;filter:grayscale(.85)"><i data-person="cap,clipboard"></i></div>
+  <div class="q" style="left:458px;top:400px">?</div>
+  </div>
+  <div class="ring flash" style="--d:4.52;--o:5.82;border-color:#64748B;box-shadow:none"></div>
+</div>
+
+<div class="panel g" id="good"><div class="ptitle">Controlled demand</div>
+  <div class="flow"><div class="tile" id="gsc" data-tile="SC|Sales<br>Contract"></div><svg class="arr" viewBox="0 0 60 36" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18h44" stroke="#B6C3D6"/><path class="draw" pathLength="1" style="--d:2.72" d="M6 18h44" stroke="#1F5FC4"/><path class="fade" style="--d:3.17" d="M38 7l12 11-12 11" stroke="#1F5FC4"/></svg><div class="tile" id="gpr" data-tile="PR|Purchase<br>Requisition"><div class="ok pop" style="--d:3.72"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div></div><svg class="arr" viewBox="0 0 60 36" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18h44" stroke="#B6C3D6"/><path class="draw" pathLength="1" style="--d:3.72" d="M6 18h44" stroke="#1F5FC4"/><path class="fade" style="--d:4.17" d="M38 7l12 11-12 11" stroke="#1F5FC4"/></svg><div class="pu"><div class="disc" id="gpu"><i data-person="cap,clipboard"></i></div><div class="lbl">Purchasing</div></div></div>
+  <div class="pill" style="top:400px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Defined from the contract
+    <span class="on flash" style="--d:2.72"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Defined from the contract</span></div>
+  <div class="pill" style="top:490px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Approved before purchasing
+    <span class="on flash" style="--d:3.72"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Approved before purchasing</span></div>
+  <div class="ring flash" style="--d:2.72;--o:4.52"></div><div class="soft-ring flash" style="--d:4.52;--o:5.82"></div><div class="ring flash" style="--d:5.82"></div>
+</div>
+
+<script src="tile.js"></script>
+</body>

@@ -1,0 +1,29 @@
+1
+00:00:00,350 --> 00:00:03,200
+Từ quản lý hợp đồng, mua hàng, nhập kho đến xuất kho,
+
+2
+00:00:03,610 --> 00:00:06,230
+Mini ERP kết nối các bộ phận trong một hệ thống thống nhất.
+
+3
+00:00:06,920 --> 00:00:08,940
+Doanh nghiệp có thể linh hoạt tổ chức quá trình cung ứng,
+
+4
+00:00:09,230 --> 00:00:10,780
+kiểm soát hàng hóa trong từng giai đoạn
+
+5
+00:00:11,060 --> 00:00:13,190
+và truy xuất nguồn gốc xuyên suốt quá trình vận hành.
+
+6
+00:00:14,240 --> 00:00:18,800
+Bạn có thể trực tiếp trải nghiệm các nghiệp vụ
+trên phiên bản Public Demo của Mini ERP.
+
+7
+00:00:19,730 --> 00:00:24,050
+Mini ERP — Vận hành linh hoạt,
+kiểm soát chặt chẽ, truy xuất rõ ràng.

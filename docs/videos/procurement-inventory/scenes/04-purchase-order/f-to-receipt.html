@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- F · Done POs → goods receipt next. Voice (audio 28.90–33.07): "Sau khi đơn đặt hàng hoàn tất, | doanh nghiệp có thể bắt đầu quy trình tiếp nhận
+     hàng hóa." Segment starts at video 30.6 (after the real-UI Done shot f-ui-done.html, which carries the first clause): --d = audio − 30.3. PO flow Draft → Waiting for approval → Waiting for confirmation → Done; receipt
+     requests are raised from Done POs (02 §A.4–5). Receiving is the next scene: one card, no GRR/GR detail. Flow arrow clear of both cards. -->
+<body class="soft"><style>
+  #pos { position:absolute; left:220px; top:320px; width:560px; height:440px; }
+  .po { position:absolute; left:0; width:560px; height:200px; display:flex; align-items:center; gap:26px; padding:0 34px; }
+  .po .file { position:relative; width:80px; height:92px; flex:none; } .po .file svg { width:100%; height:100%; }
+  .po .file span { position:absolute; left:0; right:5px; bottom:10px; text-align:center; color:#fff; font-size:26px; font-weight:700; }
+  .po b { display:block; font-size:36px; color:#173A7A; } .po .status { position:static; margin-top:10px; }
+  .po .st { position:relative; height:50px; margin-top:10px; } .po .st .status { position:absolute; left:0; top:0; margin:0; }
+  #gr { left:1140px; top:320px; width:560px; height:440px; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #gr .art { width:330px; height:220px; } #gr .art svg { width:100%; height:100%; }
+  #gr .t { margin-top:18px; font-size:26px; font-weight:600; color:var(--muted); letter-spacing:2px; text-transform:uppercase; }
+  #gr .n { margin-top:6px; font-size:38px; font-weight:700; color:#173A7A; }
+</style>
+<div class="brandline"></div>
+<div class="headline">Order done, <em>ready to receive goods</em></div>
+
+<div id="pos">
+  <div class="card po" style="top:0"><div class="file"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="#1F5FC4"/><path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><span>PO</span></div>
+    <div><b>PO-2026-000001</b><div class="st"><span class="status done">Done</span></div></div></div>
+  <div class="card po" style="top:240px"><div class="file"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="#1F5FC4"/><path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><span>PO</span></div>
+    <div><b>PO-2026-000002</b><div class="st"><span class="status done">Done</span></div></div></div>
+</div>
+
+<div class="card" id="gr">
+  <div class="art"><svg viewBox="0 0 330 220"><!-- warehouse with an open dock and incoming boxes; flat, palette only -->
+    <ellipse cx="165" cy="206" rx="150" ry="11" fill="#DCE7F8"/>
+    <path d="M40 92l125-62 125 62v112H40z" fill="#E3ECFA" stroke="#1F5FC4" stroke-width="6" stroke-linejoin="round"/>
+    <rect x="98" y="118" width="134" height="86" rx="6" fill="#fff" stroke="#1F5FC4" stroke-width="5"/>
+    <path d="M98 136h134M98 154h134" stroke="#8DB3EC" stroke-width="5"/>
+    <rect x="122" y="166" width="38" height="38" rx="4" fill="#D9A066"/><rect x="168" y="172" width="32" height="32" rx="4" fill="#E2B27A"/>
+    <path d="M122 180h38M141 166v14M168 184h32" stroke="#B97C43" stroke-width="3"/></svg></div>
+  <div class="t">Next step</div><div class="n">Goods receipt</div>
+  <div class="ring flash" style="--d:1.4"></div>
+</div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+  <g stroke="#B6C3D6"><path data-wire="#pos@r+60 #gr@l+60 -"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:0.6;animation-duration:.8s" data-wire="#pos@r+60 #gr@l+60 -" data-arrow="1.2"/></g>
+</svg>
+<script src="tile.js"></script><script src="../../../tools/templates/wire.js"></script>
+</body>

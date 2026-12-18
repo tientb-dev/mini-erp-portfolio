@@ -1,0 +1,24 @@
+1
+00:00:00,400 --> 00:00:05,730
+Trong một doanh nghiệp thương mại, việc đáp ứng nhu cầu khách hàng
+không chỉ là tạo một đơn mua hàng hay một phiếu xuất kho,
+
+2
+00:00:05,990 --> 00:00:11,190
+đó là cả một quá trình phối hợp giữa nhiều phòng ban,
+từ kinh doanh, mua hàng, đến kho vận và kế toán.
+
+3
+00:00:11,850 --> 00:00:16,300
+Với Mini ERP, toàn bộ quá trình này
+được kết nối trên cùng một hệ thống,
+
+4
+00:00:16,350 --> 00:00:22,030
+từ hợp đồng bán, đề nghị mua hàng, đơn mua hàng,
+cho đến nhập kho, xuất kho và truy vết hàng hóa.
+
+5
+00:00:22,720 --> 00:00:26,000
+Hãy cùng tìm hiểu cách một hợp đồng
+được thực hiện trên Mini ERP.

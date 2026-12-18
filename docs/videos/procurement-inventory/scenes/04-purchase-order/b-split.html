@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- B · One PR, several POs. Voice (audio 5.12–9.38): "Tùy theo điều kiện cung ứng, | một đề nghị mua hàng có thể được chia thành nhiều đơn đặt
+     hàng khác nhau." Segment starts at video 5.25: --d = audio − 4.95. A PR line can be split over several POs; each PR line id at most once per PO
+     (02 §A.3). Branching = structural relation → attached connectors on a bus (diagrams.md §1b). The PR ring ends before the lines draw. -->
+<body class="soft"><style>
+  #pr { left:200px; top:380px; width:330px; height:320px; }
+  #pr .no { white-space:nowrap; }
+  .po { position:absolute; left:1130px; width:600px; height:150px; display:flex; align-items:center; gap:26px; padding:0 32px; }
+  .po .file { position:relative; width:70px; height:80px; flex:none; } .po .file svg { width:100%; height:100%; }
+  .po .file span { position:absolute; left:0; right:5px; bottom:9px; text-align:center; color:#fff; font-size:24px; font-weight:700; }
+  .po b { display:block; font-size:36px; color:#173A7A; } .po small { font-size:26px; font-weight:600; color:var(--muted); }
+  #p3 { border:3px dashed #B6C3D6; background:#F8FAFD; box-shadow:none; } #p3 b { color:#64748B; }
+  .cond { position:absolute; left:65px; top:270px; width:600px; white-space:nowrap; text-align:center; font-size:30px; font-weight:600; color:var(--muted); }
+  .cond i { font-style:normal; display:inline-flex; align-items:center; gap:12px; padding:10px 24px; border-radius:30px; background:#fff; border:2px solid var(--line); }
+  .cond svg { width:38px; height:38px; }
+</style>
+<div class="brandline"></div>
+<div class="headline">One requisition, <em>several purchase orders</em></div>
+
+<div class="cond in" style="--d:0.29"><i><svg viewBox="0 0 24 24" fill="none" stroke="#1F5FC4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>Depends on supply conditions</i></div>
+<div class="tile" id="pr" data-tile="PR|Purchase<br>Requisition|PR-2026-000001"><div class="ring flash" style="--d:0.59;--o:1.30"></div></div>
+
+<div class="card po pop" id="p1" style="top:300px;--d:1.77"><div class="file"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="#1F5FC4"/><path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><span>PO</span></div><div><b>PO-2026-000001</b><small>Purchase order 1</small></div></div>
+<div class="card po pop" id="p2" style="top:465px;--d:1.92"><div class="file"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="#1F5FC4"/><path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><span>PO</span></div><div><b>PO-2026-000002</b><small>Purchase order 2</small></div></div>
+<div class="card po pop" id="p3" style="top:630px;--d:2.06"><div class="file" style="opacity:.45"><svg viewBox="0 0 92 104"><path d="M8 0h56l28 28v68a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8z" fill="#94A3B8"/><path d="M64 0v20a8 8 0 0 0 8 8h20z" fill="#fff" opacity=".55"/></svg><span>PO</span></div><div><b>More if needed</b><small>Same requisition</small></div></div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+  <g stroke="#B6C3D6" stroke-dasharray="1 14"><path class="fade" style="--d:2.01" data-wire="#pr@r #p3@l h 830"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:1.42;animation-duration:.36s" data-wire="#pr@r #p1@l h 830" data-arrow="1.74"/>
+    <path class="draw" pathLength="1" style="--d:1.53;animation-duration:.36s" data-wire="#pr@r #p2@l h 830" data-arrow="1.89"/></g>
+</svg>
+<script src="tile.js"></script><script src="../../../tools/templates/wire.js"></script>
+</body>

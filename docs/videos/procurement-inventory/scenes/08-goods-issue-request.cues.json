@@ -1,0 +1,12 @@
+{"audioOffset":0.3,"cues":[
+{"start":0,"end":2.08,"vi":"Khi phát sinh nhu cầu giao hàng cho khách hàng,","en":"When a customer needs a delivery,"},
+{"start":2.12,"end":5.46,"vi":"bộ phận phụ trách lập đề nghị xuất kho trên Mini ERP.","en":"the team creates a goods issue request in Mini ERP."},
+{"start":5.77,"end":9.55,"vi":"Mỗi mặt hàng đề nghị xuất được liên kết với nhu cầu mua hàng và hợp đồng tương ứng,","en":"Each item links to a purchase requisition\nand the corresponding contract."},
+{"start":9.68,"end":12.9,"vi":"giúp xác định rõ mục đích sử dụng và nguồn hàng phục vụ hợp đồng.","en":"This shows what the goods are for\nand where they come from."},
+{"start":13.29,"end":17.53,"vi":"Hệ thống kiểm soát số lượng đề nghị xuất dựa trên nhu cầu và số lượng mua hàng đã hoàn tất,","en":"The system limits requests based on demand\nand quantities on completed purchase orders."},
+{"start":17.72,"end":20.92,"vi":"đồng thời theo dõi các đề nghị xuất đã được ghi nhận trước đó.","en":"It also accounts for earlier requests."},
+{"start":21.38,"end":23.08,"vi":"Sau khi đề nghị xuất kho được phê duyệt,","en":"Once the request is approved,"},
+{"start":23.33,"end":25.91,"vi":"bộ phận kho có thể tổ chức xuất hàng theo từng đợt,","en":"the warehouse can issue goods in batches,"},
+{"start":26.08,"end":28.52,"vi":"tùy thuộc vào số lượng hàng hóa thực tế khả dụng.","en":"depending on available stock."},
+{"start":28.87,"end":32.32,"vi":"Qua đó, doanh nghiệp kiểm soát được nhu cầu xuất hàng ngay từ khâu đề nghị,","en":"This gives the business control over demand\nfrom the moment a request is made,"},
+{"start":32.46,"end":34,"vi":"trước khi thực hiện xuất kho.","en":"before any goods leave the warehouse."}]}

@@ -1,0 +1,58 @@
+1
+00:00:00,400 --> 00:00:03,260
+In Mini ERP, no document stands alone.
+
+2
+00:00:03,530 --> 00:00:05,370
+Each one is part of a continuous chain.
+
+3
+00:00:06,310 --> 00:00:08,590
+Take a server that has already been issued.
+
+4
+00:00:08,920 --> 00:00:11,110
+Look up its serial number
+
+5
+00:00:11,300 --> 00:00:12,990
+to see where it was received,
+
+6
+00:00:13,390 --> 00:00:15,600
+which purchase order it came from,
+and which contract it serves.
+
+7
+00:00:16,650 --> 00:00:19,200
+From the customer's original need,
+through purchasing,
+
+8
+00:00:19,320 --> 00:00:20,520
+receipt and issue,
+
+9
+00:00:20,970 --> 00:00:23,200
+the documents stay consistently linked.
+
+10
+00:00:23,870 --> 00:00:26,480
+So you can trace where goods came from,
+
+11
+00:00:26,800 --> 00:00:28,450
+cross-check information between teams
+
+12
+00:00:28,710 --> 00:00:30,870
+and follow the whole contract through.
+
+13
+00:00:31,670 --> 00:00:33,630
+It's all connected in one system,
+
+14
+00:00:33,950 --> 00:00:36,250
+instead of searching and cross-checking
+across separate sources.

@@ -1,0 +1,47 @@
+{
+  "audioOffset": 0.3,
+  "cues": [
+    {
+      "start": 0.05,
+      "end": 2.9,
+      "vi": "Từ quản lý hợp đồng, mua hàng, nhập kho đến xuất kho,",
+      "en": "From contracts and purchasing\nto goods receipt and issue,"
+    },
+    {
+      "start": 3.31,
+      "end": 5.93,
+      "vi": "Mini ERP kết nối các bộ phận trong một hệ thống thống nhất.",
+      "en": "Mini ERP connects every team\nin one unified system."
+    },
+    {
+      "start": 6.62,
+      "end": 8.64,
+      "vi": "Doanh nghiệp có thể linh hoạt tổ chức quá trình cung ứng,",
+      "en": "Businesses can organize supply flexibly,"
+    },
+    {
+      "start": 8.93,
+      "end": 10.48,
+      "vi": "kiểm soát hàng hóa trong từng giai đoạn",
+      "en": "control goods at every stage"
+    },
+    {
+      "start": 10.76,
+      "end": 12.89,
+      "vi": "và truy xuất nguồn gốc xuyên suốt quá trình vận hành.",
+      "en": "and trace their origin\nthroughout operations."
+    },
+    {
+      "start": 13.94,
+      "end": 18.5,
+      "vi": "Bạn có thể trực tiếp trải nghiệm các nghiệp vụ\ntrên phiên bản Public Demo của Mini ERP.",
+      "en": "Try these workflows yourself\nin the Mini ERP Public Demo."
+    },
+    {
+      "start": 19.43,
+      "end": 23.75,
+      "vi": "Mini ERP — Vận hành linh hoạt,\nkiểm soát chặt chẽ, truy xuất rõ ràng.",
+      "en": "Mini ERP — flexible, controlled, traceable."
+    }
+  ]
+}

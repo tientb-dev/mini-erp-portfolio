@@ -1,0 +1,32 @@
+1
+00:00:00,300 --> 00:00:02,500
+Every operation starts with a sales contract.
+
+2
+00:00:02,750 --> 00:00:08,500
+In this example, the customer needs 4 servers,
+6 network switches and 20 boxes of network cable.
+
+3
+00:00:08,900 --> 00:00:12,900
+A sales executive creates the contract in Mini ERP,
+recording the customer details,
+
+4
+00:00:13,260 --> 00:00:15,900
+the commercial terms
+and the list of items to supply.
+
+5
+00:00:16,860 --> 00:00:19,050
+The contract does more than record the commitment to the customer,
+
+6
+00:00:19,400 --> 00:00:25,350
+it is the basis for purchasing demand, stock source control
+and traceability throughout fulfillment.
+
+7
+00:00:26,100 --> 00:00:30,900
+From this demand, the responsible team can raise
+a purchase requisition to start procurement.

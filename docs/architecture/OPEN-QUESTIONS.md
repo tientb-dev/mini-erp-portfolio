@@ -7,6 +7,7 @@ CM1–CM6 và CT1, CT2, CT9 (ADR-0012) đã chốt nghiệp vụ — xem §4 (k�
 
 | # | Loại | Câu hỏi | Hiện trạng code |
 |---|---|---|---|
+| TRACE-SC-01 (backlog, BA 18/12/2026) | UX/Nghiệp vụ | Serial lookup: với người không đọc được HĐ, chuỗi truy xuất vẫn hiện mã + trạng thái HĐ (TRACE-04 / INV-Q07) nhưng ô *Source contract* / *Destination contract* để trống. Hai cách che có cần thống nhất không? Chưa kết luận defect. | `inventory-trace.ts` `visibleContract` chỉ trả HĐ khi node `SALES_CONTRACT` readable. Bằng chứng Test: tài khoản `warehouse` (GET SC → 403) thấy ô trống; `pm`, `admin` thấy SC-2026-000001 (`docs/videos/procurement-inventory/scenes/test-dataset.run.md`). Không sửa code |
 | OA | Nghiệp vụ/Kỹ thuật | Organization & Authorization: Q-01…Q-16 và N-01…N-15 đã đóng; kiến trúc Accepted (ADR-0018). Việc kiểm chứng chuyển phase: [đặc tả §14](ORGANIZATION-AUTHORIZATION.md#14-câu-hỏi-đã-đóng-và-việc-chuyển-phase) | OA0–OA7 đã triển khai và BA nghiệm thu (OA7 CLOSED). Backlog còn lại: [OA7.3 §6](../runbooks/oa7.3-security-review-closure.md#6-backlog) |
 
 **INV2.6a — Quyền xem giá, loại mua hàng, tài chính ĐNNK/Inventory** ([runbook](../runbooks/inv2.6a-price-and-import-specification.md)). PQ01–PQ16 và IF-Q1–IF-Q6 **BA đã chốt** (INV2.6a Final BA Closure); không còn câu hỏi nghiệp vụ mở. Quyết định ghi tại [03 §1g, §2d, §5a INV-FIN](../03-BUSINESS-RULES.md) và [runbook §2](../runbooks/inv2.6a-price-and-import-specification.md#2-quyết-định-ba-đã-chốt).

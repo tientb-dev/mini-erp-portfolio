@@ -1,0 +1,42 @@
+{
+  "id": "07-inventory",
+  "output": "07-inventory",
+  "audio": "source/audio/vi/ElevenLabs_Mark_07-inventory.mp3",
+  "cues": "scenes/07-inventory.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.03333333333333333,
+  "segments": [
+    {
+      "motion": "scenes/07-inventory/overview.html",
+      "duration": 6.433333333333334
+    },
+    {
+      "motion": "scenes/07-inventory/measures.html",
+      "duration": 6.933333333333334
+    },
+    {
+      "motion": "scenes/07-inventory/rack.html",
+      "duration": 4.633333333333334
+    },
+    {
+      "motion": "scenes/07-inventory/proof.html",
+      "duration": 2.033333333333333
+    },
+    {
+      "motion": "scenes/07-inventory/result.html",
+      "duration": 2.6333333333333333
+    },
+    {
+      "motion": "scenes/07-inventory/lookup.html",
+      "duration": 5.433333333333334
+    },
+    {
+      "motion": "scenes/07-inventory/supply.html",
+      "duration": 3.433333333333333
+    },
+    {
+      "motion": "scenes/07-inventory/decision.html",
+      "duration": 4.6
+    }
+  ]
+}

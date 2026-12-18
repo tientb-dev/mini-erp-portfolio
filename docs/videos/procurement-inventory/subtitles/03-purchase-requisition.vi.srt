@@ -1,0 +1,33 @@
+1
+00:00:00,300 --> 00:00:04,900
+Từ nhu cầu hàng hóa trong hợp đồng,
+bộ phận phụ trách lập đề nghị mua hàng trên Mini ERP.
+
+2
+00:00:05,050 --> 00:00:09,750
+Người lập đề nghị xác định mặt hàng, số lượng cần mua
+và liên kết với từng dòng hàng hóa trong hợp đồng,
+
+3
+00:00:09,940 --> 00:00:12,750
+giúp duy trì liên kết
+với nhu cầu ban đầu của khách hàng.
+
+4
+00:00:12,900 --> 00:00:17,300
+Đề nghị mua hàng được chuyển qua quy trình phê duyệt
+trước khi bàn giao cho bộ phận mua hàng tiếp nhận.
+
+5
+00:00:17,610 --> 00:00:21,700
+Nhờ đó, hoạt động mua sắm được thực hiện
+dựa trên nhu cầu đã được xác định và kiểm soát,
+
+6
+00:00:21,890 --> 00:00:24,650
+thay vì những yêu cầu rời rạc giữa các phòng ban.
+
+7
+00:00:24,810 --> 00:00:29,370
+Sau khi đề nghị mua hàng hoàn tất, bộ phận mua hàng
+có thể bắt đầu lập đơn đặt hàng với nhà cung cấp.

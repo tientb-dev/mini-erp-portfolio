@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><link rel="stylesheet" href="common.css"><script src="../../../tools/templates/art.js"></script>
+<!-- A · Done PR → Purchasing → PO with the supplier. Voice (audio 0–4.38): "Từ đề nghị mua hàng đã hoàn tất, | bộ phận mua hàng tiến hành lập
+     đơn đặt hàng với nhà cung cấp." Segment starts at video 0: --d = audio + 0.3. Source = lines of a DONE PR (02 §A.3, purchase needs);
+     PO-2026-000001 supplier Viet Tin Distribution Co., Ltd. Flow arrows clear of cards and rings (VP02.1). -->
+<body class="soft"><style>
+  #pr { left:80px; top:290px; width:620px; height:500px; padding:30px 34px; }
+  .hd { display:flex; align-items:center; gap:22px; } .hd .tile { position:static; border:0; box-shadow:none; padding:0; }
+  .hd b { display:block; font-size:38px; color:#173A7A; line-height:1.1; } .hd span { font-size:26px; font-weight:600; color:var(--muted); }
+  .num { display:flex; align-items:center; gap:14px; } .chip { font-style:normal; font-size:24px; font-weight:700; color:var(--ok); background:#E8F5EC; padding:2px 14px; border-radius:16px; }
+  .need { position:relative; margin-top:16px; display:flex; align-items:center; gap:18px; height:80px; padding:0 22px; border-radius:16px; background:#F3F7FD; font-size:30px; font-weight:600; white-space:nowrap; }
+  .need b { min-width:175px; font-size:34px; color:var(--blue); }
+  #needs { position:relative; margin-top:26px; } #needs .ring { inset:-12px; border-radius:24px; }
+  #po { left:1220px; top:290px; width:620px; height:500px; padding:30px 34px; }
+  .sup { position:relative; margin-top:26px; display:flex; align-items:center; gap:22px; padding:22px 24px; border-radius:18px; background:#F3F7FD; }
+  .sup svg { width:74px; height:74px; flex:none; } .sup small { display:block; font-size:26px; font-weight:600; color:var(--muted); letter-spacing:2px; text-transform:uppercase; }
+  .sup b { font-size:34px; color:#173A7A; }
+  #sup-hi { position:absolute; inset:-8px; border:5px solid var(--blue); border-radius:24px; }
+  .pl { margin-top:14px; display:flex; align-items:center; gap:18px; height:64px; padding:0 22px; border-radius:14px; border:2px solid #E3EAF4; font-size:28px; font-weight:600; white-space:nowrap; } .pl b { min-width:110px; color:var(--blue); font-size:30px; }
+</style>
+<div class="brandline"></div>
+<div class="headline">From requisition <em>to purchase order</em></div>
+
+<div class="card" id="pr">
+  <div class="hd"><div class="tile" data-tile="PR|"></div><div><b>Purchase Requisition</b><span class="num">PR-2026-000001<i class="chip">Done</i></span></div></div>
+  <div id="needs">
+    <div class="need"><b>4 pcs</b>Dell PowerEdge R760</div>
+    <div class="need"><b>6 pcs</b>Cisco Catalyst C9300</div>
+    <div class="need"><b>20 boxes</b>Cat6A Network Cable</div>
+    <div class="ring flash" style="--d:0.4;--o:2.1"></div><div class="soft-ring flash" style="--d:2.1;inset:-9px;border-radius:22px"></div>
+  </div>
+  </div>
+
+<div class="disc" id="who" style="left:840px;top:420px;width:240px;height:240px"><i data-person="cap,clipboard"></i></div>
+<div class="disc-ring flash" style="--d:2.1;--o:3.1;left:832px;top:412px;width:256px;height:256px"></div>
+<div class="who" style="left:750px;top:690px;width:420px">Purchasing</div>
+
+<div class="card pop" id="po" style="--d:2.62">
+  <div class="hd"><div class="tile" data-tile="PO|"></div><div><b>Purchase Order</b><span>PO-2026-000001</span></div></div>
+  <div class="sup"><svg viewBox="0 0 74 74"><rect x="4" y="18" width="34" height="52" rx="4" fill="#1F5FC4"/><g fill="#DCE7F8"><rect x="11" y="28" width="8" height="8" rx="2"/><rect x="23" y="28" width="8" height="8" rx="2"/><rect x="11" y="42" width="8" height="8" rx="2"/><rect x="23" y="42" width="8" height="8" rx="2"/></g>
+    <path d="M38 36l16-10 16 10v34H38z" fill="#E3ECFA" stroke="#1F5FC4" stroke-width="4" stroke-linejoin="round"/><rect x="46" y="50" width="16" height="20" rx="2" fill="#fff" stroke="#1F5FC4" stroke-width="3"/></svg>
+    <div><small>Supplier</small><b>Viet Tin Distribution</b></div></div>
+  <div class="pl"><b>2 pcs</b>Dell PowerEdge R760</div><div class="pl"><b>6 pcs</b>Cisco Catalyst C9300</div>
+
+</div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6">
+  <g stroke="#B6C3D6"><path data-wire="#pr@r+40 #who@l+40 -"/><path data-wire="#who@r+40 #po@l+40 -"/></g>
+  <g stroke="#1F5FC4"><path class="draw" pathLength="1" style="--d:1.6" data-wire="#pr@r+40 #who@l+40 -" data-arrow="2.0"/><path class="draw" pathLength="1" style="--d:2.6" data-wire="#who@r+40 #po@l+40 -" data-arrow="3.04"/></g>
+</svg>
+<script src="tile.js"></script><script src="../../../tools/templates/wire.js"></script>
+</body>

@@ -1,0 +1,55 @@
+1
+00:00:00,400 --> 00:00:03,260
+Trên Mini ERP, mỗi chứng từ không tồn tại độc lập,
+
+2
+00:00:03,530 --> 00:00:05,370
+mà là một phần của chuỗi nghiệp vụ xuyên suốt.
+
+3
+00:00:06,310 --> 00:00:08,590
+Ví dụ, với một máy chủ đã được xuất kho,
+
+4
+00:00:08,920 --> 00:00:11,110
+người dùng có thể tra cứu theo số serial
+
+5
+00:00:11,300 --> 00:00:12,990
+để xác định thiết bị đó được nhập từ đâu,
+
+6
+00:00:13,390 --> 00:00:15,600
+thuộc đơn mua hàng nào và phục vụ hợp đồng nào.
+
+7
+00:00:16,650 --> 00:00:19,200
+Từ nhu cầu ban đầu của khách hàng, qua quá trình mua hàng,
+
+8
+00:00:19,320 --> 00:00:20,520
+nhập kho và xuất kho,
+
+9
+00:00:20,970 --> 00:00:23,200
+các chứng từ được liên kết với nhau một cách nhất quán.
+
+10
+00:00:23,870 --> 00:00:26,480
+Nhờ đó, doanh nghiệp có thể truy xuất nguồn gốc hàng hóa,
+
+11
+00:00:26,800 --> 00:00:28,450
+đối chiếu thông tin giữa các bộ phận
+
+12
+00:00:28,710 --> 00:00:30,870
+và theo dõi toàn bộ quá trình thực hiện hợp đồng.
+
+13
+00:00:31,670 --> 00:00:33,630
+Tất cả được kết nối trong cùng một hệ thống,
+
+14
+00:00:33,950 --> 00:00:36,250
+thay vì phải tìm kiếm và đối chiếu thông tin từ nhiều nguồn riêng biệt.

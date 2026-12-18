@@ -1,0 +1,48 @@
+{
+  "audioOffset": 0.3,
+  "note": "Cue times are audio time (s) of ElevenLabs_Mark_04-purchase-order.mp3 (33.07 s), cut at the pauses ffmpeg silencedetect finds (-35 dB, 0.2 s). Lines split by meaning, no orphan words (VQ-13).",
+  "cues": [
+    {
+      "start": 0,
+      "end": 4.7,
+      "vi": "Từ đề nghị mua hàng đã hoàn tất,\nbộ phận mua hàng tiến hành lập đơn đặt hàng với nhà cung cấp.",
+      "en": "From a completed requisition,\nPurchasing places an order with the supplier."
+    },
+    {
+      "start": 5.12,
+      "end": 9.7,
+      "vi": "Tùy theo điều kiện cung ứng, một đề nghị mua hàng\ncó thể được chia thành nhiều đơn đặt hàng khác nhau.",
+      "en": "Depending on supply, one requisition\ncan lead to several purchase orders."
+    },
+    {
+      "start": 10.12,
+      "end": 14.4,
+      "vi": "Trong ví dụ này, nhu cầu bốn máy chủ\nđược chia đều cho hai đơn đặt hàng.",
+      "en": "Here, four servers are split evenly\nbetween two purchase orders."
+    },
+    {
+      "start": 14.82,
+      "end": 18.7,
+      "vi": "Mini ERP tự động theo dõi số lượng đã đặt,\nsố lượng còn cần đặt",
+      "en": "Mini ERP tracks quantities ordered\nand left to order,"
+    },
+    {
+      "start": 18.83,
+      "end": 21.9,
+      "vi": "và kiểm soát không cho phép\nđặt hàng vượt quá nhu cầu.",
+      "en": "and blocks any order\nover the requested quantity."
+    },
+    {
+      "start": 22.11,
+      "end": 28.5,
+      "vi": "Nhờ đó, bộ phận mua hàng có thể linh hoạt trong quá trình cung ứng\nmà vẫn đảm bảo kiểm soát được tổng nhu cầu ban đầu.",
+      "en": "Purchasing can split orders as needed\nwhile keeping the total within the original request."
+    },
+    {
+      "start": 28.9,
+      "end": 33.07,
+      "vi": "Sau khi đơn đặt hàng hoàn tất,\ndoanh nghiệp có thể bắt đầu quy trình tiếp nhận hàng hóa.",
+      "en": "Once the purchase order is complete,\nreceiving can begin."
+    }
+  ]
+}

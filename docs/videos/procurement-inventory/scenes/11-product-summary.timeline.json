@@ -1,0 +1,26 @@
+{
+  "id": "11-product-summary",
+  "output": "11-product-summary",
+  "audio": "source/audio/vi/ElevenLabs_Mark_11-product-summary.mp3",
+  "cues": "scenes/11-product-summary.cues.json",
+  "burnSubtitles": "en",
+  "fade": 0.03333333333333333,
+  "segments": [
+    {
+      "motion": "scenes/11-product-summary/connect.html",
+      "duration": 6.933333333333334
+    },
+    {
+      "motion": "scenes/11-product-summary/values.html",
+      "duration": 7.333333333333333
+    },
+    {
+      "motion": "scenes/11-product-summary/demo.html",
+      "duration": 5.533333333333333
+    },
+    {
+      "motion": "scenes/11-product-summary/close.html",
+      "duration": 5.9
+    }
+  ]
+}

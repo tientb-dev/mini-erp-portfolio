@@ -1,0 +1,51 @@
+1
+00:00:00,300 --> 00:00:01,940
+Sau khi hàng hóa được nhập kho,
+
+2
+00:00:02,000 --> 00:00:05,890
+doanh nghiệp có thể theo dõi tình trạng tồn kho trực tiếp trên Mini ERP.
+
+3
+00:00:06,500 --> 00:00:08,930
+Hệ thống không chỉ hiển thị số lượng tồn thực tế,
+
+4
+00:00:09,080 --> 00:00:11,290
+mà còn phân biệt số lượng đang được giữ chỗ
+
+5
+00:00:11,400 --> 00:00:12,880
+và số lượng còn khả dụng.
+
+6
+00:00:13,330 --> 00:00:16,150
+Ví dụ, trong kho đang có sáu thiết bị chuyển mạch,
+
+7
+00:00:16,300 --> 00:00:19,420
+nhưng ba thiết bị đã được giữ chỗ cho một phiếu xuất kho.
+
+8
+00:00:19,800 --> 00:00:22,300
+Khi đó, số lượng còn khả dụng là ba.
+
+9
+00:00:22,640 --> 00:00:25,280
+Người dùng cũng có thể tra cứu tồn kho theo sản phẩm,
+
+10
+00:00:25,420 --> 00:00:27,800
+kho lưu trữ và nguồn gốc hàng hóa.
+
+11
+00:00:28,100 --> 00:00:31,220
+Nhờ đó, các bộ phận có thể chủ động nắm bắt khả năng cung ứng,
+
+12
+00:00:31,350 --> 00:00:33,250
+hạn chế tình trạng phân bổ trùng lặp
+
+13
+00:00:33,360 --> 00:00:35,620
+và đưa ra quyết định xuất hàng phù hợp.

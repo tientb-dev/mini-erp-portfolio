@@ -1,0 +1,63 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../tools/templates/motion.css"><script src="../../../tools/templates/art.js"></script>
+<!-- A · Connected business operations (ref 08-A). Voice (audio 1.35–15.9 s): "…không chỉ là tạo một đơn mua hàng hay một phiếu xuất kho,
+     đó là cả một quá trình phối hợp giữa nhiều phòng ban, từ kinh doanh, mua hàng, đến kho vận và kế toán. Với Mini ERP, toàn bộ quá trình
+     này được kết nối trên cùng một hệ thống," — --d = audio time − 1.1 (segment starts at video 1.5, audio offset 0.4). -->
+<body class="soft"><style>
+  .dept { position:absolute; top:272px; width:390px; height:330px; border-radius:26px; background:#fff; border:2px solid var(--line);
+          box-shadow:0 12px 30px rgba(15,23,42,.07); }
+  .dept .disc { position:absolute; left:34px; top:20px; width:212px; height:212px; border-radius:50%; background:var(--blue-soft); overflow:hidden; }
+  .dept .disc i { position:absolute; left:16px; top:10px; width:180px; height:198px; }
+  .dept .badge { position:absolute; right:30px; top:30px; width:104px; height:104px; border-radius:22px; background:#fff; border:2px solid var(--line);
+                 box-shadow:0 6px 16px rgba(15,23,42,.06); color:var(--blue); padding:20px; }
+  .dept .name { position:absolute; left:26px; right:26px; bottom:20px; height:68px; border-radius:16px; background:#E3ECFA;
+                display:grid; place-items:center; font-size:40px; font-weight:700; }
+  .dept .name.on { background:var(--blue); color:#fff; }
+  .dept .act { position:absolute; inset:-5px; border:5px solid var(--blue); border-radius:30px; box-shadow:0 18px 40px rgba(31,95,196,.28); }
+  .dept .all { position:absolute; inset:-3px; border:3px solid #8DB3EC; border-radius:28px; }
+  .hub { position:absolute; top:698px; left:50%; transform:translateX(-50%); width:880px; height:118px; border-radius:60px;
+         background:linear-gradient(90deg,#2A6DD6,#1A55B5); color:#fff; display:flex; align-items:center; justify-content:center; gap:34px;
+         font-size:52px; font-weight:700; box-shadow:0 16px 40px rgba(31,95,196,.25); }
+  .hub [data-icon] { width:70px; height:70px; } .hub i.sep { width:3px; height:62px; background:rgba(255,255,255,.6); }
+  .tagline { position:absolute; top:206px; left:0; right:0; text-align:center; font-size:34px; font-weight:500; color:#475569; }
+</style>
+<div class="brandline" style="position:absolute;top:38px;left:0;right:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mini ERP">  <rect width="64" height="64" rx="14" fill="#1F5FC4"/>  <g stroke="#FFFFFF" stroke-width="3" stroke-linecap="round">    <path d="M28 22h8M28 42h8M22 28v8M42 28v8"/>  </g>  <g fill="#FFFFFF">    <rect x="15" y="15" width="14" height="14" rx="2.5"/>    <rect x="35" y="15" width="14" height="14" rx="2.5"/>    <rect x="15" y="35" width="14" height="14" rx="2.5"/>    <rect x="35" y="35" width="14" height="14" rx="2.5"/>  </g></svg><span>Mini ERP</span></div>
+<div class="headline" style="position:absolute;top:100px;left:0;right:0">Connected <em>business operations</em></div>
+<div class="tagline">One customer need, many departments working together.</div>
+
+<svg style="position:absolute;inset:0" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#B6C3D6" stroke-width="6"><path d="M285 602v38q0 18 18 18h1314q18 0 18-18v-38M745 602v56M1175 602v56M960 658v34"/></g>
+  <g stroke="#1F5FC4" stroke-width="6">
+    <path class="draw" pathLength="1" style="--d:10.4" d="M285 602v38q0 18 18 18h657v34"/><path class="draw" pathLength="1" style="--d:10.4" d="M1635 602v38q0 18-18 18H960"/>
+    <path class="draw" pathLength="1" style="--d:10.4" d="M745 602v56M1175 602v56"/>
+  </g>
+  <g fill="#fff" stroke-width="5"><circle cx="285" cy="602" r="9" stroke="#8DB3EC"/><circle cx="745" cy="602" r="9" stroke="#8DB3EC"/><circle cx="1175" cy="602" r="9" stroke="#8DB3EC"/><circle cx="1635" cy="602" r="9" stroke="#8DB3EC"/></g>
+</svg>
+
+<!-- Sales -->
+<div class="dept" style="left:90px"><div class="all flash" style="--d:5.4;--o:7.1"></div><div class="all flash" style="--d:10.4"></div><div class="act flash" style="--d:7.3;--o:7.95"></div>
+  <div class="disc"><i data-person="long,laptop"></i></div>
+  <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15.5h4"/><path d="M13 18.5l1.6 1.6 3-3"/></svg></div>
+  <div class="name">Sales</div></div>
+<!-- Purchasing -->
+<div class="dept" style="left:550px"><div class="all flash" style="--d:5.4;--o:7.1"></div><div class="all flash" style="--d:10.4"></div><div class="act flash" style="--d:2.7;--o:3.45"></div><div class="act flash" style="--d:7.95;--o:8.65"></div>
+  <div class="disc"><i data-person="cap,clipboard"></i></div>
+  <div class="badge"><i data-icon="cart"></i></div>
+  <div class="name">Purchasing</div></div>
+<!-- Warehouse -->
+<div class="dept" style="left:980px"><div class="all flash" style="--d:5.4;--o:7.1"></div><div class="all flash" style="--d:10.4"></div><div class="act flash" style="--d:3.5;--o:4.5"></div><div class="act flash" style="--d:8.65;--o:9.3"></div>
+  <div class="disc"><i data-person="helmet,box"></i></div>
+  <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6v10H3z"/><path d="M7 20v-7h10v7"/><path d="M10 16.5h4"/></svg></div>
+  <div class="name">Warehouse</div></div>
+<!-- Accounting -->
+<div class="dept" style="left:1440px"><div class="all flash" style="--d:5.4;--o:7.1"></div><div class="all flash" style="--d:10.4"></div><div class="act flash" style="--d:9.3;--o:10.4"></div>
+  <div class="disc"><i data-person="short,laptop,glasses"></i></div>
+  <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 6.5h8v3H8z"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg></div>
+  <div class="name">Accounting</div></div>
+
+<div class="hub glow" style="--d:13.2"><i data-icon="layers"></i><i class="sep"></i>Mini ERP System</div>
+<script>
+  // A filled name pill for each highlight window, timed like its ring.
+  document.querySelectorAll(".dept .act").forEach((a) => { const n = document.createElement("div");
+    n.className = "name on flash"; n.style.cssText = a.style.cssText; n.textContent = a.parentElement.querySelector(".name").textContent;
+    a.parentElement.appendChild(n); });
+</script></body>

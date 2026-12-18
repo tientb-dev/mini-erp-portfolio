@@ -1,0 +1,47 @@
+1
+00:00:00,300 --> 00:00:02,380
+When a customer needs a delivery,
+
+2
+00:00:02,420 --> 00:00:05,760
+the team creates a goods issue request in Mini ERP.
+
+3
+00:00:06,070 --> 00:00:09,850
+Each item links to a purchase requisition
+and the corresponding contract.
+
+4
+00:00:09,980 --> 00:00:13,200
+This shows what the goods are for
+and where they come from.
+
+5
+00:00:13,590 --> 00:00:17,830
+The system limits requests based on demand
+and quantities on completed purchase orders.
+
+6
+00:00:18,020 --> 00:00:21,220
+It also accounts for earlier requests.
+
+7
+00:00:21,680 --> 00:00:23,380
+Once the request is approved,
+
+8
+00:00:23,630 --> 00:00:26,210
+the warehouse can issue goods in batches,
+
+9
+00:00:26,380 --> 00:00:28,820
+depending on available stock.
+
+10
+00:00:29,170 --> 00:00:32,620
+This gives the business control over demand
+from the moment a request is made,
+
+11
+00:00:32,760 --> 00:00:34,300
+before any goods leave the warehouse.

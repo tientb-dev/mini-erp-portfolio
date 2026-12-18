@@ -1,0 +1,89 @@
+{
+  "audioOffset": 0.3,
+  "cues": [
+    {
+      "start": 0.1,
+      "end": 2.96,
+      "vi": "Trên Mini ERP, mỗi chứng từ không tồn tại độc lập,",
+      "en": "In Mini ERP, no document stands alone."
+    },
+    {
+      "start": 3.23,
+      "end": 5.07,
+      "vi": "mà là một phần của chuỗi nghiệp vụ xuyên suốt.",
+      "en": "Each one is part of a continuous chain."
+    },
+    {
+      "start": 6.01,
+      "end": 8.29,
+      "vi": "Ví dụ, với một máy chủ đã được xuất kho,",
+      "en": "Take a server that has already been issued."
+    },
+    {
+      "start": 8.62,
+      "end": 10.81,
+      "vi": "người dùng có thể tra cứu theo số serial",
+      "en": "Look up its serial number"
+    },
+    {
+      "start": 11,
+      "end": 12.69,
+      "vi": "để xác định thiết bị đó được nhập từ đâu,",
+      "en": "to see where it was received,"
+    },
+    {
+      "start": 13.09,
+      "end": 15.3,
+      "vi": "thuộc đơn mua hàng nào và phục vụ hợp đồng nào.",
+      "en": "which purchase order it came from,\nand which contract it serves."
+    },
+    {
+      "start": 16.35,
+      "end": 18.9,
+      "vi": "Từ nhu cầu ban đầu của khách hàng, qua quá trình mua hàng,",
+      "en": "From the customer's original need,\nthrough purchasing,"
+    },
+    {
+      "start": 19.02,
+      "end": 20.22,
+      "vi": "nhập kho và xuất kho,",
+      "en": "receipt and issue,"
+    },
+    {
+      "start": 20.67,
+      "end": 22.9,
+      "vi": "các chứng từ được liên kết với nhau một cách nhất quán.",
+      "en": "the documents stay consistently linked."
+    },
+    {
+      "start": 23.57,
+      "end": 26.18,
+      "vi": "Nhờ đó, doanh nghiệp có thể truy xuất nguồn gốc hàng hóa,",
+      "en": "So you can trace where goods came from,"
+    },
+    {
+      "start": 26.5,
+      "end": 28.15,
+      "vi": "đối chiếu thông tin giữa các bộ phận",
+      "en": "cross-check information between teams"
+    },
+    {
+      "start": 28.41,
+      "end": 30.57,
+      "vi": "và theo dõi toàn bộ quá trình thực hiện hợp đồng.",
+      "en": "and follow the whole contract through."
+    },
+    {
+      "start": 31.37,
+      "end": 33.33,
+      "vi": "Tất cả được kết nối trong cùng một hệ thống,",
+      "en": "It's all connected in one system,"
+    },
+    {
+      "start": 33.65,
+      "end": 35.95,
+      "vi": "thay vì phải tìm kiếm và đối chiếu thông tin từ nhiều nguồn riêng biệt.",
+      "en": "instead of searching and cross-checking\nacross separate sources."
+    }
+  ]
+}
